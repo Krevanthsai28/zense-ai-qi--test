@@ -40,6 +40,7 @@ import { Plus, Database, Trash2, Globe, ChevronDown, Check, Building2 } from 'lu
 import { listProjects, createProject, deleteProject } from '../api';
 import type { KnowledgeBase, Domain } from '../types';
 import { DOMAIN_LABELS } from '../types';
+import { useSector } from '@/modules/sector';
 
 interface KnowledgeBaseSelectorProps {
   selectedKnowledgeBase: string | null;
@@ -65,6 +66,7 @@ export function KnowledgeBaseSelector({
   const [creating, setCreating] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const { sectorConfig } = useSector();
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -163,12 +165,21 @@ export function KnowledgeBaseSelector({
   const selectedKB = knowledgeBases.find(kb => kb.externalId === selectedKnowledgeBase);
 
   // Group knowledge bases by domain
-  const groupedByDomain = knowledgeBases.reduce((acc, kb) => {
+  const allGrouped = knowledgeBases.reduce((acc, kb) => {
     const domain = kb.domain || 'other';
     if (!acc[domain]) acc[domain] = [];
     acc[domain].push(kb);
     return acc;
   }, {} as Record<Domain, KnowledgeBase[]>);
+
+  // Filter by sector if one is selected
+  const groupedByDomain = sectorConfig
+    ? Object.fromEntries(
+        Object.entries(allGrouped).filter(
+          ([domain]) => sectorConfig.kbDomains.includes(domain)
+        )
+      ) as Record<Domain, KnowledgeBase[]>
+    : allGrouped;
 
   // Order domains: global first, then alphabetically
   const domainOrder: Domain[] = ['global', 'bfsi', 'healthcare', 'retail', 'tmt', 'manufacturing', 'energy', 'government', 'other'];

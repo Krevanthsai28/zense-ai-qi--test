@@ -2,11 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { ChevronLeft, User } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ChevronLeft, User, ArrowLeftRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mainNavItems } from "@/constants/navigation";
 import { useAuth } from "@/modules/auth/hooks/use-auth";
+import { useSector, SECTORS, SECTOR_ICONS } from "@/modules/sector";
 import zensarLogo from "@/assets/zensar_logo_wht.png";
 
 interface SidebarProps {
@@ -23,7 +24,9 @@ export function Sidebar({
   onMobileClose,
 }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user } = useAuth();
+  const { sector, clearSector } = useSector();
 
   const isActive = (path: string) => {
     if (path === "/") return pathname === "/";
@@ -78,6 +81,29 @@ export function Sidebar({
             />
           </Button>
         </div>
+
+        {/* Sector Badge */}
+        {sector && (() => {
+          const cfg = SECTORS[sector];
+          const SIcon = SECTOR_ICONS[sector];
+          return (
+            <div className="px-3 pt-3">
+              <button
+                onClick={() => { router.push("/"); clearSector(); }}
+                className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-r ${cfg.gradient} text-white text-sm font-medium transition-all hover:opacity-90`}
+                title="Switch sector"
+              >
+                <SIcon className="w-4 h-4 shrink-0" />
+                {!isCollapsed && (
+                  <>
+                    <span className="flex-1 text-left truncate">{cfg.label}</span>
+                    <ArrowLeftRight className="w-3.5 h-3.5 opacity-70" />
+                  </>
+                )}
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Navigation */}
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">

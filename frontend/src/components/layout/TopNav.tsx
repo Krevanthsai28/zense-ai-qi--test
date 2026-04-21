@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Bell, Menu, User, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/modules/auth/hooks/use-auth";
 import { mainNavItems } from "@/constants/navigation";
+import { useSector, SECTORS, SECTOR_ICONS } from "@/modules/sector";
+import { cn } from "@/lib/utils";
 
 interface TopNavProps {
   onMobileMenuToggle: () => void;
@@ -22,7 +24,9 @@ interface TopNavProps {
 
 export function TopNav({ onMobileMenuToggle }: TopNavProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const { logout } = useAuth();
+  const { sector, clearSector } = useSector();
 
   const getPageTitle = () => {
     if (pathname === "/") return "QI Foundry";
@@ -32,26 +36,52 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
     return currentNav?.label ?? "Dashboard";
   };
 
+  const sectorCfg = sector ? SECTORS[sector] : null;
+  const SectorIcon = sector ? SECTOR_ICONS[sector] : null;
+
   return (
-    <header className="h-16 border-b border-border bg-card px-4 lg:px-6 flex items-center justify-between shrink-0">
-      <div className="flex items-center gap-4">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="lg:hidden"
-          onClick={onMobileMenuToggle}
-        >
-          <Menu className="w-5 h-5" />
-        </Button>
-        <div>
-          <h1 className="text-lg font-semibold text-foreground">
-            {getPageTitle()}
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            AI-Powered Quality Intelligence Platform
-          </p>
+    <div className="flex flex-col shrink-0">
+      {/* Gradient accent line */}
+      {sectorCfg && (
+        <div className={cn("h-1 w-full bg-gradient-to-r", sectorCfg.gradient)} />
+      )}
+
+      <header className="h-16 border-b border-border bg-card px-4 lg:px-6 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            onClick={onMobileMenuToggle}
+          >
+            <Menu className="w-5 h-5" />
+          </Button>
+          <div>
+            <h1 className="text-lg font-semibold text-foreground">
+              {getPageTitle()}
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              AI-Powered Quality Intelligence Platform
+            </p>
+          </div>
+
+          {/* Sector badge */}
+          {sectorCfg && SectorIcon && (
+            <button
+              onClick={() => { router.push("/"); clearSector(); }}
+              className={cn(
+                "flex items-center gap-2 ml-3 px-4 py-1.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r shadow-sm hover:opacity-90 transition-opacity",
+                sectorCfg.gradient,
+              )}
+              title="Click to switch sector"
+            >
+              <SectorIcon className="w-4 h-4 shrink-0" />
+              <span>{sectorCfg.label}</span>
+              <span className="opacity-60">·</span>
+              <span className="font-normal opacity-85">{sectorCfg.fullName}</span>
+            </button>
+          )}
         </div>
-      </div>
 
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" className="relative">
@@ -96,5 +126,6 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
         </DropdownMenu>
       </div>
     </header>
+    </div>
   );
 }

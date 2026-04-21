@@ -10,6 +10,8 @@ export interface Project {
   owner?: string;
   pipelines?: Pipeline[];
   humanInLoop?: boolean;
+  /** Sector this project belongs to */
+  sectorId?: string;
 }
 
 export interface ProjectsFilter {

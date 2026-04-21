@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { GenerateConfig } from "../types";
 import { DomainSamplePicker } from "@/modules/agent/components/DomainSamplePicker";
 import { CASEGENI_DOMAIN_SAMPLES } from "../sample-stories";
+import { useSector } from "@/modules/sector";
 
 interface InputPanelProps {
   config: GenerateConfig;
@@ -26,6 +27,7 @@ const ALL_EXECUTION_TAGS = ["Smoke", "E2E", "Integration", "Regression", "UAT", 
 
 export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipelineAvailable, onUsePipelineInput }: InputPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("text");
+  const { sectorConfig } = useSector();
   const [textInput, setTextInput] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
@@ -132,6 +134,7 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
         open={showSamplePicker}
         onOpenChange={setShowSamplePicker}
         samples={CASEGENI_DOMAIN_SAMPLES}
+        domainFilter={sectorConfig?.domains}
         onSelect={(story) => {
           setTextInput(story);
           setActiveTab("text");

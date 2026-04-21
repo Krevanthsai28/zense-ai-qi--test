@@ -56,7 +56,7 @@ PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8001 --reload
 
 # ── 4. Auto-PlayPilot (Node/Express — port 8002) ──────────────────────────
 cd "$AGENTS/auto-playpilot/autopilot-ui"
-npm run dev 2>&1 | sed 's/^/[autoplaypilot] /' &
+PORT=8002 npm run dev 2>&1 | sed 's/^/[autoplaypilot] /' &
 
 # ── 5. Other Agents (Next.js — port 8003) ─────────────────────────────────
 cd "$AGENTS/other-agents"
