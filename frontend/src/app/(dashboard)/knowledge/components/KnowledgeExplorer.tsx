@@ -1,0 +1,446 @@
+'use client';
+
+/**
+ * Knowledge Explorer Component
+ * 
+ * Search and browse knowledge items with filters.
+ */
+
+import { useState, useCallback, useEffect } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Separator } from '@/components/ui/separator';
+import {
+  Search,
+  Filter,
+  FileText,
+  TestTube,
+  Bug,
+  BookOpen,
+  Code,
+  Shield,
+  Gauge,
+  Accessibility,
+  ExternalLink,
+  Sparkles,
+  Lightbulb,
+  TrendingUp,
+  Loader2,
+  X,
+  RotateCcw,
+} from 'lucide-react';
+import { searchContent, listItems } from '../api';
+import type { KnowledgeItem, ContentType, AgentSource, SearchMode } from '../types';
+
+// Quick search suggestions based on project type
+const quickSearchSuggestions = [
+  { label: 'Test Standards', query: 'test case standards best practices', icon: TestTube },
+  { label: 'Security Guidelines', query: 'security OWASP vulnerability testing', icon: Shield },
+  { label: 'Accessibility', query: 'WCAG accessibility guidelines', icon: Accessibility },
+  { label: 'Quality Gates', query: 'quality gates thresholds scoring', icon: TrendingUp },
+  { label: 'API Testing', query: 'API testing validation endpoints', icon: Code },
+  { label: 'Performance', query: 'performance testing load baseline', icon: Gauge },
+];
+
+// Content types for Global Knowledge (standards, templates, etc.)
+const globalContentTypes = [
+  { value: 'all', label: 'All Types' },
+  { value: 'standard', label: 'Standards' },
+  { value: 'template', label: 'Templates' },
+  { value: 'documentation', label: 'Documentation' },
+  { value: 'test_scenario', label: 'Test Scenarios' },
+  { value: 'test_data', label: 'Test Data' },
+];
+
+// Content types for regular projects (requirements, test cases, etc.)
+const projectContentTypes = [
+  { value: 'all', label: 'All Types' },
+  { value: 'requirement', label: 'Requirements' },
+  { value: 'user_story', label: 'User Stories' },
+  { value: 'test_case', label: 'Test Cases' },
+  { value: 'bug', label: 'Bugs' },
+  { value: 'documentation', label: 'Documentation' },
+  { value: 'code', label: 'Code' },
+  { value: 'security_finding', label: 'Security Findings' },
+  { value: 'performance_metric', label: 'Performance Metrics' },
+  { value: 'accessibility_issue', label: 'Accessibility Issues' },
+];
+
+interface KnowledgeExplorerProps {
+  projectId: string;
+}
+
+const contentTypeIcons: Record<ContentType, React.ReactNode> = {
+  requirement: <FileText className="h-4 w-4" />,
+  user_story: <FileText className="h-4 w-4 text-blue-400" />,
+  test_case: <TestTube className="h-4 w-4 text-green-400" />,
+  bug: <Bug className="h-4 w-4 text-red-400" />,
+  documentation: <BookOpen className="h-4 w-4 text-yellow-400" />,
+  code: <Code className="h-4 w-4 text-purple-400" />,
+  security_finding: <Shield className="h-4 w-4 text-orange-400" />,
+  performance_metric: <Gauge className="h-4 w-4 text-cyan-400" />,
+  accessibility_issue: <Accessibility className="h-4 w-4 text-pink-400" />,
+  // Global Knowledge types
+  standard: <BookOpen className="h-4 w-4 text-blue-400" />,
+  template: <FileText className="h-4 w-4 text-green-400" />,
+  test_scenario: <TestTube className="h-4 w-4 text-purple-400" />,
+  test_data: <Code className="h-4 w-4 text-cyan-400" />,
+};
+
+const agentSourceColors: Record<AgentSource, string> = {
+  deepspeci: 'bg-blue-500/20 text-blue-400',
+  casegeni: 'bg-green-500/20 text-green-400',
+  secure_xi: 'bg-orange-500/20 text-orange-400',
+  perf_xi: 'bg-cyan-500/20 text-cyan-400',
+  game_xi: 'bg-purple-500/20 text-purple-400',
+  auto_playpilot: 'bg-yellow-500/20 text-yellow-400',
+  accessibility: 'bg-pink-500/20 text-pink-400',
+  external: 'bg-gray-500/20 text-gray-400',
+  manual: 'bg-indigo-500/20 text-indigo-400',
+};
+
+export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
+  const [query, setQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('hybrid');
+  const [contentTypeFilter, setContentTypeFilter] = useState<ContentType | 'all'>('all');
+  const [results, setResults] = useState<KnowledgeItem[]>([]);
+  const [recentItems, setRecentItems] = useState<KnowledgeItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [searched, setSearched] = useState(false);
+
+  // Reset filter when project changes
+  useEffect(() => {
+    setContentTypeFilter('all');
+    setSearched(false);
+    setQuery('');
+    setResults([]);
+  }, [projectId]);
+
+  // Load recent/sample items on mount
+  useEffect(() => {
+    const loadRecentItems = async () => {
+      try {
+        setInitialLoading(true);
+        // Use the list items API to get recent items (no search query needed)
+        const response = await listItems(projectId, { limit: 15 });
+        setRecentItems(response.items);
+      } catch (error) {
+        console.error('Failed to load recent items:', error);
+        // Silently fail - will show suggestions instead
+        setRecentItems([]);
+      } finally {
+        setInitialLoading(false);
+      }
+    };
+
+    loadRecentItems();
+  }, [projectId]);
+
+  const handleSearch = useCallback(async (searchQuery?: string) => {
+    const q = searchQuery || query;
+    if (!q.trim()) return;
+
+    try {
+      setLoading(true);
+      if (searchQuery) setQuery(searchQuery);
+      const response = await searchContent({
+        query: q,
+        projectId,
+        searchMode,
+        limit: 50,
+        filters: contentTypeFilter !== 'all' 
+          ? { contentType: [contentTypeFilter] }
+          : undefined,
+      });
+      setResults(response.items);
+      setSearched(true);
+    } catch (error) {
+      console.error('Search failed:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [query, projectId, searchMode, contentTypeFilter]);
+
+  const handleReset = useCallback(() => {
+    setQuery('');
+    setSearched(false);
+    setResults([]);
+  }, []);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+      {/* Search Panel */}
+      <Card className="lg:col-span-1">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Search className="h-5 w-5" />
+            Search
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <div className="relative">
+              <Input
+                placeholder="Search knowledge base..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                className="pr-8"
+              />
+              {query && (
+                <button
+                  onClick={() => setQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button 
+                className="flex-1 bg-violet-600 hover:bg-violet-500 text-white transition-all" 
+                onClick={() => handleSearch()}
+                disabled={loading || !query.trim()}
+              >
+                {loading ? 'Searching...' : 'Search'}
+              </Button>
+              {searched && (
+                <Button 
+                  variant="outline"
+                  onClick={handleReset}
+                  title="Reset search"
+                  className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Filter className="h-4 w-4" />
+              Filters
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs text-muted-foreground">Search Mode</label>
+              <Select
+                value={searchMode}
+                onValueChange={(v) => setSearchMode(v as SearchMode)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="hybrid">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4" />
+                      Hybrid (Vector + Keyword)
+                    </div>
+                  </SelectItem>
+                  <SelectItem value="vector">Vector Similarity</SelectItem>
+                  <SelectItem value="keyword">Keyword Match</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs text-muted-foreground">Content Type</label>
+              <Select
+                value={contentTypeFilter}
+                onValueChange={(v) => setContentTypeFilter(v as ContentType | 'all')}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(projectId === 'global' ? globalContentTypes : projectContentTypes).map((type) => (
+                    <SelectItem key={type.value} value={type.value}>
+                      {type.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Results Panel */}
+      <Card className="lg:col-span-3">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>
+            {searched ? `Results (${results.length})` : 'Knowledge Items'}
+          </CardTitle>
+          {searched && (
+            <Button 
+              variant="ghost" 
+              size="sm"
+              onClick={handleReset}
+              className="gap-2 text-violet-300 hover:text-violet-100 hover:bg-violet-500/20 transition-all"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Clear Search
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {!searched ? (
+            <div className="space-y-6">
+              {/* Quick Search Suggestions */}
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium mb-3">
+                  <Lightbulb className="h-4 w-4 text-amber-400" />
+                  Quick Search
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {quickSearchSuggestions.map((suggestion) => (
+                    <Button
+                      key={suggestion.label}
+                      variant="outline"
+                      size="sm"
+                      className="gap-2 border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 hover:text-violet-200 transition-all"
+                      onClick={() => handleSearch(suggestion.query)}
+                      disabled={loading}
+                    >
+                      <suggestion.icon className="h-3 w-3 text-violet-400" />
+                      {suggestion.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <Separator />
+
+              {/* Recent/Sample Items */}
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium mb-3">
+                  <TrendingUp className="h-4 w-4 text-violet-400" />
+                  {recentItems.length > 0 ? 'Browse Knowledge' : 'Getting Started'}
+                </div>
+                
+                {initialLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    <span className="ml-2 text-muted-foreground">Loading knowledge...</span>
+                  </div>
+                ) : recentItems.length > 0 ? (
+                  <ScrollArea className="h-[450px]">
+                    <div className="space-y-3">
+                      {recentItems.map((item) => (
+                        <KnowledgeItemCard key={item.id} item={item} />
+                      ))}
+                    </div>
+                  </ScrollArea>
+                ) : (
+                  <div className="text-center py-8 text-muted-foreground bg-muted/30 rounded-lg">
+                    <BookOpen className="h-10 w-10 mx-auto mb-3 opacity-50" />
+                    <p className="font-medium">No knowledge items yet</p>
+                    <p className="text-sm mt-1">
+                      Use the quick search above or add data via connectors
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : results.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
+              <p>No results found for "{query}"</p>
+              <Button
+                variant="outline"
+                className="mt-4 gap-2 border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
+                onClick={handleReset}
+              >
+                <RotateCcw className="h-4 w-4" />
+                Back to Browse
+              </Button>
+            </div>
+          ) : (
+            <ScrollArea className="h-[600px]">
+              <div className="space-y-4">
+                {results.map((item) => (
+                  <KnowledgeItemCard key={item.id} item={item} />
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function KnowledgeItemCard({ item }: { item: KnowledgeItem }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div
+      className="border rounded-lg p-4 hover:border-violet-500/50 hover:bg-violet-500/5 transition-all cursor-pointer"
+      onClick={() => setExpanded(!expanded)}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className="mt-1">
+            {contentTypeIcons[item.contentType] || <FileText className="h-4 w-4" />}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-medium truncate">{item.title}</h4>
+              {item.similarityScore && (
+                <Badge variant="outline" className="text-xs">
+                  {Math.round(item.similarityScore * 100)}% match
+                </Badge>
+              )}
+            </div>
+            <div className="flex items-center gap-2 mt-1">
+              <Badge className={agentSourceColors[item.agentSource]}>
+                {item.agentSource}
+              </Badge>
+              <Badge variant="secondary">{item.contentType}</Badge>
+              {item.externalId && (
+                <span className="text-xs text-muted-foreground">
+                  {item.externalId}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        {item.externalUrl && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.open(item.externalUrl, '_blank');
+            }}
+          >
+            <ExternalLink className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+
+      {expanded && (
+        <div className="mt-4 pt-4 border-t">
+          <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans">
+            {item.content}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

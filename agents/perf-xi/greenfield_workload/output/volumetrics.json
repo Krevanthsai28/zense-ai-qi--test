@@ -1,0 +1,40 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Pagination limit",
+      "value": 20,
+      "unit": "items",
+      "source_section": "4.4 API Design Standards",
+      "confidence": "High"
+    },
+    {
+      "metric": "Idempotency window",
+      "value": 24,
+      "unit": "hours",
+      "source_section": "4.4 API Design Standards",
+      "confidence": "High"
+    },
+    {
+      "metric": "Document upload size",
+      "value": 5,
+      "unit": "MB",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "High"
+    }
+  ],
+  "chunks_retrieved": 9,
+  "source_sections": [
+    "8. Acceptance Criteria",
+    "Table 12 (embedded in document)",
+    "5.2 Availability",
+    "3. User Journey Flow",
+    "4.4 API Design Standards",
+    "Table 8 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 13 (embedded in document)"
+  ],
+  "avg_relevance": 0.308,
+  "llm_enriched": true
+}

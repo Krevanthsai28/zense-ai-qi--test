@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "mode": "local",
+  "server": {
+    "port": 4001
+  },
+  "tools": [
+    "execute-test",
+    "capture-dom",
+    "capture-screenshot",
+    "get-console-logs"
+  ]
+}

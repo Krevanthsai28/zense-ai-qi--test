@@ -1,0 +1,12 @@
+{
+  "watch": ["src"],
+  "ext": "js,json",
+  "ignore": [
+    "generated-projects/**",
+    "configs/**",
+    "uploads/**",
+    "node_modules/**",
+    "*.log"
+  ],
+  "delay": "500"
+}

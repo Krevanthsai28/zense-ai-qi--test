@@ -1,0 +1,97 @@
+# Xbox Accessibility Guidelines (XAG) — Cognitive Category
+
+- id: XAG-COG-001
+  standard: XAG
+  category: cognitive
+  subcategory: tutorials
+  title: Clear Tutorials and Guidance
+  description: >
+    Tutorials must explain all core mechanics clearly. Players should be
+    able to replay tutorials at any time and skip them if desired.
+  severity: serious
+  testability: partial
+  automation_method: llm_assessment
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §401 — Simplify"
+
+- id: XAG-COG-002
+  standard: XAG
+  category: cognitive
+  subcategory: objectives
+  title: Objective Reminder / Waypoint System
+  description: >
+    Active objectives must be accessible on demand (journal, HUD marker,
+    or voiced prompt). Players should never be lost about what to do next.
+  severity: serious
+  testability: partial
+  automation_method: llm_assessment
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §401 — Simplify"
+
+- id: XAG-COG-003
+  standard: XAG
+  category: cognitive
+  subcategory: pause_anywhere
+  title: Pause at Any Time
+  description: >
+    Players must be able to pause the game at any point, including during
+    cutscenes, combat, and loading transitions. Online exceptions apply.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §402 — Allow pausing"
+
+- id: XAG-COG-004
+  standard: XAG
+  category: cognitive
+  subcategory: save_system
+  title: Flexible Save System
+  description: >
+    Provide frequent auto-saves and manual save points. Avoid long
+    sections without save opportunities. Progress loss causes anxiety.
+  severity: serious
+  testability: partial
+  automation_method: llm_assessment
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §403 — Allow saving"
+
+- id: XAG-COG-005
+  standard: XAG
+  category: cognitive
+  subcategory: notification_management
+  title: Notification Management
+  description: >
+    Allow players to customize, delay, or mute non-critical notifications.
+    Avoid cognitive overload from simultaneous alerts.
+  severity: moderate
+  testability: partial
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §404 — Notifications"
+
+- id: XAG-COG-006
+  standard: XAG
+  category: cognitive
+  subcategory: reading_level
+  title: Simple Language / Reading Level
+  description: >
+    Core game instructions and UI text should target a reading level
+    accessible to players with cognitive disabilities (~8th grade level).
+  severity: moderate
+  testability: partial
+  automation_method: llm_assessment
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §405 — Simple communication"

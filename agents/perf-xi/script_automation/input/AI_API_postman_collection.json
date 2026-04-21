@@ -1,0 +1,367 @@
+{
+  "info": {
+    "_postman_id": "2b3bc4ec-b7fc-4718-8d1a-c4f12a7e6596",
+    "name": "AI_March13",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "15079034"
+  },
+  "item": [
+    {
+      "name": "Getting started with tests",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{Base_URL}}/get",
+          "host": [
+            "{{Base_URL}}"
+          ],
+          "path": [
+            "get"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Using multiple assertions Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"The response has all properties\", () => {\r",
+              "    //parse the response json and test three properties\r",
+              "    const responseJson = pm.response.json();\r",
+              "    pm.expect(responseJson.form.type).to.eql('vip');\r",
+              "    pm.expect(responseJson.form.name).to.be.a('string');\r",
+              "    pm.expect(responseJson.form.id).to.have.lengthOf(1);\r",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "name",
+              "value": "Melania Trump",
+              "type": "text"
+            },
+            {
+              "key": "type",
+              "value": "vip",
+              "type": "text"
+            },
+            {
+              "key": "id",
+              "value": "5",
+              "type": "text"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{Base_URL}}/post",
+          "host": [
+            "{{Base_URL}}"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "Your tests can include multiple assertions as part of a single test—you can use this to group together related assertions.\n\n```\npm.test(\"The response has all properties\", () => {\n    //parse the response json and test three properties\n    const responseJson = pm.response.json();\n    pm.expect(responseJson.type).to.eql('vip');\n    pm.expect(responseJson.name).to.be.a('string');\n    pm.expect(responseJson.id).to.have.lengthOf(1);\n});\n```\n\nIf any of the contained assertions fails, the test as a whole will fail. All assertions must be successful for the test to pass."
+      },
+      "response": []
+    },
+    {
+      "name": "Parsing response body data Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const responseJson = pm.response.json();\r",
+              "\r",
+              "// see examples of parsing other data in the documentation"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{Base_URL}}/get",
+          "host": [
+            "{{Base_URL}}"
+          ],
+          "path": [
+            "get"
+          ]
+        },
+        "description": "In order to carry out assertions on your responses, you will first need to parse the data into a JavaScript object that your assertions can use.\n\nTo parse JSON data, use the following syntax:\n```\nconst responseJson = pm.response.json();\n```\n\nTo parse XML, use the following:\n```\nconst responseJson = xml2Json(pm.response.text());\n```\n> If you're dealing with complex XML responses you may find [console logging](https://learning.postman.com/docs/sending-requests/troubleshooting-api-requests/#using-the-console) useful.\n\nTo parse CSV, use the [CSV parse](https://github.com/adaltas/node-csv-parse) utility:\n```\nconst parse = require('csv-parse/lib/sync');\nconst responseJson = parse(pm.response.text());\n```\n\nTo parse HTML, you can use [cheerio](https://cheerio.js.org/):\n```\nconst $ = cheerio.load(pm.response.text());\n//output the html for testing\nconsole.log($.html());\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Handling responses that don't parse Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Body contains string\",() => {\r",
+              "  pm.expect(pm.response.text()).to.include(\"customer_id\");\r",
+              "});\r",
+              "\r",
+              "pm.test(\"Body is string\", function () {\r",
+              "  pm.response.to.have.body(\"whole-body-text\");\r",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "https://postman-echo.com/get?customer_id=6",
+          "protocol": "https",
+          "host": [
+            "postman-echo",
+            "com"
+          ],
+          "path": [
+            "get"
+          ],
+          "query": [
+            {
+              "key": "customer_id",
+              "value": "6",
+              "type": "text"
+            }
+          ]
+        },
+        "description": "If you cannot parse the response body to JavaScript because it's not formatted as JSON, XML, HTML, CSV, or any other parsable data format, you can still make assertions on the data.\n\nYou can test if the response body contains a string:\n\n```\npm.test(\"Body contains string\",() => {\n  pm.expect(pm.response.text()).to.include(\"customer_id\");\n});\n```\n\nThis does not tell you where the string was encountered because it carries out the test on the whole response body. You can also test if a response matches a string (which will typically only be effective with short responses):\n\n```\npm.test(\"Body is string\", function () {\n  pm.response.to.have.body(\"whole-body-text\");\n});\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Testing response body Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Person is Jane\", () => {\r",
+              "  const responseJson = pm.response.json();\r",
+              "  pm.expect(responseJson.form.name).to.eql(\"Jane\");\r",
+              "  pm.expect(responseJson.form.age).to.eql(23);\r",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "name",
+              "value": "Jane",
+              "type": "text"
+            },
+            {
+              "key": "age",
+              "value": "21",
+              "type": "text"
+            }
+          ]
+        },
+        "url": {
+          "raw": "https://postman-echo.com/post",
+          "protocol": "https",
+          "host": [
+            "postman-echo",
+            "com"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "You can check for particular values in the response body:\n\n```\npm.test(\"Person is Jane\", () => {\n  const responseJson = pm.response.json();\n  pm.expect(responseJson.form.name).to.eql(\"Jane\");\n  pm.expect(responseJson.form.age).to.eql(23);\n});\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Testing status codes Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 201\", () => {\r",
+              "  pm.response.to.have.status(201);\r",
+              "});\r",
+              "\r",
+              "pm.test(\"Successful POST request\", () => {\r",
+              "  pm.expect(pm.response.code).to.be.oneOf([201,202]);\r",
+              "});\r",
+              "\r",
+              "pm.test(\"Status code name has string\", () => {\r",
+              "  pm.response.to.have.status(\"Created\");\r",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "https://postman-echo.com/post",
+          "protocol": "https",
+          "host": [
+            "postman-echo",
+            "com"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "You can test for the response status code:\n\n```\npm.test(\"Status code is 201\", () => {\n  pm.response.to.have.status(201);\n});\n```\n\nIf you want to test for the status code being one of a set, you can include them all in an array and use `oneOf`:\n\n```\npm.test(\"Successful POST request\", () => {\n  pm.expect(pm.response.code).to.be.oneOf([201,202]);\n});\n```\n\nYou can also check the status code text:\n\n```\npm.test(\"Status code name has string\", () => {\n  pm.response.to.have.status(\"Created\");\n});\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Testing headers Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Content-Type header is present\", () => {\r",
+              "  pm.response.to.have.header(\"Content-Type\");\r",
+              "});\r",
+              "\r",
+              "pm.test(\"Content-Type header is application/json\", () => {\r",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.eql('application/json');\r",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "https://postman-echo.com/post",
+          "protocol": "https",
+          "host": [
+            "postman-echo",
+            "com"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "You can check that a response header is present:\n\n```\npm.test(\"Content-Type header is present\", () => {\n  pm.response.to.have.header(\"Content-Type\");\n});\n```\n\nYou can also test for a response header having a particular value:\n\n```\npm.test(\"Content-Type header is application/json\", () => {\n  pm.expect(pm.response.headers.get('Content-Type')).to.eql('application/json');\n});\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Testing cookies Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Cookie JSESSIONID is present\", () => {\r",
+              "  pm.expect(pm.cookies.has('JSESSIONID')).to.be.true;\r",
+              "});\r",
+              "\r",
+              "pm.test(\"Cookie isLoggedIn has value 1\", () => {\r",
+              "  pm.expect(pm.cookies.get('isLoggedIn')).to.eql('1');\r",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{Base_URL}}/post",
+          "host": [
+            "{{Base_URL}}"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "You can test whether a cookie is present in the response:\n\n```\npm.test(\"Cookie JSESSIONID is present\", () => {\n  pm.expect(pm.cookies.has('JSESSIONID')).to.be.true;\n});\n```\n\nYou can also test for a particular cookie value:\n\n\n```\npm.test(\"Cookie isLoggedIn has value 1\", () => {\n  pm.expect(pm.cookies.get('isLoggedIn')).to.eql('1');\n});\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "Testing response times Copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Response time is less than 200ms\", () => {\r",
+              "  pm.expect(pm.response.responseTime).to.be.below(200);\r",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{Base_URL}}/post",
+          "host": [
+            "{{Base_URL}}"
+          ],
+          "path": [
+            "post"
+          ]
+        },
+        "description": "You can test for the response time to be within a specified range:\n\n\n```\npm.test(\"Response time is less than 200ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(200);\n});\n```"
+      },
+      "response": []
+    }
+  ]
+}

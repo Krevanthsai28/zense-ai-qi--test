@@ -1,0 +1,7 @@
+{
+    "cucumber": {
+      "outputDir": "output/automation/cucumber",
+      "language": "java",
+      "folderStructure-reference": "config/frameworks/folder-structure/selenium-cucumber-java.md"
+    }
+  }

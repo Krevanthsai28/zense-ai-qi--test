@@ -1,0 +1,260 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, FileUp, Globe, Layers, Play, Terminal, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { ScriptAutomationConfig, ScriptInputKind, ScriptTool } from "../../types";
+
+interface ScriptInputPanelProps {
+  onBack: () => void;
+  onRun: (config: ScriptAutomationConfig) => void;
+}
+
+interface InputKindDef {
+  id: ScriptInputKind;
+  title: string;
+  description: string;
+  Icon: typeof Globe;
+  hint: string;
+  /** File-input accept attribute value */
+  accept: string;
+}
+
+const INPUT_KINDS: InputKindDef[] = [
+  {
+    id: "webapp",
+    title: "Web App",
+    description: "HTTP-level web flow (transaction journey JSON)",
+    Icon: Globe,
+    hint: ".json",
+    accept: ".json,application/json",
+  },
+  {
+    id: "api",
+    title: "API",
+    description: "REST / Postman / OpenAPI / Swagger",
+    Icon: Terminal,
+    hint: ".json  .xml  .xlsx  .csv  .yaml  .yml",
+    accept:
+      ".json,.xml,.xlsx,.csv,.yaml,.yml,application/json,text/xml,application/xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/yaml",
+  },
+  {
+    id: "ui",
+    title: "UI Flow",
+    description: "Real-browser journey step definition",
+    Icon: Layers,
+    hint: ".json",
+    accept: ".json,application/json",
+  },
+];
+
+const TOOLS: Array<{ id: ScriptTool; label: string; description: string }> = [
+  { id: "jmeter",   label: "JMeter",    description: "Apache JMeter .jmx" },
+  { id: "k6",       label: "k6",        description: "Grafana k6 .js" },
+  { id: "gatling",  label: "Gatling",   description: "Gatling Scala simulation" },
+  { id: "locust",   label: "Locust",    description: "Locust Python file" },
+];
+
+export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
+  const [journeyId, setJourneyId]     = useState("");
+  const [inputKind, setInputKind]     = useState<ScriptInputKind>("api");
+  const [tool, setTool]               = useState<ScriptTool>("jmeter");
+  const [file, setFile]               = useState<File | undefined>();
+  const [fileError, setFileError]     = useState<string>("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const currentKindDef = INPUT_KINDS.find((k) => k.id === inputKind)!;
+
+  // Clear selected file and error when input_kind changes
+  useEffect(() => {
+    setFile(undefined);
+    setFileError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [inputKind]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+
+    // Validate extension client-side as a quick guard
+    const ext = "." + selected.name.split(".").pop()?.toLowerCase();
+    const allowed = currentKindDef.accept.split(",").filter((s) => s.startsWith("."));
+    if (allowed.length > 0 && !allowed.includes(ext)) {
+      setFileError(`Not allowed for ${currentKindDef.title}. Accepted: ${currentKindDef.hint}`);
+      setFile(undefined);
+      e.target.value = "";
+      return;
+    }
+    setFileError("");
+    setFile(selected);
+  };
+
+  const handleRemoveFile = () => {
+    setFile(undefined);
+    setFileError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const canRun = !!file && !fileError && journeyId.trim().length > 0;
+
+  const handleRun = () => {
+    if (!file) return;
+    onRun({
+      journeyId: journeyId.trim(),
+      inputKind,
+      inputFile: file,
+      tool,
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">Script Automation</h2>
+          <p className="text-sm text-muted-foreground">
+            Convert a journey definition into a tool-specific performance script bundle.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={onBack}>
+            <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
+            Back
+          </Button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5 space-y-5">
+        {/* Journey ID */}
+        <div className="space-y-1.5">
+          <Label htmlFor="journey-id">Journey ID</Label>
+          <Input
+            id="journey-id"
+            placeholder="e.g. CHECKOUT_FLOW"
+            value={journeyId}
+            onChange={(e) => setJourneyId(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            A short identifier used for the workspace folder and round numbering.
+          </p>
+        </div>
+
+        {/* Input kind */}
+        <div className="space-y-2">
+          <Label>Input kind</Label>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {INPUT_KINDS.map(({ id, title, description, Icon, hint }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setInputKind(id)}
+                className={`text-left rounded-lg border p-3 transition-all ${
+                  inputKind === id
+                    ? "border-pink-500 bg-pink-50/50 dark:bg-pink-950/20"
+                    : "hover:border-pink-500/50"
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <Icon
+                    className={`w-4 h-4 ${
+                      inputKind === id ? "text-pink-600" : "text-muted-foreground"
+                    }`}
+                  />
+                  <span className="font-medium text-sm">{title}</span>
+                </div>
+                <p className="text-xs text-muted-foreground">{description}</p>
+                <p className="text-[10px] text-muted-foreground mt-1 font-mono">{hint}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* File upload */}
+        <div className="space-y-2">
+          <Label>Journey file</Label>
+          {file ? (
+            <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm truncate">{file.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {(file.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRemoveFile}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className={`w-full rounded-lg border-2 border-dashed transition-colors py-8 flex flex-col items-center gap-2 ${
+                fileError
+                  ? "border-destructive/50 bg-destructive/5"
+                  : "border-border hover:border-pink-500/50 hover:bg-muted/30"
+              }`}
+            >
+              <FileUp className="w-6 h-6 text-muted-foreground" />
+              <span className="text-sm font-medium">Click to upload journey file</span>
+              <span className="text-xs text-muted-foreground font-mono">
+                {currentKindDef.hint}
+              </span>
+            </button>
+          )}
+          {fileError && (
+            <p className="text-xs text-destructive">{fileError}</p>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept={currentKindDef.accept}
+            onChange={handleFileChange}
+          />
+        </div>
+
+        {/* Target tool */}
+        <div className="space-y-2">
+          <Label>Target tool</Label>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            {TOOLS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTool(t.id)}
+                className={`text-left rounded-lg border p-3 transition-all ${
+                  tool === t.id
+                    ? "border-pink-500 bg-pink-50/50 dark:bg-pink-950/20"
+                    : "hover:border-pink-500/50"
+                }`}
+              >
+                <div className="font-medium text-sm">{t.label}</div>
+                <p className="text-[10px] text-muted-foreground">{t.description}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end pt-1">
+          <Button
+            disabled={!canRun}
+            onClick={handleRun}
+            className="bg-pink-600 hover:bg-pink-700 text-white"
+          >
+            <Play className="w-3.5 h-3.5 mr-1.5" />
+            Generate Script Logic
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

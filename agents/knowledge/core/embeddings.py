@@ -1,0 +1,310 @@
+"""
+ZenseAI.QI Knowledge Service - Multi-Provider Embedding Service
+
+Supports Azure OpenAI, Google Gemini, and Ollama for embeddings.
+Supports per-request configuration via integration settings.
+"""
+
+import hashlib
+import threading
+from typing import List, Optional, Dict, Any
+from abc import ABC, abstractmethod
+
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+from core.config import settings
+
+
+# ── Thread-local storage for per-request configuration ─────────────
+# Allows frontend integration settings to override default provider
+_thread_local = threading.local()
+
+
+def set_embedding_config(
+    provider: str = None,
+    azure_endpoint: str = None,
+    azure_api_key: str = None,
+    azure_model: str = None,
+    google_api_key: str = None,
+    google_model: str = None,
+    ollama_host: str = None,
+    ollama_model: str = None,
+):
+    """Set per-request embedding configuration (called from API routes).
+    
+    This allows the frontend to override the default embedding provider
+    via integration settings, similar to how agents handle LLM config.
+    """
+    _thread_local.override_provider = provider
+    _thread_local.azure_endpoint = azure_endpoint
+    _thread_local.azure_api_key = azure_api_key
+    _thread_local.azure_model = azure_model
+    _thread_local.google_api_key = google_api_key
+    _thread_local.google_model = google_model
+    _thread_local.ollama_host = ollama_host
+    _thread_local.ollama_model = ollama_model
+    
+    if provider:
+        print(f"[Embedding Config] Per-request override: provider={provider}")
+
+
+def get_embedding_config() -> Dict[str, Any]:
+    """Get current embedding configuration (thread-local overrides + defaults)."""
+    return {
+        "provider": getattr(_thread_local, 'override_provider', None) or settings.EMBEDDING_PROVIDER,
+        "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
+        "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
+        "azure_model": getattr(_thread_local, 'azure_model', None) or settings.AZURE_EMBEDDING_MODEL,
+        "google_api_key": getattr(_thread_local, 'google_api_key', None) or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
+        "google_model": getattr(_thread_local, 'google_model', None) or settings.GOOGLE_EMBEDDING_MODEL,
+        "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
+        "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
+    }
+
+
+def clear_embedding_config():
+    """Clear per-request embedding configuration."""
+    _thread_local.override_provider = None
+    _thread_local.azure_endpoint = None
+    _thread_local.azure_api_key = None
+    _thread_local.azure_model = None
+    _thread_local.google_api_key = None
+    _thread_local.google_model = None
+    _thread_local.ollama_host = None
+    _thread_local.ollama_model = None
+
+
+def get_active_provider() -> str:
+    """Get the active embedding provider name."""
+    override = getattr(_thread_local, 'override_provider', None)
+    return (override or settings.EMBEDDING_PROVIDER).lower()
+
+
+class EmbeddingProvider(ABC):
+    """Abstract base class for embedding providers."""
+    
+    @abstractmethod
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings for a list of texts."""
+        pass
+    
+    @abstractmethod
+    async def embed_query(self, text: str) -> List[float]:
+        """Generate embedding for a single query."""
+        pass
+
+
+class AzureEmbeddingProvider(EmbeddingProvider):
+    """Azure OpenAI embedding provider."""
+    
+    def __init__(self, endpoint: str = None, api_key: str = None, model: str = None):
+        from openai import AsyncAzureOpenAI
+        
+        # Use provided config or fall back to settings
+        config = get_embedding_config()
+        self.endpoint = (endpoint or config["azure_endpoint"]).rstrip("/")
+        self.api_key = api_key or config["azure_api_key"]
+        self.model = model or config["azure_model"]
+        
+        self.client = AsyncAzureOpenAI(
+            api_key=self.api_key,
+            api_version="2024-02-01",
+            azure_endpoint=self.endpoint,
+        )
+    
+    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings using Azure OpenAI."""
+        # Batch process in chunks of 16 (Azure limit)
+        all_embeddings = []
+        batch_size = 16
+        
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i:i + batch_size]
+            response = await self.client.embeddings.create(
+                model=self.model,
+                input=batch,
+            )
+            all_embeddings.extend([e.embedding for e in response.data])
+        
+        return all_embeddings
+    
+    async def embed_query(self, text: str) -> List[float]:
+        """Generate embedding for a single query."""
+        embeddings = await self.embed_texts([text])
+        return embeddings[0]
+
+
+class GoogleEmbeddingProvider(EmbeddingProvider):
+    """Google Gemini embedding provider."""
+    
+    def __init__(self, api_key: str = None, model: str = None):
+        import google.generativeai as genai
+        
+        # Use provided config or fall back to settings
+        config = get_embedding_config()
+        self.api_key = api_key or config["google_api_key"]
+        self.model = model or config["google_model"] or "models/gemini-embedding-001"
+        
+        genai.configure(api_key=self.api_key)
+    
+    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings using Google Gemini."""
+        import google.generativeai as genai
+        
+        all_embeddings = []
+        for text in texts:
+            result = genai.embed_content(
+                model=self.model,
+                content=text,
+                task_type="retrieval_document",
+            )
+            all_embeddings.append(result["embedding"])
+        
+        return all_embeddings
+    
+    async def embed_query(self, text: str) -> List[float]:
+        """Generate embedding for a single query."""
+        import google.generativeai as genai
+        
+        result = genai.embed_content(
+            model=self.model,
+            content=text,
+            task_type="retrieval_query",
+        )
+        return result["embedding"]
+
+
+class OllamaEmbeddingProvider(EmbeddingProvider):
+    """Ollama local embedding provider."""
+    
+    def __init__(self, host: str = None, model: str = None):
+        # Use provided config or fall back to settings
+        config = get_embedding_config()
+        self.host = host or config["ollama_host"]
+        self.model = model or config["ollama_model"]
+    
+    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings using Ollama."""
+        import httpx
+        
+        all_embeddings = []
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            for text in texts:
+                response = await client.post(
+                    f"{self.host}/api/embeddings",
+                    json={"model": self.model, "prompt": text},
+                )
+                response.raise_for_status()
+                data = response.json()
+                all_embeddings.append(data["embedding"])
+        
+        return all_embeddings
+    
+    async def embed_query(self, text: str) -> List[float]:
+        """Generate embedding for a single query."""
+        embeddings = await self.embed_texts([text])
+        return embeddings[0]
+
+
+class EmbeddingService:
+    """
+    Multi-provider embedding service.
+    
+    Automatically selects provider based on configuration.
+    Supports per-request configuration via integration settings.
+    """
+    
+    _default_provider: Optional[EmbeddingProvider] = None
+    _default_provider_name: Optional[str] = None
+    
+    def __init__(self):
+        # Initialize default provider on first use
+        if EmbeddingService._default_provider is None:
+            EmbeddingService._default_provider_name = settings.EMBEDDING_PROVIDER.lower()
+            EmbeddingService._default_provider = self._create_provider(EmbeddingService._default_provider_name)
+    
+    def _create_provider(self, provider_name: str, **kwargs) -> EmbeddingProvider:
+        """Create embedding provider based on configuration."""
+        provider_name = provider_name.lower()
+        
+        if provider_name == "azure":
+            return AzureEmbeddingProvider(**kwargs)
+        elif provider_name == "google":
+            return GoogleEmbeddingProvider(**kwargs)
+        elif provider_name == "ollama":
+            return OllamaEmbeddingProvider(**kwargs)
+        else:
+            # Default to Google (most reliable)
+            print(f"Unknown embedding provider '{provider_name}', defaulting to Google")
+            return GoogleEmbeddingProvider(**kwargs)
+    
+    def _get_active_provider(self) -> EmbeddingProvider:
+        """Get the active provider (thread-local override or default)."""
+        override_provider = getattr(_thread_local, 'override_provider', None)
+        
+        if override_provider:
+            # Create a new provider with thread-local config
+            config = get_embedding_config()
+            return self._create_provider(
+                override_provider,
+                endpoint=config.get("azure_endpoint"),
+                api_key=config.get("azure_api_key") or config.get("google_api_key"),
+                model=config.get("azure_model") or config.get("google_model") or config.get("ollama_model"),
+                host=config.get("ollama_host"),
+            )
+        
+        return EmbeddingService._default_provider
+    
+    @property
+    def provider_name(self) -> str:
+        """Get the name of the current embedding provider."""
+        return get_active_provider()
+    
+    @property
+    def embedding_dimension(self) -> int:
+        """Get embedding dimension based on provider and model."""
+        provider = self.provider_name
+        config = get_embedding_config()
+        
+        if provider == "google":
+            return 3072  # Google Gemini embedding-001
+        elif provider == "azure":
+            # text-embedding-ada-002: 1536, text-embedding-3-small: 1536, text-embedding-3-large: 3072
+            model = (config.get("azure_model") or "").lower()
+            if "3-large" in model:
+                return 3072
+            return 1536
+        elif provider == "ollama":
+            # nomic-embed-text: 768
+            return 768
+        return 1536  # Default
+    
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings for multiple texts."""
+        provider = self._get_active_provider()
+        return await provider.embed_texts(texts)
+    
+    async def embed_query(self, text: str) -> List[float]:
+        """Generate embedding for a single query."""
+        provider = self._get_active_provider()
+        return await provider.embed_query(text)
+    
+    @staticmethod
+    def content_hash(text: str) -> str:
+        """Generate SHA-256 hash of content for deduplication."""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# Default service instance
+_embedding_service: Optional[EmbeddingService] = None
+
+
+def get_embedding_service() -> EmbeddingService:
+    """Get embedding service instance."""
+    global _embedding_service
+    if _embedding_service is None:
+        _embedding_service = EmbeddingService()
+    return _embedding_service

@@ -1,0 +1,65 @@
+# Game Accessibility Guidelines (GAG) — Motor Category
+
+- id: GAG-MOT-001
+  standard: GAG
+  category: motor
+  subcategory: simple_controls
+  title: Simple Control Scheme Option
+  description: >
+    Offer a simplified control scheme that reduces simultaneous input
+    requirements. Complex combos should have single-button alternatives.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Allow controls to be remapped/reconfigured"
+
+- id: GAG-MOT-002
+  standard: GAG
+  category: motor
+  subcategory: auto_functions
+  title: Auto-Aim / Auto-Move / Auto-Loot
+  description: >
+    Provide automation assists for repetitive or precision actions:
+    auto-aim, auto-run, auto-loot, auto-craft options.
+  severity: moderate
+  testability: partial
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Include an option to adjust the game speed"
+
+- id: GAG-MOT-003
+  standard: GAG
+  category: motor
+  subcategory: touch_accessibility
+  title: Touch Input Accessibility
+  description: >
+    For touch-enabled platforms, ensure tap targets are large enough
+    (≥ 9mm), gestures are simple, and alternative input paths exist.
+  severity: serious
+  testability: partial
+  automation_method: cv_analysis
+  priority: P1
+  platforms: [switch, pc]
+  references:
+    - "GAG — Ensure controls are as simple as possible"
+
+- id: GAG-MOT-004
+  standard: GAG
+  category: motor
+  subcategory: timer_adjustments
+  title: Timer / Speed Adjustments
+  description: >
+    Allow players to extend time limits, slow game speed, or remove
+    real-time pressure from non-competitive modes.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Include an option to adjust the game speed"

@@ -1,0 +1,261 @@
+"""
+Knowledge Base Client for CaseGeni
+
+Integrates with the ZenseAI Knowledge Base service to retrieve
+relevant test case patterns, scenarios, and testing standards.
+"""
+
+import os
+import httpx
+from typing import Optional, List, Dict, Any
+
+# Default Knowledge Base URL (can be overridden via environment)
+KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
+
+
+class KnowledgeBaseClient:
+    """Client for querying the ZenseAI Knowledge Base service."""
+
+    def __init__(self, base_url: str = None, timeout: float = 30.0):
+        self.base_url = base_url or KB_BASE_URL
+        self.timeout = timeout
+        self._client = None
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(timeout=self.timeout)
+        return self._client
+
+    def health_check(self) -> bool:
+        """Check if Knowledge Base service is available."""
+        try:
+            response = self._get_client().get(f"{self.base_url}/api/health")
+            return response.status_code == 200
+        except Exception:
+            return False
+
+    def search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 5,
+        search_mode: str = "hybrid",
+        content_types: Optional[List[str]] = None,
+        min_score: float = 0.3,
+    ) -> Dict[str, Any]:
+        """
+        Search the Knowledge Base for relevant content.
+
+        Args:
+            query: Search query text
+            project_id: Project to search in (default: "global" for shared knowledge)
+            limit: Maximum number of results to return
+            search_mode: "hybrid", "vector", or "keyword"
+            content_types: Filter by content types
+            min_score: Minimum relevance score threshold
+
+        Returns:
+            Dict with 'items' list containing matched knowledge items
+        """
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "search_mode": search_mode,
+                "min_score": min_score,
+            }
+            if content_types:
+                payload["content_types"] = content_types
+
+            response = self._get_client().post(
+                f"{self.base_url}/api/search",
+                json=payload,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            print(f"[KnowledgeBaseClient] Search failed: {e}")
+            return {"items": [], "error": str(e)}
+
+    def get_test_patterns(
+        self,
+        domain: str,
+        test_type: str = "functional",
+        limit: int = 5,
+    ) -> List[Dict[str, Any]]:
+        """
+        Get relevant test patterns and scenarios for a domain.
+
+        Args:
+            domain: Business domain (e.g., "healthcare", "financial", "ecommerce")
+            test_type: Type of tests (functional, security, performance)
+            limit: Maximum number of results
+
+        Returns:
+            List of relevant test patterns from Knowledge Base
+        """
+        domain_keywords = {
+            "healthcare": "healthcare medical HIPAA patient test scenarios",
+            "financial": "financial banking PCI-DSS transaction test scenarios",
+            "ecommerce": "ecommerce retail checkout payment test scenarios",
+            "general": "test case patterns scenarios acceptance criteria Given When Then",
+        }
+        
+        test_keywords = {
+            "functional": "functional test cases positive negative boundary edge cases",
+            "security": "security testing OWASP injection authentication authorization",
+            "performance": "performance load stress scalability response time",
+            "compatibility": "cross-browser mobile responsive compatibility testing",
+        }
+        
+        query = f"{domain_keywords.get(domain.lower(), domain_keywords['general'])} {test_keywords.get(test_type.lower(), '')}"
+        result = self.search(
+            query=query,
+            project_id="global",
+            limit=limit,
+            content_types=["test_case", "test_scenario", "best_practice"],
+        )
+        return result.get("items", [])
+
+    def get_testing_standards(self, limit: int = 5) -> List[Dict[str, Any]]:
+        """
+        Get testing standards and best practices.
+
+        Returns:
+            List of testing standards from Knowledge Base
+        """
+        result = self.search(
+            query="testing standards best practices test coverage criteria ISTQB IEEE",
+            project_id="global",
+            limit=limit,
+            content_types=["standard", "guideline", "best_practice"],
+        )
+        return result.get("items", [])
+
+    def close(self):
+        """Close the HTTP client."""
+        if self._client:
+            self._client.close()
+            self._client = None
+
+
+# Singleton instance for reuse
+_kb_client: Optional[KnowledgeBaseClient] = None
+
+
+def get_knowledge_client() -> KnowledgeBaseClient:
+    """Get or create the Knowledge Base client singleton."""
+    global _kb_client
+    if _kb_client is None:
+        _kb_client = KnowledgeBaseClient()
+    return _kb_client
+
+
+def retrieve_knowledge_context(
+    domain: str,
+    test_types: List[str] = None,
+    project_ids: List[str] = None,
+    query: Optional[str] = None,
+    enabled: bool = True,
+) -> str:
+    """
+    Retrieve knowledge context for CaseGeni test case generation.
+
+    Args:
+        domain: Business domain detected
+        test_types: Types of tests to generate (functional, security, performance)
+        project_ids: List of Knowledge Base projects to query (default: ["global"])
+        query: Optional specific search query
+        enabled: Whether to enable KB retrieval (default: True)
+
+    Returns:
+        Context string from Knowledge Base
+    """
+    if not enabled:
+        print("[Knowledge Base] KB retrieval disabled, skipping.")
+        return ""
+    
+    # Default to global if no projects specified
+    if not project_ids:
+        project_ids = ["global"]
+    
+    # Handle legacy single project_id string
+    if isinstance(project_ids, str):
+        project_ids = [project_ids]
+        
+    if not test_types:
+        test_types = ["functional"]
+    
+    client = get_knowledge_client()
+    
+    # Check if KB is available
+    if not client.health_check():
+        print("[Knowledge Base] Service not available, skipping KB context retrieval.")
+        return ""
+
+    print(f"[Knowledge Base] Retrieving context for domain='{domain}', test_types={test_types}, projects={project_ids}")
+    
+    context_parts = []
+    
+    # ── Step 1: Get Global Knowledge if "global" is in projects ──
+    if "global" in project_ids:
+        # Get testing standards from global
+        standards = client.get_testing_standards(limit=3)
+        if standards:
+            context_parts.append("=== TESTING STANDARDS & BEST PRACTICES ===")
+            for item in standards:
+                context_parts.append(f"\n📋 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:400]
+                if content:
+                    context_parts.append(content)
+        
+        # Get test patterns for each test type
+        for test_type in test_types[:2]:  # Limit to avoid too much context
+            patterns = client.get_test_patterns(domain, test_type, limit=2)
+            if patterns:
+                context_parts.append(f"\n\n=== {test_type.upper()} TEST PATTERNS ===")
+                for item in patterns:
+                    context_parts.append(f"\n🧪 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:300]
+                    if content:
+                        context_parts.append(content)
+    
+    # ── Step 2: Get Project-Specific Knowledge for each non-global project ──
+    for project_id in project_ids:
+        if project_id == "global":
+            continue
+            
+        result = client.search(
+            query=f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}",
+            project_id=project_id,
+            limit=5,
+        )
+        if result.get("items"):
+            context_parts.append(f"\n\n=== PROJECT KNOWLEDGE ({project_id.upper()}) ===")
+            for item in result["items"]:
+                context_parts.append(f"\n📁 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:400]
+                if content:
+                    context_parts.append(content)
+
+    # ── Step 3: Handle specific query if provided ──
+    if query:
+        for pid in project_ids:
+            specific_results = client.search(query=query, project_id=pid, limit=2)
+            if specific_results.get("items"):
+                context_parts.append(f"\n\n=== SEARCH RESULTS ({pid.upper()}) ===")
+                for item in specific_results["items"]:
+                    context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:300]
+                    if content:
+                        context_parts.append(content)
+
+    context = "\n".join(context_parts)
+    
+    if context:
+        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids}")
+    else:
+        print("[Knowledge Base] No relevant context found")
+
+    return context

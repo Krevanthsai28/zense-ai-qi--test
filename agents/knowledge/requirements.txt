@@ -1,0 +1,40 @@
+# ZenseAI.QI Knowledge Service - Python Dependencies
+
+# FastAPI & Server
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+python-multipart>=0.0.6
+
+# Database
+sqlalchemy[asyncio]>=2.0.25
+asyncpg>=0.29.0
+alembic>=1.13.1
+pgvector>=0.2.4
+
+# Validation & Serialization
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# Embeddings & LLM
+langchain>=0.1.0
+langchain-community>=0.0.10
+langchain-google-genai>=0.0.6
+google-generativeai>=0.8.0
+openai>=1.10.0
+tiktoken>=0.5.2
+
+# File Processing
+PyMuPDF>=1.23.0  # PDF parsing
+openpyxl>=3.1.2  # Excel parsing
+python-docx>=1.1.0  # Word parsing
+beautifulsoup4>=4.12.0  # HTML/URL parsing
+httpx>=0.26.0  # HTTP client for crawling
+lxml>=5.1.0  # XML/HTML parser
+
+# Utilities
+python-dotenv>=1.0.0
+tenacity>=8.2.0  # Retry logic
+structlog>=24.1.0  # Structured logging
+croniter>=2.0.1  # Cron-based scheduling
+python-jose[cryptography]>=3.3.0  # JWT
+passlib[bcrypt]>=1.7.4  # Password hashing

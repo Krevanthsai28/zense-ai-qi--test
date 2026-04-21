@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+set -e
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+AGENTS="$ROOT/agents"
+
+# Cross-platform: Windows venv uses Scripts/, Unix uses bin/
+if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+  VENV_BIN="Scripts"
+else
+  VENV_BIN="bin"
+fi
+
+echo ""
+echo "========================================"
+echo "  ZenseAI.QI — Install All Dependencies"
+echo "========================================"
+echo ""
+
+# ── Prerequisite checks ─────────────────────────────────────────────────────
+check_prereqs() {
+  local missing=0
+
+  if ! command -v python3 &>/dev/null; then
+    echo "✗ python3 not found. Install Python 3.10+ first."
+    missing=1
+  else
+    echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+  fi
+
+  if ! command -v node &>/dev/null; then
+    echo "✗ node not found. Install Node.js 18+ first."
+    missing=1
+  else
+    echo "  ✓ node $(node --version)"
+  fi
+
+  if ! command -v npm &>/dev/null; then
+    echo "✗ npm not found. Install npm first."
+    missing=1
+  else
+    echo "  ✓ npm $(npm --version)"
+  fi
+
+  if ! command -v docker &>/dev/null; then
+    echo "✗ docker not found. Install Docker first."
+    missing=1
+  else
+    echo "  ✓ docker $(docker --version | sed 's/,.*//')"
+  fi
+
+  if [[ $missing -eq 1 ]]; then
+    echo ""
+    echo "Please install the missing prerequisites and re-run."
+    exit 1
+  fi
+
+  # Optional: tesseract (needed by DeepSpeci's pytesseract)
+  if ! command -v tesseract &>/dev/null; then
+    echo ""
+    echo "⚠ tesseract not found (optional — needed by DeepSpeci OCR)."
+    echo "  Install with: brew install tesseract  (macOS)"
+    echo "             or: sudo apt install tesseract-ocr  (Linux)"
+  else
+    echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1)"
+  fi
+
+  echo ""
+}
+
+echo "Checking prerequisites..."
+check_prereqs
+
+# ── Helper: Python venv + pip install ────────────────────────────────────────
+install_python() {
+  local name="$1"
+  local dir="$2"
+  echo "▶ [$name] Installing Python dependencies..."
+  cd "$dir"
+  if [ ! -d ".venv" ]; then
+    python3 -m venv .venv
+    echo "  Created .venv"
+  fi
+  .venv/$VENV_BIN/pip install --quiet --upgrade pip
+  .venv/$VENV_BIN/pip install --quiet -r requirements.txt
+  echo "  ✓ [$name] Python packages installed"
+  cd "$ROOT"
+}
+
+# ── Helper: npm install ────────────────────────────────────────────────────
+install_node() {
+  local name="$1"
+  local dir="$2"
+  echo "▶ [$name] Installing Node dependencies..."
+  cd "$dir"
+  npm install --silent
+  echo "  ✓ [$name] Node packages installed"
+  cd "$ROOT"
+}
+
+# 1. Frontend
+install_node "frontend" "$ROOT/frontend"
+
+# 2. DeepSpeci (Python)
+install_python "deepspeci" "$AGENTS/deepspeci"
+
+# 3. CaseGeni (Python)
+install_python "casegeni" "$AGENTS/casegeni"
+
+# 4. Auto-PlayPilot (Node/Express)
+install_node "auto-playpilot" "$AGENTS/auto-playpilot/autopilot-ui"   
+
+# 5. Other Agents (Next.js)
+install_node "other-agents" "$AGENTS/other-agents"
+
+# 6. Secure-Xi (Python)
+install_python "secure-xi" "$AGENTS/secure-xi"
+
+# 7. Accessibility Intelligence (Node/Express)
+install_node "accessibility" "$AGENTS/Accessibility"
+
+# 8. Game-Xi (Python)
+install_python "game-xi" "$AGENTS/game-xi"
+
+# 10. Perf-Xi (Python — unified venv for all three flows)
+#    Single venv at agents/perf-xi/.venv covers:
+#      - REST API server (api_server.py, port 8008)
+#      - Greenfield workload pipeline (Layers 1–5)
+#      - Brownfield traffic analysis (WMT engine)
+#      - Script Automation (Agent 2 logic + Agent 3 bundle generation)
+install_python "perf-xi" "$AGENTS/perf-xi"
+
+# 11. Knowledge Base (Python — RAG service with pgvector)
+#    Shared knowledge service for all agents with vector similarity search.
+#    Requires PostgreSQL with pgvector extension (see docker-compose.yml).
+install_python "knowledge" "$AGENTS/knowledge"
+
+# ── Playwright browser binaries ──────────────────────────────────────────────
+echo ""
+echo "▶ Installing Playwright browser binaries (chromium)..."
+cd "$AGENTS/auto-playpilot/autopilot-ui"
+npx playwright install chromium 2>&1 | tail -1
+echo "  ✓ Playwright browsers installed"
+cd "$ROOT"
+
+# ── Environment file setup ───────────────────────────────────────────────────
+if [ ! -f "$AGENTS/.env" ]; then
+  if [ -f "$AGENTS/deepspeci/.env.example" ]; then
+    cp "$AGENTS/deepspeci/.env.example" "$AGENTS/.env"
+    echo ""
+    echo "⚠ Created agents/.env from .env.example."
+    echo "  Edit agents/.env and add your API keys before running dev.sh."
+  fi
+else
+  echo ""
+  echo "  ✓ agents/.env already exists"
+fi
+
+# ── Knowledge Base Docker data setup ──────────────────────────────────────────
+echo ""
+echo "▶ [knowledge] Starting PostgreSQL container..."
+bash "$AGENTS/knowledge/docker-setup.sh" start
+
+knowledge_db_initialized="$(
+  docker exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
+    "SELECT EXISTS (
+       SELECT 1
+       FROM information_schema.tables
+       WHERE table_schema = 'public'
+     ) OR EXISTS (
+       SELECT 1
+       FROM pg_type t
+       JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public' AND t.typname = 'agent_source'
+     );" | tr -d '[:space:]'
+)"
+
+if [[ "$knowledge_db_initialized" == "t" ]]; then
+  echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
+else
+  echo "▶ [knowledge] Restoring knowledge backup..."
+  bash "$AGENTS/knowledge/docker-setup.sh" restore
+  echo "  ✓ [knowledge] Knowledge data restored"
+fi
+
+echo ""
+echo "========================================"
+echo "  ✓ All dependencies installed!"
+echo ""
+echo "  Next steps:"
+echo "    1. Verify agents/.env has your API keys"
+echo "    2. Run ./dev.sh to start all services"
+echo "========================================"
+echo ""

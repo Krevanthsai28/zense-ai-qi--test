@@ -1,0 +1,148 @@
+"use client";
+
+import { useState, useRef, useEffect } from "react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
+import { useDefectIntelligence } from "../hooks/use-defect-intelligence";
+import { InputPanel } from "./InputPanel";
+import { ProgressDisplay } from "./ProgressDisplay";
+import { ResultsDashboard } from "./ResultsDashboard";
+import { getAgentIcon } from "../../agent-icons";
+import type { AnalysisConfig } from "../types";
+import { DEFAULT_CONFIG } from "../types";
+
+export function DefectIntelligenceWorkspace() {
+  const { status, progress, result, error, run, cancel, reset } = useDefectIntelligence();
+  const { Icon, gradient } = getAgentIcon("defect-intelligence");
+  const [showSettings, setShowSettings] = useState(false);
+  const [config, setConfig] = useState<AnalysisConfig>(DEFAULT_CONFIG);
+  const settingsRef = useRef<HTMLDivElement>(null);
+
+  // LLM config state using shared picker
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(
+    getDefaultLLMPickerValue() ?? { providerId: "", model: "", temperature: 0.3 }
+  );
+
+  // Close settings popover when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
+        setShowSettings(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleAnalyse = (files: File[]) => {
+    run(files, { ...config, llm_model: llmPicker.model, llm_temperature: llmPicker.temperature, providerId: llmPicker.providerId });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* LLM Configuration Warning */}
+      <LLMConfigWarning />
+
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center`}>
+              <Icon className="w-5 h-5 text-white" />
+            </div>
+            <h1 className="text-2xl font-semibold">Defect Intelligence</h1>
+          </div>
+          <p className="text-sm text-muted-foreground max-w-xl">
+            Upload test execution reports to uncover root causes, cluster failure
+            patterns, and get actionable remediation strategies powered by AI.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
+          {status === "idle" ? (
+            <div className="relative" ref={settingsRef}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSettings(!showSettings)}
+                className="gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+                <ChevronDown className="w-3 h-3" />
+              </Button>
+
+              {/* Settings Popover */}
+              {showSettings && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Settings2 className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">AI Settings</span>
+                  </div>
+
+                  {/* LLM Provider + Model + Temperature */}
+                  <LLMProviderModelPicker
+                    value={llmPicker}
+                    onChange={setLlmPicker}
+                  />
+
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    These settings apply to the defect analysis in this session.
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "No model"}</span>
+            </div>
+          )}
+
+          {(status === "complete" || status === "error") && (
+            <Button variant="outline" size="sm" onClick={reset}>
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              New Analysis
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* ── State machine ── */}
+
+      {status === "idle" && (
+        <InputPanel onAnalyse={handleAnalyse} disabled={false} />
+      )}
+
+      {status === "running" && (
+        <ProgressDisplay
+          stage={progress.stage}
+          percent={progress.percent}
+          onCancel={cancel}
+        />
+      )}
+
+      {status === "complete" && result && (
+        <ResultsDashboard result={result} reportName="defect-intelligence" />
+      )}
+
+      {status === "error" && (
+        <div className="flex flex-col items-center justify-center py-16 space-y-4">
+          <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6 text-destructive" />
+          </div>
+          <div className="text-center space-y-1">
+            <p className="font-medium">Analysis failed</p>
+            <p className="text-sm text-muted-foreground max-w-sm">{error}</p>
+          </div>
+          <Button variant="outline" onClick={reset}>
+            Try Again
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

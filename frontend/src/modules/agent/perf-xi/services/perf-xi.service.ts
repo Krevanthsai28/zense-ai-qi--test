@@ -1,0 +1,306 @@
+import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import type {
+  BrownfieldConfig,
+  BrownfieldResult,
+  GreenfieldConfig,
+  GreenfieldResult,
+  ScriptAutomationConfig,
+  ScriptAutomationResult,
+  ScriptLogicPreview,
+} from "../types";
+
+const BASE_URL =
+  process.env.NEXT_PUBLIC_PERFXI_URL ?? "http://localhost:8008";
+
+// Map our internal provider IDs to perf-xi backend provider strings.
+// Backend perf-xi (greenfield_workload/layer2/llm_client.py) supports:
+//   anthropic | openai | google | github_copilot | ollama | azure_foundry
+const PROVIDER_MAP: Record<string, string> = {
+  claude: "anthropic",
+  openai: "openai",
+  gemini: "google",
+  "azure-foundry": "azure_foundry",
+  llama: "ollama",
+  mistral: "ollama",
+  cohere: "openai",
+};
+
+/**
+ * Append LLM override fields directly onto a FormData object.
+ * Mirrors the pattern used by DeepSpeci — individual named fields, not a JSON blob.
+ */
+function appendLLMFields(
+  form: FormData,
+  providerId?: string,
+  modelOverride?: string,
+  tempOverride?: number,
+): void {
+  const cfg = (providerId ? getLLMConfigForProvider(providerId) : null) ?? getDefaultLLMConfig();
+  if (!cfg) return;
+
+  const model = modelOverride ?? cfg.model;
+  const temperature = tempOverride ?? 1.0;
+  const isAzure = cfg.providerId === "azure-foundry";
+
+  form.append("llm_provider", PROVIDER_MAP[cfg.providerId] ?? "openai");
+  form.append("llm_model", model);
+  form.append("llm_api_key", cfg.apiKey);
+  form.append("llm_temperature", String(temperature));
+
+  if (isAzure && cfg.endpoint) {
+    form.append("llm_endpoint", cfg.endpoint);
+  }
+}
+
+async function parseError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: string; error?: string };
+    return body.detail ?? body.error ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// ─── Greenfield ──────────────────────────────────────────────────────────────
+
+export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
+  if (!config.brdFile) {
+    throw new Error("BRD file is required for the Greenfield flow");
+  }
+
+  const form = new FormData();
+  form.append("brd", config.brdFile);
+  form.append("reset_vector_store", String(config.resetVectorStore));
+  appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
+
+  const res = await fetch(`${BASE_URL}/greenfield/run`, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseError(res, `Greenfield run failed: ${res.status}`));
+  }
+
+  return res.json() as Promise<GreenfieldResult>;
+}
+
+// ─── Brownfield ──────────────────────────────────────────────────────────────
+
+export async function runBrownfield(config: BrownfieldConfig): Promise<BrownfieldResult> {
+  const form = new FormData();
+  form.append("source_type", config.sourceType);
+  form.append("settings", JSON.stringify(config.settings));
+
+  if (config.sourceType === "file") {
+    if (!config.uploadFile) {
+      throw new Error("A traffic log file is required for file-based analysis");
+    }
+    form.append("file", config.uploadFile);
+  } else {
+    if (!config.apmConfig) {
+      throw new Error("APM connection settings are required");
+    }
+    form.append("apm", JSON.stringify(config.apmConfig));
+  }
+
+  appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
+
+  const res = await fetch(`${BASE_URL}/brownfield/analyze`, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseError(res, `Brownfield analysis failed: ${res.status}`));
+  }
+
+  return res.json() as Promise<BrownfieldResult>;
+}
+
+// ─── Script Automation ───────────────────────────────────────────────────────
+
+/**
+ * Step 1: upload the journey input + generate the script logic preview
+ * (Agent 2 in the backend prompt orchestrator).
+ */
+export async function generateScriptLogic(
+  config: ScriptAutomationConfig,
+): Promise<ScriptLogicPreview> {
+  if (!config.inputFile) {
+    throw new Error("A journey input file is required");
+  }
+
+  const form = new FormData();
+  form.append("journey_id", config.journeyId);
+  form.append("input_kind", config.inputKind);
+  form.append("file", config.inputFile);
+  appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
+
+  const res = await fetch(`${BASE_URL}/script-automation/logic`, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseError(res, `Script logic generation failed: ${res.status}`));
+  }
+
+  return res.json() as Promise<ScriptLogicPreview>;
+}
+
+/**
+ * Step 2: after the user APPROVES the script logic (with optional edits),
+ * generate the tool-specific script bundle (Agent 3).
+ * `approvedLogic` is the full, possibly-edited Agent 2 JSON that the user approved.
+ */
+export async function generateScriptBundle(
+  journeyId: string,
+  tool: ScriptAutomationConfig["tool"],
+  approvedLogic: Record<string, unknown>,
+  options?: { providerId?: string; model?: string; temperature?: number },
+): Promise<ScriptAutomationResult> {
+  const cfg = (options?.providerId ? getLLMConfigForProvider(options.providerId) : null)
+    ?? getDefaultLLMConfig();
+  const isAzure = cfg?.providerId === "azure-foundry";
+
+  const body: Record<string, unknown> = {
+    journey_id:    journeyId,
+    tool,
+    approved_logic: approvedLogic,
+    ...(cfg
+      ? {
+          llm_provider:    PROVIDER_MAP[cfg.providerId] ?? "openai",
+          llm_model:       options?.model ?? cfg.model,
+          llm_api_key:     cfg.apiKey,
+          llm_temperature: options?.temperature ?? 1.0,
+          ...(isAzure && cfg.endpoint && {
+            llm_endpoint: cfg.endpoint,
+          }),
+        }
+      : {}),
+  };
+
+  const res = await fetch(`${BASE_URL}/script-automation/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseError(res, `Script bundle generation failed: ${res.status}`));
+  }
+
+  return res.json() as Promise<ScriptAutomationResult>;
+}
+
+/**
+ * Resolve a backend-relative download URL into an absolute URL the
+ * browser can fetch directly.
+ */
+export function resolveDownloadUrl(path: string): string {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+// ─── Health ──────────────────────────────────────────────────────────────────
+
+export async function checkHealth(): Promise<{ status: string }> {
+  const res = await fetch(`${BASE_URL}/health`);
+  if (!res.ok) throw new Error("Perf-Xi service unreachable");
+  return res.json();
+}
+
+// ─── Knowledge Base ───────────────────────────────────────────────────────────
+
+export interface KBProject {
+  id: string;
+  name: string;
+  description?: string;
+  domain?: string;
+  document_count?: number;
+}
+
+export interface KBCreateProjectRequest {
+  external_id: string;
+  name: string;
+  description?: string;
+  domain?: string;
+}
+
+export interface KBBulkSaveItem {
+  title: string;
+  content: string;
+  content_type?: string;
+  external_id?: string;
+  external_url?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface KBBulkSaveRequest {
+  project_id: string;
+  agent_source?: string;
+  items: KBBulkSaveItem[];
+  skip_duplicates?: boolean;
+}
+
+/**
+ * Fetch available Knowledge Base projects
+ */
+export async function fetchKBProjects(): Promise<KBProject[]> {
+  try {
+    const res = await fetch(`${BASE_URL}/kb/projects`);
+    if (!res.ok) {
+      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    return data.projects ?? [];
+  } catch (err) {
+    console.warn("[KB] Failed to fetch projects:", err);
+    return [];
+  }
+}
+
+/**
+ * Create a new Knowledge Base project
+ */
+export async function createKBProject(request: KBCreateProjectRequest): Promise<{ success: boolean; project?: KBProject; error?: string }> {
+  try {
+    const res = await fetch(`${BASE_URL}/kb/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    const data = await res.json();
+    if (data.error) {
+      return { success: false, error: data.error };
+    }
+    return { success: true, project: data.project };
+  } catch (err) {
+    console.error("[KB] Failed to create project:", err);
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}
+
+/**
+ * Bulk save performance findings to a Knowledge Base project
+ */
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+  try {
+    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    const data = await res.json();
+    if (data.error) {
+      return { success: false, error: data.error };
+    }
+    return { success: true, created: data.created, skipped: data.skipped };
+  } catch (err) {
+    console.error("[KB] Failed to bulk save items:", err);
+    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+  }
+}

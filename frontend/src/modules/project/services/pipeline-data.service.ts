@@ -1,0 +1,535 @@
+import type { PipelineAgent } from "../types";
+
+const PIPELINE_DATA_KEY = "zenseai_pipeline_data";
+
+// ─── Agent output ─────────────────────────────────────────────────────────────
+
+export interface AgentOutput {
+  agentId: string;
+  timestamp: string;
+  data: unknown;
+  validated?: boolean;
+  runId?: string;
+}
+
+export interface AgentRunHistory {
+  runs: AgentOutput[];
+  latestRunId?: string;
+}
+
+// ─── Pipeline run ─────────────────────────────────────────────────────────────
+
+export interface AgentSnapshot {
+  agentId: string;
+  name: string;
+}
+
+export interface PipelineRun {
+  pipelineRunId: string;              // "PIP001", "PIP002" …
+  startedAt: string;                  // ISO timestamp
+  completedAt?: string;
+  status: "in_progress" | "completed";
+  agentRuns: Record<string, string[]>; // agentId → [runId, …]
+  agentSnapshot?: AgentSnapshot[];    // pipeline agents at the time this run was created
+}
+
+// ─── Storage shape ────────────────────────────────────────────────────────────
+
+export interface PipelineData {
+  projectId: string;
+  currentPipelineRunId: string | null;
+  nextPipelineRunNumber: number;
+  outputs: Record<string, AgentOutput>;
+  runHistory?: Record<string, AgentRunHistory>;
+  pipelineRuns: PipelineRun[];
+}
+
+// ─── Low-level helpers ────────────────────────────────────────────────────────
+
+export function getAllPipelineData(): Record<string, PipelineData> {
+  if (typeof window === "undefined") return {};
+  try {
+    const stored = localStorage.getItem(PIPELINE_DATA_KEY);
+    if (stored) return JSON.parse(stored);
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function save(allData: Record<string, PipelineData>) {
+  localStorage.setItem(PIPELINE_DATA_KEY, JSON.stringify(allData));
+  // Dispatch custom event so other components can react to data changes
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("pipeline-data-updated"));
+  }
+}
+
+function ensureProject(allData: Record<string, PipelineData>, projectId: string): PipelineData {
+  if (!allData[projectId]) {
+    allData[projectId] = {
+      projectId,
+      currentPipelineRunId: null,
+      nextPipelineRunNumber: 1,
+      outputs: {},
+      runHistory: {},
+      pipelineRuns: [],
+    };
+  }
+  // Back-fill fields that didn't exist before this version
+  const d = allData[projectId];
+  if (d.currentPipelineRunId === undefined) d.currentPipelineRunId = null;
+  if (!d.nextPipelineRunNumber) d.nextPipelineRunNumber = 1;
+  if (!d.pipelineRuns) d.pipelineRuns = [];
+  return d;
+}
+
+// ─── Pipeline run API ─────────────────────────────────────────────────────────
+
+/**
+ * Create a new pipeline run and make it the active one.
+ * Marks the previous active run (if any) as completed.
+ * Does NOT clear agent outputs – callers must decide whether to clear.
+ */
+export function createPipelineRun(projectId: string, agentSnapshot?: AgentSnapshot[]): string {
+  if (typeof window === "undefined") return "";
+  const allData = getAllPipelineData();
+  const d = ensureProject(allData, projectId);
+
+  // Close previous active run
+  if (d.currentPipelineRunId) {
+    const prev = d.pipelineRuns.find(r => r.pipelineRunId === d.currentPipelineRunId);
+    if (prev && prev.status === "in_progress") {
+      prev.status = "completed";
+      prev.completedAt = new Date().toISOString();
+    }
+  }
+
+  const num = d.nextPipelineRunNumber;
+  const pipelineRunId = `PIP${String(num).padStart(3, "0")}`;
+
+  d.pipelineRuns.unshift({
+    pipelineRunId,
+    startedAt: new Date().toISOString(),
+    status: "in_progress",
+    agentRuns: {},
+    ...(agentSnapshot ? { agentSnapshot } : {}),
+  });
+
+  d.currentPipelineRunId = pipelineRunId;
+  d.nextPipelineRunNumber = num + 1;
+
+  save(allData);
+  return pipelineRunId;
+}
+
+/**
+ * Return the ID of the currently active pipeline run, or null.
+ */
+export function getCurrentPipelineRunId(projectId: string): string | null {
+  const d = getAllPipelineData()[projectId];
+  return d?.currentPipelineRunId ?? null;
+}
+
+/**
+ * Return all pipeline runs for a project (newest first).
+ */
+export function getPipelineRuns(projectId: string): PipelineRun[] {
+  const d = getAllPipelineData()[projectId];
+  return d?.pipelineRuns ?? [];
+}
+
+/**
+ * Mark the current pipeline run as completed.
+ */
+export function completePipelineRun(projectId: string): void {
+  if (typeof window === "undefined") return;
+  const allData = getAllPipelineData();
+  const d = allData[projectId];
+  if (!d?.currentPipelineRunId) return;
+  const run = d.pipelineRuns.find(r => r.pipelineRunId === d.currentPipelineRunId);
+  if (run) {
+    run.status = "completed";
+    run.completedAt = new Date().toISOString();
+  }
+  save(allData);
+}
+
+/**
+ * Update the agent snapshot for the current pipeline run.
+ * Used when pipeline agents are modified while a run is active.
+ */
+export function updatePipelineRunSnapshot(projectId: string, agentSnapshot: AgentSnapshot[]): void {
+  if (typeof window === "undefined") return;
+  const allData = getAllPipelineData();
+  const d = allData[projectId];
+  if (!d?.currentPipelineRunId) return;
+  const run = d.pipelineRuns.find(r => r.pipelineRunId === d.currentPipelineRunId);
+  if (run) {
+    run.agentSnapshot = agentSnapshot;
+  }
+  save(allData);
+}
+
+/**
+ * Check if the current pipeline run has any agent executions yet.
+ * Returns true if at least one agent has been run in the current pipeline run.
+ */
+export function currentPipelineRunHasExecutions(projectId: string): boolean {
+  const d = getAllPipelineData()[projectId];
+  if (!d?.currentPipelineRunId) return false;
+  const run = d.pipelineRuns.find(r => r.pipelineRunId === d.currentPipelineRunId);
+  if (!run) return false;
+  return Object.values(run.agentRuns).some(runs => runs.length > 0);
+}
+
+/**
+ * Get the latest run ID for an agent in the current pipeline run.
+ */
+export function getLatestRunIdForAgent(projectId: string, agentId: string): string | null {
+  const d = getAllPipelineData()[projectId];
+  if (!d?.currentPipelineRunId) return null;
+  const run = d.pipelineRuns.find(r => r.pipelineRunId === d.currentPipelineRunId);
+  if (!run) return null;
+  const agentRunIds = run.agentRuns[agentId];
+  return agentRunIds && agentRunIds.length > 0 ? agentRunIds[agentRunIds.length - 1] : null;
+}
+
+// ─── Agent output API ─────────────────────────────────────────────────────────
+
+export function getPipelineData(projectId: string): PipelineData | null {
+  const allData = getAllPipelineData();
+  return allData[projectId] || null;
+}
+
+export function getAgentOutput(projectId: string, agentId: string): AgentOutput | null {
+  const d = getPipelineData(projectId);
+  if (!d) return null;
+  return d.outputs[agentId] || null;
+}
+
+export function getAgentRunHistory(projectId: string, agentId: string): AgentOutput[] {
+  const d = getPipelineData(projectId);
+  if (!d?.runHistory?.[agentId]) return [];
+  return d.runHistory[agentId].runs || [];
+}
+
+export function getAgentRunById(projectId: string, agentId: string, runId: string): AgentOutput | null {
+  const runs = getAgentRunHistory(projectId, agentId);
+  return runs.find(r => r.runId === runId) || null;
+}
+
+function generateRunId(): string {
+  return `run_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+}
+
+/**
+ * Save an agent output. Automatically associates it with the active pipeline run.
+ */
+export function saveAgentOutput(
+  projectId: string,
+  agentId: string,
+  data: unknown,
+  validated: boolean = false,
+  pipelineRunId?: string,
+): string {
+  if (typeof window === "undefined") return "";
+
+  const runId = generateRunId();
+
+  try {
+    const allData = getAllPipelineData();
+    const d = ensureProject(allData, projectId);
+
+    // Ensure runHistory exists
+    if (!d.runHistory) d.runHistory = {};
+    if (!d.runHistory[agentId]) d.runHistory[agentId] = { runs: [] };
+
+    const newOutput: AgentOutput = {
+      agentId,
+      timestamp: new Date().toISOString(),
+      data,
+      validated,
+      runId,
+    };
+
+    // Keep last 10 runs per agent
+    const runs = d.runHistory[agentId].runs;
+    runs.unshift(newOutput);
+    if (runs.length > 10) runs.pop();
+    d.runHistory[agentId].latestRunId = runId;
+
+    // Update current (latest) output
+    d.outputs[agentId] = newOutput;
+
+    // Associate with pipeline run
+    const activePipRunId = pipelineRunId ?? d.currentPipelineRunId;
+    if (activePipRunId) {
+      const pipRun = d.pipelineRuns.find(r => r.pipelineRunId === activePipRunId);
+      if (pipRun) {
+        if (!pipRun.agentRuns[agentId]) pipRun.agentRuns[agentId] = [];
+        if (!pipRun.agentRuns[agentId].includes(runId)) {
+          pipRun.agentRuns[agentId].push(runId);
+        }
+      }
+    }
+
+    save(allData);
+    return runId;
+  } catch {
+    return "";
+  }
+}
+
+export function validateAgentOutput(projectId: string, agentId: string, runId?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const allData = getAllPipelineData();
+    if (allData[projectId]?.outputs[agentId]) {
+      allData[projectId].outputs[agentId].validated = true;
+      
+      // Also update the run in runHistory
+      if (allData[projectId].runHistory?.[agentId]) {
+        const history = allData[projectId].runHistory[agentId];
+        const runs = history.runs;
+        
+        // If runId is provided, validate that specific run
+        // Otherwise, validate the latest run (matching outputs[agentId].runId or latestRunId)
+        const targetRunId = runId || allData[projectId].outputs[agentId]?.runId || history.latestRunId;
+        if (targetRunId) {
+          const idx = runs.findIndex(r => r.runId === targetRunId);
+          if (idx >= 0) runs[idx].validated = true;
+        }
+      }
+      save(allData);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Update the data of an existing agent output in-place (no new run created).
+ * Used when the user edits refined stories before continuing to the next agent.
+ */
+export function updateAgentOutputData(projectId: string, agentId: string, data: unknown, runId?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const allData = getAllPipelineData();
+    const d = allData[projectId];
+    if (!d) return;
+
+    // Update the current output
+    if (d.outputs[agentId]) {
+      d.outputs[agentId].data = data;
+      d.outputs[agentId].timestamp = new Date().toISOString();
+    }
+
+    // Also update in run history
+    const targetRunId = runId || d.outputs[agentId]?.runId || d.runHistory?.[agentId]?.latestRunId;
+    if (targetRunId && d.runHistory?.[agentId]) {
+      const runs = d.runHistory[agentId].runs;
+      const idx = runs.findIndex(r => r.runId === targetRunId);
+      if (idx >= 0) {
+        runs[idx].data = data;
+        runs[idx].timestamp = new Date().toISOString();
+      }
+    }
+
+    save(allData);
+  } catch {
+    // ignore
+  }
+}
+
+export function selectAgentRun(projectId: string, agentId: string, runId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const allData = getAllPipelineData();
+    const runs = allData[projectId]?.runHistory?.[agentId]?.runs;
+    if (!runs) return false;
+    const selected = runs.find(r => r.runId === runId);
+    if (!selected) return false;
+    allData[projectId].outputs[agentId] = { ...selected };
+    if (allData[projectId].runHistory![agentId]) {
+      allData[projectId].runHistory![agentId].latestRunId = runId;
+    }
+    save(allData);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Delete a specific agent run from history.
+ * If the deleted run was the current output, select the latest remaining run.
+ */
+export function deleteAgentRun(projectId: string, agentId: string, runId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const allData = getAllPipelineData();
+    const d = allData[projectId];
+    if (!d?.runHistory?.[agentId]) return false;
+
+    const history = d.runHistory[agentId];
+    const idx = history.runs.findIndex(r => r.runId === runId);
+    if (idx < 0) return false;
+
+    // Remove the run from history
+    history.runs.splice(idx, 1);
+
+    // If this was the current output, update to the latest remaining run
+    if (d.outputs[agentId]?.runId === runId) {
+      if (history.runs.length > 0) {
+        d.outputs[agentId] = { ...history.runs[0] };
+        history.latestRunId = history.runs[0].runId;
+      } else {
+        delete d.outputs[agentId];
+        history.latestRunId = undefined;
+      }
+    } else if (history.latestRunId === runId && history.runs.length > 0) {
+      history.latestRunId = history.runs[0].runId;
+    }
+
+    // Also remove from pipeline run records
+    for (const pipRun of d.pipelineRuns) {
+      if (pipRun.agentRuns[agentId]) {
+        const runIdx = pipRun.agentRuns[agentId].indexOf(runId);
+        if (runIdx >= 0) pipRun.agentRuns[agentId].splice(runIdx, 1);
+      }
+    }
+
+    save(allData);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Delete an entire pipeline run and all associated agent runs.
+ * If the deleted run was the current run, clears the current run pointer.
+ */
+export function deletePipelineRun(projectId: string, pipelineRunId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const allData = getAllPipelineData();
+    const d = allData[projectId];
+    if (!d) return false;
+
+    // Find the pipeline run
+    const pipRunIdx = d.pipelineRuns.findIndex(r => r.pipelineRunId === pipelineRunId);
+    if (pipRunIdx < 0) return false;
+
+    const pipRun = d.pipelineRuns[pipRunIdx];
+
+    // Delete all agent runs associated with this pipeline run
+    for (const [agentId, runIds] of Object.entries(pipRun.agentRuns)) {
+      if (d.runHistory?.[agentId]) {
+        const history = d.runHistory[agentId];
+        // Remove each run from history
+        for (const runId of runIds) {
+          const idx = history.runs.findIndex(r => r.runId === runId);
+          if (idx >= 0) {
+            history.runs.splice(idx, 1);
+          }
+          // If this was the current output, update it
+          if (d.outputs[agentId]?.runId === runId) {
+            if (history.runs.length > 0) {
+              d.outputs[agentId] = { ...history.runs[0] };
+              history.latestRunId = history.runs[0].runId;
+            } else {
+              delete d.outputs[agentId];
+              history.latestRunId = undefined;
+            }
+          }
+        }
+      }
+    }
+
+    // Remove the pipeline run
+    d.pipelineRuns.splice(pipRunIdx, 1);
+
+    // Clear current pointer if this was the current run
+    if (d.currentPipelineRunId === pipelineRunId) {
+      d.currentPipelineRunId = null;
+    }
+
+    save(allData);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Clear current outputs only (used when starting a fresh pipeline run).
+ * Run history and pipeline run records are preserved.
+ */
+export function clearCurrentOutputs(projectId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const allData = getAllPipelineData();
+    if (allData[projectId]) {
+      allData[projectId].outputs = {};
+    }
+    save(allData);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Full clear – wipes everything for a project (used on project delete).
+ */
+export function clearPipelineData(projectId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const allData = getAllPipelineData();
+    delete allData[projectId];
+    save(allData);
+  } catch {
+    // ignore
+  }
+}
+
+// ─── Agent dependency helpers ─────────────────────────────────────────────────
+
+export function getPreviousAgentId(currentAgentId: string): string | null {
+  const agentFlow: Record<string, string> = {
+    "casegeni": "deepspeci",
+    "auto-playpilot": "casegeni",
+    "defect-intelligence": "auto-playpilot",
+  };
+  return agentFlow[currentAgentId] || null;
+}
+
+export function getAgentInput(projectId: string, agentId: string, previousRunId?: string): AgentOutput | null {
+  const previousAgentId = getPreviousAgentId(agentId);
+  if (!previousAgentId) {
+    console.log(`[getAgentInput] No previous agent for ${agentId}`);
+    return null;
+  }
+
+  // If a specific runId is provided, fetch that historical run
+  if (previousRunId) {
+    const run = getAgentRunById(projectId, previousAgentId, previousRunId);
+    console.log(`[getAgentInput] Looking for run ${previousRunId} of ${previousAgentId} in project ${projectId}:`, {
+      found: !!run,
+      validated: run?.validated,
+    });
+    if (run) return run;
+  }
+
+  // Otherwise, use the current/latest output
+  const output = getAgentOutput(projectId, previousAgentId);
+  console.log(`[getAgentInput] Latest output for ${previousAgentId} in project ${projectId}:`, {
+    found: !!output,
+    validated: output?.validated,
+    runId: output?.runId,
+  });
+  if (output?.data) return output;
+
+  return null;
+}

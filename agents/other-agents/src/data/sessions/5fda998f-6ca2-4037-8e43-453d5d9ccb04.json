@@ -1,0 +1,21 @@
+{
+  "id": "5fda998f-6ca2-4037-8e43-453d5d9ccb04",
+  "name": "Virgin Voyages Demo",
+  "created": "2026-03-05T14:06:58.531Z",
+  "currentPhase": 1,
+  "status": "processing",
+  "input": {
+    "userStories": [
+      "As a first-time sailor using the Virgin Voyages web app, I want to search voyages and complete my booking easily so that I can plan my cruise without any confusion.\n\nAcceptance Criteria:\nAC1: User can filter voyages by departure port, date, and destination.\nAC2: Voyage details page must display itinerary, ship info, and cabin options.\nAC3: User can select a cabin, enter traveler details, and proceed to secure payment.\nAC4: Successful payment triggers a confirmation page and email with booking details.\nAC5: User can view the booked voyage in their account dashboard after login."
+    ]
+  },
+  "phases": {
+    "phase1": {
+      "status": "processing",
+      "startTime": "2026-03-05T14:07:04.714Z",
+      "results": null
+    },
+    "phase2": null,
+    "phase3": null
+  }
+}

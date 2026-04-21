@@ -1,0 +1,213 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Send, ArrowRight, CheckCircle, CheckCircle2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import type { CaseGeniResult } from "../types";
+import { TestCasesTable } from "./TestCasesTable";
+import { TraceabilityPanel } from "./TraceabilityPanel";
+import { DashboardPanel } from "./DashboardPanel";
+import { ExportPanel } from "./ExportPanel";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+
+interface ResultsDashboardProps {
+  result: CaseGeniResult;
+  selectedRunId?: string | null;  // Current run being viewed (for historical run support)
+}
+
+type Tab = "dashboard" | "tests" | "traceability" | "export";
+
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "tests", label: "Test Cases" },
+  { id: "traceability", label: "Traceability" },
+  { id: "export", label: "Export" },
+];
+
+export function ResultsDashboard({ result, selectedRunId }: ResultsDashboardProps) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<Tab>("dashboard");
+  const { context: pipelineContext, validateOutput, backUrl } = usePipelineContext();
+  const { manifest } = result;
+
+  return (
+    <div className="space-y-4">
+      {/* Manifest summary bar */}
+      <div className="rounded-xl border border-border bg-card p-4 flex flex-wrap gap-4 text-sm">
+        <div>
+          <span className="text-muted-foreground">Domain: </span>
+          <span className="font-medium capitalize">{manifest?.domain_analysis?.primary_domain ?? "—"}</span>
+        </div>
+        {/* {manifest?.domain_analysis?.application_or_product && (
+          <div>
+            <span className="text-muted-foreground">Application: </span>
+            <span className="font-medium">{manifest.domain_analysis.application_or_product}</span>
+          </div>
+        )} */}
+        {manifest?.domain_analysis?.module_or_submodules?.length > 0 && (
+          <div>
+            <span className="text-muted-foreground">Module: </span>
+            <span className="font-medium">{manifest.domain_analysis.module_or_submodules[0]}</span>
+          </div>
+        )}
+        <div>
+          <span className="text-muted-foreground">Project State: </span>
+          <span className="font-medium">{manifest?.project_state ?? "—"}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Stories: </span>
+          <span className="font-medium">{manifest?.requirements_summary?.story_count ?? "—"}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">ACs: </span>
+          <span className="font-medium">{manifest?.requirements_summary?.ac_count ?? "—"}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Exec Mode: </span>
+          <span className="font-medium capitalize">{manifest?.run_config?.execution_mode ?? "—"}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Reviewer Mode: </span>
+          <span className="font-medium capitalize">{manifest?.run_config?.reviewer_mode ?? "—"}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Tests: </span>
+          <span className="font-medium">{result.test_cases?.length ?? 0}</span>
+        </div>
+      </div>
+
+      {/* Tab bar */}
+      <div className="flex gap-0 border-b border-border">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              "px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+              activeTab === tab.id
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
+            )}
+          >
+            {tab.label}
+            {tab.id === "tests" && (
+              <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
+                {result.test_cases.length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      <div>
+        {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
+        {activeTab === "tests" && <TestCasesTable testCases={result.test_cases} />}
+        {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
+        {activeTab === "export" && <ExportPanel result={result} />}
+      </div>
+
+      {/* Pipeline: Validate & Continue to Auto-PlayPilot (or Mark Complete if not in pipeline)
+          Only show continue options for the latest run, not for historical runs */}
+      {pipelineContext && result.test_cases?.length > 0 && (
+        <div className="mt-6 p-4 rounded-xl border-2 border-primary/30 bg-primary/5">
+          <div className="flex items-center justify-between gap-4">
+            {/* For historical runs (not latest), only show "View Report" - no continue options */}
+            {pipelineContext.viewResults && pipelineContext.isLatestRun === false ? (
+              <>
+                <div>
+                  <h3 className="font-medium text-muted-foreground">Historical Run</h3>
+                  <p className="text-sm text-muted-foreground mt-0.5">
+                    This is a previous execution. View the {result.test_cases.length} test cases generated in this run.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => router.push(backUrl)}
+                  className="gap-2 shrink-0"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                  Back to Pipeline
+                </Button>
+              </>
+            ) : pipelineContext.pipelineAgentIds?.includes("auto-playpilot") ? (
+              // Next agent (auto-playpilot) IS in pipeline - show continue option
+              <>
+                <div>
+                  <h3 className="font-medium text-primary">
+                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Script Generation?"}
+                  </h3>
+                  <p className="text-sm text-muted-foreground mt-0.5">
+                    {pipelineContext.humanInLoop
+                      ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to Auto-PlayPilot when ready.`
+                      : `Validate these ${result.test_cases.length} test cases and send them to Auto-PlayPilot to generate automated test scripts.`
+                    }
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {pipelineContext.humanInLoop && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        validateOutput("casegeni", selectedRunId ?? undefined);
+                        router.push(backUrl);
+                      }}
+                      className="gap-2"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      Save & Return to Project
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => {
+                      validateOutput("casegeni", selectedRunId ?? undefined);
+                      sessionStorage.setItem("pipelineContext", JSON.stringify({
+                        projectId: pipelineContext.projectId,
+                        projectName: pipelineContext.projectName,
+                        pipelineId: pipelineContext.pipelineId,
+                        pipelineName: pipelineContext.pipelineName,
+                        humanInLoop: pipelineContext.humanInLoop,
+                        pipelineRunId: pipelineContext.pipelineRunId,
+                        previousRunId: selectedRunId ?? undefined,
+                        pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                      }));
+                      router.push("/agents/auto-playpilot");
+                    }}
+                    className="gap-2"
+                  >
+                    <Send className="w-4 h-4" />
+                    Validate & Continue to Auto-PlayPilot
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              </>
+            ) : (
+              // auto-playpilot is NOT in pipeline - this is the last agent, show Mark Complete
+              <>
+                <div>
+                  <h3 className="font-medium text-primary">Pipeline Complete!</h3>
+                  <p className="text-sm text-muted-foreground mt-0.5">
+                    You&apos;ve reviewed {result.test_cases.length} test cases. Mark as complete and return to your project.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    validateOutput("casegeni", selectedRunId ?? undefined);
+                    router.push(backUrl);
+                  }}
+                  className="gap-2 shrink-0"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Mark Complete
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,498 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import {
+  Database,
+  Plus,
+  Save,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  ChevronDown,
+  FolderPlus,
+  ThumbsUp,
+  ThumbsDown,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import type { UserStory, KnowledgeBase, StoryApprovalStatus } from "../types";
+import {
+  fetchKBProjects,
+  createKBProject,
+  bulkSaveToKB,
+  type KBBulkSaveItem,
+} from "../services/deepspeci.service";
+
+// Domain options matching Knowledge Service
+const DOMAIN_OPTIONS = [
+  { value: "global", label: "Global" },
+  { value: "bfsi", label: "BFSI (Banking/Finance)" },
+  { value: "healthcare", label: "Healthcare" },
+  { value: "retail", label: "Retail" },
+  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
+  { value: "manufacturing", label: "Manufacturing" },
+  { value: "energy", label: "Energy" },
+  { value: "government", label: "Government" },
+  { value: "other", label: "Other" },
+];
+
+interface SaveToKBPanelProps {
+  stories: UserStory[];
+  domain?: string;
+  onStoryApprovalChange?: (storyId: string, status: StoryApprovalStatus) => void;
+  onClose?: () => void;
+}
+
+export function SaveToKBPanel({
+  stories,
+  domain = "other",
+  onStoryApprovalChange,
+  onClose,
+}: SaveToKBPanelProps) {
+  const [projects, setProjects] = useState<KnowledgeBase[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [loading, setLoading] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [saveResult, setSaveResult] = useState<{
+    success: boolean;
+    message: string;
+    created?: number;
+    skipped?: number;
+  } | null>(null);
+
+  // Create KB dialog state
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [newKBName, setNewKBName] = useState("");
+  const [newKBId, setNewKBId] = useState("");
+  const [newKBDescription, setNewKBDescription] = useState("");
+  const [newKBDomain, setNewKBDomain] = useState(domain);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+
+  // Count approved stories
+  const approvedStories = stories.filter((s) => s.approval_status === "approved");
+  const pendingStories = stories.filter((s) => s.approval_status === "pending" || !s.approval_status);
+  const rejectedStories = stories.filter((s) => s.approval_status === "rejected");
+
+  // Load KB projects on mount
+  useEffect(() => {
+    loadProjects();
+  }, []);
+
+  const loadProjects = async () => {
+    setLoadingProjects(true);
+    try {
+      const kbs = await fetchKBProjects();
+      setProjects(kbs);
+      // Auto-select first project if available
+      if (kbs.length > 0 && !selectedProjectId) {
+        setSelectedProjectId(kbs[0].id);
+      }
+    } catch (err) {
+      console.error("Failed to load KB projects:", err);
+    } finally {
+      setLoadingProjects(false);
+    }
+  };
+
+  // Auto-generate ID from name
+  const handleNameChange = (name: string) => {
+    setNewKBName(name);
+    // Generate slug from name
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, "")
+      .replace(/\s+/g, "-")
+      .replace(/-+/g, "-")
+      .substring(0, 50);
+    setNewKBId(slug);
+  };
+
+  const handleCreateKB = async () => {
+    if (!newKBName.trim() || !newKBId.trim()) {
+      setCreateError("Name and ID are required");
+      return;
+    }
+
+    setCreating(true);
+    setCreateError("");
+
+    try {
+      const result = await createKBProject({
+        external_id: newKBId.trim(),
+        name: newKBName.trim(),
+        description: newKBDescription.trim() || undefined,
+        domain: newKBDomain,
+      });
+
+      if (result.success) {
+        // Refresh projects list
+        await loadProjects();
+        // Select the new project
+        setSelectedProjectId(newKBId.trim());
+        // Close dialog
+        setShowCreateDialog(false);
+        // Reset form
+        setNewKBName("");
+        setNewKBId("");
+        setNewKBDescription("");
+        setNewKBDomain(domain);
+      }
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Failed to create Knowledge Base");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleApproveAll = () => {
+    stories.forEach((story) => {
+      if (story.approval_status !== "approved") {
+        onStoryApprovalChange?.(story.story_id, "approved");
+      }
+    });
+  };
+
+  const handleRejectAll = () => {
+    stories.forEach((story) => {
+      if (story.approval_status !== "rejected") {
+        onStoryApprovalChange?.(story.story_id, "rejected");
+      }
+    });
+  };
+
+  const handleSaveToKB = async () => {
+    if (!selectedProjectId) {
+      setSaveResult({ success: false, message: "Please select a Knowledge Base" });
+      return;
+    }
+
+    const storiesToSave = approvedStories.length > 0 ? approvedStories : stories;
+    if (storiesToSave.length === 0) {
+      setSaveResult({ success: false, message: "No stories to save" });
+      return;
+    }
+
+    setLoading(true);
+    setSaveResult(null);
+
+    try {
+      // Format stories as KB items
+      const items: KBBulkSaveItem[] = storiesToSave.map((story) => ({
+        title: story.title,
+        content: formatStoryContent(story),
+        content_type: "user_story",
+        external_id: story.story_id,
+        metadata: {
+          story_id: story.story_id,
+          description: story.description,
+          acceptance_criteria_count: story.acceptance_criteria?.length || 0,
+          domain: domain,
+        },
+      }));
+
+      const result = await bulkSaveToKB({
+        project_id: selectedProjectId,
+        agent_source: "deepspeci",
+        items,
+        skip_duplicates: true,
+      });
+
+      if (result.success) {
+        setSaveResult({
+          success: true,
+          message: `Successfully saved to Knowledge Base`,
+          created: result.items_created,
+          skipped: result.items_skipped,
+        });
+      } else {
+        setSaveResult({
+          success: false,
+          message: result.errors?.join(", ") || "Failed to save items",
+        });
+      }
+    } catch (err) {
+      setSaveResult({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to save to Knowledge Base",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Format story as readable content for KB
+  const formatStoryContent = (story: UserStory): string => {
+    const lines: string[] = [];
+    lines.push(`# ${story.title}`);
+    lines.push("");
+    lines.push("## User Story");
+    lines.push(story.description);
+    lines.push("");
+    if (story.acceptance_criteria?.length > 0) {
+      lines.push("## Acceptance Criteria");
+      story.acceptance_criteria.forEach((ac, i) => {
+        lines.push(`${i + 1}. ${ac}`);
+      });
+    }
+    return lines.join("\n");
+  };
+
+  return (
+    <div className="border rounded-xl bg-card p-4 space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Database className="h-5 w-5 text-blue-500" />
+          <h3 className="font-semibold">Save to Knowledge Base</h3>
+        </div>
+        {onClose && (
+          <Button variant="ghost" size="icon" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+
+      {/* Story Stats */}
+      <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex items-center gap-1.5">
+          <div className="w-2 h-2 rounded-full bg-green-500" />
+          <span className="text-muted-foreground">Approved:</span>
+          <span className="font-medium">{approvedStories.length}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-2 h-2 rounded-full bg-yellow-500" />
+          <span className="text-muted-foreground">Pending:</span>
+          <span className="font-medium">{pendingStories.length}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-2 h-2 rounded-full bg-red-500" />
+          <span className="text-muted-foreground">Rejected:</span>
+          <span className="font-medium">{rejectedStories.length}</span>
+        </div>
+      </div>
+
+      {/* Quick Actions */}
+      {onStoryApprovalChange && (
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleApproveAll}
+            className="text-green-600 hover:text-green-700 hover:bg-green-50"
+          >
+            <ThumbsUp className="h-3.5 w-3.5 mr-1.5" />
+            Approve All
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRejectAll}
+            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+          >
+            <ThumbsDown className="h-3.5 w-3.5 mr-1.5" />
+            Reject All
+          </Button>
+        </div>
+      )}
+
+      {/* KB Selection */}
+      <div className="space-y-2">
+        <Label>Select Knowledge Base</Label>
+        <div className="flex gap-2">
+          <Select
+            value={selectedProjectId}
+            onValueChange={setSelectedProjectId}
+            disabled={loadingProjects}
+          >
+            <SelectTrigger className="flex-1">
+              <SelectValue placeholder={loadingProjects ? "Loading..." : "Select a Knowledge Base"} />
+            </SelectTrigger>
+            <SelectContent>
+              {projects.map((project) => (
+                <SelectItem key={project.id} value={project.id}>
+                  <div className="flex items-center gap-2">
+                    <span>{project.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      ({project.document_count} docs)
+                    </span>
+                  </div>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setShowCreateDialog(true)}
+            title="Create new Knowledge Base"
+          >
+            <FolderPlus className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Save Result */}
+      {saveResult && (
+        <div
+          className={cn(
+            "p-3 rounded-lg flex items-start gap-2 text-sm",
+            saveResult.success
+              ? "bg-green-50 text-green-700 border border-green-200"
+              : "bg-red-50 text-red-700 border border-red-200"
+          )}
+        >
+          {saveResult.success ? (
+            <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          )}
+          <div>
+            <p>{saveResult.message}</p>
+            {saveResult.created !== undefined && (
+              <p className="text-xs mt-1">
+                Created: {saveResult.created} | Skipped (duplicates): {saveResult.skipped}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Save Button */}
+      <Button
+        onClick={handleSaveToKB}
+        disabled={loading || !selectedProjectId || (approvedStories.length === 0 && stories.length === 0)}
+        className="w-full"
+      >
+        {loading ? (
+          <>
+            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            Saving...
+          </>
+        ) : (
+          <>
+            <Save className="h-4 w-4 mr-2" />
+            Save {approvedStories.length > 0 ? approvedStories.length : stories.length} Stories to KB
+          </>
+        )}
+      </Button>
+
+      <p className="text-xs text-muted-foreground text-center">
+        {approvedStories.length > 0
+          ? "Only approved stories will be saved"
+          : "All stories will be saved (use thumbs up/down to filter)"}
+      </p>
+
+      {/* Create KB Dialog */}
+      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Create New Knowledge Base</DialogTitle>
+            <DialogDescription>
+              Create a new Knowledge Base to store and organize your approved user stories.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="kb-name">Name *</Label>
+              <Input
+                id="kb-name"
+                value={newKBName}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="e.g., My Project Requirements"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="kb-id">ID *</Label>
+              <Input
+                id="kb-id"
+                value={newKBId}
+                onChange={(e) => setNewKBId(e.target.value)}
+                placeholder="e.g., my-project-requirements"
+              />
+              <p className="text-xs text-muted-foreground">
+                Unique identifier (auto-generated from name)
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="kb-domain">Domain</Label>
+              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DOMAIN_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="kb-description">Description</Label>
+              <Input
+                id="kb-description"
+                value={newKBDescription}
+                onChange={(e) => setNewKBDescription(e.target.value)}
+                placeholder="Brief description of this KB"
+              />
+            </div>
+
+            {createError && (
+              <div className="p-2 rounded bg-red-50 text-red-700 text-sm flex items-center gap-2">
+                <AlertCircle className="h-4 w-4" />
+                {createError}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowCreateDialog(false)}
+              disabled={creating}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleCreateKB} disabled={creating || !newKBName.trim()}>
+              {creating ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Create
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+| Page | Violations | Passes | Incomplete | Rule IDs |
+|------|-----------|--------|------------|----------|
+| Cynergy Bank \| Specialist UK Business Banking... | 2 | 43 | 2 | button-name, link-name |
+| Residential purchase or refinancing, buy-to-l... | 3 | 47 | 2 | button-name, color-contrast, link-name |
+| Business Lending \| Grow Your Business \| Cyner... | 4 | 48 | 2 | button-name, color-contrast, heading-order, link-name |
+| Loan Completions \| Property Finance \| Cynergy... | 3 | 51 | 2 | button-name, color-contrast, link-name |
+| News \| Latest News, Articles, Deals, Case Stu... | 4 | 48 | 1 | button-name, color-contrast, heading-order, link-name |
+| Meet our Private Banking team \| Cynergy Bank | 4 | 47 | 2 | button-name, color-contrast, heading-order, link-name |
+| Business Current Account \| Fee-free for 12 mo... | 5 | 49 | 4 | button-name, color-contrast, empty-heading, heading-order, link-name |
+| Cynergy Business Finance \| Cynergy Bank | 4 | 43 | 1 | button-name, empty-heading, heading-order, link-name |
+| Finance Solutions \| inc. receivables finance,... | 5 | 49 | 3 | button-name, color-contrast, empty-heading, heading-order, link-name |
+| Our Latest Loan Completions \| Cynergy Busines... | 6 | 44 | 4 | button-name, color-contrast, empty-heading, heading-order, landmark-unique, link-name |
+| Cynergy Bank \| Specialist UK Business Banking... | 2 | 41 | 1 | button-name, link-name |
+| **TOTALS** | **42** | **510** | **24** | |

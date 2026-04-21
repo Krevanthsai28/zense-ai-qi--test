@@ -1,0 +1,83 @@
+# Game Accessibility Guidelines (GAG) — Visual Category
+# Reference: https://gameaccessibilityguidelines.com/
+# Focus: highest-priority "should" and "must" recommendations
+
+- id: GAG-VIS-001
+  standard: GAG
+  category: visual
+  subcategory: text_size_default
+  title: Default Text Size ≥ 28px
+  description: >
+    Default body text in menus and UI should be at least 28px equivalent
+    at 1080p. Smaller text reduces readability on TVs at distance.
+  severity: serious
+  testability: partial
+  automation_method: cv_analysis
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Use an easily readable default font size"
+
+- id: GAG-VIS-002
+  standard: GAG
+  category: visual
+  subcategory: icon_clarity
+  title: Clear Iconography with Text Labels
+  description: >
+    Icons used for gameplay mechanics should be accompanied by text labels
+    or tooltips. Do not rely on icons alone to convey meaning.
+  severity: moderate
+  testability: partial
+  automation_method: llm_assessment
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Use simple clear language"
+
+- id: GAG-VIS-003
+  standard: GAG
+  category: visual
+  subcategory: brightness_control
+  title: Brightness / Gamma Control
+  description: >
+    Provide in-game brightness or gamma adjustment. Do not rely solely on
+    system-level settings.
+  severity: serious
+  testability: automatable
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide high contrast between text and background"
+
+- id: GAG-VIS-004
+  standard: GAG
+  category: visual
+  subcategory: interactive_elements
+  title: Interactive Element Clarity
+  description: >
+    Clearly indicate which objects are interactable. Use outlines, glow,
+    prompts, or highlight systems to distinguish them from background.
+  severity: serious
+  testability: partial
+  automation_method: cv_analysis
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Ensure interactive elements are clearly indicated"
+
+- id: GAG-VIS-005
+  standard: GAG
+  category: visual
+  subcategory: screen_reader_menus
+  title: Screen Reader Support for Menus
+  description: >
+    Menu systems should be navigable with a screen reader. Provide
+    semantic structure and focus management for non-visual navigation.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Support screen readers"

@@ -1,0 +1,448 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, RotateCcw, Settings2, Sparkles, Brain } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { getAgentIcon } from "../../agent-icons";
+import { usePerfXi } from "../hooks/use-perf-xi";
+import { fetchKBProjects } from "../services/perf-xi.service";
+import { cn } from "@/lib/utils";
+import type { PerfXiMode, ScriptLogicJSON, ScriptTool, WorkloadFlow } from "../types";
+import { ModePicker } from "./ModePicker";
+import { WorkloadFlowPicker } from "./WorkloadFlowPicker";
+import { StepperBar, type PerfXiStep } from "./StepperBar";
+import { ProgressDisplay } from "./ProgressDisplay";
+import { GreenfieldInputPanel } from "./greenfield/GreenfieldInputPanel";
+import { GreenfieldResults } from "./greenfield/GreenfieldResults";
+import { BrownfieldInputPanel } from "./brownfield/BrownfieldInputPanel";
+import { BrownfieldResults } from "./brownfield/BrownfieldResults";
+import { ScriptInputPanel } from "./script-automation/ScriptInputPanel";
+import { ScriptLogicReview } from "./script-automation/ScriptLogicReview";
+import { ScriptResults } from "./script-automation/ScriptResults";
+
+export function PerfXiWorkspace() {
+  const { Icon, gradient } = getAgentIcon("perf-xi");
+  const {
+    status,
+    progress,
+    error,
+    greenfieldResult,
+    brownfieldResult,
+    scriptLogic,
+    scriptResult,
+    runGreenfieldFlow,
+    runBrownfieldFlow,
+    runScriptLogic,
+    runScriptBundle,
+    reset,
+  } = usePerfXi();
+
+  const [step, setStep]                   = useState<PerfXiStep>("mode");
+  const [mode, setMode]                   = useState<PerfXiMode | null>(null);
+  const [workloadFlow, setWorkloadFlow]   = useState<WorkloadFlow | null>(null);
+  const [selectedTool, setSelectedTool]   = useState<ScriptTool>("jmeter");
+  const [activeJourneyId, setActiveJourneyId] = useState<string>("");
+
+  // ── LLM settings (shared across all input stages) ─────────────────────────
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
+    const defaults = getDefaultLLMPickerValue();
+    return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);  
+  // ── Knowledge Base state ────────────────────────────────────────────────
+  const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+  const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
+  const knowledgeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!llmPicker.providerId) {
+      const defaults = getDefaultLLMPickerValue();
+      if (defaults) setLlmPicker(defaults);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!showSettings && !showKnowledgePanel) return;
+    const handler = (e: MouseEvent) => {
+      const target = e.target as Element;
+      if (
+        showSettings &&
+        settingsRef.current &&
+        !settingsRef.current.contains(target) &&
+        !target?.closest?.("[data-radix-popper-content-wrapper]")
+      ) {
+        setShowSettings(false);
+      }
+      if (
+        showKnowledgePanel &&
+        knowledgeRef.current &&
+        !knowledgeRef.current.contains(target) &&
+        !target?.closest?.("[data-radix-popper-content-wrapper]")
+      ) {
+        setShowKnowledgePanel(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showSettings, showKnowledgePanel]);
+
+  const showSubflow = mode === "workload";
+  const showReview  = mode === "script-automation";
+
+  const resetAll = useCallback(() => {
+    reset();
+    setStep("mode");
+    setMode(null);
+    setWorkloadFlow(null);
+    setSelectedTool("jmeter");
+    setActiveJourneyId("");
+  }, [reset]);
+
+  // ── Mode picker ────────────────────────────────────────────────────────────
+  const handleModeSelect = (m: PerfXiMode) => {
+    setMode(m);
+    if (m === "workload") {
+      setStep("subflow");
+    } else {
+      setStep("configure");
+    }
+  };
+
+  const handleWorkloadFlowSelect = (f: WorkloadFlow) => {
+    setWorkloadFlow(f);
+    setStep("configure");
+  };
+
+  const handleStepperNavigate = (target: PerfXiStep) => {
+    if (status === "running") return;
+    if (target === "mode") {
+      reset();
+      setMode(null);
+      setWorkloadFlow(null);
+      setStep("mode");
+    } else if (target === "subflow") {
+      reset();
+      setWorkloadFlow(null);
+      setStep("subflow");
+    } else {
+      setStep(target);
+    }
+  };
+
+  // ── Run handlers ───────────────────────────────────────────────────────────
+  const handleRunGreenfield = (cfg: Parameters<typeof runGreenfieldFlow>[0]) => {
+    setStep("results");
+    runGreenfieldFlow({
+      ...cfg,
+      llmProviderId: llmPicker.providerId,
+      llmModel: llmPicker.model,
+      llmTemperature: llmPicker.temperature,
+    });
+  };
+
+  const handleRunBrownfield = (cfg: Parameters<typeof runBrownfieldFlow>[0]) => {
+    setStep("results");
+    runBrownfieldFlow({
+      ...cfg,
+      llmProviderId: llmPicker.providerId,
+      llmModel: llmPicker.model,
+      llmTemperature: llmPicker.temperature,
+    });
+  };
+
+  const handleRunScript = (cfg: Parameters<typeof runScriptLogic>[0]) => {
+    setSelectedTool(cfg.tool);
+    setActiveJourneyId(cfg.journeyId);
+    setStep("review");
+    runScriptLogic({
+      ...cfg,
+      llmProviderId: llmPicker.providerId,
+      llmModel: llmPicker.model,
+      llmTemperature: llmPicker.temperature,
+    });
+  };
+
+  const handleApproveScript = (editedLogic: ScriptLogicJSON) => {
+    setStep("results");
+    runScriptBundle(
+      activeJourneyId,
+      selectedTool,
+      editedLogic as Record<string, unknown>,
+      { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature },
+    );
+  };
+
+  const handleRejectScript = () => {
+    reset();
+    setStep("configure");
+  };
+
+  // ── Stepper effective step ─────────────────────────────────────────────────
+  // Script automation has two running phases:
+  //   - Agent 2 running (step="review"):   stepper shows "review"
+  //   - Agent 3 running (step="results"):  stepper shows "results"
+  // Workload flows: always show "results" while running.
+  const stepperStep: PerfXiStep = (() => {
+    if (status === "running") {
+      if (mode === "script-automation") {
+        // If step is already "results", we are in the Agent 3 phase
+        return step === "results" ? "results" : "review";
+      }
+      return "results";
+    }
+    if (status === "awaiting-approval") return "review";
+    if (status === "complete" || status === "error") return "results";
+    return step;
+  })();
+
+  // ── Render flow body ───────────────────────────────────────────────────────
+  const renderFlowBody = () => {
+    // Mode selection
+    if (step === "mode") {
+      return <ModePicker onSelect={handleModeSelect} />;
+    }
+
+    // Workload sub-flow selection
+    if (step === "subflow") {
+      return (
+        <WorkloadFlowPicker
+          onSelect={handleWorkloadFlowSelect}
+          onBack={() => {
+            setMode(null);
+            setStep("mode");
+          }}
+        />
+      );
+    }
+
+    // Input panels (idle state)
+    if (step === "configure" && status === "idle") {
+      if (mode === "workload" && workloadFlow === "greenfield") {
+        return (
+          <GreenfieldInputPanel
+            onBack={() => setStep("subflow")}
+            onRun={handleRunGreenfield}
+          />
+        );
+      }
+      if (mode === "workload" && workloadFlow === "brownfield") {
+        return (
+          <BrownfieldInputPanel
+            onBack={() => setStep("subflow")}
+            onRun={handleRunBrownfield}
+          />
+        );
+      }
+      if (mode === "script-automation") {
+        return (
+          <ScriptInputPanel
+            onBack={() => {
+              setMode(null);
+              setStep("mode");
+            }}
+            onRun={handleRunScript}
+          />
+        );
+      }
+    }
+
+    // Review step — Agent 2 running OR awaiting-approval (script automation only)
+    if (stepperStep === "review" && mode === "script-automation") {
+      if (status === "running") {
+        return <ProgressDisplay progress={progress} />;
+      }
+      if (status === "awaiting-approval" && scriptLogic) {
+        return (
+          <ScriptLogicReview
+            preview={scriptLogic}
+            tool={selectedTool}
+            onApprove={handleApproveScript}
+            onReject={handleRejectScript}
+          />
+        );
+      }
+    }
+
+    // Results / Output step (includes Agent 3 running phase)
+    if (stepperStep === "results") {
+      if (status === "running") {
+        return <ProgressDisplay progress={progress} />;
+      }
+
+      if (status === "error") {
+        return (
+          <div className="flex flex-col items-center justify-center py-16 space-y-4">
+            <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6 text-destructive" />
+            </div>
+            <div className="text-center space-y-1">
+              <p className="font-medium">Perf-Xi run failed</p>
+              <p className="text-sm text-muted-foreground max-w-md">{error}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  reset();
+                  setStep("configure");
+                }}
+              >
+                Back to Configure
+              </Button>
+              <Button variant="outline" onClick={resetAll}>
+                Start Over
+              </Button>
+            </div>
+          </div>
+        );
+      }
+
+      if (mode === "workload" && workloadFlow === "greenfield" && greenfieldResult) {
+        return <GreenfieldResults result={greenfieldResult} />;
+      }
+
+      if (mode === "workload" && workloadFlow === "brownfield" && brownfieldResult) {
+        return <BrownfieldResults result={brownfieldResult} />;
+      }
+
+      if (mode === "script-automation" && scriptResult) {
+        return <ScriptResults result={scriptResult} />;
+      }
+    }
+
+    return null;
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <div
+              className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center`}
+            >
+              <Icon className="w-5 h-5 text-white" />
+            </div>
+            <h1 className="text-2xl font-semibold">Perf-Xi</h1>
+          </div>
+          <p className="text-sm text-muted-foreground max-w-xl">
+            Performance modeling and script automation — predictive workload from BRDs,
+            real-traffic analysis, and tool-specific script bundles.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Knowledge Base Settings */}
+          <div className="relative" ref={knowledgeRef}>
+            <Button
+              variant={showKnowledgePanel ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => {
+                setShowKnowledgePanel(!showKnowledgePanel);
+                if (showSettings) setShowSettings(false);
+              }}
+              className={cn(
+                "gap-1.5 group/kb",
+                selectedKBIds.length > 0 && "border-purple-500/50 hover:border-purple-400"
+              )}
+              disabled={status === "running"}
+            >
+              <Brain className={cn(
+                "w-3.5 h-3.5 transition-colors",
+                showKnowledgePanel
+                  ? "text-purple-300"
+                  : selectedKBIds.length > 0
+                    ? "text-purple-500 group-hover/kb:text-purple-300"
+                    : "text-muted-foreground group-hover/kb:text-foreground"
+              )} />
+              <span className="hidden sm:inline">Knowledge</span>
+              {selectedKBIds.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
+                  {selectedKBIds.length}
+                </span>
+              )}
+              <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
+            </Button>
+
+            {/* Knowledge Settings Popover */}
+            {showKnowledgePanel && (
+              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+                <div className="flex items-center gap-2 pb-2 border-b border-border">
+                  <Brain className="w-4 h-4 text-purple-500" />
+                  <span className="text-sm font-medium">Knowledge Settings</span>
+                </div>
+                <KnowledgeBaseMultiSelect
+                  selectedIds={selectedKBIds}
+                  onChange={setSelectedKBIds}
+                  fetchProjects={fetchKBProjects}
+                  disabled={status === "running"}
+                />
+                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                  Select knowledge bases to augment performance analysis with domain-specific benchmarks.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* LLM Settings: editable on idle, read-only while running */}
+          {status === "idle" ? (
+            <div className="relative" ref={settingsRef}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setShowSettings(!showSettings);
+                  if (showKnowledgePanel) setShowKnowledgePanel(false);
+                }}
+                className="gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+                <ChevronDown className="w-3 h-3" />
+              </Button>
+
+              {showSettings && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Settings2 className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">AI Settings</span>
+                  </div>
+                  <LLMProviderModelPicker value={llmPicker} onChange={setLlmPicker} />
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    These settings apply to all Perf-Xi pipelines in this session.
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+            </div>
+          )}
+
+          {(status === "complete" || status === "error" || status === "awaiting-approval") && (
+            <Button variant="outline" size="sm" onClick={resetAll}>
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              New Run
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {step !== "mode" && (
+        <StepperBar
+          current={stepperStep}
+          showSubflow={showSubflow}
+          showReview={showReview}
+          onNavigate={handleStepperNavigate}
+        />
+      )}
+
+      {renderFlowBody()}
+    </div>
+  );
+}

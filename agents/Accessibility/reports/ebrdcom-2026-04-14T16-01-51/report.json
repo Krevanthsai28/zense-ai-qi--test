@@ -1,0 +1,243 @@
+{
+  "id": "2bb56ef2-25b9-46a3-b310-69b2fc64d209",
+  "projectId": "ebrdcom-2026-04-14T16-01-51",
+  "projectName": "EBRD.com",
+  "websiteUrl": "https://www.ebrd.com/#",
+  "wcagLevel": "wcag2aa",
+  "scanMode": "crawl",
+  "startedAt": "2026-04-14T16:01:51.774Z",
+  "completedAt": "2026-04-14T16:02:13.001Z",
+  "duration": 21227,
+  "summary": {
+    "totalPages": 1,
+    "totalViolations": 6,
+    "uniqueViolations": 6,
+    "totalPasses": 40,
+    "passRate": 87,
+    "severityCounts": {
+      "critical": 2,
+      "serious": 3,
+      "moderate": 1,
+      "minor": 0
+    },
+    "pourCounts": {
+      "perceivable": 0,
+      "operable": 3,
+      "understandable": 0,
+      "robust": 3
+    },
+    "topIssues": [
+      {
+        "id": "aria-dialog-name",
+        "description": "ARIA dialog and alertdialog nodes should have an accessible name",
+        "count": 1,
+        "severity": "serious"
+      },
+      {
+        "id": "aria-valid-attr-value",
+        "description": "ARIA attributes must conform to valid values",
+        "count": 1,
+        "severity": "critical"
+      },
+      {
+        "id": "heading-order",
+        "description": "Heading levels should only increase by one",
+        "count": 1,
+        "severity": "moderate"
+      },
+      {
+        "id": "image-alt",
+        "description": "Images must have alternate text",
+        "count": 1,
+        "severity": "critical"
+      },
+      {
+        "id": "link-name",
+        "description": "Links must have discernible text",
+        "count": 1,
+        "severity": "serious"
+      },
+      {
+        "id": "tabindex",
+        "description": "Elements should not have tabindex greater than zero",
+        "count": 1,
+        "severity": "serious"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "url": "https://www.ebrd.com/#",
+      "path": "/",
+      "title": "Home",
+      "violations": [
+        {
+          "id": "aria-dialog-name",
+          "impact": "serious",
+          "description": "Ensures every ARIA dialog and alertdialog node has an accessible name",
+          "help": "ARIA dialog and alertdialog nodes should have an accessible name",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/aria-dialog-name?application=axeAPI",
+          "wcagTags": [
+            "best-practice"
+          ],
+          "wcagCriteria": "",
+          "pourCategory": "robust",
+          "nodeCount": 1,
+          "nodes": [
+            {
+              "html": "<div class=\"cookie-consent\" id=\"cookie-banner\" data-cookie-lifespan=\"30\" role=\"dialog\" aria-modal=\"true\" tabindex=\"0\" style=\"display: flex;\">",
+              "target": [
+                "#cookie-banner"
+              ],
+              "failureSummary": "Fix any of the following:\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute"
+            }
+          ],
+          "remediation": "ARIA dialog and alertdialog nodes should have an accessible name"
+        },
+        {
+          "id": "aria-valid-attr-value",
+          "impact": "critical",
+          "description": "Ensures all ARIA attributes have valid values",
+          "help": "ARIA attributes must conform to valid values",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/aria-valid-attr-value?application=axeAPI",
+          "wcagTags": [
+            "wcag2a",
+            "wcag412"
+          ],
+          "wcagCriteria": "wcag2a",
+          "pourCategory": "operable",
+          "nodeCount": 1,
+          "nodes": [
+            {
+              "html": "<a href=\"#\" aria-label=\"Customise choices\" title=\"Customise choices\" id=\"customizeCookieSettings\" class=\"btn-with-border btn--open-modal-cookie\" aria-controls=\"modal\" tabindex=\"0\">Customise choices</a>",
+              "target": [
+                "#customizeCookieSettings"
+              ],
+              "failureSummary": "Fix all of the following:\n  Invalid ARIA attribute value: aria-controls=\"modal\""
+            }
+          ],
+          "remediation": "ARIA attributes must conform to valid values"
+        },
+        {
+          "id": "heading-order",
+          "impact": "moderate",
+          "description": "Ensures the order of headings is semantically correct",
+          "help": "Heading levels should only increase by one",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/heading-order?application=axeAPI",
+          "wcagTags": [
+            "best-practice"
+          ],
+          "wcagCriteria": "",
+          "pourCategory": "robust",
+          "nodeCount": 1,
+          "nodes": [
+            {
+              "html": "<h4>Overview: why finance with us?</h4>",
+              "target": [
+                ".main-cta__row--column.fix-width-four.white-bg:nth-child(1) > .main-cta__row--title > a[target=\"_self\"] > h4"
+              ],
+              "failureSummary": "Fix any of the following:\n  Heading order invalid"
+            }
+          ],
+          "remediation": "Heading levels should only increase by one"
+        },
+        {
+          "id": "image-alt",
+          "impact": "critical",
+          "description": "Ensures <img> elements have alternate text or a role of none or presentation",
+          "help": "Images must have alternate text",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/image-alt?application=axeAPI",
+          "wcagTags": [
+            "wcag2a",
+            "wcag111"
+          ],
+          "wcagCriteria": "wcag2a",
+          "pourCategory": "operable",
+          "nodeCount": 2,
+          "nodes": [
+            {
+              "html": "<img src=\"/content/dam/ebrd_dxp/assets/images/countries/south-eastern-europe/serbia/serbia-hero-1440x800.jpg\" class=\"parallax-bg\" loading=\"lazy\" style=\"width: 100%; height: 160%; object-fit: cover; position: absolute; top: -20%; left: 0px; backface-visibility: hidden; will-change: transform;\">",
+              "target": [
+                ".right-align-media > .parallax.full-width-media__media-wrapper > .parallax-bg[loading=\"lazy\"]"
+              ],
+              "failureSummary": "Fix any of the following:\n  Element does not have an alt attribute\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "html": "<img src=\"/content/dam/ebrd_dxp/assets/images/countries/eastern-europe-and-the-caucasus/ukraine/Ukraine%20flag.jpg\" class=\"parallax-bg\" loading=\"lazy\" style=\"width: 100%; height: 160%; object-fit: cover; position: absolute; top: -20%; left: 0px; backface-visibility: hidden; will-change: transform;\">",
+              "target": [
+                ".split-50.full-width-media > .parallax.full-width-media__media-wrapper > .parallax-bg[loading=\"lazy\"]"
+              ],
+              "failureSummary": "Fix any of the following:\n  Element does not have an alt attribute\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            }
+          ],
+          "remediation": "Images must have alternate text"
+        },
+        {
+          "id": "link-name",
+          "impact": "serious",
+          "description": "Ensures links have discernible text",
+          "help": "Links must have discernible text",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/link-name?application=axeAPI",
+          "wcagTags": [
+            "wcag2a",
+            "wcag244",
+            "wcag412"
+          ],
+          "wcagCriteria": "wcag2a",
+          "pourCategory": "operable",
+          "nodeCount": 1,
+          "nodes": [
+            {
+              "html": "<a href=\"/home/what-we-do/focus-areas/nuclear-safety/making-chornobyl-safe.html\" target=\"_self\">",
+              "target": [
+                ".left-align-media > .full-width-media__content-wrapper > .full-width-media__link-block > a[target=\"_self\"]"
+              ],
+              "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute"
+            }
+          ],
+          "remediation": "Links must have discernible text"
+        },
+        {
+          "id": "tabindex",
+          "impact": "serious",
+          "description": "Ensures tabindex attribute values are not greater than 0",
+          "help": "Elements should not have tabindex greater than zero",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.9/tabindex?application=axeAPI",
+          "wcagTags": [
+            "best-practice"
+          ],
+          "wcagCriteria": "",
+          "pourCategory": "robust",
+          "nodeCount": 2,
+          "nodes": [
+            {
+              "html": "<a tabindex=\"1\" href=\"#\" class=\"sr-only sr-only-focusable skip-content\" title=\"Skip to Content\" aria-label=\"Skip to Content\">Skip to Content</a>",
+              "target": [
+                "a[title=\"Skip to Content\"]"
+              ],
+              "failureSummary": "Fix any of the following:\n  Element has a tabindex greater than 0"
+            },
+            {
+              "html": "<a tabindex=\"1\" href=\"#ebrd-footer\" class=\"sr-only sr-only-focusable skip-content\" title=\"Skip to Footer\" aria-label=\"Skip to Footer\">Skip to Footer</a>",
+              "target": [
+                "a[href$=\"#ebrd-footer\"]"
+              ],
+              "failureSummary": "Fix any of the following:\n  Element has a tabindex greater than 0"
+            }
+          ],
+          "remediation": "Elements should not have tabindex greater than zero"
+        }
+      ],
+      "passCount": 40,
+      "incompleteCount": 3,
+      "inapplicableCount": 48,
+      "auditedAt": "2026-04-14T16:02:12.998Z",
+      "error": null
+    }
+  ],
+  "exportPaths": {
+    "html": "/Users/AG125765/NewZen/ZenseAIQI V2-13Apr/agents/Accessibility/reports/ebrdcom-2026-04-14T16-01-51/report.html",
+    "json": "/Users/AG125765/NewZen/ZenseAIQI V2-13Apr/agents/Accessibility/reports/ebrdcom-2026-04-14T16-01-51/report.json",
+    "markdown": "/Users/AG125765/NewZen/ZenseAIQI V2-13Apr/agents/Accessibility/reports/ebrdcom-2026-04-14T16-01-51/report.md"
+  }
+}

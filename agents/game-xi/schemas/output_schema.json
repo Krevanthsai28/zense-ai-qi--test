@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Game-Xi Validate Response",
+  "description": "Output schema from the complete SSE event",
+  "type": "object",
+  "properties": {
+    "session_id": { "type": "string" },
+    "game_title": { "type": "string" },
+    "platforms": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "overall_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "accessibility_status": {
+      "type": "string",
+      "enum": ["good", "moderate_risk", "needs_attention"]
+    },
+    "target_score": { "type": "integer" },
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule_id": { "type": "string" },
+          "title": { "type": "string" },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "serious", "moderate", "minor"]
+          },
+          "category": {
+            "type": "string",
+            "enum": ["visual", "audio", "motor", "cognitive"]
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["P0", "P1", "P2", "P3"]
+          },
+          "risk_score": { "type": "number" },
+          "evidence": { "type": "string" },
+          "recommendation": { "type": "string" },
+          "automation_status": {
+            "type": "string",
+            "enum": ["automatable", "partial", "manual"]
+          }
+        },
+        "required": ["rule_id", "severity", "category"]
+      }
+    },
+    "violations_by_severity": {
+      "type": "object",
+      "additionalProperties": { "type": "integer" }
+    },
+    "violations_by_priority": {
+      "type": "object",
+      "additionalProperties": { "type": "integer" }
+    },
+    "test_cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "rule_id": { "type": "string" },
+          "title": { "type": "string" },
+          "category": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["positive", "negative"]
+          },
+          "preconditions": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "steps": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "expected_result": { "type": "string" },
+          "priority": { "type": "string" },
+          "automation_feasibility": {
+            "type": "string",
+            "enum": ["full", "partial", "manual"]
+          }
+        }
+      }
+    },
+    "test_case_count": { "type": "integer" },
+    "standards_coverage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer" },
+          "tested": { "type": "integer" },
+          "passed": { "type": "integer" },
+          "pass_rate": { "type": "number" }
+        }
+      }
+    },
+    "risk_matrix": {
+      "type": "object",
+      "description": "category × severity violation counts"
+    },
+    "automation_classification": {
+      "type": "object",
+      "properties": {
+        "fully_automatable": { "type": "array", "items": { "type": "string" } },
+        "partially_automatable": { "type": "array", "items": { "type": "string" } },
+        "manual_only": { "type": "array", "items": { "type": "string" } },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "fully_automatable": { "type": "integer" },
+            "partially_automatable": { "type": "integer" },
+            "manual_only": { "type": "integer" },
+            "total": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "total_rules": { "type": "integer" },
+        "rules_passed": { "type": "integer" },
+        "rules_violated": { "type": "integer" },
+        "p0_violations": { "type": "integer" },
+        "p1_violations": { "type": "integer" },
+        "p2_violations": { "type": "integer" },
+        "p3_violations": { "type": "integer" },
+        "test_cases_generated": { "type": "integer" }
+      }
+    },
+    "generation_mode": {
+      "type": "string",
+      "enum": ["online", "offline"]
+    },
+    "stage_timings": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+    "total_time_seconds": { "type": "number" }
+  },
+  "required": ["session_id", "overall_score", "accessibility_status", "violations", "test_cases"]
+}

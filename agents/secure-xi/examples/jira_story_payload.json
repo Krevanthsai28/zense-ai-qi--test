@@ -1,0 +1,33 @@
+{
+  "source_type": "jira",
+  "project": "SECOPS",
+  "issue_key": "SECOPS-4451",
+  "summary": "Add mobile wallet API endpoint for transaction history",
+  "description": "As a user, I need to view transaction history via /v2/wallet/transactions. This endpoint is internet exposed.",
+  "acceptance_criteria": [
+    "OAuth2 token required",
+    "MFA for administrative actions",
+    "Audit logs are retained"
+  ],
+  "artifact_type": "api",
+  "application_name": "WalletPlatform",
+  "repository": "git@internal.company/wallet-platform.git",
+  "services": ["WalletGateway", "WalletCore"],
+  "api_inventory": [
+    "/v2/wallet/transactions",
+    "/v2/wallet/admin/report"
+  ],
+  "tech_stack": {
+    "languages": ["python", "typescript"],
+    "frameworks": ["fastapi", "react"],
+    "infra": ["kubernetes", "aws"],
+    "auth": ["oauth2", "jwt"]
+  },
+  "security_context": {
+    "data_classification": "confidential",
+    "internet_exposed": true,
+    "business_criticality": "high",
+    "deployment_env": "production"
+  },
+  "tags": ["pci", "release"]
+}

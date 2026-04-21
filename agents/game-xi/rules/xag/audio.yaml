@@ -1,0 +1,99 @@
+# Xbox Accessibility Guidelines (XAG) — Audio Category
+
+- id: XAG-AUD-001
+  standard: XAG
+  category: audio
+  subcategory: volume_controls
+  title: Independent Volume Controls
+  description: >
+    Separate volume sliders must be provided for music, sound effects,
+    voice chat, and dialogue. Each must be independently adjustable.
+  severity: critical
+  testability: automatable
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §201 — Audio settings"
+
+- id: XAG-AUD-002
+  standard: XAG
+  category: audio
+  subcategory: visual_audio_cues
+  title: Visual Alternatives for Audio Cues
+  description: >
+    All critical audio cues (enemy footsteps, gunfire direction, alerts)
+    must have visual equivalents — directional indicators, screen flash,
+    radar ping, or HUD icon.
+  severity: critical
+  testability: partial
+  automation_method: gameplay_review
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §202 — Visual representation of audio"
+
+- id: XAG-AUD-003
+  standard: XAG
+  category: audio
+  subcategory: mono_audio
+  title: Mono Audio Output
+  description: >
+    Provide an option to output all audio in mono for players who are
+    deaf or hard of hearing in one ear.
+  severity: serious
+  testability: automatable
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §203 — Audio output"
+
+- id: XAG-AUD-004
+  standard: XAG
+  category: audio
+  subcategory: speech_to_text
+  title: Speech-to-Text Chat
+  description: >
+    Multiplayer voice chat should support real-time speech-to-text
+    transcription for deaf/HoH players.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §204 — Chat features"
+
+- id: XAG-AUD-005
+  standard: XAG
+  category: audio
+  subcategory: text_to_speech_chat
+  title: Text-to-Speech Chat
+  description: >
+    Multiplayer text chat should support TTS output for players who cannot
+    read chat text.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §204 — Chat features"
+
+- id: XAG-AUD-006
+  standard: XAG
+  category: audio
+  subcategory: audio_description
+  title: Audio Description for Cutscenes
+  description: >
+    Pre-rendered and in-engine cutscenes should offer optional audio
+    descriptions for visual information (scene changes, character
+    actions, on-screen text).
+  severity: moderate
+  testability: manual
+  automation_method: human_required
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §205 — Audio descriptions"

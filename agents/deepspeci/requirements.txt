@@ -1,0 +1,23 @@
+fastapi
+uvicorn
+langgraph
+langchain
+langchain-core
+langchain-community
+langchain-ollama
+langchain-text-splitters
+faiss-cpu
+pymupdf
+pdfplumber
+pytesseract
+Pillow
+python-dotenv
+pyyaml
+httpx
+pydantic
+python-docx
+requests
+pandas
+# Google Gemini support (optional — only needed when LLM_PROVIDER=google)
+# Uses the new google-genai SDK (replaces deprecated google-generativeai)
+google-genai>=1.0.0

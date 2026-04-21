@@ -1,0 +1,345 @@
+"""
+Knowledge Base Client for DeepSpeci
+
+Integrates with the ZenseAI Knowledge Base service to retrieve
+relevant standards, templates, and best practices during requirement analysis.
+"""
+
+import os
+import httpx
+from typing import Optional, List, Dict, Any
+
+# Default Knowledge Base URL (can be overridden via environment)
+KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
+
+
+class KnowledgeBaseClient:
+    """Client for querying the ZenseAI Knowledge Base service."""
+
+    def __init__(self, base_url: str = None, timeout: float = 30.0):
+        self.base_url = base_url or KB_BASE_URL
+        self.timeout = timeout
+        self._client = None
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(timeout=self.timeout)
+        return self._client
+
+    def health_check(self) -> bool:
+        """Check if Knowledge Base service is available."""
+        try:
+            response = self._get_client().get(f"{self.base_url}/api/health")
+            return response.status_code == 200
+        except Exception:
+            return False
+
+    def search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 5,
+        search_mode: str = "hybrid",
+        content_types: Optional[List[str]] = None,
+        min_score: float = 0.3,
+    ) -> Dict[str, Any]:
+        """
+        Search the Knowledge Base for relevant content.
+
+        Args:
+            query: Search query text
+            project_id: Project to search in (default: "global" for shared knowledge)
+            limit: Maximum number of results to return
+            search_mode: "hybrid", "vector", or "keyword"
+            content_types: Filter by content types (e.g., ["standard", "template", "best_practice"])
+            min_score: Minimum relevance score threshold
+
+        Returns:
+            Dict with 'items' list containing matched knowledge items
+        """
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "search_mode": search_mode,
+                "min_score": min_score,
+            }
+            if content_types:
+                payload["content_types"] = content_types
+
+            response = self._get_client().post(
+                f"{self.base_url}/api/search",
+                json=payload,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            print(f"[KnowledgeBaseClient] Search failed: {e}")
+            return {"items": [], "error": str(e)}
+
+    def get_standards_for_domain(
+        self,
+        domain: str,
+        limit: int = 5,
+    ) -> List[Dict[str, Any]]:
+        """
+        Get relevant standards and regulations for a specific domain.
+
+        Args:
+            domain: Business domain (e.g., "healthcare", "financial", "ecommerce")
+            limit: Maximum number of results
+
+        Returns:
+            List of relevant standards/regulations from Knowledge Base
+        """
+        # Build domain-specific query
+        domain_keywords = {
+            "healthcare": "HIPAA HITECH FDA HL7 FHIR healthcare medical patient privacy",
+            "financial": "PCI-DSS SOX GLBA Basel AML KYC financial banking compliance",
+            "ecommerce": "PCI-DSS GDPR CCPA WCAG ecommerce retail payment accessibility",
+            "general": "software requirements best practices INVEST user stories acceptance criteria",
+        }
+        
+        query = domain_keywords.get(domain.lower(), domain_keywords["general"])
+        result = self.search(
+            query=query,
+            project_id="global",
+            limit=limit,
+            content_types=["standard", "regulation", "best_practice"],
+        )
+        return result.get("items", [])
+
+    def get_requirement_templates(
+        self,
+        doc_type: str = "brd",
+        limit: int = 3,
+    ) -> List[Dict[str, Any]]:
+        """
+        Get requirement templates based on document type.
+
+        Args:
+            doc_type: Document type (brd, technical_spec, user_story)
+            limit: Maximum number of results
+
+        Returns:
+            List of relevant templates from Knowledge Base
+        """
+        doc_queries = {
+            "brd": "BRD business requirements document template format structure",
+            "technical": "technical specification template API design system architecture",
+            "user_story": "user story template INVEST acceptance criteria Given When Then",
+        }
+        
+        query = doc_queries.get(doc_type.lower(), doc_queries["brd"])
+        result = self.search(
+            query=query,
+            project_id="global",
+            limit=limit,
+            content_types=["template", "guideline"],
+        )
+        return result.get("items", [])
+
+    def get_quality_guidelines(self, limit: int = 5) -> List[Dict[str, Any]]:
+        """
+        Get quality guidelines for requirement analysis.
+
+        Returns:
+            List of quality guidelines from Knowledge Base
+        """
+        result = self.search(
+            query="requirement quality 6Cs clarity completeness consistency testability INVEST",
+            project_id="global",
+            limit=limit,
+            content_types=["best_practice", "guideline", "checklist"],
+        )
+        return result.get("items", [])
+
+    def build_context_for_analysis(
+        self,
+        domain: str,
+        doc_type: str,
+        include_standards: bool = True,
+        include_templates: bool = True,
+        include_quality: bool = True,
+    ) -> str:
+        """
+        Build a comprehensive context string from Knowledge Base for requirement analysis.
+
+        Args:
+            domain: Business domain
+            doc_type: Document type being analyzed
+            include_standards: Include domain standards/regulations
+            include_templates: Include relevant templates
+            include_quality: Include quality guidelines
+
+        Returns:
+            Formatted context string to augment LLM prompts
+        """
+        context_parts = []
+
+        if include_standards:
+            standards = self.get_standards_for_domain(domain, limit=3)
+            if standards:
+                context_parts.append("=== DOMAIN STANDARDS & REGULATIONS ===")
+                for item in standards:
+                    context_parts.append(f"\n📋 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:500]
+                    if content:
+                        context_parts.append(content)
+
+        if include_templates:
+            templates = self.get_requirement_templates(doc_type, limit=2)
+            if templates:
+                context_parts.append("\n\n=== REQUIREMENT TEMPLATES ===")
+                for item in templates:
+                    context_parts.append(f"\n📝 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:400]
+                    if content:
+                        context_parts.append(content)
+
+        if include_quality:
+            guidelines = self.get_quality_guidelines(limit=2)
+            if guidelines:
+                context_parts.append("\n\n=== QUALITY GUIDELINES ===")
+                for item in guidelines:
+                    context_parts.append(f"\n✅ {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:400]
+                    if content:
+                        context_parts.append(content)
+
+        return "\n".join(context_parts) if context_parts else ""
+
+    def close(self):
+        """Close the HTTP client."""
+        if self._client:
+            self._client.close()
+            self._client = None
+
+
+# Singleton instance for reuse
+_kb_client: Optional[KnowledgeBaseClient] = None
+
+
+def get_knowledge_client() -> KnowledgeBaseClient:
+    """Get or create the Knowledge Base client singleton."""
+    global _kb_client
+    if _kb_client is None:
+        _kb_client = KnowledgeBaseClient()
+    return _kb_client
+
+
+def retrieve_knowledge_context(
+    domain: str,
+    doc_type: str,
+    project_ids: list[str] = None,
+    query: Optional[str] = None,
+    enabled: bool = True,
+) -> str:
+    """
+    Convenience function to retrieve knowledge context for DeepSpeci.
+
+    Args:
+        domain: Business domain detected
+        doc_type: Document type (brd, technical, user_story)
+        project_ids: List of Knowledge Base projects to query (default: ["global"])
+        query: Optional specific search query
+        enabled: Whether to enable KB retrieval (default: True)
+
+    Returns:
+        Context string from Knowledge Base
+    """
+    if not enabled:
+        print("[Knowledge Base] KB retrieval disabled, skipping.")
+        return ""
+    
+    # Default to global if no projects specified
+    if not project_ids:
+        project_ids = ["global"]
+    
+    # Handle legacy single project_id string
+    if isinstance(project_ids, str):
+        project_ids = [project_ids]
+    
+    client = get_knowledge_client()
+    
+    # Check if KB is available
+    if not client.health_check():
+        print("[Knowledge Base] Service not available, skipping KB context retrieval.")
+        return ""
+
+    print(f"[Knowledge Base] Retrieving context for domain='{domain}', doc_type='{doc_type}', projects={project_ids}")
+    
+    context_parts = []
+    
+    # ── Step 1: Get Global Knowledge if "global" is in projects ──
+    if "global" in project_ids:
+        # Get domain-specific standards from global
+        global_standards = client.get_standards_for_domain(domain, limit=3)
+        if global_standards:
+            context_parts.append("=== GLOBAL STANDARDS & REGULATIONS ===")
+            for item in global_standards:
+                context_parts.append(f"\n📋 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:400]
+                if content:
+                    context_parts.append(content)
+        
+        # Get quality guidelines from global
+        guidelines = client.get_quality_guidelines(limit=2)
+        if guidelines:
+            context_parts.append("\n\n=== QUALITY GUIDELINES (GLOBAL) ===")
+            for item in guidelines:
+                context_parts.append(f"\n✅ {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:300]
+                if content:
+                    context_parts.append(content)
+        
+        # Get requirement templates from global
+        templates = client.get_requirement_templates(doc_type, limit=2)
+        if templates:
+            context_parts.append("\n\n=== REQUIREMENT TEMPLATES (GLOBAL) ===")
+            for item in templates:
+                context_parts.append(f"\n📝 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:300]
+                if content:
+                    context_parts.append(content)
+    
+    # ── Step 2: Get Project-Specific Knowledge for each non-global project ──
+    for project_id in project_ids:
+        if project_id == "global":
+            continue  # Already handled above
+            
+        result = client.search(
+            query=f"{domain} {doc_type} requirements guidelines templates acceptance criteria",
+            project_id=project_id,
+            limit=5,
+        )
+        if result.get("items"):
+            context_parts.append(f"\n\n=== PROJECT KNOWLEDGE ({project_id.upper()}) ===")
+            for item in result["items"]:
+                context_parts.append(f"\n📁 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:400]
+                if content:
+                    context_parts.append(content)
+
+    # ── Step 3: Handle specific query if provided ──
+    if query:
+        # Search in all selected projects
+        for pid in project_ids:
+            specific_results = client.search(query=query, project_id=pid, limit=2)
+            if specific_results.get("items"):
+                context_parts.append(f"\n\n=== SEARCH RESULTS ({pid.upper()}) ===")
+                for item in specific_results["items"]:
+                    context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:300]
+                    if content:
+                        context_parts.append(content)
+
+    context = "\n".join(context_parts)
+    
+    if context:
+        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids}")
+    else:
+        print("[Knowledge Base] No relevant context found")
+
+    return context

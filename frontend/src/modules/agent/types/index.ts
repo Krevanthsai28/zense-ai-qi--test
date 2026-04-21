@@ -1,0 +1,123 @@
+export type Persona =
+  | "product-owner"
+  | "business-analyst"
+  | "test-analyst"
+  | "automation-engineer"
+  | "security-engineer"
+  | "performance-engineer";
+
+export interface PersonaOption {
+  id: Persona | "all";
+  label: string;
+}
+
+export const PERSONA_OPTIONS: PersonaOption[] = [
+  { id: "all", label: "All" },
+  { id: "product-owner", label: "Product Owner" },
+  { id: "business-analyst", label: "Business Analyst" },
+  { id: "test-analyst", label: "Test Analyst" },
+  { id: "automation-engineer", label: "Automation Engineer" },
+  { id: "security-engineer", label: "Security Engineer" },
+  { id: "performance-engineer", label: "Performance Engineer" },
+];
+
+export interface Agent {
+  id: string;
+  name: string;
+  description: string;
+  personas: Persona[];
+}
+
+export const agents: Agent[] = [
+  {
+    id: "deepspeci",
+    name: "DeepSpeci",
+    description:
+      "Enhances and clarifies requirements with advanced AI-driven gap, ambiguity, and inconsistency detection",
+    personas: ["product-owner", "business-analyst"],
+  },
+  {
+    id: "casegeni",
+    name: "CaseGeni",
+    description:
+      "Transforms refined requirements into clean, structured, and execution-ready test cases instantly",
+    personas: ["business-analyst", "test-analyst"],
+  },
+  {
+    id: "auto-playpilot",
+    name: "Auto-PlayPilot",
+    description:
+      "Accelerates test automation across multiple frameworks with guided script creation and intelligent stabilization",
+    personas: ["automation-engineer", "test-analyst"],
+  },
+  {
+    id: "datageni",
+    name: "DataGeni",
+    description:
+      "Creates smart, context-aware test data tailored to every scenario and validation need",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
+    id: "insights360",
+    name: "Insights360",
+    description:
+      "Delivers deep, actionable quality insights, trends, and observability across the entire engineering lifecycle",
+    personas: ["product-owner", "business-analyst", "test-analyst"],
+  },
+  {
+    id: "defect-intelligence",
+    name: "Defect Intelligence",
+    description:
+      "Analyses test execution reports to identify root causes, cluster failures, and provide actionable remediation strategies",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
+    id: "predictive-intelligence",
+    name: "Predictive Intelligence",
+    description:
+      "Predicts test case pass/fail outcomes before execution using requirement–test–code semantic alignment",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
+    id: "test-optimization",
+    name: "Test Optimization",
+    description:
+      "Detects redundancy, merges duplicates, and optimises coverage across existing test suites",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
+    id: "knowledge-graph",
+    name: "Knowledge Graph",
+    description:
+      "Transforms Confluence and design docs into structured concept maps, flow diagrams, and knowledge gap analysis",
+    personas: ["product-owner", "business-analyst"],
+  },
+  {
+    id: "perf-xi",
+    name: "Perf-Xi",
+    description:
+      "Uncovers performance bottlenecks through smart workload design, intelligent test orchestration, and deep execution analysis",
+    personas: ["performance-engineer"],
+  },
+  {
+    id: "secure-xi",
+    name: "Secure-Xi",
+    description:
+      "Uncovers security vulnerabilities through smart attack modeling, intelligent test execution, and deep threat analysis",
+    personas: ["security-engineer"],
+  },
+  {
+    id: "accessibility-intelligence",
+    name: "Accessibility Intelligence",
+    description:
+      "Automated WCAG compliance auditing with axe-core, multi-page crawling, and actionable remediation insights",
+    personas: ["business-analyst", "test-analyst"],
+  },
+  {
+    id: "game-xi",
+    name: "Game-Xi",
+    description:
+      "Validates game accessibility against Xbox Accessibility Guidelines (XAG), Game Accessibility Guidelines (GAG), and IARC/ESA metadata standards",
+    personas: ["test-analyst", "business-analyst"],
+  },
+];

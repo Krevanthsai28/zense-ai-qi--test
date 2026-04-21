@@ -1,0 +1,58 @@
+{
+  "agent_id": "asset_discovery",
+  "input_schema": {
+    "run_id": "string",
+    "metadata": {
+      "tenant_id": "string",
+      "source": {
+        "type": "string",
+        "project": "masked_string",
+        "issue_token": "masked_string"
+      },
+      "artifact": {
+        "type": "string",
+        "name_token": "masked_string",
+        "service_tokens": [
+          "masked_string"
+        ],
+        "endpoint_tokens": [
+          "masked_string"
+        ]
+      },
+      "story": {
+        "summary_masked": "string",
+        "description_masked": "string",
+        "acceptance_criteria_masked": [
+          "string"
+        ],
+        "labels": [
+          "string"
+        ]
+      },
+      "tech_context": {
+        "languages": [
+          "string"
+        ],
+        "frameworks": [
+          "string"
+        ],
+        "infra": [
+          "string"
+        ],
+        "auth": [
+          "string"
+        ]
+      },
+      "security_context": {
+        "data_classification": "string",
+        "compliance_tags": [
+          "string"
+        ],
+        "internet_exposed": "bool",
+        "business_criticality": "string",
+        "deployment_env": "masked_string"
+      }
+    },
+    "shared_context": "object keyed by upstream agent_id"
+  }
+}

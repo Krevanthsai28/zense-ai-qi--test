@@ -1,0 +1,129 @@
+# Xbox Accessibility Guidelines (XAG) — Motor / Input Category
+
+- id: XAG-MOT-001
+  standard: XAG
+  category: motor
+  subcategory: remapping
+  title: Full Input Remapping
+  description: >
+    All game controls must be fully remappable. Players must be able to
+    assign any game action to any button or input method.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §301 — Input"
+
+- id: XAG-MOT-002
+  standard: XAG
+  category: motor
+  subcategory: one_handed
+  title: One-Handed Play Support
+  description: >
+    Provide control presets or allow remapping that enables all essential
+    game actions with one hand (left or right).
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §301 — Input"
+
+- id: XAG-MOT-003
+  standard: XAG
+  category: motor
+  subcategory: toggle_holds
+  title: Toggle vs Hold Options
+  description: >
+    Any action that requires a sustained button hold must offer a toggle
+    alternative (e.g., sprint, aim, crouch).
+  severity: critical
+  testability: automatable
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §302 — Touch/pointer input"
+
+- id: XAG-MOT-004
+  standard: XAG
+  category: motor
+  subcategory: qte_alternatives
+  title: QTE / Rapid Press Alternatives
+  description: >
+    Quick-time events or rapid-press sequences must have alternatives
+    (auto-complete, hold instead of mash, skip option).
+  severity: serious
+  testability: partial
+  automation_method: llm_assessment
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §303 — Timing & precision"
+
+- id: XAG-MOT-005
+  standard: XAG
+  category: motor
+  subcategory: sensitivity
+  title: Sensitivity and Dead Zone Adjustments
+  description: >
+    Analog stick sensitivity, dead zones, and aim acceleration must be
+    independently adjustable. Mouse sensitivity must be adjustable on PC.
+  severity: serious
+  testability: automatable
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §304 — Adjustable input"
+
+- id: XAG-MOT-006
+  standard: XAG
+  category: motor
+  subcategory: copilot
+  title: Copilot / Shared Input
+  description: >
+    Support two controllers operating as one input (Xbox Copilot or
+    equivalent) so a caretaker can assist without taking over.
+  severity: moderate
+  testability: partial
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, pc]
+  references:
+    - "XAG §305 — Alternative input"
+
+- id: XAG-MOT-007
+  standard: XAG
+  category: motor
+  subcategory: adaptive_controller
+  title: Adaptive Controller / Switch Support
+  description: >
+    Game must work with the Xbox Adaptive Controller and standard
+    accessibility switches without loss of functionality.
+  severity: serious
+  testability: manual
+  automation_method: human_required
+  priority: P1
+  platforms: [xbox, pc]
+  references:
+    - "XAG §305 — Alternative input"
+
+- id: XAG-MOT-008
+  standard: XAG
+  category: motor
+  subcategory: difficulty_assist
+  title: Difficulty / Assist Mode
+  description: >
+    Provide configurable difficulty settings or assist modes (aim assist,
+    auto-targeting, invincibility toggles) to reduce motor demands.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §306 — Difficulty options"

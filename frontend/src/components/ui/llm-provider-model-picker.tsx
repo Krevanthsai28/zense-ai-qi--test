@@ -1,0 +1,138 @@
+"use client";
+
+import { useMemo } from "react";
+import { Sparkles } from "lucide-react";
+import { LLMConfigWarning } from "./llm-config-warning";
+import {
+  getConfiguredLLMProviders,
+} from "@/modules/integrations/services/integration.service";
+import { getDefaultTemperature, getMaxTemperature } from "@/modules/integrations/data";
+
+export interface LLMPickerValue {
+  providerId: string;
+  model: string;
+  temperature: number;
+}
+
+interface Props {
+  value: LLMPickerValue;
+  onChange: (v: LLMPickerValue) => void;
+  /** Tailwind classes to add to the root div */
+  className?: string;
+}
+
+/**
+ * Shared LLM provider + model + temperature picker used on every agent input screen.
+ *
+ * Behavior:
+ *   0 providers configured → renders <LLMConfigWarning/>
+ *   1 provider             → read-only "Using: <name>" label, model dropdown, temp slider
+ *   2+ providers           → provider dropdown, model dropdown, temp slider
+ */
+export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
+  const providers = useMemo(() => getConfiguredLLMProviders(), []);
+
+  if (providers.length === 0) {
+    return <LLMConfigWarning />;
+  }
+
+  const currentProvider = providers.find(p => p.providerId === value.providerId) ?? providers[0];
+  const availableModels = currentProvider?.availableModels ?? [];
+  const maxTemp = getMaxTemperature(value.model, value.providerId);
+
+  const handleProviderChange = (providerId: string) => {
+    const p = providers.find(x => x.providerId === providerId);
+    if (!p) return;
+    const model = p.availableModels[0] ?? value.model;
+    onChange({ providerId, model, temperature: getDefaultTemperature(model, providerId) });
+  };
+
+  const handleModelChange = (model: string) => {
+    onChange({ ...value, model, temperature: getDefaultTemperature(model, value.providerId) });
+  };
+
+  const handleTempChange = (temperature: number) => {
+    onChange({ ...value, temperature });
+  };
+
+  return (
+    <div className={`space-y-3 ${className}`}>
+      {/* Provider selector — shown only when 2+ providers configured */}
+      {providers.length >= 2 ? (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
+            <Sparkles className="w-3 h-3" />
+            LLM Provider
+          </label>
+          <select
+            className="w-full rounded-lg border border-input dark:border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm"
+            value={value.providerId}
+            onChange={e => handleProviderChange(e.target.value)}
+          >
+            {providers.map(p => (
+              <option key={p.providerId} value={p.providerId}>
+                {p.providerName}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-muted/50 text-xs text-muted-foreground">
+          <Sparkles className="w-3 h-3 text-primary" />
+          <span>Using: <strong className="text-foreground">{currentProvider.providerName}</strong></span>
+        </div>
+      )}
+
+      {/* Model selector */}
+      <div className="space-y-1.5">
+        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+          Model
+        </label>
+        <select
+          className="w-full rounded-lg border border-input dark:border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm"
+          value={value.model}
+          onChange={e => handleModelChange(e.target.value)}
+        >
+          {availableModels.map(m => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Temperature slider */}
+      <div className="space-y-1.5">
+        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+          Temperature: {value.temperature.toFixed(1)}
+        </label>
+        <input
+          type="range"
+          min={0}
+          max={maxTemp}
+          step={0.1}
+          value={value.temperature}
+          onChange={e => handleTempChange(Number(e.target.value))}
+          className="w-full"
+        />
+        <div className="flex justify-between text-[10px] text-muted-foreground">
+          <span>0 — deterministic</span>
+          <span>{maxTemp} — max</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Build a default LLMPickerValue from the first configured provider.
+ * Returns null if no providers are configured.
+ */
+export function getDefaultLLMPickerValue(): LLMPickerValue | null {
+  const providers = getConfiguredLLMProviders();
+  if (providers.length === 0) return null;
+  const p = providers[0];
+  return {
+    providerId: p.providerId,
+    model: p.defaultModel,
+    temperature: getDefaultTemperature(p.defaultModel, p.providerId),
+  };
+}

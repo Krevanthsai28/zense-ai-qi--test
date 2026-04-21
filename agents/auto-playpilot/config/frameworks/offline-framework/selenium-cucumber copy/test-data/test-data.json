@@ -1,0 +1,6 @@
+{
+  "username": "admin",
+  "password": "admin123",
+  "invalidUsername": "invalid_user",
+  "invalidPassword": "wrong_pass"
+}

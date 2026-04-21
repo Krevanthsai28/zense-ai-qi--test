@@ -1,0 +1,229 @@
+<!-- filename: sample-test-execution-report.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sample Test Automation Execution Report</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      background-color: #f7f7f7;
+    }
+    h1 {
+      text-align: center;
+      color: #333333;
+    }
+    .summary {
+      margin-bottom: 20px;
+      padding: 10px 15px;
+      background-color: #ffffff;
+      border: 1px solid #dddddd;
+      border-radius: 4px;
+    }
+    .summary-item {
+      margin: 5px 0;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      color: #ffffff;
+    }
+    .badge-pass {
+      background-color: #28a745;
+    }
+    .badge-fail {
+      background-color: #dc3545;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background-color: #ffffff;
+    }
+    th, td {
+      border: 1px solid #dddddd;
+      padding: 8px;
+      font-size: 14px;
+      vertical-align: top;
+    }
+    th {
+      background-color: #f0f0f0;
+      text-align: left;
+    }
+    .status-pass {
+      color: #28a745;
+      font-weight: bold;
+    }
+    .status-fail {
+      color: #dc3545;
+      font-weight: bold;
+    }
+    .stacktrace {
+      background-color: #1e1e1e;
+      color: #f1f1f1;
+      padding: 8px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      border-radius: 4px;
+      overflow-x: auto;
+    }
+    .test-group {
+      font-weight: bold;
+      color: #555555;
+    }
+  </style>
+</head>
+<body>
+  <h1>Sample Test Automation Execution Report</h1>
+
+  <div class="summary">
+    <div class="summary-item"><strong>Execution ID:</strong> build-2026.04.03-001</div>
+    <div class="summary-item"><strong>Start Time:</strong> 2026-04-03 22:40:13</div>
+    <div class="summary-item"><strong>End Time:</strong> 2026-04-03 22:45:55</div>
+    <div class="summary-item"><strong>Total Tests:</strong> 6</div>
+    <div class="summary-item">
+      <span class="badge badge-pass">Passed: 2</span>
+      &nbsp;
+      <span class="badge badge-fail">Failed: 4</span>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Test Name</th>
+        <th>Group / Category</th>
+        <th>Status</th>
+        <th>Duration (s)</th>
+        <th>Failure Details (if any)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- PASS 1 -->
+      <tr>
+        <td>1</td>
+        <td>testUserLoginWithValidCredentials</td>
+        <td><span class="test-group">Smoke / Authentication</span></td>
+        <td class="status-pass">PASS</td>
+        <td>3.214</td>
+        <td>–</td>
+      </tr>
+
+      <!-- PASS 2 -->
+      <tr>
+        <td>2</td>
+        <td>testAddItemToCart</td>
+        <td><span class="test-group">Regression / Checkout</span></td>
+        <td class="status-pass">PASS</td>
+        <td>2.879</td>
+        <td>–</td>
+      </tr>
+
+      <!-- FAIL 1 -->
+      <tr>
+        <td>3</td>
+        <td>testUserLoginWithInvalidPassword</td>
+        <td><span class="test-group">Smoke / Authentication</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>1.542</td>
+        <td>
+          <strong>AssertionError:</strong> Expected error message 'Invalid username or password' but found 'Something went wrong'.<br /><br />
+          <div class="stacktrace">
+org.opentest4j.AssertionFailedError: Expected error message 'Invalid username or password' but found 'Something went wrong'
+    at com.example.tests.LoginTests.testUserLoginWithInvalidPassword(LoginTests.java:57)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:136)
+    at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+    at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+    at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+    at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107)
+    at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114)
+    at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86)
+          </div>
+        </td>
+      </tr>
+
+      <!-- FAIL 2 -->
+      <tr>
+        <td>4</td>
+        <td>testCheckoutWithExpiredCard</td>
+        <td><span class="test-group">Regression / Payments</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>4.913</td>
+        <td>
+          <strong>TimeoutException:</strong> Payment gateway did not respond within 30 seconds.<br /><br />
+          <div class="stacktrace">
+org.openqa.selenium.TimeoutException: Expected condition failed: waiting for visibility of element located by By.id: paymentConfirmation (tried for 30 second(s) with 500 milliseconds interval)
+    at org.openqa.selenium.support.ui.FluentWait.timeoutException(FluentWait.java:304)
+    at org.openqa.selenium.support.ui.FluentWait.until(FluentWait.java:272)
+    at com.example.pages.CheckoutPage.waitForPaymentConfirmation(CheckoutPage.java:143)
+    at com.example.tests.PaymentTests.testCheckoutWithExpiredCard(PaymentTests.java:88)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    at org.testng.internal.MethodInvocationHelper.invokeMethod(MethodInvocationHelper.java:133)
+    at org.testng.internal.Invoker.invokeMethod(Invoker.java:584)
+    at org.testng.internal.Invoker.invokeTestMethod(Invoker.java:719)
+    at org.testng.internal.Invoker.invokeTestMethods(Invoker.java:989)
+          </div>
+        </td>
+      </tr>
+
+      <!-- FAIL 3 -->
+      <tr>
+        <td>5</td>
+        <td>testSearchResultsSortingByPrice</td>
+        <td><span class="test-group">Functional / Search</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>2.131</td>
+        <td>
+          <strong>AssertionError:</strong> Products are not sorted in ascending order of price.<br /><br />
+          <div class="stacktrace">
+org.opentest4j.AssertionFailedError: Expected product prices to be sorted ascending but found [9.99, 5.49, 7.00]
+    at com.example.tests.SearchTests.assertSortedAscending(SearchTests.java:112)
+    at com.example.tests.SearchTests.testSearchResultsSortingByPrice(SearchTests.java:83)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+    at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+    at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+    at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+    at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+          </div>
+        </td>
+      </tr>
+
+      <!-- FAIL 4 -->
+      <tr>
+        <td>6</td>
+        <td>testOrderHistoryPageLoad</td>
+        <td><span class="test-group">Smoke / Orders</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>0.987</td>
+        <td>
+          <strong>NullPointerException:</strong> userId was null while loading order history.<br /><br />
+          <div class="stacktrace">
+java.lang.NullPointerException: Cannot invoke "String.trim()" because "userId" is null
+    at com.example.services.OrderService.getOrdersForUser(OrderService.java:52)
+    at com.example.controllers.OrderController.getOrderHistory(OrderController.java:37)
+    at com.example.tests.OrderTests.testOrderHistoryPageLoad(OrderTests.java:61)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    at org.springframework.test.context.junit4.SpringJUnit4ClassRunner.runChild(SpringJUnit4ClassRunner.java:251)
+    at org.springframework.test.context.junit4.SpringJUnit4ClassRunner.runChild(SpringJUnit4ClassRunner.java:97)
+    at org.junit.runners.ParentRunner$3.run(ParentRunner.java:290)
+          </div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>

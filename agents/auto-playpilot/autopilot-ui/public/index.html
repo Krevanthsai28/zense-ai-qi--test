@@ -1,0 +1,3040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Auto-PlayPilot — Test Project Generator</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #080c10;
+    --bg2: #0d1117;
+    --bg3: #141b24;
+    --surface: #1a2332;
+    --surface2: #1f2b3e;
+    --border: rgba(99,179,255,0.12);
+    --border2: rgba(99,179,255,0.22);
+    --accent: #3b82f6;
+    --accent2: #60a5fa;
+    --accent3: #93c5fd;
+    --green: #22d3a0;
+    --green2: #34d399;
+    --amber: #f59e0b;
+    --text: #e8f0fe;
+    --text2: #94a3b8;
+    --text3: #4a5568;
+    --glow: rgba(59,130,246,0.15);
+    --glow2: rgba(34,211,160,0.12);
+    --font-head: 'Syne', sans-serif;
+    --font-body: 'DM Sans', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── CANVAS BG ── */
+  #bg-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* ── NAV ── */
+  nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2.5rem;
+    height: 64px;
+    background: rgba(8,12,16,0.7);
+    backdrop-filter: blur(20px);
+    border-bottom: 0.5px solid var(--border);
+  }
+
+  .nav-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-head);
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--green));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .logo-icon svg { width: 16px; height: 16px; }
+
+  .nav-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    background: rgba(34,211,160,0.12);
+    color: var(--green);
+    border: 0.5px solid rgba(34,211,160,0.3);
+    padding: 2px 8px;
+    border-radius: 99px;
+    letter-spacing: 0.06em;
+  }
+
+  /* ── HERO ── */
+  .hero {
+    position: relative;
+    z-index: 1;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 100px 2rem 4rem;
+  }
+
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--green);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 1.5rem;
+    padding: 6px 16px;
+    background: rgba(34,211,160,0.06);
+    border: 0.5px solid rgba(34,211,160,0.2);
+    border-radius: 99px;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .pulse-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.4); }
+  }
+
+  .hero h1 {
+    font-family: var(--font-head);
+    font-size: clamp(3rem, 8vw, 6.5rem);
+    font-weight: 800;
+    line-height: 1.0;
+    letter-spacing: -0.04em;
+    color: var(--text);
+    animation: fadeUp 0.6s 0.1s ease both;
+    max-width: 900px;
+  }
+
+  .hero h1 .accent-word {
+    background: linear-gradient(135deg, var(--accent2), var(--green));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .hero-sub {
+    font-size: 18px;
+    color: var(--text2);
+    max-width: 560px;
+    line-height: 1.7;
+    margin-top: 1.5rem;
+    font-weight: 300;
+    animation: fadeUp 0.6s 0.2s ease both;
+  }
+
+  .hero-cta {
+    margin-top: 2.5rem;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    animation: fadeUp 0.6s 0.3s ease both;
+  }
+
+  .btn-hero {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 28px;
+    background: linear-gradient(135deg, var(--accent), #2563eb);
+    color: white;
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 600;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 0 40px rgba(59,130,246,0.4);
+  }
+
+  .btn-hero:hover { transform: translateY(-2px); box-shadow: 0 0 60px rgba(59,130,246,0.5); }
+
+  .btn-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 24px;
+    background: transparent;
+    color: var(--text2);
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 400;
+    border: 0.5px solid var(--border2);
+    border-radius: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .btn-outline:hover { border-color: var(--accent2); color: var(--accent3); }
+
+  /* ── STATS STRIP ── */
+  .stats-strip {
+    position: relative; z-index: 1;
+    display: flex;
+    justify-content: center;
+    gap: 0;
+    margin: 0 2rem 5rem;
+    animation: fadeUp 0.6s 0.4s ease both;
+  }
+
+  .stat-card {
+    flex: 1;
+    max-width: 200px;
+    padding: 1.5rem;
+    background: var(--bg3);
+    border: 0.5px solid var(--border);
+    text-align: center;
+  }
+
+  .stat-card:first-child { border-radius: 16px 0 0 16px; }
+  .stat-card:last-child { border-radius: 0 16px 16px 0; }
+
+  .stat-num {
+    font-family: var(--font-head);
+    font-size: 2rem;
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--accent2), var(--green));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .stat-label {
+    font-size: 12px;
+    color: var(--text3);
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    letter-spacing: 0.05em;
+  }
+
+  /* ── MAIN APP SECTION ── */
+  .app-section {
+    position: relative;
+    z-index: 1;
+    padding: 2rem 2rem 6rem;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+
+  .section-head {
+    text-align: center;
+    margin-bottom: 3rem;
+  }
+
+  .section-tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent2);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+  }
+
+  .section-head h2 {
+    font-family: var(--font-head);
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--text);
+  }
+
+  /* ── FORM LAYOUT ── */
+  .form-shell {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .form-left { display: flex; flex-direction: column; gap: 16px; }
+  .form-right { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 88px; }
+
+  /* ── GLASS CARD ── */
+  .glass-card {
+    background: rgba(20,27,36,0.8);
+    border: 0.5px solid var(--border);
+    border-radius: 20px;
+    padding: 1.5rem;
+    backdrop-filter: blur(10px);
+    transition: border-color 0.3s;
+  }
+
+  .glass-card:hover { border-color: var(--border2); }
+
+  .card-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text3);
+    margin-bottom: 1rem;
+  }
+
+  .card-label-icon {
+    width: 20px; height: 20px;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .card-label-icon svg { width: 11px; height: 11px; }
+
+  /* ── FIELDS ── */
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.full { grid-column: 1 / -1; }
+
+  .field-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text2);
+    font-family: var(--font-body);
+  }
+
+  .field-input-wrap { position: relative; }
+
+  .field-input {
+    width: 100%;
+    background: rgba(10,14,20,0.8);
+    border: 0.5px solid rgba(99,179,255,0.15);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-family: var(--font-body);
+    color: var(--text);
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+  }
+
+  .field-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.12);
+  }
+
+  .field-input::placeholder { color: var(--text3); }
+
+  .field-input.auto-field {
+    padding-right: 90px;
+    color: var(--accent3);
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+
+  .auto-badge {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--green);
+    background: rgba(34,211,160,0.08);
+    border: 0.5px solid rgba(34,211,160,0.25);
+    padding: 3px 8px;
+    border-radius: 99px;
+    white-space: nowrap;
+    letter-spacing: 0.05em;
+  }
+
+  .auto-badge::before {
+    content: '';
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 2s infinite;
+  }
+
+  .folder-row { display: flex; gap: 8px; }
+  .folder-row .field-input { flex: 1; }
+
+  .browse-btn {
+    padding: 0 16px;
+    background: var(--surface);
+    border: 0.5px solid var(--border2);
+    border-radius: 10px;
+    color: var(--text2);
+    font-size: 12px;
+    font-family: var(--font-body);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s, color 0.2s;
+    height: 40px;
+    display: flex; align-items: center;
+  }
+
+  .browse-btn:hover { background: var(--surface2); color: var(--text); }
+
+  /* ── PILL GROUPS ── */
+  .pill-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-family: var(--font-body);
+    font-weight: 400;
+    border: 0.5px solid rgba(99,179,255,0.15);
+    border-radius: 10px;
+    background: rgba(10,14,20,0.6);
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+  }
+
+  .pill:hover { border-color: var(--border2); color: var(--text); background: rgba(59,130,246,0.06); }
+
+  .pill.selected {
+    background: rgba(59,130,246,0.12);
+    border-color: rgba(59,130,246,0.5);
+    color: var(--accent3);
+    font-weight: 500;
+    box-shadow: 0 0 16px rgba(59,130,246,0.15);
+  }
+
+  .pill.sel-green.selected {
+    background: rgba(34,211,160,0.1);
+    border-color: rgba(34,211,160,0.4);
+    color: var(--green2);
+    box-shadow: 0 0 16px rgba(34,211,160,0.12);
+  }
+
+  .pill-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    flex-shrink: 0;
+    transition: background 0.2s;
+  }
+
+  .pill.selected .pill-dot { background: currentColor; }
+
+  .pill.custom-pill { border-style: dashed; }
+  .pill.custom-pill.selected { border-style: solid; }
+
+  .pill.pill-disabled {
+    opacity: 0.28;
+    cursor: not-allowed;
+    pointer-events: none;
+    filter: grayscale(0.4);
+  }
+
+  /* ── ADD CUSTOM ROW ── */
+  .add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-family: var(--font-body);
+    color: var(--text3);
+    background: transparent;
+    border: 0.5px dashed rgba(99,179,255,0.2);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .add-btn:hover { border-color: var(--accent2); color: var(--accent3); }
+
+  .inline-add { display: none; align-items: center; gap: 6px; }
+  .inline-add.visible { display: flex; }
+
+  .inline-input {
+    background: rgba(10,14,20,0.8);
+    border: 0.5px solid rgba(59,130,246,0.4);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-family: var(--font-body);
+    color: var(--text);
+    outline: none;
+    width: 160px;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.08);
+  }
+
+  .inline-ok {
+    padding: 6px 12px;
+    background: var(--accent);
+    border: none;
+    border-radius: 10px;
+    color: white;
+    font-size: 12px;
+    font-family: var(--font-body);
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+
+  .inline-ok:hover { background: var(--accent2); }
+
+  .inline-cancel {
+    padding: 6px 10px;
+    background: transparent;
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    color: var(--text3);
+    font-size: 12px;
+    font-family: var(--font-body);
+    cursor: pointer;
+  }
+
+  .remove-x {
+    display: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.08);
+    border: none;
+    color: currentColor;
+    font-size: 9px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    margin-left: 2px;
+    font-family: var(--font-body);
+    line-height: 1;
+    padding: 0;
+  }
+
+  .pill-wrapper { display: inline-flex; align-items: center; }
+  .pill-wrapper:hover .remove-x,
+  .pill.selected ~ .remove-x { display: flex; }
+  .pill.selected + .remove-x { display: flex; }
+
+  /* ── TEXTAREA ── */
+  .tc-textarea {
+    width: 100%;
+    min-height: 120px;
+    resize: vertical;
+    background: rgba(10,14,20,0.8);
+    border: 0.5px solid rgba(99,179,255,0.15);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 13px;
+    font-family: var(--font-mono);
+    color: var(--text);
+    line-height: 1.7;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+  }
+
+  .tc-textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.12);
+  }
+
+  .tc-textarea::placeholder { color: var(--text3); }
+  .hint { font-size: 11px; color: var(--text3); margin-top: 6px; font-family: var(--font-mono); }
+
+  /* ── FILE UPLOAD ── */
+  .file-input-hidden {
+    display: none;
+  }
+
+  .file-upload-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .file-upload-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 32px;
+    background: rgba(10,14,20,0.8);
+    border: 1.5px dashed rgba(99,179,255,0.25);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    min-height: 140px;
+  }
+
+  .file-upload-label:hover {
+    border-color: rgba(99,179,255,0.5);
+    background: rgba(10,14,20,0.95);
+  }
+
+  .file-upload-label svg {
+    color: rgba(99,179,255,0.6);
+    transition: color 0.3s ease;
+  }
+
+  .file-upload-label:hover svg {
+    color: rgba(99,179,255,0.9);
+  }
+
+  .upload-text {
+    font-family: var(--font-body);
+    font-size: 14px;
+    color: var(--text2);
+    font-weight: 500;
+  }
+
+  .file-types {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text3);
+  }
+
+  .file-display {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    background: rgba(34,211,160,0.05);
+    border: 0.5px solid rgba(34,211,160,0.2);
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--green);
+    font-family: var(--font-mono);
+  }
+
+  .file-display.visible {
+    display: flex;
+  }
+
+  .file-display svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 2;
+    color: var(--green);
+    flex-shrink: 0;
+  }
+
+  .files-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* ── PROJECT MODE TILES ── */
+  .mode-tile-wrap {
+    display: flex;
+    gap: 10px;
+  }
+
+  .mode-tile {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    background: rgba(10,14,20,0.6);
+    border: 0.5px solid var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    user-select: none;
+  }
+
+  .mode-tile:hover {
+    border-color: var(--border2);
+    background: rgba(10,14,20,0.85);
+  }
+
+  .mode-tile.active {
+    border-color: rgba(99,179,255,0.4);
+    background: rgba(59,130,246,0.08);
+    box-shadow: 0 0 20px rgba(59,130,246,0.1);
+  }
+
+  .mode-tile-icon {
+    width: 34px; height: 34px;
+    border-radius: 9px;
+    background: rgba(99,179,255,0.08);
+    border: 0.5px solid rgba(99,179,255,0.15);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.2s;
+  }
+
+  .mode-tile.active .mode-tile-icon {
+    background: rgba(59,130,246,0.15);
+    border-color: rgba(99,179,255,0.3);
+  }
+
+  .mode-tile-icon svg { width: 16px; height: 16px; }
+
+  .mode-tile-label {
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text2);
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+    transition: color 0.2s;
+  }
+
+  .mode-tile.active .mode-tile-label { color: var(--accent3); }
+
+  .mode-tile-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text3);
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+  }
+
+  .mode-tile.active .mode-tile-sub { color: rgba(99,179,255,0.5); }
+
+  .mode-check {
+    margin-left: auto;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border2);
+    background: transparent;
+    flex-shrink: 0;
+    transition: background 0.2s, border-color 0.2s;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .mode-tile.active .mode-check {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .mode-check-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: white;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .mode-tile.active .mode-check-dot { opacity: 1; }
+
+  .subtype-label {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 8px;
+    margin-top: 14px;
+  }
+
+  /* ── TC SOURCE TABS ── */
+  .tc-source-tabs {
+    display: flex;
+    margin-bottom: 14px;
+    background: rgba(10,14,20,0.6);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    padding: 4px;
+    gap: 0;
+  }
+
+  .tc-source-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    border: 0.5px solid transparent;
+    background: transparent;
+    color: var(--text2);
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    user-select: none;
+  }
+
+  .tc-source-tab:hover {
+    color: var(--text);
+    background: rgba(59,130,246,0.06);
+  }
+
+  .tc-source-tab.active {
+    background: rgba(59,130,246,0.12);
+    color: var(--accent3);
+    border-color: rgba(99,179,255,0.25);
+  }
+
+  .tc-source-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ── API SPEC TABS ── */
+  .api-spec-tabs {
+    display: flex;
+    margin-bottom: 14px;
+    background: rgba(10,14,20,0.6);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    padding: 4px;
+    gap: 0;
+  }
+
+  .api-spec-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    border: 0.5px solid transparent;
+    background: transparent;
+    color: var(--text2);
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    user-select: none;
+  }
+
+  .api-spec-tab:hover {
+    color: var(--text);
+    background: rgba(34,211,160,0.06);
+  }
+
+  .api-spec-tab.active {
+    background: rgba(34,211,160,0.12);
+    color: var(--green2);
+    border-color: rgba(34,211,160,0.25);
+  }
+
+  .api-spec-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  .jira-fields {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 14px;
+    background: rgba(10,14,20,0.5);
+    border: 0.5px solid rgba(99,179,255,0.15);
+    border-radius: 10px;
+  }
+
+  .jira-fields.visible { display: flex; }
+
+  .jira-fields .field-row { grid-template-columns: 1fr 1fr; }
+
+  @media (max-width:700px) {
+    .jira-fields .field-row { grid-template-columns: 1fr; }
+  }
+
+  .files-list.empty {
+    display: none;
+  }
+
+  .file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: rgba(34,211,160,0.05);
+    border: 0.5px solid rgba(34,211,160,0.2);
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--green);
+    font-family: var(--font-mono);
+    animation: fadeUp 0.3s ease;
+  }
+
+  .file-item-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .file-item-info svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2;
+    color: var(--green);
+    flex-shrink: 0;
+  }
+
+  .file-item-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-item-remove {
+    background: rgba(252,129,129,0.1);
+    border: 0.5px solid rgba(252,129,129,0.2);
+    color: #fc8181;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    flex-shrink: 0;
+    transition: all 0.2s;
+  }
+
+  .file-item-remove:hover {
+    background: rgba(252,129,129,0.2);
+    border-color: rgba(252,129,129,0.4);
+  }
+
+  .files-count {
+    display: block;
+    font-size: 11px;
+    color: var(--text3);
+    margin-top: 6px;
+  }
+
+  /* ── RIGHT PANEL ── */
+  .preview-card {
+    background: rgba(13,17,23,0.9);
+    border: 0.5px solid var(--border);
+    border-radius: 20px;
+    overflow: hidden;
+  }
+
+  .preview-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 18px;
+    border-bottom: 0.5px solid var(--border);
+    background: rgba(20,27,36,0.5);
+  }
+
+  .preview-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  .preview-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text3);
+    letter-spacing: 0.05em;
+    margin-left: 4px;
+  }
+
+  .preview-body { padding: 16px 18px; }
+
+  .preview-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 7px 0;
+    border-bottom: 0.5px solid rgba(99,179,255,0.06);
+    font-size: 12px;
+  }
+
+  .preview-row:last-child { border-bottom: none; }
+
+  .preview-key {
+    font-family: var(--font-mono);
+    color: var(--text3);
+    font-size: 11px;
+  }
+
+  .preview-val {
+    font-family: var(--font-mono);
+    color: var(--accent3);
+    font-size: 11px;
+    text-align: right;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .preview-empty {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text3);
+    text-align: center;
+    padding: 2rem 1rem;
+    line-height: 1.8;
+  }
+
+  .preview-empty .code-line {
+    display: block;
+    color: var(--text3);
+  }
+
+  .preview-empty .code-line.c1 { color: rgba(59,130,246,0.4); }
+  .preview-empty .code-line.c2 { color: rgba(34,211,160,0.4); }
+
+  /* ── GENERATE BTN ── */
+  .generate-btn {
+    width: 100%;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--accent), #2563eb);
+    border: none;
+    border-radius: 14px;
+    color: white;
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 8px 32px rgba(59,130,246,0.35);
+  }
+
+  .generate-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 40px rgba(59,130,246,0.5); }
+  .generate-btn:active { transform: translateY(0); }
+
+  .reset-btn {
+    width: 100%;
+    padding: 12px;
+    background: transparent;
+    border: 0.5px solid var(--border2);
+    border-radius: 12px;
+    color: var(--text3);
+    font-family: var(--font-body);
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .reset-btn:hover { border-color: rgba(255,100,100,0.4); color: #fc8181; }
+
+  /* ── PILOT STATUS ── */
+  .pilot-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: rgba(34,211,160,0.05);
+    border: 0.5px solid rgba(34,211,160,0.15);
+    border-radius: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--green);
+    letter-spacing: 0.03em;
+  }
+
+  /* ── ERROR BANNER ── */
+  .error-banner {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: rgba(252,129,129,0.06);
+    border: 0.5px solid rgba(252,129,129,0.3);
+    border-radius: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #fc8181;
+  }
+
+  .error-banner.visible { display: flex; }
+
+  /* ── SUCCESS ── */
+  .success-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: rgba(8,12,16,0.85);
+    backdrop-filter: blur(10px);
+    align-items: center;
+    justify-content: center;
+  }
+
+  .success-overlay.visible { display: flex; }
+
+  .success-box {
+    background: var(--bg3);
+    border: 0.5px solid rgba(34,211,160,0.3);
+    border-radius: 24px;
+    padding: 3rem;
+    max-width: 480px;
+    width: 90%;
+    text-align: center;
+    box-shadow: 0 0 80px rgba(34,211,160,0.15);
+    animation: popIn 0.4s cubic-bezier(0.34,1.56,0.64,1) both;
+  }
+
+  @keyframes popIn {
+    from { transform: scale(0.85); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+
+  .success-icon {
+    width: 64px; height: 64px;
+    background: rgba(34,211,160,0.12);
+    border: 0.5px solid rgba(34,211,160,0.3);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 1.5rem;
+  }
+
+  .success-icon svg { width: 28px; height: 28px; color: var(--green); }
+
+  .success-box h3 {
+    font-family: var(--font-head);
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--text);
+    margin-bottom: 0.5rem;
+  }
+
+  .success-box p { font-size: 14px; color: var(--text2); line-height: 1.7; margin-bottom: 1.5rem; }
+
+  .success-config {
+    background: rgba(10,14,20,0.8);
+    border: 0.5px solid var(--border);
+    border-radius: 12px;
+    padding: 1rem;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text2);
+    text-align: left;
+    margin-bottom: 1.5rem;
+    line-height: 1.9;
+  }
+
+  .cfg-key { color: var(--text3); }
+  .cfg-val { color: var(--accent3); }
+  .cfg-val.green { color: var(--green2); }
+
+  .success-close {
+    padding: 12px 32px;
+    background: var(--surface);
+    border: 0.5px solid var(--border2);
+    border-radius: 12px;
+    color: var(--text2);
+    font-family: var(--font-body);
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  .success-close:hover { background: var(--surface2); color: var(--text); }
+
+  /* ── FOOTER ── */
+  footer {
+    position: relative; z-index: 1;
+    border-top: 0.5px solid var(--border);
+    padding: 2rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text3);
+  }
+
+  footer span { color: var(--accent2); }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .fade-in { animation: fadeUp 0.5s ease both; }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--surface); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--surface2); }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 820px) {
+    .form-shell { grid-template-columns: 1fr; }
+    .form-right { position: static; }
+    .field-row { grid-template-columns: 1fr; }
+    .stats-strip { flex-wrap: wrap; gap: 1px; }
+    .stat-card:first-child { border-radius: 0; }
+    .stat-card:last-child { border-radius: 0; }
+    nav { padding: 0 1.5rem; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<!-- NAV -->
+<nav>
+  <a class="nav-logo" href="#">
+    <div class="logo-icon">
+      <svg viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="1.8">
+        <path d="M8 1 L15 5 L15 11 L8 15 L1 11 L1 5 Z"/>
+        <path d="M8 5 L8 11 M5 7 L11 7"/>
+      </svg>
+    </div>
+   Auto-PlayPilot
+  </a>
+  <div class="nav-badge">v2.0 LIVE</div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-eyebrow">
+    <span class="pulse-dot"></span>
+    Intelligent Test Automation
+  </div>
+  <h1>Generate Your QA<br/><span class="accent-word">Project Instantly</span></h1>
+  <p class="hero-sub">Input your test cases, application URL, choose your stack — and we scaffold a complete, production-ready automation project in seconds.</p>
+  <div class="hero-cta">
+    <a class="btn-hero" href="#generator">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M8 1v14M1 8l7-7 7 7"/>
+      </svg>
+      Start Generating
+    </a>
+    <a class="btn-outline" href="#generator">View Demo</a>
+  </div>
+</section>
+
+<!-- STATS -->
+<div class="stats-strip">
+  <div class="stat-card">
+    <div class="stat-num">4+</div>
+    <div class="stat-label">Frameworks</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num">4</div>
+    <div class="stat-label">Languages</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num">4+</div>
+    <div class="stat-label">Report Types</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-num">∞</div>
+    <div class="stat-label">Custom Config</div>
+  </div>
+</div>
+
+<!-- GENERATOR -->
+<section class="app-section" id="generator">
+  <div class="section-head">
+    <span class="section-tag">// project generator</span>
+    <h2>Configure Your Project</h2>
+  </div>
+
+  <div class="form-shell">
+
+    <!-- LEFT -->
+    <div class="form-left">
+
+      <!-- Test Type -->
+      <div class="glass-card fade-in" style="animation-delay:0.05s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(245,158,11,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#f59e0b" stroke-width="1.6">
+              <circle cx="5.5" cy="5.5" r="4"/>
+              <path d="M5.5 3.5v2l1.5 1"/>
+            </svg>
+          </div>
+          Test Type
+        </div>
+        <!-- Mode tiles: New Project vs Code Conversion -->
+        <div class="mode-tile-wrap">
+          <div class="mode-tile active" id="modeTileNew" onclick="selectProjectMode('new-project')">
+            <div class="mode-tile-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="1.8">
+                <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="mode-tile-label">New Project</div>
+              <div class="mode-tile-sub">Web UI · API · Mobile</div>
+            </div>
+            <div class="mode-check"><div class="mode-check-dot"></div></div>
+          </div>
+          <div class="mode-tile" id="modeTileCC" onclick="selectProjectMode('code-conversion')">
+            <div class="mode-tile-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="1.8">
+                <path d="M7 16V4m0 0L3 8m4-4l4 4"/>
+                <path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+              </svg>
+            </div>
+            <div>
+              <div class="mode-tile-label">Code Conversion</div>
+              <div class="mode-tile-sub">Migrate test frameworks</div>
+            </div>
+            <div class="mode-check"><div class="mode-check-dot"></div></div>
+          </div>
+        </div>
+
+        <!-- New Project sub-types -->
+        <div id="newProjectSubtypes">
+          <div class="subtype-label">Test Category</div>
+          <div class="pill-wrap" id="testType-group">
+            <div class="pill-wrapper">
+              <div class="pill selected" data-group="testType" data-value="Web UI" onclick="toggleTestType(this,'Web UI')"><span class="pill-dot"></span>Web UI</div>
+            </div>
+            <div class="pill-wrapper">
+              <div class="pill" data-group="testType" data-value="API" onclick="toggleTestType(this,'API')"><span class="pill-dot"></span>API</div>
+            </div>
+            <div class="pill-wrapper">
+              <div class="pill" data-group="testType" data-value="Mobile" onclick="toggleTestType(this,'Mobile')"><span class="pill-dot"></span>Mobile</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Code Conversion inline fields -->
+        <div id="codeConversionFields" style="display:none; margin-top:14px;">
+          <div class="subtype-label">Conversion Settings</div>
+          <div class="field-row">
+            <div class="field">
+              <div class="field-label">Source</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="codeSourceLang" type="text" placeholder="location of source code" autocomplete="off" oninput="updatePreview()"/>
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label">Destination</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="codeDestLang" type="text" placeholder="location of destination code" autocomplete="off" oninput="updatePreview()"/>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Identity -->
+      <div class="glass-card fade-in">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(59,130,246,0.15);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <rect x="1" y="1" width="9" height="9" rx="2"/>
+              <path d="M3.5 5.5h4M5.5 3.5v4"/>
+            </svg>
+          </div>
+          Project Identity
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <div class="field-label">Application name</div>
+            <div class="field-input-wrap">
+              <input class="field-input" id="appName" type="text" placeholder="e.g. checkout-service" autocomplete="off"/>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label">Project name</div>
+            <div class="field-input-wrap">
+              <input class="field-input auto-field" id="projectName" type="text" placeholder="auto-generated" readonly/>
+              <span class="auto-badge">autopilot</span>
+            </div>
+          </div>
+          <div class="field full">
+            <div class="field-label">Output folder</div>
+            <div class="folder-row">
+              <input class="field-input" id="folderPath" type="text" placeholder="/home/user/projects  or  C:\Projects\QA"/>
+              <button class="browse-btn" onclick="document.getElementById('folderPath').focus()">Browse…</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Framework -->
+      <div class="glass-card fade-in" style="animation-delay:0.1s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(59,130,246,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <rect x="1" y="1" width="4" height="4" rx="1"/>
+              <rect x="6" y="1" width="4" height="4" rx="1"/>
+              <rect x="1" y="6" width="4" height="4" rx="1"/>
+              <path d="M6 8.5h4M8 6.5v4"/>
+            </svg>
+          </div>
+          Framework <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="fw-group">
+          <div class="pill-wrapper">
+            <div class="pill" data-group="fw" data-value="Playwright" onclick="selectSingle(this,'fw')"><span class="pill-dot"></span>Playwright</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="fw" data-value="Cypress" onclick="selectSingle(this,'fw')"><span class="pill-dot"></span>Cypress</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="fw" data-value="Selenium" onclick="selectSingle(this,'fw')"><span class="pill-dot"></span>Selenium</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="fw" data-value="WebdriverIO" onclick="selectSingle(this,'fw')"><span class="pill-dot"></span>WebdriverIO</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="inline-add" id="fw-add-row">
+            <input class="inline-input" id="fw-input" placeholder="Framework name…"/>
+            <button class="inline-ok" onclick="confirmCustom('fw','single')">Add</button>
+            <button class="inline-cancel" onclick="cancelAdd('fw')">Cancel</button>
+          </div>
+          <button class="add-btn" id="fw-add-btn" onclick="showAdd('fw')">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 1v8M1 5h8"/></svg>
+            Add custom framework
+          </button>
+        </div>
+      </div>
+
+      <!-- Language -->
+      <div class="glass-card fade-in" style="animation-delay:0.15s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(34,211,160,0.1);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#34d399" stroke-width="1.6">
+              <path d="M1 3l3 2-3 2M5 7h5"/>
+            </svg>
+          </div>
+          Language <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="lang-group">
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="lang" data-value="JavaScript" onclick="selectSingle(this,'lang')"><span class="pill-dot"></span>JavaScript</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="lang" data-value="TypeScript" onclick="selectSingle(this,'lang')"><span class="pill-dot"></span>TypeScript</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="lang" data-value="Python" onclick="selectSingle(this,'lang')"><span class="pill-dot"></span>Python</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="lang" data-value="Java" onclick="selectSingle(this,'lang')"><span class="pill-dot"></span>Java</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="lang" data-value="C#" onclick="selectSingle(this,'lang')"><span class="pill-dot"></span>C#</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="inline-add" id="lang-add-row">
+            <input class="inline-input" id="lang-input" placeholder="Language name…"/>
+            <button class="inline-ok" onclick="confirmCustom('lang','single')">Add</button>
+            <button class="inline-cancel" onclick="cancelAdd('lang')">Cancel</button>
+          </div>
+          <button class="add-btn" id="lang-add-btn" onclick="showAdd('lang')">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 1v8M1 5h8"/></svg>
+            Add custom language
+          </button>
+        </div>
+      </div>
+
+      <!-- Locator Strategy -->
+      <div class="glass-card fade-in" id="locatorCard" style="animation-delay:0.18s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(99,179,255,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <path d="M2 2h7v2H2z"/>
+              <path d="M2 5h7v2H2z"/>
+              <path d="M2 8h7v1H2z"/>
+            </svg>
+          </div>
+          Locator Strategy <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="locator-group">
+          <!-- <div class="pill-wrapper">
+            <div class="pill" data-group="locator" data-value="Html" onclick="selectSingle(this,'locator'); updateLocatorStrategy();"><span class="pill-dot"></span>Html</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="locator" data-value="Source code" onclick="selectSingle(this,'locator'); updateLocatorStrategy();"><span class="pill-dot"></span>Source code</div>
+          </div> -->
+          <div class="pill-wrapper">
+            <div class="pill" data-group="locator" data-value="Application UI" onclick="selectSingle(this,'locator'); updateLocatorStrategy();"><span class="pill-dot"></span>Application UI</div>
+          </div>
+        </div>
+
+        <div id="locatorAppUIFields" style="display:none; margin-top: 16px;">
+          <div class="field-row">
+            <div class="field">
+              <div class="field-label">Application UI URL</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="locatorAppUrl" type="url" placeholder="https://app.example.com" autocomplete="off" />
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label">Username</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="locatorUsername" type="text" placeholder="username" autocomplete="off" />
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label">Password</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="locatorPassword" type="password" placeholder="password" autocomplete="new-password" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Reports -->
+      <div class="glass-card fade-in" style="animation-delay:0.2s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(245,158,11,0.1);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#f59e0b" stroke-width="1.6">
+              <path d="M1 9 L3 5 L5 7 L7 3 L9 9"/>
+            </svg>
+          </div>
+          Report Format <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="rep-group">
+          <div class="pill-wrapper">
+            <div class="pill" data-group="rep" data-value="Allure" onclick="selectSingle(this,'rep')"><span class="pill-dot"></span>Allure</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill selected" data-group="rep" data-value="HTML" onclick="selectSingle(this,'rep')"><span class="pill-dot"></span>HTML</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="rep" data-value="Mocha" onclick="selectSingle(this,'rep')"><span class="pill-dot"></span>Mocha</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="rep" data-value="Extent" onclick="selectSingle(this,'rep')"><span class="pill-dot"></span>Extent</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="inline-add" id="rep-add-row">
+            <input class="inline-input" id="rep-input" placeholder="Report type name…"/>
+            <button class="inline-ok" onclick="confirmCustom('rep','single')">Add</button>
+            <button class="inline-cancel" onclick="cancelAdd('rep')">Cancel</button>
+          </div>
+          <button class="add-btn" id="rep-add-btn" onclick="showAdd('rep')">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 1v8M1 5h8"/></svg>
+            Add custom report
+          </button>
+        </div>
+      </div>
+
+      <!-- Pipeline Configuration -->
+      <div class="glass-card fade-in" style="animation-delay:0.1s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(59,130,246,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <rect x="1" y="1" width="4" height="4" rx="1"/>
+              <rect x="6" y="1" width="4" height="4" rx="1"/>
+              <rect x="1" y="6" width="4" height="4" rx="1"/>
+              <path d="M6 8.5h4M8 6.5v4"/>
+            </svg>
+          </div>
+          Pipeline <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="pipe-group">
+          <div class="pill-wrapper">
+            <div class="pill" data-group="pipe" data-value="GitHub Workflow" onclick="selectSingle(this,'pipe')"><span class="pill-dot"></span>GitHub Workflow</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="pipe" data-value="ADO" onclick="selectSingle(this,'pipe')"><span class="pill-dot"></span>ADO</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="pipe" data-value="Jenkins Pipeline" onclick="selectSingle(this,'pipe')"><span class="pill-dot"></span>Jenkins Pipeline</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="inline-add" id="pipe-add-row">
+            <input class="inline-input" id="pipe-input" placeholder="Pipeline name…"/>
+            <button class="inline-ok" onclick="confirmCustom('pipe','single')">Add</button>
+            <button class="inline-cancel" onclick="cancelAdd('pipe')">Cancel</button>
+          </div>
+          <button class="add-btn" id="pipe-add-btn" onclick="showAdd('pipe')">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 1v8M1 5h8"/></svg>
+            Add custom Pipeline configuration 
+          </button>
+        </div>
+      </div>
+
+      <!-- Additional Testing Configuration -->
+      <div class="glass-card fade-in" style="animation-delay:0.1s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(59,130,246,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <rect x="1" y="1" width="4" height="4" rx="1"/>
+              <rect x="6" y="1" width="4" height="4" rx="1"/>
+              <rect x="1" y="6" width="4" height="4" rx="1"/>
+              <path d="M6 8.5h4M8 6.5v4"/>
+            </svg>
+          </div>
+          Additional Testing <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(multi)</span>
+        </div>
+        <div class="pill-wrap" id="acct-group">
+          <div class="pill-wrapper">
+            <div class="pill" data-group="acct" data-value="Accessibility" onclick="togglePill(this)"><span class="pill-dot"></span>Accessibility</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="acct" data-value="Image Comparison" onclick="togglePill(this)"><span class="pill-dot"></span>Image Comparison</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="acct" data-value="Pdf Comparison" onclick="togglePill(this)"><span class="pill-dot"></span>Pdf Comparison</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Documentation -->
+      <div class="glass-card fade-in" style="animation-delay:0.1s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(59,130,246,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <rect x="1" y="1" width="4" height="4" rx="1"/>
+              <rect x="6" y="1" width="4" height="4" rx="1"/>
+              <rect x="1" y="6" width="4" height="4" rx="1"/>
+              <path d="M6 8.5h4M8 6.5v4"/>
+            </svg>
+          </div>
+          Documentation <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(single)</span>
+        </div>
+        <div class="pill-wrap" id="dct-group">
+          <div class="pill-wrapper">
+            <div class="pill" data-group="dct" data-value="Yes" onclick="selectSingle(this,'dct')"><span class="pill-dot"></span>Yes</div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill" data-group="dct" data-value="No" onclick="selectSingle(this,'dct')"><span class="pill-dot"></span>No</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Test Cases -->
+      <div class="glass-card fade-in" style="animation-delay:0.25s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(99,179,255,0.1);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#60a5fa" stroke-width="1.6">
+              <path d="M1 3h9M1 5.5h6M1 8h8"/>
+            </svg>
+          </div>
+          Test Cases <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(multi, max 10)</span>
+        </div>
+        <!-- TC Source Selector -->
+        <div class="tc-source-tabs">
+          <button class="tc-source-tab active" id="tcTabUpload" onclick="selectTCSource('upload')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            Test Cases Upload
+          </button>
+          <button class="tc-source-tab" id="tcTabJira" onclick="selectTCSource('jira')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+              <path d="M2 17l10 5 10-5"/>
+              <path d="M2 12l10 5 10-5"/>
+            </svg>
+            Jira Integration
+          </button>
+        </div>
+
+        <!-- Upload Panel -->
+        <div id="tcUploadPanel">
+
+          <!-- Normal TC upload (hidden when API-only is selected) -->
+          <div id="normalTCUpload">
+            <div class="file-upload-container">
+              <input type="file" id="testCasesFile" class="file-input-hidden" accept=".txt,.pdf,.docx,.doc,.xlsx,.xls,.csv" multiple onchange="handleTestCaseFileUpload(this)"/>
+              <label for="testCasesFile" class="file-upload-label">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <span class="upload-text">Click to upload or drag and drop</span>
+                <span class="file-types">TXT, PDF, DOCX, DOC, XLSX, XLS, CSV (Max 10 files)</span>
+              </label>
+              <div id="filesListDisplay" class="files-list"></div>
+            </div>
+            <p class="hint">// upload up to 10 test case or scenario files in TXT, PDF, Word, Excel or CSV format</p>
+          </div>
+
+          <!-- API Spec upload (shown when API is selected) -->
+          <div id="apiSpecPanel" style="display:none;">
+            <!-- Section divider — visible only when shown alongside the normal TC upload -->
+            <div id="apiSpecDivider" style="display:none; margin: 16px 0 12px; padding-top: 14px; border-top: 0.5px solid var(--border);">
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
+                <div style="width:3px; height:14px; border-radius:2px; background:var(--green2);"></div>
+                <span style="font-size:11px; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:var(--green2); font-family:var(--font-mono);">API Specification</span>
+              </div>
+            </div>
+            <!-- Sub-tabs: Swagger | Postman -->
+            <div class="api-spec-tabs">
+              <button class="api-spec-tab active" id="apiTabSwagger" onclick="selectApiSpecTab('swagger')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/>
+                  <path d="M8 12h8M12 8v8"/>
+                </svg>
+                Swagger / OpenAPI
+              </button>
+              <button class="api-spec-tab" id="apiTabPostman" onclick="selectApiSpecTab('postman')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="12" cy="12" r="10"/>
+                  <path d="M12 8l4 4-4 4M8 12h8"/>
+                </svg>
+                Postman Collection
+              </button>
+            </div>
+
+            <!-- Swagger / OpenAPI upload -->
+            <div id="swaggerUpload">
+              <div class="file-upload-container">
+                <input type="file" id="swaggerFile" class="file-input-hidden" accept=".json,.yaml,.yml" onchange="handleApiSpecFileUpload(this,'swagger')"/>
+                <label for="swaggerFile" class="file-upload-label">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                  <span class="upload-text">Click to upload or drag and drop</span>
+                  <span class="file-types">JSON, YAML, YML &mdash; Swagger 2.0 or OpenAPI 3.x</span>
+                </label>
+                <div id="swaggerFilesDisplay" class="files-list"></div>
+              </div>
+              <p class="hint">// upload your Swagger 2.0 or OpenAPI 3.x specification file</p>
+            </div>
+
+            <!-- Postman Collection upload -->
+            <div id="postmanUpload" style="display:none;">
+              <div class="file-upload-container">
+                <input type="file" id="postmanFile" class="file-input-hidden" accept=".json" onchange="handleApiSpecFileUpload(this,'postman')"/>
+                <label for="postmanFile" class="file-upload-label">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                  <span class="upload-text">Click to upload or drag and drop</span>
+                  <span class="file-types">JSON &mdash; Postman Collection v2.0 or v2.1</span>
+                </label>
+                <div id="postmanFilesDisplay" class="files-list"></div>
+              </div>
+              <p class="hint">// upload your exported Postman collection JSON file</p>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Jira Panel -->
+        <div class="jira-fields" id="jiraFields">
+          <div class="field-row">
+            <div class="field">
+              <div class="field-label">Jira URL</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="jiraUrl" type="url" placeholder="https://yourorg.atlassian.net" autocomplete="off" oninput="updatePreview()"/>
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label">Jira Secret</div>
+              <div class="field-input-wrap">
+                <input class="field-input" id="jiraSecret" type="password" placeholder="API token or PAT" autocomplete="new-password" oninput="updatePreview()"/>
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label">Jira Query <span style="font-weight:300;font-size:11px;color:var(--text3);">(JQL)</span></div>
+            <div class="field-input-wrap">
+              <input class="field-input" id="jiraQuery" type="text" placeholder='project = "MY-PROJECT" AND issuetype = "Test" ORDER BY created DESC' autocomplete="off" oninput="updatePreview()"/>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Maintain Test Data Options -->
+      <div class="glass-card fade-in" style="animation-delay:0.27s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(139,92,246,0.12);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#a78bfa" stroke-width="1.6">
+              <rect x="1.5" y="2" width="8" height="7" rx="1"/>
+              <path d="M3.5 2V1.5M7.5 2V1.5M1.5 5h8"/>
+            </svg>
+          </div>
+          Maintain Test Data
+          <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">Format</span>
+        </div>
+        <div class="pill-wrap" id="maintainTestData-group">
+          <div class="pill-wrapper">
+            <div class="pill sel-green selected" data-group="maintainTestData" data-value="TXT" onclick="selectSingle(this,'maintainTestData');updatePreview();">
+              <span class="pill-dot"></span>TXT
+            </div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="maintainTestData" data-value="JSON" onclick="selectSingle(this,'maintainTestData');updatePreview();">
+              <span class="pill-dot"></span>JSON
+            </div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="maintainTestData" data-value="Excel" onclick="selectSingle(this,'maintainTestData');updatePreview();">
+              <span class="pill-dot"></span>Excel
+            </div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="maintainTestData" data-value="XML" onclick="selectSingle(this,'maintainTestData');updatePreview();">
+              <span class="pill-dot"></span>XML
+            </div>
+          </div>
+          <div class="pill-wrapper">
+            <div class="pill sel-green" data-group="maintainTestData" data-value="CSV" onclick="selectSingle(this,'maintainTestData');updatePreview();">
+              <span class="pill-dot"></span>CSV
+            </div>
+          </div>
+        </div>
+        <p class="hint">// select the format used to maintain your test data files</p>
+      </div>
+
+      <!-- Test Data -->
+      <div class="glass-card fade-in" style="animation-delay:0.28s;">
+        <div class="card-label">
+          <div class="card-label-icon" style="background:rgba(34,211,160,0.1);">
+            <svg viewBox="0 0 11 11" fill="none" stroke="#34d399" stroke-width="1.6">
+              <ellipse cx="5.5" cy="3" rx="4" ry="1.5"/>
+              <path d="M1.5 3v5c0 .83 1.79 1.5 4 1.5s4-.67 4-1.5V3"/>
+              <path d="M1.5 5.5c0 .83 1.79 1.5 4 1.5s4-.67 4-1.5"/>
+            </svg>
+          </div>
+          Test Data <span style="font-weight:300;text-transform:none;letter-spacing:0;margin-left:4px;color:var(--text3);">(optional)</span>
+        </div>
+        <div class="file-upload-container">
+          <input type="file" id="testDataFile" class="file-input-hidden" accept=".json,.xlsx,.xls,.csv,.txt,.xml" multiple onchange="handleTestDataFileUpload(this)"/>
+          <label for="testDataFile" class="file-upload-label" id="testDataUploadLabel">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <ellipse cx="12" cy="5" rx="9" ry="3"/>
+              <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/>
+              <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/>
+            </svg>
+            <span class="upload-text">Click to upload or drag and drop</span>
+            <span class="file-types">JSON, Excel, CSV, TXT, XML</span>
+          </label>
+          <div id="testDataFilesDisplay" class="files-list"></div>
+        </div>
+        <p class="hint">// upload test data files used by your test cases (optional)</p>
+      </div>
+
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="form-right">
+
+      <!-- Live Preview -->
+      <div class="preview-card">
+        <div class="preview-header">
+          <div class="preview-dot" style="background:#ff5f56;"></div>
+          <div class="preview-dot" style="background:#ffbd2e;"></div>
+          <div class="preview-dot" style="background:#27c93f;"></div>
+          <span class="preview-title">project.config.json</span>
+        </div>
+        <div class="preview-body" id="previewBody">
+          <div class="preview-empty">
+            <span class="code-line">{</span>
+            <span class="code-line c1">&nbsp;&nbsp;"app": "...",</span>
+            <span class="code-line c1">&nbsp;&nbsp;"framework": "...",</span>
+            <span class="code-line c2">&nbsp;&nbsp;"language": "...",</span>
+            <span class="code-line c2">&nbsp;&nbsp;"reports": [...]</span>
+            <span class="code-line">}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pilot status -->
+      <div class="pilot-status">
+        <div class="pulse-dot" style="background:var(--green);"></div>
+        Autopilot active — project name syncs live
+      </div>
+
+      <!-- Error -->
+      <div class="error-banner" id="errorBanner">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="6"/><path d="M7 4v4M7 10h0"/></svg>
+        <span id="errorText">Please fill required fields</span>
+      </div>
+
+      <!-- Generate -->
+      <button class="generate-btn" onclick="generate()">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M8 1v14M1 8l7-7 7 7"/>
+        </svg>
+        Generate Project
+      </button>
+
+      <button class="reset-btn" onclick="resetForm()">Reset all fields</button>
+
+    </div>
+  </div>
+</section>
+
+<footer>
+  Built for QA teams &nbsp;·&nbsp; <span>Auto-PlayPilot</span> &nbsp;·&nbsp; Auto-pilot project scaffolding
+</footer>
+
+<!-- SUCCESS OVERLAY -->
+<div class="success-overlay" id="successOverlay">
+  <div class="success-box">
+    <div class="success-icon">
+      <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M5 14l6 6L23 8"/>
+      </svg>
+    </div>
+    <h3 id="successTitle">Project Scaffolded!</h3>
+    <p id="successDesc">Your automation project has been configured and is ready to generate in your selected output folder.</p>
+    <div class="success-config" id="successConfig"></div>
+    <button class="success-close" onclick="document.getElementById('successOverlay').classList.remove('visible')">Close</button>
+  </div>
+</div>
+
+<script>
+/* ── ANIMATED BACKGROUND ── */
+const canvas = document.getElementById('bg-canvas');
+const ctx = canvas.getContext('2d');
+let W, H, nodes = [];
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+function initNodes() {
+  nodes = [];
+  const count = Math.floor((W * H) / 18000);
+  for (let i = 0; i < count; i++) {
+    nodes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      r: Math.random() * 1.5 + 0.5,
+    });
+  }
+}
+
+function drawBg() {
+  ctx.clearRect(0, 0, W, H);
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    n.x += n.vx; n.y += n.vy;
+    if (n.x < 0 || n.x > W) n.vx *= -1;
+    if (n.y < 0 || n.y > H) n.vy *= -1;
+
+    for (let j = i + 1; j < nodes.length; j++) {
+      const m = nodes[j];
+      const dx = n.x - m.x, dy = n.y - m.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 130) {
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y);
+        ctx.lineTo(m.x, m.y);
+        ctx.strokeStyle = `rgba(59,130,246,${0.07 * (1 - dist/130)})`;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(99,179,255,0.25)';
+    ctx.fill();
+  }
+
+  requestAnimationFrame(drawBg);
+}
+
+resize(); initNodes(); drawBg();
+window.addEventListener('resize', () => { resize(); initNodes(); });
+
+/* ── TC SOURCE MODE ── */
+window.jiraEnabled = false;
+
+function selectTCSource(mode) {
+  window.jiraEnabled = (mode === 'jira');
+  const tabUpload   = document.getElementById('tcTabUpload');
+  const tabJira     = document.getElementById('tcTabJira');
+  const uploadPanel = document.getElementById('tcUploadPanel');
+  const jiraFields  = document.getElementById('jiraFields');
+  if (mode === 'jira') {
+    tabJira.classList.add('active');
+    tabUpload.classList.remove('active');
+    uploadPanel.style.display = 'none';
+    jiraFields.classList.add('visible');
+  } else {
+    tabUpload.classList.add('active');
+    tabJira.classList.remove('active');
+    uploadPanel.style.display = '';
+    jiraFields.classList.remove('visible');
+    document.getElementById('jiraUrl').value = '';
+    document.getElementById('jiraQuery').value = '';
+    document.getElementById('jiraSecret').value = '';
+    updateApiOrTCPanel();
+  }
+  updatePreview();
+}
+
+/* ── API SPEC UPLOAD ── */
+window.apiSpecTab = 'swagger';
+window.validSwaggerFiles = [];
+window.validPostmanFiles = [];
+
+function isApiOnly() {
+  if (window.projectMode === 'code-conversion') return false;
+  const types = getMultiSelected('testType');
+  return types.length === 1 && types[0] === 'API';
+}
+
+function hasApiSelected() {
+  if (window.projectMode === 'code-conversion') return false;
+  return getMultiSelected('testType').includes('API');
+}
+
+function updateApiOrTCPanel() {
+  const hasApi   = hasApiSelected();
+  const showNormal  = true;              // always show TC upload regardless of test type
+  const showApiSpec = hasApi;            // show API spec whenever API is selected
+  const showDivider = showApiSpec;       // separator only when API spec is also visible
+
+  document.getElementById('normalTCUpload').style.display = showNormal   ? 'block' : 'none';
+  document.getElementById('apiSpecPanel').style.display   = showApiSpec  ? 'block' : 'none';
+  const divider = document.getElementById('apiSpecDivider');
+  if (divider) divider.style.display = showDivider ? 'block' : 'none';
+}
+
+function selectApiSpecTab(mode) {
+  window.apiSpecTab = mode;
+  document.getElementById('apiTabSwagger').classList.toggle('active', mode === 'swagger');
+  document.getElementById('apiTabPostman').classList.toggle('active', mode === 'postman');
+  document.getElementById('swaggerUpload').style.display = mode === 'swagger' ? 'block' : 'none';
+  document.getElementById('postmanUpload').style.display = mode === 'postman' ? 'block' : 'none';
+}
+
+function renderApiSpecFiles(type, files) {
+  const displayId = type === 'swagger' ? 'swaggerFilesDisplay' : 'postmanFilesDisplay';
+  const filesList = document.getElementById(displayId);
+  filesList.innerHTML = '';
+  if (files.length === 0) { filesList.classList.add('empty'); return; }
+  files.forEach((file, index) => {
+    const item = document.createElement('div');
+    item.className = 'file-item';
+    item.innerHTML =
+      `<div class="file-item-info">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+        </svg>
+        <span class="file-item-name">${file.name}</span>
+      </div>
+      <button class="file-item-remove" onclick="removeApiSpecFile('${type}',${index})">&#xD7;</button>`;
+    filesList.appendChild(item);
+  });
+  filesList.classList.remove('empty');
+}
+
+function handleApiSpecFileUpload(input, type) {
+  const files = Array.from(input.files);
+  if (files.length === 0) return;
+  const allowedExts = type === 'swagger' ? ['.json', '.yaml', '.yml'] : ['.json'];
+  const maxSize = 10 * 1024 * 1024;
+  const valid = [];
+  for (const file of files) {
+    const ext = '.' + file.name.split('.').pop().toLowerCase();
+    if (!allowedExts.includes(ext)) { showError(`Invalid file type: ${file.name}. Allowed: ${allowedExts.join(', ')}`); continue; }
+    if (file.size > maxSize) { showError(`File too large: ${file.name} (max 10MB)`); continue; }
+    valid.push(file);
+  }
+  if (valid.length === 0) return;
+  if (type === 'swagger') window.validSwaggerFiles = valid;
+  else                    window.validPostmanFiles = valid;
+  renderApiSpecFiles(type, valid);
+  hideError();
+  updatePreview();
+}
+
+function removeApiSpecFile(type, index) {
+  if (type === 'swagger') {
+    window.validSwaggerFiles = window.validSwaggerFiles.filter((_, i) => i !== index);
+    renderApiSpecFiles('swagger', window.validSwaggerFiles);
+    if (window.validSwaggerFiles.length === 0) document.getElementById('swaggerFile').value = '';
+  } else {
+    window.validPostmanFiles = window.validPostmanFiles.filter((_, i) => i !== index);
+    renderApiSpecFiles('postman', window.validPostmanFiles);
+    if (window.validPostmanFiles.length === 0) document.getElementById('postmanFile').value = '';
+  }
+  updatePreview();
+}
+
+/* ── FRAMEWORK ↔ LANGUAGE COMPATIBILITY TABLES ── */
+const LANG_COMPAT = {
+  'Web UI': {
+    'Selenium':    ['Java', 'Python', 'C#'],
+    'Playwright':  ['Java', 'Python', 'JavaScript', 'TypeScript', 'C#'],
+    'WebdriverIO': ['JavaScript', 'TypeScript'],
+    'Cypress':     ['JavaScript', 'TypeScript'],
+  },
+  'API': {
+    'Rest Assured':   ['Java'],
+    'Karate':         ['Java', 'JavaScript'],
+    'Playwright':     ['Java', 'Python', 'JavaScript', 'TypeScript', 'C#'],
+  },
+  'Mobile': {
+    'Playwright':  ['Java', 'Python', 'JavaScript', 'TypeScript', 'C#'],
+    'WebdriverIO': ['JavaScript', 'TypeScript'],
+  },
+};
+
+// Single entry point — call after any fw or testType change
+function applyWebUIConstraints() { applyLangConstraints(); }
+
+function applyLangConstraints() {
+  const testTypes = window.projectMode === 'code-conversion' ? ['Code Conversion'] : getMultiSelected('testType');
+  const langPills = document.querySelectorAll('[data-group="lang"]');
+  const fw = getSelected('fw');
+
+  // Build union of allowed languages across all selected test types for the chosen framework
+  const allAllowed = new Set();
+  let hasRestriction = false;
+  testTypes.forEach(testType => {
+    const table = LANG_COMPAT[testType];
+    if (!table) return; // no restriction for this type (Mobile, Code Conversion)
+    if (!fw || !table[fw]) return; // custom / unknown framework — no restriction
+    hasRestriction = true;
+    table[fw].forEach(l => allAllowed.add(l));
+  });
+
+  if (!hasRestriction) {
+    // No applicable restrictions — lift all
+    langPills.forEach(p => p.classList.remove('pill-disabled'));
+    return;
+  }
+
+  const allowed = [...allAllowed];
+  langPills.forEach(p => {
+    const lang = p.dataset.value;
+    if (allowed.includes(lang)) {
+      p.classList.remove('pill-disabled');
+    } else {
+      p.classList.remove('selected');
+      p.classList.add('pill-disabled');
+    }
+  });
+
+  // Auto-select first allowed language if selection was cleared
+  if (!getSelected('lang')) {
+    const firstAllowed = document.querySelector(`[data-group="lang"][data-value="${allowed[0]}"]`);
+    if (firstAllowed) firstAllowed.classList.add('selected');
+  }
+
+  refreshProject();
+}
+
+/* ── PROJECT MODE ── */
+window.projectMode = 'new-project';
+
+function selectProjectMode(mode) {
+  window.projectMode = mode;
+  const tileNew  = document.getElementById('modeTileNew');
+  const tileCC   = document.getElementById('modeTileCC');
+  const subtypes = document.getElementById('newProjectSubtypes');
+
+  if (mode === 'code-conversion') {
+    tileCC.classList.add('active');
+    tileNew.classList.remove('active');
+    subtypes.style.display = 'none';
+    updateFrameworks('Code Conversion');
+  } else {
+    tileNew.classList.add('active');
+    tileCC.classList.remove('active');
+    subtypes.style.display = '';
+    // Restore sub-type selection (default Web UI if none selected)
+    const currentSubs = getMultiSelected('testType');
+    if (currentSubs.length === 0) {
+      const defaultPill = document.querySelector('[data-group="testType"][data-value="Web UI"]');
+      if (defaultPill) defaultPill.classList.add('selected');
+      updateFrameworks(['Web UI']);
+    } else {
+      updateFrameworks(currentSubs);
+    }
+    updateApiOrTCPanel();
+  }
+}
+
+/* ── FORM LOGIC ── */
+const appNameEl = document.getElementById('appName');
+const projectNameEl = document.getElementById('projectName');
+window.validTestCaseFiles = [];
+
+function slugify(v) {
+  return (v||'').trim().toLowerCase().replace(/[^a-z0-9\s-]/g,'').replace(/\s+/g,'-').replace(/-+/g,'-');
+}
+
+function refreshProject() {
+  const slug = slugify(appNameEl.value);
+  const fw = getSelected('fw');
+  if (slug || fw) {
+    projectNameEl.value = (slug || 'project') + '-' + (fw ? fw.toLowerCase().replace(/\s+/g,'-') : 'auto') + '-tests';
+  } else {
+    projectNameEl.value = '';
+  }
+  updatePreview();
+}
+
+appNameEl.addEventListener('input', refreshProject);
+document.getElementById('folderPath').addEventListener('input', updatePreview);
+document.getElementById('codeSourceLang').addEventListener('input', updatePreview);
+document.getElementById('codeDestLang').addEventListener('input', updatePreview);
+
+function getSelected(group) {
+  const el = document.querySelector(`.pill.selected[data-group="${group}"]`);
+  return el ? el.dataset.value : null;
+}
+
+function getMultiSelected(group) {
+  return [...document.querySelectorAll(`.pill.selected[data-group="${group}"]`)].map(e => e.dataset.value);
+}
+
+function selectSingle(el, group) {
+  document.querySelectorAll(`.pill[data-group="${group}"]`).forEach(p => p.classList.remove('selected'));
+  el.classList.add('selected');
+  refreshProject();
+}
+
+function toggleTestType(el, type) {
+  el.classList.toggle('selected');
+  // Ensure at least one category is always selected
+  const selected = getMultiSelected('testType');
+  if (selected.length === 0) {
+    el.classList.add('selected');
+    return;
+  }
+  updateFrameworks(selected);
+  updateLocatorStrategy();
+  applyWebUIConstraints();
+  updateApiOrTCPanel();
+}
+
+function updateLocatorStrategy() {
+  const selectedLocator = getSelected('locator');
+  const appUIFields = document.getElementById('locatorAppUIFields');
+  appUIFields.style.display = (selectedLocator === 'Application UI') ? 'block' : 'none';
+  updatePreview();
+}
+
+function updateFrameworks(testTypeArg) {
+  const types = Array.isArray(testTypeArg) ? testTypeArg : [testTypeArg];
+  const fwGroup = document.getElementById('fw-group');
+  const codeConversionFields = document.getElementById('codeConversionFields');
+  const locatorCard = document.getElementById('locatorCard');
+
+  // Get selected framework BEFORE clearing (important for edge cases)
+  const selectedFw = getSelected('fw');
+
+  // Framework sets per test type — merged via union for multi-selection
+  const fwSets = {
+    'Web UI':          ['Selenium', 'WebdriverIO', 'Playwright', 'Cypress'],
+    'API':             ['Rest Assured', 'Karate', 'Playwright'],
+    'Mobile':          ['Playwright', 'WebdriverIO'],
+    'Code Conversion': ['Playwright', 'Cypress', 'Selenium', 'WebdriverIO', 'Appium', 'Rest Assured', 'Karate'],
+  };
+
+  // Build the union of frameworks across all selected types
+  let frameworks = [];
+  types.forEach(t => {
+    (fwSets[t] || []).forEach(fw => { if (!frameworks.includes(fw)) frameworks.push(fw); });
+  });
+
+  // Locator card is not relevant for API-only or Code Conversion test types
+  const hideLocator = types.includes('Code Conversion') || (types.length > 0 && types.every(t => t === 'API'));
+  if (types.includes('Code Conversion')) {
+    codeConversionFields.style.display = 'block';
+    locatorCard.style.display = 'none';
+    document.getElementById('locatorAppUIFields').style.display = 'none';
+    document.querySelectorAll('[data-group="locator"]').forEach(function(p) { p.classList.remove('selected'); });
+  } else if (hideLocator) {
+    codeConversionFields.style.display = 'none';
+    locatorCard.style.display = 'none';
+    document.getElementById('locatorAppUIFields').style.display = 'none';
+    document.querySelectorAll('[data-group="locator"]').forEach(function(p) { p.classList.remove('selected'); });
+  } else {
+    codeConversionFields.style.display = 'none';
+    locatorCard.style.display = '';
+  }
+
+  // Clear all existing framework pills
+  fwGroup.innerHTML = '';
+
+  // Recreate framework pills with dynamic click handlers
+  frameworks.forEach(fw => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'pill-wrapper';
+    
+    const pill = document.createElement('div');
+    pill.className = 'pill';
+    pill.dataset.group = 'fw';
+    pill.dataset.value = fw;
+    pill.textContent = '';
+    
+    const dot = document.createElement('span');
+    dot.className = 'pill-dot';
+    pill.appendChild(dot);
+    pill.appendChild(document.createTextNode(fw));
+    
+    // Attach click handler using direct function call
+    pill.addEventListener('click', function() {
+      selectSingle(pill, 'fw');
+      applyWebUIConstraints();
+    });
+    
+    wrapper.appendChild(pill);
+    fwGroup.appendChild(wrapper);
+  });
+
+  // Restore selection if the framework still exists in the new list
+  if (selectedFw && frameworks.includes(selectedFw)) {
+    const selectedPill = fwGroup.querySelector(`[data-value="${selectedFw}"]`);
+    if (selectedPill) {
+      selectedPill.classList.add('selected');
+    }
+  } else if (types.length === 1 && types[0] === 'Web UI') {
+    // Default: Playwright for Web UI
+    const playwrightPill = fwGroup.querySelector('[data-value="Playwright"]');
+    if (playwrightPill) {
+      playwrightPill.classList.add('selected');
+      // Default language: TypeScript
+      document.querySelectorAll('[data-group="lang"]').forEach(p => p.classList.remove('selected'));
+      const tsPill = document.querySelector('[data-group="lang"][data-value="TypeScript"]');
+      if (tsPill) tsPill.classList.add('selected');
+    }
+  }
+
+  applyWebUIConstraints();
+  updateApiOrTCPanel();
+  refreshProject();
+}
+
+function togglePill(el) {
+  el.classList.toggle('selected');
+  updatePreview();
+}
+
+function showAdd(group) {
+  document.getElementById(group+'-add-row').classList.add('visible');
+  document.getElementById(group+'-add-btn').style.display = 'none';
+  setTimeout(() => document.getElementById(group+'-input').focus(), 50);
+}
+
+function cancelAdd(group) {
+  document.getElementById(group+'-add-row').classList.remove('visible');
+  document.getElementById(group+'-add-btn').style.display = '';
+  document.getElementById(group+'-input').value = '';
+}
+
+function confirmCustom(group, mode) {
+  const input = document.getElementById(group+'-input');
+  const val = input.value.trim();
+  if (!val) return;
+
+  const group_el = document.getElementById(group+'-group');
+  const wrapper = document.createElement('div');
+  wrapper.className = 'pill-wrapper';
+
+  const pill = document.createElement('div');
+  const isGreen = group === 'lang';
+  pill.className = 'pill custom-pill' + (isGreen ? ' sel-green' : '');
+  pill.dataset.group = group;
+  pill.dataset.value = val;
+
+  const dot = document.createElement('span');
+  dot.className = 'pill-dot';
+  pill.appendChild(dot);
+  pill.appendChild(document.createTextNode(val));
+
+  if (mode === 'single') {
+    pill.onclick = () => selectSingle(pill, group);
+  } else {
+    pill.onclick = () => { pill.classList.toggle('selected'); updatePreview(); };
+  }
+
+  const rx = document.createElement('button');
+  rx.className = 'remove-x';
+  rx.innerHTML = '×';
+  rx.title = 'Remove';
+  rx.onclick = (e) => { e.stopPropagation(); wrapper.remove(); updatePreview(); };
+
+  wrapper.appendChild(pill);
+  wrapper.appendChild(rx);
+  group_el.appendChild(wrapper);
+
+  if (mode === 'single') {
+    document.querySelectorAll(`.pill[data-group="${group}"]`).forEach(p => p.classList.remove('selected'));
+  }
+  pill.classList.add('selected');
+
+  cancelAdd(group);
+  if (mode === 'single') refreshProject(); else updatePreview();
+}
+
+['fw','lang','rep','pipe'].forEach(g => {
+  document.getElementById(g+'-input').addEventListener('keydown', e => {
+    const mode = (g === 'rep') ? 'multi' : 'single';
+    if (e.key === 'Enter') confirmCustom(g, mode);
+    if (e.key === 'Escape') cancelAdd(g);
+  });
+});
+
+// Drag and drop for file upload
+const fileUploadLabel = document.querySelector('.file-upload-label');
+const fileInput = document.getElementById('testCasesFile');
+
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+  fileUploadLabel.addEventListener(eventName, preventDefaults, false);
+});
+
+function preventDefaults(e) {
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+['dragenter', 'dragover'].forEach(eventName => {
+  fileUploadLabel.addEventListener(eventName, highlight, false);
+});
+
+['dragleave', 'drop'].forEach(eventName => {
+  fileUploadLabel.addEventListener(eventName, unhighlight, false);
+});
+
+function highlight(e) {
+  fileUploadLabel.style.borderColor = 'rgba(99,179,255,0.8)';
+  fileUploadLabel.style.background = 'rgba(10,14,20,1)';
+}
+
+function unhighlight(e) {
+  fileUploadLabel.style.borderColor = 'rgba(99,179,255,0.25)';
+  fileUploadLabel.style.background = 'rgba(10,14,20,0.8)';
+}
+
+fileUploadLabel.addEventListener('drop', handleDrop, false);
+
+function handleDrop(e) {
+  const dt = e.dataTransfer;
+  const droppedFiles = dt.files;
+  
+  // Create a DataTransfer object to set files on the input
+  const dataTransfer = new DataTransfer();
+  for (let i = 0; i < droppedFiles.length; i++) {
+    dataTransfer.items.add(droppedFiles[i]);
+  }
+  fileInput.files = dataTransfer.files;
+  
+  // Trigger the change event
+  const event = new Event('change', { bubbles: true });
+  fileInput.dispatchEvent(event);
+}
+
+function updatePreview() {
+  const body = document.getElementById('previewBody');
+  const app = appNameEl.value.trim();
+  const proj = projectNameEl.value.trim();
+  const folder = document.getElementById('folderPath').value.trim();
+  const fw = getSelected('fw');
+  const lang = getSelected('lang');
+  const testTypes = window.projectMode === 'code-conversion' ? ['Code Conversion'] : getMultiSelected('testType');
+  const testType  = testTypes.join(' + ') || null;
+  const locator = getSelected('locator');
+  const reports = getSelected('rep');
+
+  if (!app && !fw && !lang && !locator) {
+    body.innerHTML = `<div class="preview-empty">
+      <span class="code-line">{</span>
+      <span class="code-line c1">&nbsp;&nbsp;"app": "...",</span>
+      <span class="code-line c1">&nbsp;&nbsp;"framework": "...",</span>
+      <span class="code-line c2">&nbsp;&nbsp;"language": "...",</span>
+      <span class="code-line c2">&nbsp;&nbsp;"testType": "...",</span>
+      <span class="code-line c2">&nbsp;&nbsp;"reports": [...]</span>
+      <span class="code-line">}</span>
+    </div>`;
+    return;
+  }
+
+  const rows = [];
+  if (app) rows.push(['app', app]);
+  if (proj) rows.push(['project', proj]);
+  if (fw) rows.push(['framework', fw]);
+  if (lang) rows.push(['language', lang]);
+  if (testType) rows.push(['testType', testType]);
+  if (locator) rows.push(['locatorStrategy', locator]);
+  if (testTypes.includes('Code Conversion')) {
+    const sourceLang = document.getElementById('codeSourceLang').value.trim();
+    const destLang = document.getElementById('codeDestLang').value.trim();
+    if (sourceLang) rows.push(['sourceLanguage', sourceLang]);
+    if (destLang) rows.push(['destLanguage', destLang]);
+  }
+  const appUIUrl = document.getElementById('locatorAppUrl').value.trim();
+  const appUIUser = document.getElementById('locatorUsername').value.trim();
+  const appUIPwd = document.getElementById('locatorPassword').value.trim();
+  if (locator === 'Application UI') {
+    if (appUIUrl) rows.push(['locatorAppUrl', appUIUrl]);
+    if (appUIUser) rows.push(['locatorUsername', appUIUser]);
+    if (appUIPwd) rows.push(['locatorPassword', '•'.repeat(Math.min(appUIPwd.length, 8))]);  // show masked in preview; real value is sent on generate
+  }
+  const additionalTesting = getMultiSelected('acct');
+  if (additionalTesting.length) rows.push(['additionalTesting', '[' + additionalTesting.join(', ') + ']']);
+  const documentation = getSelected('dct');
+  if (documentation) rows.push(['documentation', documentation]);
+  const maintainFmt = getSelected('maintainTestData');
+  if (maintainFmt) rows.push(['testDataFormat', maintainFmt]);
+  if (reports) rows.push(['reports', reports]);
+  if (folder) rows.push(['outputDir', folder]);
+
+  if (window.jiraEnabled) {
+    const jUrl = document.getElementById('jiraUrl').value.trim();
+    const jQuery = document.getElementById('jiraQuery').value.trim();
+    if (jUrl) rows.push(['jiraUrl', jUrl]);
+    if (jQuery) rows.push(['jiraQuery', jQuery]);
+    rows.push(['jiraSecret', '••••••••']);
+  }
+
+  body.innerHTML = rows.map(r =>
+    `<div class="preview-row">
+      <span class="preview-key">"${r[0]}"</span>
+      <span class="preview-val">"${r[1]}"</span>
+    </div>`
+  ).join('');
+}
+
+function resetForm() {
+  appNameEl.value = '';
+  projectNameEl.value = '';
+  document.getElementById('folderPath').value = '';
+  document.getElementById('testCasesFile').value = '';
+  document.getElementById('filesListDisplay').innerHTML = '';
+  document.getElementById('filesListDisplay').classList.add('empty');
+  window.validTestCaseFiles = [];
+  // Reset API spec files
+  window.validSwaggerFiles = [];
+  window.validPostmanFiles = [];
+  document.getElementById('swaggerFile').value = '';
+  document.getElementById('postmanFile').value = '';
+  renderApiSpecFiles('swagger', []);
+  renderApiSpecFiles('postman', []);
+  selectApiSpecTab('swagger');
+  document.querySelectorAll('.pill.selected').forEach(p => p.classList.remove('selected'));
+  document.querySelectorAll('.pill-wrapper .remove-x').forEach(btn => {
+    if (btn.closest('.pill-wrapper') && btn.closest('#fw-group, #lang-group, #rep-group')) {
+      const pw = btn.closest('.pill-wrapper');
+      if (pw.querySelector('.pill.custom-pill')) pw.remove();
+    }
+  });
+  ['fw','lang','rep'].forEach(cancelAdd);
+  // Reset TC source to Upload
+  selectTCSource('upload');
+  // Reset project mode to New Project
+  selectProjectMode('new-project');
+  // Reset test data files
+  window.validTestDataFiles = [];
+  document.getElementById('testDataFile').value = '';
+  document.getElementById('testDataFilesDisplay').innerHTML = '';
+  // Restore default Maintain Test Data selection (TXT)
+  document.querySelectorAll('[data-group="maintainTestData"]').forEach(p => p.classList.remove('selected'));
+  const defaultFmt = document.querySelector('[data-group="maintainTestData"][data-value="TXT"]');
+  if (defaultFmt) defaultFmt.classList.add('selected');
+  hideError();
+  updatePreview();
+}
+
+function showError(msg) {
+  const b = document.getElementById('errorBanner');
+  document.getElementById('errorText').textContent = msg;
+  b.classList.add('visible');
+}
+
+function hideError() {
+  document.getElementById('errorBanner').classList.remove('visible');
+}
+
+function handleTestCaseFileUpload(fileInput) {
+  const MAX_FILES = 10;
+  const files = Array.from(fileInput.files);
+  const filesList = document.getElementById('filesListDisplay');
+  
+  if (files.length === 0) {
+    filesList.innerHTML = '';
+    filesList.classList.add('empty');
+    updatePreview();
+    return;
+  }
+
+  // Check max files limit
+  if (files.length > MAX_FILES) {
+    showError(`Maximum ${MAX_FILES} files allowed. Please select ${MAX_FILES} or fewer files.`);
+    fileInput.value = '';
+    filesList.innerHTML = '';
+    filesList.classList.add('empty');
+    return;
+  }
+
+  // Validate file type and size
+  const allowedTypes = [
+    'text/plain',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/csv',
+    'application/csv',
+  ];
+  const allowedExtensions = ['.txt', '.pdf', '.doc', '.docx', '.xlsx', '.xls', '.csv'];
+  const maxSize = 10 * 1024 * 1024; // 10MB per file
+  const validFiles = [];
+  let hasErrors = false;
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const fileExtension = '.' + file.name.split('.').pop().toLowerCase();
+    
+    // Type validation
+    if (!allowedTypes.includes(file.type) && !allowedExtensions.includes(fileExtension)) {
+      showError(`Invalid file type: ${file.name}. Allowed formats: TXT, PDF, DOCX, DOC, XLSX, XLS, CSV.`);
+      hasErrors = true;
+      continue;
+    }
+
+    // Size validation
+    if (file.size > maxSize) {
+      showError(`File too large: ${file.name}. Maximum size per file is 10MB.`);
+      hasErrors = true;
+      continue;
+    }
+
+    validFiles.push(file);
+  }
+
+  // If no valid files, clear and return
+  if (validFiles.length === 0) {
+    fileInput.value = '';
+    filesList.innerHTML = '';
+    filesList.classList.add('empty');
+    return;
+  }
+
+  // If some files are invalid, update fileInput to only valid files
+  // Note: We can't directly set FileList, so we'll keep track in validFiles
+  window.validTestCaseFiles = validFiles;
+
+  // Display files list
+  filesList.innerHTML = '';
+  validFiles.forEach((file, index) => {
+    const fileSizeKB = (file.size / 1024).toFixed(2);
+    const fileItem = document.createElement('div');
+    fileItem.className = 'file-item';
+    
+    const fileInfo = document.createElement('div');
+    fileInfo.className = 'file-item-info';
+    fileInfo.innerHTML = `
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 2h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>
+        <path d="M7 6h6M7 9h6M7 12h3"/>
+      </svg>
+      <span class="file-item-name" title="${file.name}">${file.name} (${fileSizeKB} KB)</span>
+    `;
+    
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'file-item-remove';
+    removeBtn.textContent = 'Remove';
+    removeBtn.onclick = () => removeFile(index);
+    
+    fileItem.appendChild(fileInfo);
+    fileItem.appendChild(removeBtn);
+    filesList.appendChild(fileItem);
+  });
+
+  filesList.classList.remove('empty');
+  
+  // Display file count
+  const countSpan = filesList.querySelector('.files-count');
+  if (countSpan) countSpan.remove();
+  const count = document.createElement('span');
+  count.className = 'files-count';
+  count.textContent = `${validFiles.length} of ${MAX_FILES} files selected`;
+  filesList.appendChild(count);
+  
+  hideError();
+  updatePreview();
+}
+
+function removeFile(index) {
+  window.validTestCaseFiles = window.validTestCaseFiles.filter((_, i) => i !== index);
+  const fileInput = document.getElementById('testCasesFile');
+  const filesList = document.getElementById('filesListDisplay');
+  
+  if (window.validTestCaseFiles.length === 0) {
+    fileInput.value = '';
+    filesList.innerHTML = '';
+    filesList.classList.add('empty');
+  } else {
+    // Re-render the list
+    const tempFiles = window.validTestCaseFiles;
+    window.validTestCaseFiles = [];
+    
+    filesList.innerHTML = '';
+    tempFiles.forEach((file, idx) => {
+      const fileSizeKB = (file.size / 1024).toFixed(2);
+      const fileItem = document.createElement('div');
+      fileItem.className = 'file-item';
+      
+      const fileInfo = document.createElement('div');
+      fileInfo.className = 'file-item-info';
+      fileInfo.innerHTML = `
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 2h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>
+          <path d="M7 6h6M7 9h6M7 12h3"/>
+        </svg>
+        <span class="file-item-name" title="${file.name}">${file.name} (${fileSizeKB} KB)</span>
+      `;
+      
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'file-item-remove';
+      removeBtn.textContent = 'Remove';
+      removeBtn.onclick = () => removeFile(idx);
+      
+      fileItem.appendChild(fileInfo);
+      fileItem.appendChild(removeBtn);
+      filesList.appendChild(fileItem);
+      
+      window.validTestCaseFiles.push(file);
+    });
+
+    const count = document.createElement('span');
+    count.className = 'files-count';
+    count.textContent = `${window.validTestCaseFiles.length} of 10 files selected`;
+    filesList.appendChild(count);
+  }
+  
+  updatePreview();
+}
+
+window.validTestDataFiles = [];
+
+function handleTestDataFileUpload(input) {
+  const MAX_FILES = 20;
+  const files = Array.from(input.files);
+  const filesList = document.getElementById('testDataFilesDisplay');
+
+  if (files.length === 0) return;
+  if (files.length > MAX_FILES) {
+    showError(`Test data: max ${MAX_FILES} files allowed.`);
+    input.value = '';
+    return;
+  }
+
+  const allowedExtensions = ['.json', '.xlsx', '.xls', '.csv', '.txt', '.xml'];
+  const maxSize = 20 * 1024 * 1024; // 20 MB
+  const validFiles = [];
+
+  for (const file of files) {
+    const ext = '.' + file.name.split('.').pop().toLowerCase();
+    if (!allowedExtensions.includes(ext)) {
+      showError(`Test data: unsupported file type "${file.name}".`);
+      continue;
+    }
+    if (file.size > maxSize) {
+      showError(`Test data: "${file.name}" exceeds 20 MB.`);
+      continue;
+    }
+    validFiles.push(file);
+  }
+
+  if (validFiles.length === 0) return;
+  window.validTestDataFiles = validFiles;
+
+  filesList.innerHTML = '';
+  validFiles.forEach((file, index) => {
+    const sizeKB = (file.size / 1024).toFixed(2);
+    const item = document.createElement('div');
+    item.className = 'file-item';
+
+    const info = document.createElement('div');
+    info.className = 'file-item-info';
+    info.innerHTML = `
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 2h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>
+        <path d="M7 6h6M7 9h6M7 12h3"/>
+      </svg>
+      <span class="file-item-name" title="${file.name}">${file.name} (${sizeKB} KB)</span>`;
+
+    const rmBtn = document.createElement('button');
+    rmBtn.className = 'file-item-remove';
+    rmBtn.textContent = 'Remove';
+    rmBtn.onclick = () => {
+      window.validTestDataFiles = window.validTestDataFiles.filter((_, i) => i !== index);
+      if (window.validTestDataFiles.length === 0) {
+        input.value = '';
+        filesList.innerHTML = '';
+        filesList.classList.add('empty');
+      } else {
+        handleTestDataFileUpload({ files: window.validTestDataFiles });
+      }
+      updatePreview();
+    };
+
+    item.appendChild(info);
+    item.appendChild(rmBtn);
+    filesList.appendChild(item);
+  });
+
+  const countSpan = document.createElement('span');
+  countSpan.className = 'files-count';
+  countSpan.textContent = `${validFiles.length} file${validFiles.length > 1 ? 's' : ''} selected`;
+  filesList.appendChild(countSpan);
+  filesList.classList.remove('empty');
+  hideError();
+  updatePreview();
+}
+
+async function generate() {
+  hideError();
+  const app  = appNameEl.value.trim();
+  const fw   = getSelected('fw');
+  const lang = getSelected('lang');
+  const testTypes = window.projectMode === 'code-conversion' ? ['Code Conversion'] : getMultiSelected('testType');
+  const testType  = testTypes.join(' + ');
+  const locatorStrategy = getSelected('locator');
+  const locatorAppUrl = document.getElementById('locatorAppUrl').value.trim();
+  const locatorUsername = document.getElementById('locatorUsername').value.trim();
+  const locatorPassword = document.getElementById('locatorPassword').value.trim();
+  const pipeline = getSelected('pipe');
+  const reports = getSelected('rep');
+  const additionalTesting = getMultiSelected('acct');
+  const documentation = getSelected('dct');
+  const maintainTestData = getSelected('maintainTestData');
+  const testCasesFiles = window.validTestCaseFiles || [];
+
+  const missing = [];
+  if (!app)   missing.push('Application name');
+  if (!fw)    missing.push('Framework');
+  if (!lang)  missing.push('Language');
+  if (testTypes.length === 0) missing.push('Test Type');
+  if (!window.jiraEnabled && window.projectMode !== 'code-conversion') {
+    const _types = getMultiSelected('testType');
+    const _hasNonApi = _types.some(t => t !== 'API');
+    const _hasApi    = _types.includes('API');
+    // Require TC files when any non-API test type is selected
+    if (_hasNonApi && testCasesFiles.length === 0) missing.push('Test cases files');
+    // Require API spec whenever API test type is selected
+    if (_hasApi && window.validSwaggerFiles.length === 0 && window.validPostmanFiles.length === 0)
+      missing.push('Swagger / OpenAPI or Postman collection file');
+  }
+  
+  // Code Conversion specific validation
+  if (testTypes.includes('Code Conversion')) {
+    const sourceL = document.getElementById('codeSourceLang').value.trim();
+    const destL = document.getElementById('codeDestLang').value.trim();
+    if (!sourceL) missing.push('Source Language');
+    if (!destL) missing.push('Destination Language');
+  }
+
+  // Application UI specific validation
+  if (locatorStrategy === 'Application UI') {
+    if (!locatorAppUrl) missing.push('Application UI URL');
+    if (!locatorUsername) missing.push('Application UI Username');
+    if (!locatorPassword) missing.push('Application UI Password');
+  }
+
+  // Jira integration validation
+  if (window.jiraEnabled) {
+    const jUrl = document.getElementById('jiraUrl').value.trim();
+    const jSecret = document.getElementById('jiraSecret').value.trim();
+    if (!jUrl) missing.push('Jira URL');
+    if (!jSecret) missing.push('Jira Secret');
+  }
+
+  if (missing.length) { showError('Missing: ' + missing.join(', ')); return; }
+
+  const proj   = projectNameEl.value.trim();
+  const folder = document.getElementById('folderPath').value.trim();
+
+  // Show loading state
+  const genBtn = document.querySelector('.generate-btn');
+  const origHTML = genBtn.innerHTML;
+  genBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" style="animation:spin 1s linear infinite"><path d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1"/></svg> Saving…';
+  genBtn.disabled = true;
+
+  try {
+    // Create FormData for file uploads
+    const formData = new FormData();
+    formData.append('appName', app);
+    formData.append('projectName', proj);
+    if (folder) formData.append('outputFolder', folder);
+    formData.append('framework', fw);
+    formData.append('language', lang);
+    formData.append('testType', testType);
+    if (locatorStrategy) formData.append('locatorStrategy', locatorStrategy);
+
+    if (locatorStrategy === 'Application UI') {
+      formData.append('locatorAppUrl', locatorAppUrl);
+      formData.append('locatorUsername', locatorUsername);
+      formData.append('locatorPassword', locatorPassword);
+    }
+
+    if (testTypes.includes('Code Conversion')) {
+      formData.append('codeSourceLang', document.getElementById('codeSourceLang').value.trim());
+      formData.append('codeDestLang', document.getElementById('codeDestLang').value.trim());
+    }
+    if (pipeline) formData.append('pipeline', pipeline);
+    if (additionalTesting) formData.append('additionalTesting', additionalTesting);
+    if (documentation) formData.append('documentation', documentation);
+    if (maintainTestData) formData.append('maintainTestData', maintainTestData);
+    
+    // Add Jira integration fields
+    if (window.jiraEnabled) {
+      formData.append('jiraEnabled', 'true');
+      formData.append('jiraUrl', document.getElementById('jiraUrl').value.trim());
+      formData.append('jiraQuery', document.getElementById('jiraQuery').value.trim());
+      formData.append('jiraSecret', document.getElementById('jiraSecret').value.trim());
+    }
+    
+    // Add report (single value)
+    if (reports) formData.append('reports', reports);
+    
+    // Add test case files
+    testCasesFiles.forEach(file => {
+      formData.append('testCaseFiles', file);
+    });
+
+    // Add test data files
+    (window.validTestDataFiles || []).forEach(file => {
+      formData.append('testDataFiles', file);
+    });
+
+    console.log('Form data being sent:', {
+      app, fw, lang, testType, locatorStrategy, pipeline,
+      testCasesFilesCount: testCasesFiles.length
+    });
+
+    // Save configuration with uploaded files
+    console.log('Making fetch request to /api/save-config');
+    const res = await fetch('/api/save-config', {
+      method: 'POST',
+      body: formData, // Don't set Content-Type header, browser will set it automatically with boundary
+    });
+    console.log('Fetch response received:', res.status, res.statusText);
+
+    const data = await res.json();
+
+    if (!res.ok || !data.success) {
+      showError(data.error || 'Server error — check the console.');
+      return;
+    }
+
+    // Show success overlay
+    const cfg = document.getElementById('successConfig');
+    const testFilesList = data.testCaseFiles.map(f => `${f.originalName} (${(f.size/1024).toFixed(2)} KB)`).join('<br/>');
+    const rows = [
+      ['configId', data.configId, false],
+      ['app', app, false],
+      ['project', proj, false],
+      ['framework', fw, true],
+      ['language', lang, true],
+      ['testType', testTypes.join(', '), true],
+    ];
+    
+    // Add locator strategy fields if applicable
+    if (locatorStrategy) {
+      rows.push(['locatorStrategy', locatorStrategy, true]);
+    }
+
+    // Add code conversion fields if applicable
+    if (testTypes.includes('Code Conversion')) {
+      rows.push(['sourceLanguage', document.getElementById('codeSourceLang').value.trim(), true]);
+      rows.push(['destLanguage', document.getElementById('codeDestLang').value.trim(), true]);
+    }
+
+    if (locatorStrategy === 'Application UI') {
+      rows.push(['locatorAppUrl', document.getElementById('locatorAppUrl').value.trim() || 'none', true]);
+      rows.push(['locatorUsername', document.getElementById('locatorUsername').value.trim() || 'none', true]);
+      const _pwd = document.getElementById('locatorPassword').value.trim();
+      rows.push(['locatorPassword', _pwd ? '•'.repeat(Math.min(_pwd.length, 8)) : 'none', true]);  // masked in UI; real value already sent to server
+    }
+
+    if (window.jiraEnabled) {
+      rows.push(['jiraUrl', document.getElementById('jiraUrl').value.trim() || 'none', true]);
+      rows.push(['jiraQuery', document.getElementById('jiraQuery').value.trim() || 'none', true]);
+      rows.push(['jiraSecret', '••••••••', true]);
+    }
+
+    if (additionalTesting) rows.push(['additionalTesting', additionalTesting, true]);
+    if (documentation) rows.push(['documentation', documentation, true]);
+    if (maintainTestData) rows.push(['maintainTestData', maintainTestData, true]);
+
+    rows.push(
+      ['pipeline', pipeline || 'none', true],
+      ['reports', reports || 'default', true],
+      ['testCases', data.testCaseFiles.length + ' file(s)', true],
+      ['uploadedAt', new Date().toLocaleString(), false]
+    );
+    cfg.innerHTML = rows.map(([k, v, green]) =>
+      `<span><span class="cfg-key">"${k}"</span>: <span class="cfg-val${green?' green':''}">"${v}"</span></span><br/>`
+    ).join('');
+    cfg.innerHTML += `<br/><span style="font-size: 11px;"><span class="cfg-key">"uploadedFiles"</span>:<br/>${testFilesList}</span>`;
+
+    document.getElementById('successTitle').textContent = 'Configuration Saved!';
+    document.getElementById('successDesc').textContent =
+      `Configuration ID: ${data.configId} — ${data.testCaseFiles.length} test case file(s) uploaded and ready for project generation.`;
+    document.getElementById('successOverlay').classList.add('visible');
+
+  } catch (err) {
+    console.error('Fetch error:', err);
+    showError('Could not reach the server. Is it running on port 3000?');
+    console.error(err);
+  } finally {
+    genBtn.innerHTML = origHTML;
+    genBtn.disabled = false;
+  }
+}
+
+// Initialize frameworks for default test type (Web UI → Playwright + TypeScript)
+updateFrameworks(['Web UI']);
+</script>
+</body>
+</html>

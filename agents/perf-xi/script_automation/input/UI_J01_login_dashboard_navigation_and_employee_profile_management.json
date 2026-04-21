@@ -1,0 +1,70 @@
+{
+  "source_step": "2.5",
+  "source_file": "step2_5_e2e_journeys.json",
+  "project_name": "OrangeHRM",
+  "build_release": "Release 5.8 - Q1 2026",
+  "generated_date": "2026-04-03",
+  "journey_id": "J01",
+  "journey_name": "Login, Dashboard Navigation and Employee Profile Management",
+  "priority": "Critical",
+  "business_value": "Validates the primary entry-point of all users — authentication, dashboard widget aggregation, and employee record lifecycle management. Covers the highest-frequency operations that every user performs daily and forms the backbone of all downstream workflows.",
+  "estimated_frequency": "Very High",
+  "user_roles_involved": ["Admin", "HR Manager", "ESS", "Supervisor"],
+  "modules_covered": ["Authentication & Session Management", "Dashboard", "PIM (Personal Information Management)"],
+  "consolidated_scenarios": ["BS001", "BS002", "BS003", "BS004", "BS005"],
+  "end_to_end_flow": [
+    {"step": 1, "action": "Navigate to Login Page", "description": "User opens the OrangeHRM application URL and lands on the login page.", "module": "Authentication & Session Management"},
+    {"step": 2, "action": "Submit Login Credentials", "description": "User enters username and password then submits the login form; system validates credentials and issues a session token.", "module": "Authentication & Session Management"},
+    {"step": 3, "action": "Load Dashboard", "description": "Post-authentication redirect to Dashboard; application triggers parallel API calls to populate all widgets (Time at Work, My Actions, Leave Today, Buzz, Subordinates).", "module": "Dashboard"},
+    {"step": 4, "action": "Interact with Dashboard Widgets", "description": "User reviews time-at-work summary, pending action items, and employees currently on leave.", "module": "Dashboard"},
+    {"step": 5, "action": "Navigate to PIM Employee List", "description": "HR Manager navigates to PIM module and loads the employee list page.", "module": "PIM (Personal Information Management)"},
+    {"step": 6, "action": "Search and Filter Employees", "description": "User applies filters (name, department, employment status) and executes a search query over the employee dataset.", "module": "PIM (Personal Information Management)"},
+    {"step": 7, "action": "Open Employee Profile", "description": "User selects an employee from results and loads the full profile including Personal, Job, Salary, and Qualification tabs.", "module": "PIM (Personal Information Management)"},
+    {"step": 8, "action": "Update Employee Record", "description": "HR Manager updates job details (title, department, location) and saves changes to the employee record.", "module": "PIM (Personal Information Management)"},
+    {"step": 9, "action": "Add New Employee", "description": "HR creates a new employee record: enters personal info, assigns role, department, and supervisor, then saves.", "module": "PIM (Personal Information Management)"},
+    {"step": 10, "action": "Logout", "description": "User completes session by logging out, invalidating the session token.", "module": "Authentication & Session Management"}
+  ],
+  "dependencies": {
+    "integration_dependencies": ["OAuth 2.0 / Session Token Service", "PIM Module", "Dashboard Widget APIs", "Email Notification Service"],
+    "data_dependencies": ["Valid employee credentials in the system", "Existing employee records in PIM", "Department and Job Title reference data", "Organizational hierarchy data"],
+    "workflow_dependencies": "Login must succeed before Dashboard loads; Dashboard relies on PIM, Leave, Time, and Buzz APIs responding concurrently. Employee profile update requires existing PIM record."
+  },
+  "data_needs": {
+    "test_data_types": ["Employee login credentials (username/password pairs)", "Employee master records across departments", "Job titles, pay grades, employment statuses", "Organizational structure (departments, locations, reporting lines)"],
+    "volume_indicators": {
+      "concurrent_users_indicative": "Proportional to workforce size — to be defined by test team",
+      "employee_records": "Sufficient dataset to reflect production scale",
+      "departments": "Reflective of organizational structure"
+    },
+    "data_relationships": "Each employee credential links to a PIM record. PIM records reference Job Title, Department, Location, and Supervisor — all of which must pre-exist as reference data.",
+    "special_requirements": "Test data must include employees across multiple departments and roles. Password hashing must match production algorithm. Profile photos should be included for realistic file-serve load."
+  },
+  "entry_criteria": [
+    "OrangeHRM application is deployed and accessible at the target URL",
+    "Employee master data is loaded into PIM for target scale",
+    "Reference data (job titles, departments, locations) is pre-configured",
+    "Network and infrastructure are stable",
+    "Authentication service is healthy"
+  ],
+  "exit_criteria": [
+    "All users successfully authenticate within acceptable response time",
+    "Dashboard loads with all widgets populated without error",
+    "Employee search returns correct paginated results under load",
+    "Employee profile reads and writes complete without data corruption",
+    "No session token collisions or security anomalies observed",
+    "System sustains target throughput without error-rate degradation"
+  ],
+  "performance_context": {
+    "observed_usage_pattern": "Synchronized login spike at shift start (morning hours) followed by sustained dashboard and PIM activity throughout the business day. Peak PIM usage mid-morning when HR processes onboarding and profile updates.",
+    "transaction_complexity": "High — login involves cryptographic validation; dashboard triggers 5-7 parallel API calls; employee search executes multi-column DB queries with pagination; profile load joins multiple tables.",
+    "integration_points": ["Session/token service", "Dashboard widget APIs (Leave, Time, Buzz, PIM sub-queries)", "PIM database (employee, job, salary, qualifications tables)", "File storage (profile images)"],
+    "known_performance_risks": [
+      "Synchronized login surge overwhelming authentication service at shift start",
+      "Dashboard widget parallel API fan-out causing N+1 DB query patterns",
+      "Employee list search performance degrading with large datasets without proper indexing",
+      "Profile page multi-tab lazy loading adding sequential round-trips",
+      "Session table growth causing token lookup latency over time"
+    ],
+    "note": "Actual concurrent users and load patterns to be specified by test team based on NFRs"
+  }
+}

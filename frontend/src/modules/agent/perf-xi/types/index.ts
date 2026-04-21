@@ -1,0 +1,367 @@
+// ─── Top-level mode selection ────────────────────────────────────────────────
+
+export type PerfXiMode = "workload" | "script-automation";
+export type WorkloadFlow = "greenfield" | "brownfield";
+
+// ─── Greenfield (BRD → Predictive Workload) ─────────────────────────────────
+
+export interface GreenfieldConfig {
+  brdFile?: File;
+  resetVectorStore: boolean;
+  llmProviderId?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export interface GreenfieldGapEntry {
+  category: string;
+  quality: "GREEN" | "AMBER" | "RED";
+  items_extracted: number;
+  minimum_expected: number;
+  avg_relevance: number;
+  action: string;
+}
+
+export interface GreenfieldWorkloadModel {
+  traffic_distribution?: {
+    monthly_visitors?: { low: number; high: number };
+    peak_hour_users?: { low: number; high: number };
+    daily_visitors?: { low: number; high: number };
+  };
+  tps_bands?: {
+    system_tps?: { min: number; avg: number; peak: number };
+  };
+  concurrency_model?: {
+    concurrent_sessions?: { mid: number; high: number };
+    active_connections?: { low: number; high: number };
+    arrival_rate_per_sec?: { mid: number; high: number };
+    session_duration_seconds?: number;
+    session_duration_minutes?: number;
+  };
+  campaign_scenario?: {
+    uplift_multiplier?: { low: number; high: number };
+    campaign_peak_users?: { mid: number; high: number };
+    campaign_concurrent_sessions?: { mid: number; high: number };
+    campaign_tps?: { mid: number; high: number };
+    note?: string;
+  };
+  hourly_distribution?: {
+    peak_hour?: number;
+    idle_hour?: number;
+    hourly_breakdown?: Record<string, { tps?: number; visitors?: number }>;
+  };
+  daily_breakdown?: Record<
+    string,
+    { transactions: number; tps_mean: number; tps_peak_hour: number }
+  >;
+  transaction_mix?: {
+    transactions?: Record<
+      string,
+      { share_pct: number; tps_mid: number; tps_peak: number; type?: string }
+    >;
+  };
+  model_metadata?: { peak_window?: string };
+}
+
+export interface GreenfieldTestScenario {
+  scenario_id: string;
+  name: string;
+  type: string;
+  objective: string;
+  rationale: string;
+  criticality: number;
+  workload_profile?: {
+    target_tps?: number;
+    target_concurrent_users?: number;
+    sustain_minutes?: number;
+    ramp_up_minutes?: number;
+    ramp_down_minutes?: number;
+  };
+  entry_criteria?: string[];
+  exit_criteria?: string[];
+  critical_transactions?: string[];
+  load_basis?: "avg" | "peak" | "campaign";
+}
+
+export interface GreenfieldExplainability {
+  executive_summary?: string;
+  justification_narrative?: string;
+  llm_narrative?: string;
+  llm_assumptions_review?: string;
+  confidence_section?: string;
+  benchmark_rationale?: string;
+  confidence_scores?: {
+    overall?: {
+      label: "HIGH" | "MEDIUM" | "LOW";
+      score: number;
+      brd_coverage_pct: number;
+      benchmark_defaults_pct: number;
+      critical_gap_present?: boolean;
+    };
+    sections?: Record<
+      string,
+      {
+        label: "HIGH" | "MEDIUM" | "LOW";
+        score: number;
+        gap_quality: string;
+        items_extracted: number;
+        weight: number;
+        critical?: boolean;
+      }
+    >;
+  };
+  model_metadata?: {
+    application_type?: string;
+    primary_pattern?: string;
+    generated_at?: string;
+    llm_model_used?: string;
+  };
+}
+
+export interface GreenfieldResult {
+  application_type?: string;
+  primary_pattern?: string;
+  workload_model: GreenfieldWorkloadModel;
+  test_scenarios: GreenfieldTestScenario[];
+  test_strategy_summary?: {
+    total_scenarios: number;
+    estimated_total_duration_hours: number;
+    primary_pattern_basis?: string;
+  };
+  gap_analysis: {
+    summary: {
+      overall_completeness: string;
+      completeness_score: number;
+      green: number;
+      amber: number;
+      red: number;
+      total_categories: number;
+    };
+    categories: Record<string, GreenfieldGapEntry>;
+  };
+  explainability: GreenfieldExplainability;
+  pipeline_summary: {
+    sections_read: number;
+    chunks_indexed: number;
+    extraction_categories: number;
+    total_assumptions: number;
+    flagged_for_review: number;
+  };
+}
+
+// ─── Brownfield (Real Traffic → Workload Model) ─────────────────────────────
+
+export type BrownfieldSourceType = "apm" | "file";
+export type BrownfieldApmTool = "elastic" | "datadog" | "splunk";
+
+export interface BrownfieldApmConfig {
+  tool: BrownfieldApmTool;
+  // Elastic
+  host?: string;
+  api_key?: string;
+  index_pattern?: string;
+  start_time?: string;
+  end_time?: string;
+  // Datadog
+  site?: string;
+  app_key?: string;
+  service?: string;
+  // Splunk
+  token?: string;
+  index?: string;
+}
+
+export interface BrownfieldAnalysisSettings {
+  idle_timeout: number;
+  bot_filter: boolean;
+  min_session: number;
+  persona_max_k: number;
+}
+
+export interface BrownfieldConfig {
+  sourceType: BrownfieldSourceType;
+  apmConfig?: BrownfieldApmConfig;
+  uploadFile?: File;
+  settings: BrownfieldAnalysisSettings;
+  llmProviderId?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export interface BrownfieldEndpointStat {
+  endpoint: string;
+  count: number;
+  error_count: number;
+  error_rate: number;
+  mean_ms: number;
+  p50_ms: number;
+  p90_ms: number;
+  p99_ms: number;
+  tps_mean: number;
+  tps_peak_1h: number;
+}
+
+export interface BrownfieldDailyStat {
+  date: string;
+  count: number;
+  tps_mean: number;
+  tps_peak: number;
+}
+
+export interface BrownfieldPersona {
+  name: string;
+  sessions: number;
+  share: number;
+  dominant_path: string[];
+  entry: string;
+  exit: string;
+  avg_steps: number;
+  think_times: Record<string, { mean_ms: number; std_ms: number }>;
+}
+
+export interface BrownfieldResult {
+  transaction_model: {
+    total: number;
+    filtered: number;
+    bot_count: number;
+    error_count: number;
+    obs_days: number;
+    peak_tps_1h: number;
+    peak_hour_label: string;
+    peak_hour: number;
+    idle_hour: number;
+    load_shape: "DIURNAL" | "FLAT" | "SPIKE" | "RAMP" | "UNKNOWN";
+    hourly_tps: Record<string, number>;
+    daily_stats: BrownfieldDailyStat[];
+    peak_day: BrownfieldDailyStat | Record<string, never>;
+    endpoints: BrownfieldEndpointStat[];
+  };
+  persona_model: {
+    available: boolean;
+    reason?: string;
+    total_sessions?: number;
+    signal?: string;
+    coverage?: number;
+    detected_k?: number;
+    max_k_searched?: number;
+    personas?: BrownfieldPersona[];
+  };
+  source_type: BrownfieldSourceType;
+  generated_at: string;
+}
+
+// ─── Script Automation (Journey → Performance Script) ───────────────────────
+
+export type ScriptInputKind = "webapp" | "api" | "ui";
+export type ScriptTool = "jmeter" | "k6" | "gatling" | "locust";
+
+export interface ScriptAutomationConfig {
+  journeyId: string;
+  inputKind: ScriptInputKind;
+  inputFile?: File;
+  tool: ScriptTool;
+  llmProviderId?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+// ── Agent 2 output types ─────────────────────────────────────────────────────
+
+export interface ScriptLogicStepRequest {
+  method?: string;
+  endpoint?: string;
+  headers?: Record<string, string>;
+  payload?: Record<string, unknown>;
+}
+
+/** One step from Agent 2 — covers API, webapp, and UI step schemas */
+export interface ScriptLogicStep {
+  // API / webapp fields
+  number?: number;
+  action?: string;
+  details?: string;
+  think_time?: boolean;
+  request?: ScriptLogicStepRequest;
+  extract?: Array<string | Record<string, unknown>>;
+  validate?: string[];
+  use?: string[];
+  // UI-specific fields
+  step_number?: number;
+  transaction_name?: string;
+  description?: string;
+  page_url?: string;
+  interactions?: Array<Record<string, unknown>>;
+  form_fields?: Array<Record<string, unknown>>;
+  think_time_seconds?: number;
+  [key: string]: unknown;
+}
+
+/**
+ * The full structured JSON produced by Agent 2.
+ * Covers the API, webapp, and UI schemas — unused keys are passed through.
+ */
+export interface ScriptLogicJSON {
+  journey_id?: string;
+  journey_name?: string;
+  input_kind?: string;
+  // API / webapp top-level fields
+  meta?: Record<string, unknown>;
+  analysis?: Record<string, unknown>;
+  base_url?: string;
+  auth?: Record<string, unknown>;
+  default_headers?: Record<string, string>;
+  environments?: Array<Record<string, string>>;
+  // Step arrays (one or the other, depending on input_kind)
+  steps?: ScriptLogicStep[];     // API / webapp
+  ui_steps?: ScriptLogicStep[];  // UI
+  // Editable review sections
+  correlation_points?: string[];
+  dynamic_data?: string[];
+  edge_cases?: string[];
+  assumptions?: string[];
+  [key: string]: unknown;
+}
+
+/** Response from POST /script-automation/logic */
+export interface ScriptLogicPreview {
+  journey_id: string;
+  input_kind: ScriptInputKind;
+  step_count: number;
+  logic: ScriptLogicJSON;
+  logic_json_url?: string;
+}
+
+export interface GeneratedFile {
+  filename: string;
+  size: number;
+  description: string;
+  download_url: string;
+}
+
+export interface ScriptAutomationResult {
+  journey_id: string;
+  project_name: string;
+  round: string;
+  input_kind: ScriptInputKind;
+  tool: ScriptTool;
+  files: GeneratedFile[];
+  zip_url: string;
+  logic_json_url?: string;
+  generated_at: string;
+}
+
+// ─── UI / Run state ──────────────────────────────────────────────────────────
+
+export type PerfXiStatus =
+  | "idle"
+  | "uploading"
+  | "running"
+  | "awaiting-approval"
+  | "complete"
+  | "error";
+
+export interface PerfXiProgress {
+  stage: string;
+  percent: number;
+  log: string[];
+}

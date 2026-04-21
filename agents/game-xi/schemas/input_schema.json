@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Game-Xi Validate Request",
+  "description": "Input schema for the /validate/stream endpoint",
+  "type": "object",
+  "properties": {
+    "game_title": {
+      "type": "string",
+      "description": "Name of the game being validated"
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["xbox", "pc", "playstation", "switch"]
+      },
+      "description": "Target platforms"
+    },
+    "game_genre": {
+      "type": "string",
+      "description": "Game genre (e.g., FPS, RPG, Platformer)"
+    },
+    "input_sources": {
+      "type": "object",
+      "properties": {
+        "feature_description": {
+          "type": "string",
+          "description": "Free-text description of game accessibility features"
+        },
+        "config_file": {
+          "type": "object",
+          "description": "Game accessibility config/settings JSON"
+        },
+        "metadata_json": {
+          "type": "object",
+          "description": "ESA/IARC accessibility metadata JSON"
+        },
+        "screenshots": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Base64-encoded screenshots for CV analysis"
+        },
+        "runtime_logs": {
+          "type": "string",
+          "description": "Runtime/test execution logs"
+        }
+      }
+    },
+    "enabled_standards": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["XAG", "GAG", "ESA"]
+      },
+      "default": ["XAG", "GAG", "ESA"]
+    },
+    "enabled_categories": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["visual", "audio", "motor", "cognitive"]
+      },
+      "default": ["visual", "audio", "motor", "cognitive"]
+    },
+    "risk_weights": {
+      "type": "object",
+      "properties": {
+        "player_impact": { "type": "number", "default": 0.35 },
+        "gameplay_impact": { "type": "number", "default": 0.25 },
+        "compliance_risk": { "type": "number", "default": 0.25 },
+        "discoverability_risk": { "type": "number", "default": 0.15 }
+      }
+    },
+    "target_score": {
+      "type": "integer",
+      "default": 70,
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Target accessibility score for the validation"
+    },
+    "llm_model": { "type": "string" },
+    "llm_api_key": { "type": "string" },
+    "llm_temperature": { "type": "number" },
+    "llm_provider": { "type": "string" }
+  },
+  "required": ["game_title"]
+}

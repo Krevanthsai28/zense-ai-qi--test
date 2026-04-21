@@ -1,0 +1,39 @@
+{
+  "name": "qa-autopilot",
+  "version": "1.0.0",
+  "description": "QA Autopilot — Intelligent Test Project Generator",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "echo \"No tests yet\" && exit 0"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "axe-core": "^4.11.2",
+    "axios": "^1.14.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "playwright": "^1.59.1",
+    "uuid": "^11.1.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "keywords": [
+    "qa",
+    "automation",
+    "testing",
+    "playwright",
+    "cypress",
+    "selenium"
+  ],
+  "author": "QA Autopilot Team",
+  "license": "MIT"
+}

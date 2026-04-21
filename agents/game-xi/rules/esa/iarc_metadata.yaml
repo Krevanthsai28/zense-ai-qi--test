@@ -1,0 +1,166 @@
+# IARC / ESA Feature Accessibility Metadata Schema
+# Reference: IARC rating metadata + ESA accessibility feature declarations
+# These rules validate the completeness and accuracy of game accessibility
+# metadata submitted for store listings and age rating.
+
+- id: ESA-META-001
+  standard: ESA
+  category: visual
+  subcategory: metadata_subtitles
+  title: Subtitle Feature Declaration
+  description: >
+    Metadata must declare whether subtitles are available, their
+    customization level (size, color, background), and whether closed
+    captions are supported.
+  severity: serious
+  testability: automatable
+  automation_method: metadata_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §visual"
+
+- id: ESA-META-002
+  standard: ESA
+  category: visual
+  subcategory: metadata_colorblind
+  title: Colour-blind Support Declaration
+  description: >
+    Metadata must declare colour-blind mode availability and list
+    supported types (protanopia, deuteranopia, tritanopia).
+  severity: serious
+  testability: automatable
+  automation_method: metadata_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §visual"
+
+- id: ESA-META-003
+  standard: ESA
+  category: visual
+  subcategory: metadata_text_size
+  title: Text Size Adjustment Declaration
+  description: >
+    Metadata must declare whether text resizing is supported, the range
+    of sizes, and whether independent subtitle resizing is available.
+  severity: moderate
+  testability: automatable
+  automation_method: metadata_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §visual"
+
+- id: ESA-META-004
+  standard: ESA
+  category: audio
+  subcategory: metadata_audio_cues
+  title: Audio Cue Alternatives Declaration
+  description: >
+    Metadata must declare whether visual alternatives exist for audio
+    cues, and whether haptic feedback is used as an alternative.
+  severity: serious
+  testability: automatable
+  automation_method: metadata_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §audio"
+
+- id: ESA-META-005
+  standard: ESA
+  category: audio
+  subcategory: metadata_volume
+  title: Volume Control Declaration
+  description: >
+    Metadata must declare the granularity of volume controls (separate
+    channels for music, SFX, dialogue, voice chat).
+  severity: moderate
+  testability: automatable
+  automation_method: metadata_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §audio"
+
+- id: ESA-META-006
+  standard: ESA
+  category: motor
+  subcategory: metadata_remapping
+  title: Input Remapping Declaration
+  description: >
+    Metadata must declare whether full input remapping is supported,
+    which input methods are supported, and whether one-handed presets
+    are available.
+  severity: serious
+  testability: automatable
+  automation_method: metadata_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §motor"
+
+- id: ESA-META-007
+  standard: ESA
+  category: motor
+  subcategory: metadata_difficulty
+  title: Difficulty / Assist Mode Declaration
+  description: >
+    Metadata must declare available difficulty settings, assist modes,
+    and whether the game can be completed with reduced motor requirements.
+  severity: moderate
+  testability: automatable
+  automation_method: metadata_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §motor"
+
+- id: ESA-META-008
+  standard: ESA
+  category: cognitive
+  subcategory: metadata_tutorials
+  title: Tutorial / Help System Declaration
+  description: >
+    Metadata must declare whether tutorials are skippable, replayable,
+    and whether contextual help is available during gameplay.
+  severity: moderate
+  testability: automatable
+  automation_method: metadata_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §cognitive"
+
+- id: ESA-META-009
+  standard: ESA
+  category: cognitive
+  subcategory: metadata_save
+  title: Save System Declaration
+  description: >
+    Metadata must declare save system type (manual, auto, checkpoint),
+    frequency, and whether progress is preserved across sessions.
+  severity: moderate
+  testability: automatable
+  automation_method: metadata_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §cognitive"
+
+- id: ESA-META-010
+  standard: ESA
+  category: visual
+  subcategory: metadata_screen_narration
+  title: Screen Narration / TTS Declaration
+  description: >
+    Metadata must declare whether screen narration or text-to-speech is
+    available for menus and UI, including available languages.
+  severity: serious
+  testability: automatable
+  automation_method: metadata_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "IARC Accessibility Metadata Schema §visual"

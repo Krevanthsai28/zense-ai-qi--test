@@ -1,0 +1,66 @@
+# Game Accessibility Guidelines (GAG) — Cognitive Category
+
+- id: GAG-COG-001
+  standard: GAG
+  category: cognitive
+  subcategory: context_help
+  title: Contextual Help / Hint System
+  description: >
+    Provide in-context hints, tips, or a help system accessible at any
+    point. Avoid reliance on player memory for complex sequences.
+  severity: serious
+  testability: partial
+  automation_method: llm_assessment
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide contextual in-game help"
+
+- id: GAG-COG-002
+  standard: GAG
+  category: cognitive
+  subcategory: navigation_aids
+  title: Navigation Aids
+  description: >
+    Offer waypoints, breadcrumb trails, compass markers, or a navigation
+    assist mode to help players who struggle with spatial orientation.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide navigation aids"
+
+- id: GAG-COG-003
+  standard: GAG
+  category: cognitive
+  subcategory: task_summary
+  title: Task / Quest Log
+  description: >
+    Maintain an accessible log of active and completed objectives. Allow
+    players to review past instructions and dialogue.
+  severity: moderate
+  testability: partial
+  automation_method: llm_assessment
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide a means to skip non-interactive content"
+
+- id: GAG-COG-004
+  standard: GAG
+  category: cognitive
+  subcategory: consistent_ui
+  title: Consistent UI Patterns
+  description: >
+    Use consistent button prompts, menu layouts, and interaction patterns
+    throughout the game. Avoid changing control semantics per context
+    without clear indication.
+  severity: moderate
+  testability: partial
+  automation_method: llm_assessment
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Use simple clear language"

@@ -1,0 +1,9 @@
+{
+  "environment": "dev",
+  "framework": "playwright",
+  "report": "Allure",
+  "application-type": "web",
+  "execution": {
+    "useMCP": true
+  }
+}

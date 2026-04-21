@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Accessibility Audit Dashboard</title>
+    <style>
+        :root {
+            --critical: #d32f2f;
+            --serious: #f57c00;
+            --moderate: #fbc02d;
+            --minor: #388e3c;
+            --bg-primary: #f5f5f5;
+            --bg-card: #ffffff;
+            --text-primary: #212121;
+            --text-secondary: #666666;
+            --border: #e0e0e0;
+            --perceivable: #1976d2;
+            --operable: #7b1fa2;
+            --understandable: #00796b;
+            --robust: #c2185b;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            background: linear-gradient(135deg, #1976d2, #0d47a1);
+            color: white;
+            padding: 30px 20px;
+            margin-bottom: 30px;
+            border-radius: 8px;
+        }
+
+        header h1 {
+            font-size: 2rem;
+            margin-bottom: 8px;
+        }
+
+        header .meta {
+            opacity: 0.9;
+            font-size: 0.95rem;
+        }
+
+        .overview-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 16px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        .stat-card .number {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #1976d2;
+        }
+
+        .stat-card .label {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .severity-card .number.critical { color: var(--critical); }
+        .severity-card .number.serious { color: var(--serious); }
+        .severity-card .number.moderate { color: var(--moderate); }
+        .severity-card .number.minor { color: var(--minor); }
+
+        .section {
+            background: var(--bg-card);
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 24px;
+            overflow: hidden;
+        }
+
+        .section-header {
+            background: #fafafa;
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            font-size: 1rem;
+        }
+
+        .section-content {
+            padding: 20px;
+        }
+
+        .chart-container {
+            display: flex;
+            align-items: flex-start;
+            gap: 30px;
+            flex-wrap: wrap;
+        }
+
+        .severity-bar {
+            flex: 1;
+            min-width: 280px;
+        }
+
+        .bar-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .bar-label {
+            width: 100px;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .bar-track {
+            flex: 1;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 0 10px;
+        }
+
+        .bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.4s ease;
+        }
+
+        .bar-fill.critical { background: var(--critical); }
+        .bar-fill.serious { background: var(--serious); }
+        .bar-fill.moderate { background: var(--moderate); }
+        .bar-fill.minor { background: var(--minor); }
+        .bar-fill.perceivable { background: var(--perceivable); }
+        .bar-fill.operable { background: var(--operable); }
+        .bar-fill.understandable { background: var(--understandable); }
+        .bar-fill.robust { background: var(--robust); }
+
+        .bar-count {
+            width: 35px;
+            text-align: right;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 0.8rem;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .legend-dot.critical { background: var(--critical); }
+        .legend-dot.serious { background: var(--serious); }
+        .legend-dot.moderate { background: var(--moderate); }
+        .legend-dot.minor { background: var(--minor); }
+        .legend-dot.perceivable { background: var(--perceivable); }
+        .legend-dot.operable { background: var(--operable); }
+        .legend-dot.understandable { background: var(--understandable); }
+        .legend-dot.robust { background: var(--robust); }
+
+        .pour-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .pour-card {
+            background: #fafafa;
+            padding: 16px;
+            border-radius: 6px;
+            border-left: 4px solid;
+            text-align: center;
+        }
+
+        .pour-card.perceivable { border-left-color: var(--perceivable); }
+        .pour-card.operable { border-left-color: var(--operable); }
+        .pour-card.understandable { border-left-color: var(--understandable); }
+        .pour-card.robust { border-left-color: var(--robust); }
+
+        .pour-card .number {
+            font-size: 1.8rem;
+            font-weight: 700;
+        }
+
+        .pour-card.perceivable .number { color: var(--perceivable); }
+        .pour-card.operable .number { color: var(--operable); }
+        .pour-card.understandable .number { color: var(--understandable); }
+        .pour-card.robust .number { color: var(--robust); }
+
+        .pour-card .label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+            color: var(--text-secondary);
+        }
+
+        .pour-card .desc {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .pages-list {
+            display: grid;
+            gap: 10px;
+        }
+
+        .page-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px;
+            background: #fafafa;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .page-item:hover {
+            background: #f0f0f0;
+        }
+
+        .page-item.active {
+            background: #e3f2fd;
+            border-left: 4px solid #1976d2;
+        }
+
+        .page-url {
+            font-family: monospace;
+            font-size: 0.85rem;
+            word-break: break-all;
+        }
+
+        .page-badges {
+            display: flex;
+            gap: 4px;
+        }
+
+        .badge {
+            padding: 3px 8px;
+            border-radius: 10px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: white;
+        }
+
+        .badge.critical { background: var(--critical); }
+        .badge.serious { background: var(--serious); }
+        .badge.moderate { background: var(--moderate); }
+        .badge.minor { background: var(--minor); }
+
+        .filter-bar {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            padding: 6px 14px;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            background: white;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .filter-btn:hover {
+            background: #f5f5f5;
+        }
+
+        .filter-btn.active {
+            background: #1976d2;
+            color: white;
+            border-color: #1976d2;
+        }
+
+        .pour-filter-btn {
+            padding: 5px 10px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: white;
+            cursor: pointer;
+            font-size: 0.75rem;
+            transition: all 0.2s;
+        }
+
+        .pour-filter-btn.active {
+            color: white;
+            border-color: transparent;
+        }
+
+        .pour-filter-btn.perceivable.active { background: var(--perceivable); }
+        .pour-filter-btn.operable.active { background: var(--operable); }
+        .pour-filter-btn.understandable.active { background: var(--understandable); }
+        .pour-filter-btn.robust.active { background: var(--robust); }
+
+        .issues-container {
+            display: none;
+        }
+
+        .issues-container.active {
+            display: block;
+        }
+
+        .issue-card {
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+
+        .issue-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            padding: 14px;
+            background: #fafafa;
+            cursor: pointer;
+        }
+
+        .issue-title {
+            font-weight: 600;
+            font-size: 0.95rem;
+            margin-bottom: 4px;
+        }
+
+        .issue-meta {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .severity-tag {
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: white;
+            text-transform: uppercase;
+        }
+
+        .severity-tag.critical { background: var(--critical); }
+        .severity-tag.serious { background: var(--serious); }
+        .severity-tag.moderate { background: var(--moderate); }
+        .severity-tag.minor { background: var(--minor); }
+
+        .pour-tag {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 0.65rem;
+            font-weight: 600;
+            color: white;
+            text-transform: uppercase;
+            margin-left: 6px;
+        }
+
+        .pour-tag.perceivable { background: var(--perceivable); }
+        .pour-tag.operable { background: var(--operable); }
+        .pour-tag.understandable { background: var(--understandable); }
+        .pour-tag.robust { background: var(--robust); }
+
+        .issue-details {
+            padding: 14px;
+            display: none;
+            border-top: 1px solid var(--border);
+        }
+
+        .issue-card.expanded .issue-details {
+            display: block;
+        }
+
+        .detail-row {
+            margin-bottom: 10px;
+        }
+
+        .detail-label {
+            font-weight: 600;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-bottom: 3px;
+        }
+
+        .detail-value {
+            font-size: 0.9rem;
+        }
+
+        .element-code {
+            background: #263238;
+            color: #80cbc4;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.8rem;
+            overflow-x: auto;
+        }
+
+        .remediation {
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            border-left: 3px solid var(--minor);
+            font-size: 0.9rem;
+        }
+
+        .no-data {
+            text-align: center;
+            padding: 40px;
+            color: var(--text-secondary);
+        }
+
+        .no-data .icon {
+            font-size: 2.5rem;
+            margin-bottom: 12px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+        }
+
+        @media (max-width: 768px) {
+            .overview-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+            .chart-container {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔍 Accessibility Audit Dashboard</h1>
+            <div class="meta">
+                <span id="audit-url"></span> • <span id="audit-date"></span>
+            </div>
+        </header>
+
+        <div class="overview-grid">
+            <div class="stat-card">
+                <div class="number" id="pages-count">-</div>
+                <div class="label">Pages Scanned</div>
+            </div>
+            <div class="stat-card">
+                <div class="number" id="total-issues">-</div>
+                <div class="label">Total Issues</div>
+            </div>
+            <div class="stat-card severity-card">
+                <div class="number critical" id="critical-count">-</div>
+                <div class="label">Critical</div>
+            </div>
+            <div class="stat-card severity-card">
+                <div class="number serious" id="serious-count">-</div>
+                <div class="label">Serious</div>
+            </div>
+            <div class="stat-card severity-card">
+                <div class="number moderate" id="moderate-count">-</div>
+                <div class="label">Moderate</div>
+            </div>
+            <div class="stat-card severity-card">
+                <div class="number minor" id="minor-count">-</div>
+                <div class="label">Minor</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-header">Severity Distribution</div>
+            <div class="section-content">
+                <div class="chart-container">
+                    <div class="severity-bar" id="severity-chart"></div>
+                    <div class="legend">
+                        <div class="legend-item"><div class="legend-dot critical"></div><span>Critical</span></div>
+                        <div class="legend-item"><div class="legend-dot serious"></div><span>Serious</span></div>
+                        <div class="legend-item"><div class="legend-dot moderate"></div><span>Moderate</span></div>
+                        <div class="legend-item"><div class="legend-dot minor"></div><span>Minor</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-header">POUR Principles</div>
+            <div class="section-content">
+                <div class="pour-grid">
+                    <div class="pour-card perceivable">
+                        <div class="label">Perceivable</div>
+                        <div class="number" id="perceivable-count">-</div>
+                        <div class="desc">Content users can perceive</div>
+                    </div>
+                    <div class="pour-card operable">
+                        <div class="label">Operable</div>
+                        <div class="number" id="operable-count">-</div>
+                        <div class="desc">Interface users can operate</div>
+                    </div>
+                    <div class="pour-card understandable">
+                        <div class="label">Understandable</div>
+                        <div class="number" id="understandable-count">-</div>
+                        <div class="desc">Content users can understand</div>
+                    </div>
+                    <div class="pour-card robust">
+                        <div class="label">Robust</div>
+                        <div class="number" id="robust-count">-</div>
+                        <div class="desc">Works with assistive tech</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div class="severity-bar" id="pour-chart"></div>
+                    <div class="legend">
+                        <div class="legend-item"><div class="legend-dot perceivable"></div><span>Perceivable (1.x)</span></div>
+                        <div class="legend-item"><div class="legend-dot operable"></div><span>Operable (2.x)</span></div>
+                        <div class="legend-item"><div class="legend-dot understandable"></div><span>Understandable (3.x)</span></div>
+                        <div class="legend-item"><div class="legend-dot robust"></div><span>Robust (4.x)</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-header">Pages Scanned</div>
+            <div class="section-content">
+                <div class="pages-list" id="pages-list"></div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-header">Detailed Findings</div>
+            <div class="section-content">
+                <div class="filter-bar">
+                    <button class="filter-btn active" data-filter="all">All</button>
+                    <button class="filter-btn" data-filter="critical">Critical</button>
+                    <button class="filter-btn" data-filter="serious">Serious</button>
+                    <button class="filter-btn" data-filter="moderate">Moderate</button>
+                    <button class="filter-btn" data-filter="minor">Minor</button>
+                    <span style="margin-left: 12px; color: var(--text-secondary); font-size: 0.8rem;">POUR:</span>
+                    <button class="pour-filter-btn active" data-pour="all">All</button>
+                    <button class="pour-filter-btn perceivable" data-pour="perceivable">P</button>
+                    <button class="pour-filter-btn operable" data-pour="operable">O</button>
+                    <button class="pour-filter-btn understandable" data-pour="understandable">U</button>
+                    <button class="pour-filter-btn robust" data-pour="robust">R</button>
+                </div>
+                <div id="issues-display"></div>
+            </div>
+        </div>
+
+        <footer>
+            Generated by Accessibility Audit System • WCAG 2.1 AA
+        </footer>
+    </div>
+
+    <script id="markdown-report" type="text/markdown">
+{{MARKDOWN_REPORT}}
+    </script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const markdown = document.getElementById('markdown-report').textContent.trim();
+            if (!markdown || markdown === '{{MARKDOWN_REPORT}}') {
+                showNoData();
+                return;
+            }
+            const data = parseReport(markdown);
+            renderDashboard(data);
+        });
+
+        function showNoData() {
+            document.getElementById('audit-url').textContent = 'No report loaded';
+            document.getElementById('audit-date').textContent = '-';
+            document.getElementById('pages-list').innerHTML = '<div class="no-data"><div class="icon">📄</div><p>No audit report found</p></div>';
+            document.getElementById('issues-display').innerHTML = '<div class="no-data"><div class="icon">🔍</div><p>Run an accessibility audit to see results</p></div>';
+        }
+
+        function parseReport(md) {
+            const data = {
+                url: '',
+                date: new Date().toLocaleDateString(),
+                summary: { pages: 0, total: 0 },
+                severity: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+                pour: { perceivable: 0, operable: 0, understandable: 0, robust: 0 },
+                pages: []
+            };
+
+            // Extract URL
+            const urlMatch = md.match(/\*\*(?:Website|URL|URL Audited|Site):\*\*\s*(\S+)/i);
+            if (urlMatch) data.url = urlMatch[1].trim();
+
+            // Extract date
+            const dateMatch = md.match(/\*\*(?:Audit )?Date:\*\*\s*([^\n*]+)/i);
+            if (dateMatch) data.date = dateMatch[1].trim();
+
+            // Extract summary stats from various table formats
+            // Format 1: | Metric | Value |
+            const metricsTable = md.match(/\|\s*Metric\s*\|\s*Value\s*\|[\s\S]*?(?=\n\n|\n##|\n---|\n#[^#]|$)/i);
+            if (metricsTable) {
+                const t = metricsTable[0];
+                const pagesM = t.match(/Pages\s*(?:Scanned)?\s*\|\s*(\d+)/i);
+                const totalM = t.match(/Total\s*(?:Issues)?\s*\|\s*(\d+)/i);
+                const critM = t.match(/Critical\s*(?:Issues)?\s*\|\s*(\d+)/i);
+                const serM = t.match(/Serious\s*(?:Issues)?\s*\|\s*(\d+)/i);
+                const modM = t.match(/Moderate\s*(?:Issues)?\s*\|\s*(\d+)/i);
+                const minM = t.match(/Minor\s*(?:Issues)?\s*\|\s*(\d+)/i);
+                
+                if (pagesM) data.summary.pages = parseInt(pagesM[1]);
+                if (totalM) data.summary.total = parseInt(totalM[1]);
+                if (critM) data.severity.critical = parseInt(critM[1]);
+                if (serM) data.severity.serious = parseInt(serM[1]);
+                if (modM) data.severity.moderate = parseInt(modM[1]);
+                if (minM) data.severity.minor = parseInt(minM[1]);
+            }
+
+            // Format 2: | Severity | Count |
+            const sevTable = md.match(/\|\s*Severity\s*\|\s*Count\s*\|[\s\S]*?(?=\n\n|\n##|\n---|\n#[^#]|$)/i);
+            if (sevTable && data.severity.critical === 0) {
+                const t = sevTable[0];
+                const critM = t.match(/Critical\s*\|\s*(\d+)/i);
+                const serM = t.match(/Serious\s*\|\s*(\d+)/i);
+                const modM = t.match(/Moderate\s*\|\s*(\d+)/i);
+                const minM = t.match(/Minor\s*\|\s*(\d+)/i);
+                
+                if (critM) data.severity.critical = parseInt(critM[1]);
+                if (serM) data.severity.serious = parseInt(serM[1]);
+                if (modM) data.severity.moderate = parseInt(modM[1]);
+                if (minM) data.severity.minor = parseInt(minM[1]);
+            }
+
+            // Extract POUR from table: | Principle | WCAG | Count |
+            const pourTable = md.match(/\|\s*Principle\s*\|[\s\S]*?(?=\n\n|\n##|\n---|\n#[^#]|$)/i);
+            if (pourTable) {
+                const t = pourTable[0];
+                const pM = t.match(/Perceivable\s*\|[^|]*\|\s*(\d+)/i);
+                const oM = t.match(/Operable\s*\|[^|]*\|\s*(\d+)/i);
+                const uM = t.match(/Understandable\s*\|[^|]*\|\s*(\d+)/i);
+                const rM = t.match(/Robust\s*\|[^|]*\|\s*(\d+)/i);
+                
+                if (pM) data.pour.perceivable = parseInt(pM[1]);
+                if (oM) data.pour.operable = parseInt(oM[1]);
+                if (uM) data.pour.understandable = parseInt(uM[1]);
+                if (rM) data.pour.robust = parseInt(rM[1]);
+            }
+
+            // Parse page sections: ### Page N: Title or ### Page: URL
+            const pagePattern = /###\s*Page\s*(?:\d+)?[:\s]+([^\n]+)([\s\S]*?)(?=###\s*Page|## [^#]|---\s*$|$)/gi;
+            let pageMatch;
+            
+            while ((pageMatch = pagePattern.exec(md)) !== null) {
+                const pageTitle = pageMatch[1].trim();
+                const pageContent = pageMatch[2];
+                
+                // Get URL from content or use title
+                const urlLine = pageContent.match(/\*\*URL:\*\*\s*(\S+)/i);
+                const pageUrl = urlLine ? urlLine[1].trim() : pageTitle;
+                
+                const page = { url: pageUrl, issues: [] };
+                
+                // Parse issues table: | Issue Type | Severity | WCAG | POUR | Count |
+                const issueTable = pageContent.match(/\|\s*Issue\s*Type\s*\|[\s\S]*?(?=\n\n|\n###|\n##|$)/i);
+                if (issueTable) {
+                    const rows = issueTable[0].matchAll(/\|\s*([^|]+)\|\s*(\w+)\s*\|\s*([\d.]+)\s*\|\s*(\w+)\s*\|\s*(\d+)\s*\|/gi);
+                    for (const row of rows) {
+                        const count = parseInt(row[5]) || 1;
+                        for (let i = 0; i < count; i++) {
+                            page.issues.push({
+                                title: row[1].trim(),
+                                severity: normalizeSeverity(row[2]),
+                                wcag: row[3].trim(),
+                                pour: row[4].trim().toLowerCase(),
+                                remediation: getRemediation(row[1].trim())
+                            });
+                        }
+                    }
+                }
+                
+                // Alternative: bullet list format
+                if (page.issues.length === 0) {
+                    const bullets = pageContent.matchAll(/[-*]\s+\*\*([^*]+)\*\*[^]*?Severity:\s*(\w+)[^]*?WCAG:\s*([\d.]+)/gi);
+                    for (const b of bullets) {
+                        page.issues.push({
+                            title: b[1].trim(),
+                            severity: normalizeSeverity(b[2]),
+                            wcag: b[3].trim(),
+                            pour: mapWCAGtoPOUR(b[3].trim()),
+                            remediation: getRemediation(b[1].trim())
+                        });
+                    }
+                }
+                
+                data.pages.push(page);
+            }
+
+            // Calculate totals from pages if not found
+            if (data.summary.pages === 0) data.summary.pages = data.pages.length;
+            
+            if (data.summary.total === 0) {
+                data.summary.total = data.pages.reduce((sum, p) => sum + p.issues.length, 0);
+            }
+            
+            // Recalculate severity from issues if tables weren't parsed
+            const sevTotal = data.severity.critical + data.severity.serious + data.severity.moderate + data.severity.minor;
+            if (sevTotal === 0 && data.pages.length > 0) {
+                data.pages.forEach(p => {
+                    p.issues.forEach(issue => {
+                        const sev = (issue.severity || '').toLowerCase();
+                        if (data.severity[sev] !== undefined) data.severity[sev]++;
+                    });
+                });
+            }
+            
+            // Recalculate POUR from issues if not found
+            const pourTotal = data.pour.perceivable + data.pour.operable + data.pour.understandable + data.pour.robust;
+            if (pourTotal === 0 && data.pages.length > 0) {
+                data.pages.forEach(p => {
+                    p.issues.forEach(issue => {
+                        const pour = issue.pour || mapWCAGtoPOUR(issue.wcag);
+                        issue.pour = pour;
+                        if (data.pour[pour] !== undefined) data.pour[pour]++;
+                    });
+                });
+            }
+
+            return data;
+        }
+
+        function normalizeSeverity(s) {
+            if (!s) return 'moderate';
+            const l = s.toLowerCase();
+            if (l.includes('critical')) return 'critical';
+            if (l.includes('serious') || l.includes('major')) return 'serious';
+            if (l.includes('moderate') || l.includes('medium')) return 'moderate';
+            if (l.includes('minor') || l.includes('low')) return 'minor';
+            return 'moderate';
+        }
+
+        function mapWCAGtoPOUR(wcag) {
+            if (!wcag) return 'perceivable';
+            const num = parseFloat(wcag);
+            if (num >= 1 && num < 2) return 'perceivable';
+            if (num >= 2 && num < 3) return 'operable';
+            if (num >= 3 && num < 4) return 'understandable';
+            if (num >= 4) return 'robust';
+            return 'perceivable';
+        }
+
+        function getRemediation(issueType) {
+            const t = (issueType || '').toLowerCase();
+            if (t.includes('alt')) return 'Add descriptive alt text to images';
+            if (t.includes('label')) return 'Associate labels with form inputs';
+            if (t.includes('heading')) return 'Use proper heading hierarchy';
+            if (t.includes('contrast')) return 'Ensure minimum 4.5:1 contrast ratio';
+            if (t.includes('link')) return 'Use descriptive link text';
+            if (t.includes('button')) return 'Add accessible name to buttons';
+            if (t.includes('aria')) return 'Review ARIA usage for correctness';
+            if (t.includes('landmark')) return 'Add appropriate landmarks';
+            if (t.includes('lang')) return 'Set lang attribute on html element';
+            return 'Review and fix the accessibility issue';
+        }
+
+        function renderDashboard(data) {
+            document.getElementById('audit-url').textContent = data.url || 'Audit Results';
+            document.getElementById('audit-date').textContent = data.date;
+
+            document.getElementById('pages-count').textContent = data.summary.pages;
+            document.getElementById('total-issues').textContent = data.summary.total;
+            document.getElementById('critical-count').textContent = data.severity.critical;
+            document.getElementById('serious-count').textContent = data.severity.serious;
+            document.getElementById('moderate-count').textContent = data.severity.moderate;
+            document.getElementById('minor-count').textContent = data.severity.minor;
+
+            renderBarChart('severity-chart', data.severity, ['critical', 'serious', 'moderate', 'minor']);
+            
+            document.getElementById('perceivable-count').textContent = data.pour.perceivable;
+            document.getElementById('operable-count').textContent = data.pour.operable;
+            document.getElementById('understandable-count').textContent = data.pour.understandable;
+            document.getElementById('robust-count').textContent = data.pour.robust;
+            
+            renderBarChart('pour-chart', data.pour, ['perceivable', 'operable', 'understandable', 'robust']);
+            
+            renderPages(data.pages);
+            renderIssues(data.pages);
+            setupFilters();
+        }
+
+        function renderBarChart(containerId, values, keys) {
+            const container = document.getElementById(containerId);
+            const max = Math.max(...Object.values(values), 1);
+            
+            container.innerHTML = keys.map(key => {
+                const count = values[key] || 0;
+                const width = max > 0 ? (count / max * 100) : 0;
+                const label = key.charAt(0).toUpperCase() + key.slice(1);
+                return `
+                    <div class="bar-row">
+                        <span class="bar-label">${label}</span>
+                        <div class="bar-track">
+                            <div class="bar-fill ${key}" style="width: ${width}%"></div>
+                        </div>
+                        <span class="bar-count">${count}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderPages(pages) {
+            const container = document.getElementById('pages-list');
+            
+            if (pages.length === 0) {
+                container.innerHTML = '<div class="no-data"><div class="icon">📄</div><p>No pages found</p></div>';
+                return;
+            }
+
+            container.innerHTML = pages.map((page, i) => {
+                const sev = { critical: 0, serious: 0, moderate: 0, minor: 0 };
+                page.issues.forEach(issue => {
+                    const s = (issue.severity || '').toLowerCase();
+                    if (sev[s] !== undefined) sev[s]++;
+                });
+
+                const badges = Object.entries(sev)
+                    .filter(([_, c]) => c > 0)
+                    .map(([s, c]) => `<span class="badge ${s}">${c}</span>`)
+                    .join('') || '<span class="badge minor">0</span>';
+
+                return `
+                    <div class="page-item ${i === 0 ? 'active' : ''}" data-page="${i}">
+                        <span class="page-url">${escapeHtml(page.url)}</span>
+                        <div class="page-badges">${badges}</div>
+                    </div>
+                `;
+            }).join('');
+
+            container.querySelectorAll('.page-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    container.querySelectorAll('.page-item').forEach(i => i.classList.remove('active'));
+                    item.classList.add('active');
+                    showPage(parseInt(item.dataset.page));
+                });
+            });
+        }
+
+        function renderIssues(pages) {
+            const container = document.getElementById('issues-display');
+            
+            if (pages.length === 0) {
+                container.innerHTML = '<div class="no-data"><div class="icon">✅</div><p>No issues found</p></div>';
+                return;
+            }
+
+            container.innerHTML = pages.map((page, pi) => `
+                <div class="issues-container ${pi === 0 ? 'active' : ''}" data-page="${pi}">
+                    ${page.issues.length === 0 
+                        ? '<div class="no-data"><div class="icon">✅</div><p>No issues on this page</p></div>'
+                        : page.issues.map((issue, ii) => renderIssueCard(issue)).join('')
+                    }
+                </div>
+            `).join('');
+
+            container.querySelectorAll('.issue-header').forEach(header => {
+                header.addEventListener('click', () => {
+                    header.closest('.issue-card').classList.toggle('expanded');
+                });
+            });
+        }
+
+        function renderIssueCard(issue) {
+            const sev = (issue.severity || 'moderate').toLowerCase();
+            const pour = issue.pour || 'perceivable';
+            const pourLabel = pour.charAt(0).toUpperCase();
+            
+            return `
+                <div class="issue-card" data-severity="${sev}" data-pour="${pour}">
+                    <div class="issue-header">
+                        <div>
+                            <div class="issue-title">
+                                ${escapeHtml(issue.title)}
+                                <span class="pour-tag ${pour}">${pourLabel}</span>
+                            </div>
+                            <div class="issue-meta">WCAG ${issue.wcag || 'N/A'}</div>
+                        </div>
+                        <span class="severity-tag ${sev}">${issue.severity}</span>
+                    </div>
+                    <div class="issue-details">
+                        <div class="detail-row">
+                            <div class="detail-label">POUR Principle</div>
+                            <div class="detail-value">${pour.charAt(0).toUpperCase() + pour.slice(1)}</div>
+                        </div>
+                        <div class="detail-row">
+                            <div class="detail-label">Remediation</div>
+                            <div class="remediation">${escapeHtml(issue.remediation)}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function showPage(index) {
+            document.querySelectorAll('.issues-container').forEach(c => {
+                c.classList.toggle('active', parseInt(c.dataset.page) === index);
+            });
+        }
+
+        function setupFilters() {
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    applyFilters();
+                });
+            });
+
+            document.querySelectorAll('.pour-filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.pour-filter-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    applyFilters();
+                });
+            });
+        }
+
+        function applyFilters() {
+            const sevFilter = document.querySelector('.filter-btn.active')?.dataset.filter || 'all';
+            const pourFilter = document.querySelector('.pour-filter-btn.active')?.dataset.pour || 'all';
+
+            document.querySelectorAll('.issue-card').forEach(card => {
+                const matchSev = sevFilter === 'all' || card.dataset.severity === sevFilter;
+                const matchPour = pourFilter === 'all' || card.dataset.pour === pourFilter;
+                card.style.display = (matchSev && matchPour) ? '' : 'none';
+            });
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>

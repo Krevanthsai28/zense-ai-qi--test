@@ -1,0 +1,66 @@
+# Game Accessibility Guidelines (GAG) — Audio Category
+
+- id: GAG-AUD-001
+  standard: GAG
+  category: audio
+  subcategory: visual_for_audio
+  title: Visual Alternatives for All Audio
+  description: >
+    Ensure all important audio information has a visual counterpart.
+    This includes ambient danger cues, NPC barks, and event triggers.
+  severity: critical
+  testability: partial
+  automation_method: gameplay_review
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide visual alternatives for audio cues"
+
+- id: GAG-AUD-002
+  standard: GAG
+  category: audio
+  subcategory: subtitle_options
+  title: Comprehensive Subtitle Options
+  description: >
+    Subtitles should include speaker identification, font sizing options,
+    and background contrast controls. Captions should cover significant
+    non-dialogue sounds.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Provide subtitles for all important speech"
+
+- id: GAG-AUD-003
+  standard: GAG
+  category: audio
+  subcategory: haptic_feedback
+  title: Haptic / Vibration Feedback for Audio
+  description: >
+    Offer controller vibration or haptic patterns as alternatives to audio
+    cues (directional damage, heartbeat effects, proximity alerts).
+  severity: moderate
+  testability: partial
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, playstation, switch]
+  references:
+    - "GAG — Provide haptic feedback"
+
+- id: GAG-AUD-004
+  standard: GAG
+  category: audio
+  subcategory: background_noise
+  title: Background Noise Management
+  description: >
+    Allow players to independently reduce environmental/ambient audio
+    without affecting critical audio like dialogue or alerts.
+  severity: moderate
+  testability: automatable
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "GAG — Ensure no essential info is conveyed by audio alone"

@@ -1,0 +1,40 @@
+"""Game-Xi FastAPI application factory."""
+import logging
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Load shared agents/.env
+load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
+
+# ── Logging setup ─────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(name)s] %(levelname)s — %(message)s",
+    datefmt="%H:%M:%S",
+)
+# Quieten noisy libs
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from backend.routes import router
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Game-Xi API",
+        description="Game Accessibility Testing Agent — XAG, GAG, ESA validation",
+        version="1.0.0",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(router)
+    return app
+
+
+app = create_app()

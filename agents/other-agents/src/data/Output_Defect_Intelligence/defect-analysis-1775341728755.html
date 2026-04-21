@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Execution RCA Analysis Report</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 10px; }
+        h2 { color: #34495e; margin-top: 35px; border-bottom: 2px solid #ecf0f1; padding-bottom: 8px; }
+        h3 { color: #16a085; margin-top: 25px; }
+        .summary-dashboard { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 10px; margin: 20px 0; }
+        .metric { display: inline-block; margin: 10px 20px; text-align: center; }
+        .metric-value { font-size: 2.2em; font-weight: bold; display: block; }
+        .metric-label { font-size: 0.9em; opacity: 0.9; }
+        .observation-box { background: #e8f4fd; border-left: 4px solid #3498db; padding: 15px; margin: 20px 0; border-radius: 5px; }
+        .insights-box { background: #e8f5e8; border-left: 4px solid #27ae60; padding: 15px; margin: 15px 0; border-radius: 5px; }
+        .cluster { border: 1px solid #ddd; margin: 15px 0; border-radius: 8px; overflow: hidden; }
+        .cluster-header { background: #3498db; color: white; padding: 15px; cursor: pointer; transition: background 0.3s; }
+        .cluster-header:hover { background: #2980b9; }
+        .cluster-content { display: none; padding: 20px; background: #fafafa; }
+        .cluster-content.expanded { display: block; }
+        .test-case { border-left: 4px solid #e74c3c; margin: 10px 0; padding: 10px; background: white; border-radius: 5px; }
+        .test-case-header { font-weight: bold; color: #c0392b; margin-bottom: 5px; }
+        .error-message { color: #e74c3c; font-family: monospace; background: #fff5f5; padding: 8px; border-radius: 4px; margin: 5px 0; font-size: 0.9em; }
+        .recommendations { background: #e8f5e8; border: 1px solid #4caf50; border-radius: 8px; padding: 20px; margin: 20px 0; }
+        .quick-win { background: #fff3cd; border-left: 4px solid #ffc107; padding: 12px; margin: 8px 0; border-radius: 4px; }
+        .strategic { background: #d1ecf1; border-left: 4px solid #17a2b8; padding: 12px; margin: 8px 0; border-radius: 4px; }
+        .evidence { background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; border-radius: 5px; margin: 15px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 0.95em; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background: #34495e; color: white; font-weight: bold; }
+        tr:nth-child(even) { background: #f9f9f9; }
+        tr:hover { background: #f0f0f0; }
+        .pattern-list { background: #fff; border: 1px solid #ddd; border-radius: 5px; padding: 15px; margin: 10px 0; }
+        .expand-btn { float: right; font-size: 1.2em; transition: transform 0.3s; }
+        .rotate { transform: rotate(180deg); }
+        .priority-critical { background: #fee; border-left: 4px solid #e74c3c; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-high { background: #fff3cd; border-left: 4px solid #f39c12; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-medium { background: #e7f3ff; border-left: 4px solid #3498db; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-ongoing { background: #f0f0f0; border-left: 4px solid #95a5a6; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .footer { text-align: center; margin-top: 40px; padding: 20px; background: #f8f9fa; border-radius: 5px; }
+        @media print { .cluster-header { cursor: default; } .expand-btn { display: none; } .cluster-content { display: block !important; } }
+    </style>
+    <script>
+        function toggleCluster(element) {
+            const content = element.nextElementSibling;
+            const btn = element.querySelector('.expand-btn');
+            if (content.classList.contains('expanded')) {
+                content.classList.remove('expanded');
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            } else {
+                content.classList.add('expanded');
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            }
+        }
+        
+        function expandAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.add('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            });
+        }
+        
+        function collapseAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.remove('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            });
+        }
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Execution RCA Analysis Report</h1>
+        <p><strong>Report Generated:</strong> 4/4/2026, 11:28:48 PM</p>
+        
+        <div class="summary-dashboard">
+            <h2 style="margin-top: 0; color: white;">📊 SUMMARY DASHBOARD</h2>
+            <div class="metric">
+                <span class="metric-value">6</span>
+                <span class="metric-label">Total Test Cases</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">2</span>
+                <span class="metric-label">Passed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">4</span>
+                <span class="metric-label">Failed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">33.3%</span>
+                <span class="metric-label">Pass Rate</span>
+            </div>
+        </div>
+        
+        
+        <div class="observation-box">
+            <strong>💡 High-level Observation:</strong><br><br>
+            ** The current test execution shows a significantly low pass rate of 33.33%, with two-thirds of the executed tests failing. All failures are attributed to application-level issues, indicating critical defects in core business logic, integration, and backend services that require immediate attention.<br><br>---<br><br>### A1. ISSUE CATEGORIZATION SUMMARY (MANDATORY TABLE)<br><br>| Issue Category           | Count | Percentage of Failures | Percentage of Total Tests | Impact Level | Primary Root Cause                               |<br>| :----------------------• | :---• | :--------------------• | :-----------------------• | :----------• | :----------------------------------------------• |<br>| 🔧 **Script Issues**     | 0     | 0.0%                   | 0.0%                      | 🚨 Critical  | Element locator instability                      |<br>| 🖥️ **Application Issues** | 4     | 100.0%                 | 66.67%                    | ⚠️ High      | Backend service & business logic                 |<br>| 📊 **Data Issues**       | 0     | 0.0%                   | 0.0%                      | 📋 Medium    | Test data management                             |<br>| 🌐 **Environment Issues** | 0     | 0.0%                   | 0.0%                      | 🔧 Low       | Infrastructure monitoring                        |<br>| 🔍 **Other Issues**      | 0     | 0.0%                   | 0.0%                      | 📋 Medium    | Requires investigation                           |<br>| **TOTAL**                | **4** | **100.0%**             | **66.67%**                |              |                                                  |<br><br>**Key Insights:**<br>• **Application Issues dominance:** 100.0% of all failures (4 out of 4 failed tests) are directly attributable to application-level defects, indicating significant quality concerns within the product's business logic, API integrations, and backend services.<br>• **Secondary focus areas:** There are no secondary failure categories in this specific execution, as all issues fall under Application Issues. This simplifies the immediate focus but highlights the severity of the application's current state.<br>• **Minor issues:** No script, data, or environment-related issues were observed, which is positive for the automation framework's stability but underscores the critical need to address product defects.<br><br>---<br><br>### B. FAILURE CLUSTERS & ROOT CAUSE SUMMARY (ENHANCED TABLE)<br><br>| Issue Category           | Cluster                                   | No. of Failures | % of Total Tests | Impact Level | Probable Root Cause
+        </div>
+        
+        
+        
+        <h2>📊 ISSUE CATEGORIZATION SUMMARY</h2>
+        <table>
+            <tr>
+                <th>Issue Category</th>
+                <th>Count</th>
+                <th>% of Failures</th>
+                <th>% of Total Tests</th>
+                <th>Impact Level</th>
+                <th>Primary Root Cause</th>
+            </tr>
+            
+            <tr>
+                <td><strong>Application Issues</strong></td>
+                <td>4</td>
+                <td>100.0%</td>
+                <td>66.7%</td>
+                <td>High</td>
+                <td>Backend service & business logic</td>
+            </tr>
+            
+        </table>
+        
+        <div class="insights-box">
+            <h3 style="margin-top: 0;">🔑 Key Insights from Categorization:</h3>
+            <ul>
+                
+                <li><strong>Application Issues dominate</strong> with 100.0% of all failures</li>
+                
+                <li><strong>Total impact:</strong> 4 failures across 6 test cases</li>
+                
+            </ul>
+        </div>
+        
+        
+        <h2>🔧 FAILURE CLUSTERS & ROOT CAUSE ANALYSIS</h2>
+        
+        
+        
+        <h3>🔍 Interactive Failure Clusters</h3>
+        <p><em>Click on each cluster to expand and view detailed test case information:</em></p>
+        <p>
+            <button onclick="expandAll()" style="background: #3498db; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Expand All</button>
+            <button onclick="collapseAll()" style="background: #95a5a6; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Collapse All</button>
+        </p>
+        
+        
+        
+        
+        
+        
+        
+        <h2>🎯 KEY TAKEAWAYS & FOCUS AREAS</h2>
+        <div class="recommendations">
+            
+            
+            
+            
+            
+        </div>
+        
+        <h2>💡 RECOMMENDATIONS (PRIORITIZED)</h2>
+        
+        
+        
+        
+        
+        
+        
+        
+        <h2>🎯 PRIORITY MATRIX</h2>
+        <div class="priority-matrix">
+            
+            
+            
+            
+            
+            
+            
+        </div>
+        
+        
+        
+        
+        <div class="footer">
+            <h3>📊 Analysis Complete</h3>
+            <p>This report provides evidence-based insights for immediate action and strategic improvement planning.<br>
+            <strong>Next Step:</strong> Review recommendations with development and QA teams for implementation planning.</p>
+            <p style="font-size: 0.9em; color: #666; margin-top: 15px;">
+                <strong>📁 Artifacts Created:</strong> Reports saved to both Output_Defect_Intelligence and Output_Execution_RCA_Agent folders<br>
+                <strong>🤖 Analysis Framework:</strong> Senior QA Intelligence | Evidence-Based Root Cause Analysis
+            </p>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "playwright": {
+    "outputDir": "output/automation/playwright",
+    "language": "typescript",
+    "folderStructure-reference": "config/frameworks/folder-structure/playwright-ts.md"
+  }
+}

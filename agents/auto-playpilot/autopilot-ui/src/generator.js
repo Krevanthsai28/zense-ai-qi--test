@@ -1,0 +1,10459 @@
+/**
+ * QA Autopilot — Project Generator
+ * Creates the scaffold folder structure and config files for each framework/language combo
+ * Now with LLM-powered intelligent test script generation!
+ */
+
+const fs   = require('fs');
+const path = require('path');
+const XLSX = require('xlsx');
+const { execSync } = require('child_process');
+const llm = require('./llm');
+
+/**
+ * Read and parse test case files to extract test case content
+ * Supports: .txt, .xlsx, .xls, .csv, .json
+ * @param {Array} testCaseFiles - Array of file metadata objects with 'path' and 'originalName'
+ * @returns {string} Combined test case content
+ */
+function readTestCaseFiles(testCaseFiles = []) {
+  let combined = [];
+  console.log(`[readTestCaseFiles] Processing ${testCaseFiles.length} file(s)`);
+
+  for (const file of testCaseFiles) {
+    if (!file.path || !fs.existsSync(file.path)) {
+      console.warn(`[readTestCaseFiles] Skipping file - path missing or not found:`, file.path || '(no path)', file.originalName || '');
+      continue;
+    }
+
+    const ext = path.extname(file.originalName || file.path).toLowerCase();
+
+    try {
+      if (ext === '.xlsx' || ext === '.xls') {
+        // Parse Excel file
+        const workbook = XLSX.readFile(file.path);
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          const data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+          
+          // Skip header row if it looks like a header
+          const startRow = (data[0] && typeof data[0][0] === 'string' && 
+            data[0][0].toLowerCase().includes('test') || 
+            data[0][0]?.toLowerCase().includes('title') ||
+            data[0][0]?.toLowerCase().includes('id')) ? 1 : 0;
+
+          for (let i = startRow; i < data.length; i++) {
+            const row = data[i];
+            if (!row || row.length === 0) continue;
+            
+            // Try to extract meaningful test case info from columns
+            // Common patterns: ID | Title | Steps | Expected Result
+            const tcId = (row[0] && String(row[0]).match(/^TC/i)) ? String(row[0]).trim() : '';
+            const title = row[1] || row[0] || '';
+            const steps = row[2] || row[3] || '';
+            const expected = row[4] || row[5] || '';
+
+            if (title) {
+              const idPrefix = tcId ? `[ID:${tcId}] ` : '';
+              let testCase = `${idPrefix}TC${i}: ${title}`;
+              if (steps) testCase += ` | Steps: ${steps}`;
+              if (expected) testCase += ` | Expected: ${expected}`;
+              combined.push(testCase);
+            }
+          }
+        }
+      } else if (ext === '.csv') {
+        // Parse CSV as text
+        const content = fs.readFileSync(file.path, 'utf8');
+        const lines = content.split('\n').filter(l => l.trim());
+        combined.push(...lines.slice(1)); // Skip header
+      } else if (ext === '.json') {
+        // Parse JSON
+        const json = JSON.parse(fs.readFileSync(file.path, 'utf8'));
+        if (Array.isArray(json)) {
+          json.forEach((tc, i) => {
+            const title = tc.title || tc.name || tc.test_case_id || `Test ${i + 1}`;
+            const steps = Array.isArray(tc.steps) ? tc.steps.join('; ') : (tc.steps || '');
+            const desc = tc.description ? ` | Description: ${tc.description}` : '';
+            const precond = Array.isArray(tc.preconditions) && tc.preconditions.length
+              ? ` | Preconditions: ${tc.preconditions.join('; ')}` : '';
+            const expected = tc.expected_result ? ` | Expected: ${tc.expected_result}` : '';
+            const layer = tc.layer ? ` | Layer: ${tc.layer}` : '';
+            const tcId = tc.test_case_id || tc.tc_id || tc.id || '';
+            const idPrefix = tcId ? `[ID:${tcId}] ` : '';
+            combined.push(`${idPrefix}TC${i + 1}: ${title}${desc}${layer}${precond}${steps ? ' | Steps: ' + steps : ''}${expected}`);
+          });
+        }
+      } else {
+        // Plain text files (.txt, .pdf - read as text, .doc/.docx need special handling)
+        const content = fs.readFileSync(file.path, 'utf8');
+        combined.push(content);
+      }
+    } catch (err) {
+      console.warn(`[readTestCaseFiles] Failed to parse ${file.originalName}:`, err.message);
+    }
+  }
+
+  console.log(`[readTestCaseFiles] Extracted ${combined.length} test case entries (${combined.join('\n').length} chars)`);
+  return combined.join('\n');
+}
+
+/**
+ * Save project configuration to a JSON file without generating the project
+ * @param {object} opts
+ * @returns {{ configId, configPath, testCaseFiles }}
+ */
+async function saveProjectConfig(opts) {
+  const configsDir = path.join(__dirname, '..', 'configs');
+  ensureDir(configsDir);
+
+  const configId = generateConfigId();
+  const configPath = path.join(configsDir, `${configId}.json`);
+
+  const configData = {
+    configId,
+    appName: opts.appName,
+    projectName: opts.projectName,
+    appUrl: opts.appUrl,
+    outputFolder: opts.outputFolder,
+    framework: opts.framework,
+    language: opts.language,
+    testType: opts.testType,
+    testTypes: opts.testTypes || [],
+    mode: opts.mode || 'test-script',
+    locatorStrategy: opts.locatorStrategy || null,
+    locatorAppUrl: opts.locatorAppUrl || null,
+    locatorUsername: opts.locatorUsername || null,
+    locatorPassword: opts.locatorPassword || null,
+    codeSourceLang: opts.codeSourceLang || null,
+    codeDestLang: opts.codeDestLang || null,
+    additionalTesting: opts.additionalTesting || null,
+    documentation: opts.documentation || null,
+    maintainTestData: opts.maintainTestData || null,
+    pipeline: opts.pipeline || null,
+    repoUrl: opts.repoUrl || null,
+    repoBranch: opts.repoBranch || 'main',
+    repoToken: opts.repoToken || null,
+    bddEnabled: opts.bddEnabled || false,
+    // LLM Configuration
+    llmProvider: opts.llmProvider || null,
+    llmApiKey: opts.llmApiKey || null,
+    llmModel: opts.llmModel || null,
+    llmEndpoint: opts.llmEndpoint || null,
+    llmTemperature: opts.llmTemperature ?? 1.0,
+    llmDeploymentName: opts.llmDeploymentName || null,
+    llmApiVersion: opts.llmApiVersion || null,
+    reports: opts.reports || [],
+    testCaseFiles: opts.testCaseFiles || [],
+    testDataFiles: opts.testDataFiles || [],
+    savedAt: new Date().toISOString(),
+  };
+
+  writeFile(configsDir, `${configId}.json`, JSON.stringify(configData, null, 2));
+
+  // Also write a copy to configs/new/config.json (always overwritten with the latest config)
+  const newDir = path.join(configsDir, 'new');
+  ensureDir(newDir);
+  writeFile(newDir, 'config.json', JSON.stringify(configData, null, 2));
+
+  return {
+    configId,
+    configPath,
+    testCaseFiles: opts.testCaseFiles || [],
+    testDataFiles: opts.testDataFiles || [],
+  };
+}
+
+/**
+ * Generate a unique configuration ID
+ * @returns {string}
+ */
+function generateConfigId() {
+  return `config-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+}
+
+/**
+ * Main entry point — called by the API route.
+ * @param {object} opts
+ * @returns {{ projectPath, filesCreated, config }}
+ */
+async function generateProject(opts) {
+  const { appName, projectName, appUrl, outputFolder, framework, language, pipeline, reports, testCaseFiles } = opts;
+
+  // Log received config similar to DeepSpeci
+  console.log(`[Auto-PlayPilot] Received config - framework: ${framework}, language: ${language}, llm_provider: ${opts.llmProvider || 'env'}, llm_model: ${opts.llmModel || 'env'}, pipeline: ${pipeline || 'none'}`);
+
+  // Configure LLM runtime with the settings from the request/config
+  // This allows each generation request to use a different LLM provider
+  if (opts.llmApiKey && opts.llmProvider) {
+    llm.configure({
+      provider: opts.llmProvider,
+      apiKey: opts.llmApiKey,
+      model: opts.llmModel,
+      endpoint: opts.llmEndpoint,
+      temperature: opts.llmTemperature,
+    });
+    console.log(`[generateProject] Configured LLM from request: provider=${opts.llmProvider}, model=${opts.llmModel}`);
+  } else if (opts.llmApiKey) {
+    // If API key but no explicit provider, try to detect from model name
+    const modelLower = (opts.llmModel || '').toLowerCase();
+    let detectedProvider = 'google'; // default
+    if (modelLower.includes('gpt') || modelLower.includes('o1') || modelLower.includes('o3') || modelLower.includes('o4')) {
+      detectedProvider = 'openai';
+    } else if (modelLower.includes('claude')) {
+      detectedProvider = 'openai'; // Claude via OpenAI-compatible API
+    } else if (modelLower.includes('llama') || modelLower.includes('mistral') || modelLower.includes('codestral')) {
+      detectedProvider = opts.llmEndpoint ? 'azure_foundry' : 'ollama';
+    }
+    llm.configure({
+      provider: detectedProvider,
+      apiKey: opts.llmApiKey,
+      model: opts.llmModel,
+      endpoint: opts.llmEndpoint,
+      temperature: opts.llmTemperature,
+    });
+    console.log(`[generateProject] Configured LLM from request (auto-detected provider): provider=${detectedProvider}, model=${opts.llmModel}`);
+  } else {
+    // No API key in request — use env defaults
+    console.log('[generateProject] No LLM API key in request, using environment defaults');
+    llm.clearConfig();
+  }
+
+  // Read and parse test case files to extract content
+  const testCases = readTestCaseFiles(testCaseFiles || []);
+  
+  // Add testCases to opts for scaffold functions
+  const optsWithTestCases = { ...opts, testCases };
+
+  const projectPath = path.resolve(outputFolder, projectName);
+
+  // Create root directory
+  ensureDir(projectPath);
+
+  // Delegate to framework-specific scaffolder
+  const fw = framework.toLowerCase();
+  let filesCreated = [];
+
+  if (fw === 'playwright')   filesCreated = await scaffoldPlaywright(projectPath, optsWithTestCases);
+  else if (fw === 'cypress') filesCreated = await scaffoldCypress(projectPath, optsWithTestCases);
+  else if (fw === 'selenium')filesCreated = await scaffoldSelenium(projectPath, optsWithTestCases);
+  else if (fw === 'webdriverio') filesCreated = await scaffoldWebdriverIO(projectPath, optsWithTestCases);
+  else                        filesCreated = await scaffoldGeneric(projectPath, optsWithTestCases);
+
+  // Write master config JSON
+  const config = {
+    configId: opts.configId || null,
+    app: appName,
+    project: projectName,
+    url: appUrl,
+    framework,
+    language,
+    testType: opts.testType || null,
+    mode: opts.mode || 'test-script',
+    testTypes: opts.testTypes || [],
+    locatorStrategy: opts.locatorStrategy || [],
+    locatorAppUrl: opts.locatorAppUrl || null,
+    locatorUsername: opts.locatorUsername || null,
+    locatorPassword: opts.locatorPassword || null,
+    pipeline: opts.pipeline || null,
+    reports,
+    outputDir: projectPath,
+    generatedAt: new Date().toISOString(),
+  };
+
+  writeFile(projectPath, 'qa-autopilot.config.json', JSON.stringify(config, null, 2));
+  filesCreated.push('qa-autopilot.config.json');
+
+  // Generate CI/CD pipeline files based on selection
+  if (pipeline) {
+    const pipelineFiles = generatePipeline(projectPath, pipeline, framework, opts);
+    filesCreated.push(...pipelineFiles);
+  }
+
+  // Write README
+  writeFile(projectPath, 'README.md', buildReadme(opts, projectPath));
+  filesCreated.push('README.md');
+
+  // Validate the generated framework against best practices (with timeout)
+  // This is optional and won't block generation if it fails
+  let validation = null;
+  try {
+    console.log('[generateProject] Validating framework against best practices...');
+    
+    // Add timeout to validation (10 seconds max)
+    const validationPromise = llm.validateFramework(filesCreated, {
+      framework,
+      language,
+      testTypes: opts.testTypes || [],
+      reports: opts.reports || [],
+      pipeline: opts.pipeline || null,
+    });
+    
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Validation timeout')), 30000)
+    );
+    
+    validation = await Promise.race([validationPromise, timeoutPromise]);
+    
+    // Write validation report to project
+    if (validation) {
+      writeFile(projectPath, 'docs/VALIDATION_REPORT.md', generateValidationMarkdown(validation));
+      filesCreated.push('docs/VALIDATION_REPORT.md');
+      console.log(`[generateProject] Validation complete: ${validation.overallScore}/100 (${validation.grade})`);
+    }
+  } catch (err) {
+    console.warn('[generateProject] Framework validation skipped:', err.message);
+    // Continue without validation - don't let it block generation
+  }
+
+  // Push to repository if configured
+  let repoPushResult = null;
+  if (opts.repoUrl && opts.repoToken) {
+    repoPushResult = await pushToRepository(projectPath, opts);
+  }
+
+  return { projectPath, filesCreated, config, repoPushResult, validation };
+}
+
+// ── Playwright ───────────────────────────────────────────────
+async function scaffoldPlaywright(root, opts) {
+  const { language, reports, testCases, appUrl, testType, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const isTs = language.toLowerCase() === 'typescript';
+  const ext  = isTs ? 'ts' : 'js';
+  const files = [];
+  
+  // LLM configuration for test generation - use locatorAppUrl if available, fallback to appUrl
+  const llmConfig = { 
+    framework: 'playwright', 
+    language, 
+    appUrl: locatorAppUrl || appUrl,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature,
+  };
+  const useLLM = llm.isConfigured();
+  
+  if (useLLM) {
+    console.log('[scaffoldPlaywright] LLM is configured - will generate intelligent test scripts');
+  } else {
+    console.log('[scaffoldPlaywright] LLM not configured - using template-based generation');
+  }
+
+  // Parse test types
+  const testTypes = (testType || 'Web UI').split(',').map(t => t.trim().toLowerCase());
+  const hasWebUI = testTypes.some(t => t.includes('web'));
+  const hasAPI = testTypes.some(t => t.includes('api'));
+
+  // Create directory structure
+  ensureDir(path.join(root, 'tests'));
+  ensureDir(path.join(root, 'pages'));
+  ensureDir(path.join(root, 'fixtures'));
+  ensureDir(path.join(root, 'utils'));
+  ensureDir(path.join(root, 'logs'));
+  ensureDir(path.join(root, 'reports'));
+  ensureDir(path.join(root, 'docs'));
+
+  // playwright.config
+  writeFile(root, `playwright.config.${ext}`, playwrightConfig(opts));
+  files.push(`playwright.config.${ext}`);
+
+  // package.json with all dependencies
+  writeFile(root, 'package.json', playwrightPackageJson(opts));
+  files.push('package.json');
+
+  // tsconfig if TS
+  if (isTs) {
+    writeFile(root, 'tsconfig.json', tsconfigJson());
+    files.push('tsconfig.json');
+  }
+
+  // ── Logger Utility ──────────────────────────────────────────
+  writeFile(root, `utils/logger.${ext}`, loggerUtilTemplate(isTs));
+  files.push(`utils/logger.${ext}`);
+
+  // ── Test Context Helper ─────────────────────────────────────
+  writeFile(root, `utils/testContext.${ext}`, testContextTemplate(isTs));
+  files.push(`utils/testContext.${ext}`);
+
+  // ── Report Helper ───────────────────────────────────────────
+  writeFile(root, `utils/reportHelper.${ext}`, reportHelperTemplate(isTs, reports));
+  files.push(`utils/reportHelper.${ext}`);
+
+  // ── Web UI Utils (if Web UI selected) ───────────────────────
+  if (hasWebUI) {
+    writeFile(root, `utils/webHelper.${ext}`, webHelperTemplate(isTs));
+    files.push(`utils/webHelper.${ext}`);
+    
+    writeFile(root, `utils/elementHelper.${ext}`, elementHelperTemplate(isTs));
+    files.push(`utils/elementHelper.${ext}`);
+    
+    writeFile(root, `utils/waitHelper.${ext}`, waitHelperTemplate(isTs));
+    files.push(`utils/waitHelper.${ext}`);
+  }
+
+  // ── API Utils (if API selected) ─────────────────────────────
+  if (hasAPI) {
+    writeFile(root, `utils/apiHelper.${ext}`, apiHelperTemplate(isTs));
+    files.push(`utils/apiHelper.${ext}`);
+    
+    writeFile(root, `utils/apiValidator.${ext}`, apiValidatorTemplate(isTs));
+    files.push(`utils/apiValidator.${ext}`);
+  }
+
+  // ── Common Utils ────────────────────────────────────────────
+  writeFile(root, `utils/dataHelper.${ext}`, dataHelperTemplate(isTs));
+  files.push(`utils/dataHelper.${ext}`);
+
+  // ── Fixtures ────────────────────────────────────────────────
+  writeFile(root, `fixtures/testFixtures.${ext}`, testFixturesTemplate(isTs, hasWebUI, hasAPI));
+  files.push(`fixtures/testFixtures.${ext}`);
+
+  // Generate test files from test cases (with LLM/MCP if available)
+  // For Framework mode (no test cases), create sample test files instead
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    
+    // Check if we should use MCP (valid app URL provided)
+    const useMCP = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com';
+    if (useMCP) {
+      console.log('[scaffoldPlaywright] MCP mode enabled - will extract real locators from:', llmConfig.appUrl);
+    }
+    
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+      const filename = `tests/${slugify(tcId)}.spec.${ext}`;
+      
+      let testCode;
+      if (useLLM) {
+        console.log(`[scaffoldPlaywright] Generating test script for: ${tc.title}`);
+        try {
+          // Use MCP-enhanced generation for Playwright when valid URL exists
+          if (useMCP) {
+            console.log(`[scaffoldPlaywright] Using MCP for locator extraction...`);
+            testCode = await llm.generateTestScriptWithMCP(tc, llmConfig);
+          } else {
+            testCode = await llm.generateTestScript(tc, llmConfig);
+          }
+        } catch (err) {
+          console.warn(`[scaffoldPlaywright] Generation failed for ${tc.title}, using template:`, err.message);
+          testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+        }
+      } else {
+        testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+      }
+      
+      writeFile(root, filename, testCode);
+      files.push(filename);
+    }
+  } else {
+    // Framework mode - create sample test files
+    console.log('[scaffoldPlaywright] Framework mode - creating sample test files');
+    writeFile(root, `tests/sample.spec.${ext}`, samplePlaywrightTest(llmConfig.appUrl, isTs, hasWebUI, hasAPI));
+    files.push(`tests/sample.spec.${ext}`);
+  }
+
+  // Page Object base
+  writeFile(root, `pages/BasePage.${ext}`, basePageTemplate(isTs));
+  files.push(`pages/BasePage.${ext}`);
+
+  // ── Documentation ───────────────────────────────────────────
+  writeFile(root, 'docs/FRAMEWORK_GUIDE.md', frameworkGuideDoc(opts, hasWebUI, hasAPI));
+  files.push('docs/FRAMEWORK_GUIDE.md');
+  
+  writeFile(root, 'docs/FOLDER_STRUCTURE.md', folderStructureDoc(opts, hasWebUI, hasAPI));
+  files.push('docs/FOLDER_STRUCTURE.md');
+  
+  writeFile(root, 'docs/UTILS_REFERENCE.md', utilsReferenceDoc(opts, hasWebUI, hasAPI));
+  files.push('docs/UTILS_REFERENCE.md');
+  
+  writeFile(root, 'docs/BEST_PRACTICES.md', bestPracticesDoc(opts));
+  files.push('docs/BEST_PRACTICES.md');
+
+  // .gitignore
+  writeFile(root, '.gitignore', nodeGitignore());
+  files.push('.gitignore');
+
+  // .env.example
+  writeFile(root, '.env.example', envExampleTemplate(opts, hasWebUI, hasAPI));
+  files.push('.env.example');
+
+  // ── Additional Capabilities (LLM-generated) ─────────────────
+  if (opts.additionalTesting && useLLM) {
+    console.log('[scaffoldPlaywright] Generating additional capability utilities with LLM...');
+    try {
+      const capabilityUtils = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const util of capabilityUtils) {
+        const utilPath = `utils/${util.filename}`;
+        writeFile(root, utilPath, util.content);
+        files.push(utilPath);
+        console.log(`[scaffoldPlaywright] Generated capability util: ${utilPath} - ${util.description}`);
+      }
+    } catch (err) {
+      console.warn('[scaffoldPlaywright] Failed to generate capability utilities:', err.message);
+    }
+  }
+
+  // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
+  if (opts.bddEnabled) {
+    console.log('[scaffoldPlaywright] BDD enabled - generating Cucumber/Gherkin structure');
+    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    files.push(...bddFiles);
+  }
+
+  return files;
+}
+
+// ── Cypress ──────────────────────────────────────────────────
+async function scaffoldCypress(root, opts) {
+  const { language, appUrl, testCases, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const isTs = language.toLowerCase() === 'typescript';
+  const ext  = isTs ? 'ts' : 'js';
+  const files = [];
+  
+  // LLM configuration for test generation - use locatorAppUrl if available, fallback to appUrl
+  const llmConfig = { 
+    framework: 'cypress', 
+    language, 
+    appUrl: locatorAppUrl || appUrl,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature,
+  };
+  const useLLM = llm.isConfigured();
+
+  ensureDir(path.join(root, 'cypress/e2e'));
+  ensureDir(path.join(root, 'cypress/support'));
+  ensureDir(path.join(root, 'cypress/fixtures'));
+  ensureDir(path.join(root, 'cypress/pages'));
+
+  writeFile(root, 'cypress.config.js', cypressConfig(opts));
+  files.push('cypress.config.js');
+
+  writeFile(root, 'package.json', cypressPackageJson(opts));
+  files.push('package.json');
+
+  if (isTs) {
+    writeFile(root, 'tsconfig.json', tsconfigJson());
+    files.push('tsconfig.json');
+  }
+
+  // Generate test files from test cases (with LLM if available)
+  // For Framework mode (no test cases), create sample test files instead
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+      const filename = `cypress/e2e/${slugify(tcId)}.cy.${ext}`;
+      
+      let testCode;
+      if (useLLM) {
+        console.log(`[scaffoldCypress] Generating test script with LLM for: ${tc.title}`);
+        try {
+          testCode = await llm.generateTestScript(tc, llmConfig);
+        } catch (err) {
+          console.warn(`[scaffoldCypress] LLM failed for ${tc.title}, using template:`, err.message);
+          testCode = cypressTestTemplate(tc, appUrl, isTs);
+        }
+      } else {
+        testCode = cypressTestTemplate(tc, appUrl, isTs);
+      }
+      
+      writeFile(root, filename, testCode);
+      files.push(filename);
+    }
+  } else {
+    // Framework mode - create sample test file
+    console.log('[scaffoldCypress] Framework mode - creating sample test file');
+    writeFile(root, `cypress/e2e/sample.cy.${ext}`, sampleCypressTest(appUrl, isTs));
+    files.push(`cypress/e2e/sample.cy.${ext}`);
+  }
+
+  writeFile(root, `cypress/support/commands.${ext}`, cypressCommands(isTs));
+  files.push(`cypress/support/commands.${ext}`);
+
+  writeFile(root, `cypress/support/e2e.${ext}`, `import './commands';\n`);
+  files.push(`cypress/support/e2e.${ext}`);
+
+  writeFile(root, '.gitignore', nodeGitignore());
+  files.push('.gitignore');
+
+  // ── Additional Capabilities (LLM-generated) ─────────────────
+  if (opts.additionalTesting && useLLM) {
+    console.log('[scaffoldCypress] Generating additional capability utilities with LLM...');
+    try {
+      ensureDir(path.join(root, 'cypress', 'support', 'utils'));
+      const capabilityUtils = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const util of capabilityUtils) {
+        const utilPath = `cypress/support/utils/${util.filename}`;
+        writeFile(root, utilPath, util.content);
+        files.push(utilPath);
+        console.log(`[scaffoldCypress] Generated capability util: ${utilPath} - ${util.description}`);
+      }
+    } catch (err) {
+      console.warn('[scaffoldCypress] Failed to generate capability utilities:', err.message);
+    }
+  }
+
+  // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
+  if (opts.bddEnabled) {
+    console.log('[scaffoldCypress] BDD enabled - generating Cucumber/Gherkin structure');
+    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    files.push(...bddFiles);
+  }
+
+  return files;
+}
+
+// ── Selenium ─────────────────────────────────────────────────
+// Dispatcher: routes to language-specific scaffolder
+async function scaffoldSelenium(root, opts) {
+  const lang = (opts.language || '').toLowerCase();
+  if (lang === 'java')   return scaffoldSeleniumJava(root, opts);
+  if (lang === 'c#')     return scaffoldSeleniumCSharp(root, opts);
+  if (lang === 'python') return scaffoldSeleniumPython(root, opts);
+  // JS / TS fallback
+  return scaffoldSeleniumJS(root, opts);
+}
+
+// ── Selenium – JavaScript / TypeScript (original behaviour) ──
+async function scaffoldSeleniumJS(root, opts) {
+  const { language, appUrl, testCases, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const isTs = language.toLowerCase() === 'typescript';
+  const ext  = isTs ? 'ts' : 'js';
+  const files = [];
+  const llmConfig = { framework: 'selenium', language, appUrl: locatorAppUrl || appUrl,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature };
+  const useLLM = llm.isConfigured();
+
+  ensureDir(path.join(root, 'tests'));
+  ensureDir(path.join(root, 'pages'));
+  ensureDir(path.join(root, 'utils'));
+  ensureDir(path.join(root, 'drivers'));
+
+  writeFile(root, 'package.json', seleniumPackageJson(opts));
+  files.push('package.json');
+  if (isTs) { writeFile(root, 'tsconfig.json', tsconfigJson()); files.push('tsconfig.json'); }
+
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+      const filename = `tests/${slugify(tcId)}.test.${ext}`;
+      let testCode;
+      if (useLLM) {
+        try { testCode = await llm.generateTestScript(tc, llmConfig); }
+        catch (err) { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
+      } else { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
+      writeFile(root, filename, testCode); files.push(filename);
+    }
+  } else {
+    writeFile(root, `tests/sample.test.${ext}`, sampleSeleniumTest(appUrl, isTs));
+    files.push(`tests/sample.test.${ext}`);
+  }
+
+  writeFile(root, `utils/driver.${ext}`, seleniumDriverUtil(isTs)); files.push(`utils/driver.${ext}`);
+  writeFile(root, '.gitignore', nodeGitignore()); files.push('.gitignore');
+
+  if (opts.additionalTesting && useLLM) {
+    try {
+      const caps = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const u of caps) { writeFile(root, `utils/${u.filename}`, u.content); files.push(`utils/${u.filename}`); }
+    } catch (_) {}
+  }
+  if (opts.bddEnabled) { const b = scaffoldBDDStructure(root, opts, isTs, ext); files.push(...b); }
+  return files;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── Selenium – Java (Maven + TestNG / Cucumber) ──────────────
+// ══════════════════════════════════════════════════════════════
+async function scaffoldSeleniumJava(root, opts) {
+  const { appUrl, testCases, reports, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const url = locatorAppUrl || appUrl || 'https://example.com';
+  const files = [];
+  const useLLM = llm.isConfigured();
+  const llmConfig = { framework: 'selenium', language: 'java', appUrl: url,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature };
+
+  const useCucumber = opts.bddEnabled || (reports && reports.some(r => r.toLowerCase() === 'cucumber'));
+  const pkg = 'com/automation';
+
+  // ── Directory structure ──────────────────────────────────────
+  const dirs = [
+    `src/main/java/${pkg}/config`,
+    `src/main/java/${pkg}/drivers`,
+    `src/main/java/${pkg}/pages`,
+    `src/main/java/${pkg}/utils`,
+    `src/main/java/${pkg}/listeners`,
+    `src/test/java/${pkg}/base`,
+    `src/test/java/${pkg}/tests`,
+    `src/test/resources`,
+    'logs', 'reports', 'screenshots', 'test-data', 'docs',
+  ];
+  if (useCucumber) {
+    dirs.push(`src/test/java/${pkg}/runners`, `src/test/java/${pkg}/stepdefinitions`,
+              `src/test/java/${pkg}/hooks`, 'src/test/resources/features');
+  }
+  dirs.forEach(d => ensureDir(path.join(root, d)));
+
+  // ── pom.xml ──────────────────────────────────────────────────
+  writeFile(root, 'pom.xml', seleniumJavaPom(opts, useCucumber));
+  files.push('pom.xml');
+
+  // ── config.properties ────────────────────────────────────────
+  writeFile(root, 'src/test/resources/config.properties', seleniumJavaConfig(url));
+  files.push('src/test/resources/config.properties');
+
+  // ── log4j2.xml ───────────────────────────────────────────────
+  writeFile(root, 'src/test/resources/log4j2.xml', seleniumJavaLog4j2());
+  files.push('src/test/resources/log4j2.xml');
+
+  // ── ConfigReader.java ────────────────────────────────────────
+  writeFile(root, `src/main/java/${pkg}/config/ConfigReader.java`, seleniumJavaConfigReader());
+  files.push(`src/main/java/${pkg}/config/ConfigReader.java`);
+
+  // ── DriverManager.java ───────────────────────────────────────
+  writeFile(root, `src/main/java/${pkg}/drivers/DriverManager.java`, seleniumJavaDriverManager());
+  files.push(`src/main/java/${pkg}/drivers/DriverManager.java`);
+
+  // ── BasePage.java ────────────────────────────────────────────
+  writeFile(root, `src/main/java/${pkg}/pages/BasePage.java`, seleniumJavaBasePage());
+  files.push(`src/main/java/${pkg}/pages/BasePage.java`);
+
+  // ── Utility classes ──────────────────────────────────────────
+  writeFile(root, `src/main/java/${pkg}/utils/WaitHelper.java`, seleniumJavaWaitHelper());
+  files.push(`src/main/java/${pkg}/utils/WaitHelper.java`);
+  writeFile(root, `src/main/java/${pkg}/utils/ScreenshotHelper.java`, seleniumJavaScreenshotHelper());
+  files.push(`src/main/java/${pkg}/utils/ScreenshotHelper.java`);
+  writeFile(root, `src/main/java/${pkg}/utils/ElementHelper.java`, seleniumJavaElementHelper());
+  files.push(`src/main/java/${pkg}/utils/ElementHelper.java`);
+  writeFile(root, `src/main/java/${pkg}/utils/TestDataHelper.java`, seleniumJavaTestDataHelper());
+  files.push(`src/main/java/${pkg}/utils/TestDataHelper.java`);
+
+  // ── TestListener (Extent Reports integration) ────────────────
+  writeFile(root, `src/main/java/${pkg}/listeners/TestListener.java`, seleniumJavaTestListener());
+  files.push(`src/main/java/${pkg}/listeners/TestListener.java`);
+
+  // ── BaseTest.java ────────────────────────────────────────────
+  writeFile(root, `src/test/java/${pkg}/base/BaseTest.java`, seleniumJavaBaseTest(url));
+  files.push(`src/test/java/${pkg}/base/BaseTest.java`);
+
+  // ── Test files ───────────────────────────────────────────────
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC_${String(i + 1).padStart(3, '0')}`;
+      const className = `Test_${slugify(tcId).replace(/-/g, '_')}`;
+      const filename = `src/test/java/${pkg}/tests/${className}.java`;
+      let testCode;
+      if (useLLM) {
+        try { testCode = await llm.generateTestScript(tc, llmConfig); }
+        catch (_) { testCode = seleniumJavaTestTemplate(tc, url, className); }
+      } else { testCode = seleniumJavaTestTemplate(tc, url, className); }
+      writeFile(root, filename, testCode); files.push(filename);
+    }
+  } else {
+    writeFile(root, `src/test/java/${pkg}/tests/SampleTest.java`, seleniumJavaSampleTest(url));
+    files.push(`src/test/java/${pkg}/tests/SampleTest.java`);
+  }
+
+  // ── Cucumber / BDD extras ────────────────────────────────────
+  if (useCucumber) {
+    writeFile(root, `src/test/java/${pkg}/runners/TestRunner.java`, seleniumJavaCucumberRunner());
+    files.push(`src/test/java/${pkg}/runners/TestRunner.java`);
+    writeFile(root, `src/test/java/${pkg}/hooks/Hooks.java`, seleniumJavaCucumberHooks());
+    files.push(`src/test/java/${pkg}/hooks/Hooks.java`);
+    writeFile(root, `src/test/java/${pkg}/stepdefinitions/CommonSteps.java`, seleniumJavaCommonSteps(url));
+    files.push(`src/test/java/${pkg}/stepdefinitions/CommonSteps.java`);
+    writeFile(root, 'src/test/resources/features/sample.feature', seleniumJavaFeatureFile(url));
+    files.push('src/test/resources/features/sample.feature');
+  }
+
+  // ── testng.xml (if not cucumber-only) ────────────────────────
+  if (!useCucumber) {
+    writeFile(root, 'testng.xml', seleniumJavaTestNGXml(opts));
+    files.push('testng.xml');
+  }
+
+  // ── Test data ────────────────────────────────────────────────
+  writeFile(root, 'test-data/test-data.json', JSON.stringify({ users: [{ username: 'testuser', password: 'Test@123' }] }, null, 2));
+  files.push('test-data/test-data.json');
+
+  // ── Documentation ────────────────────────────────────────────
+  writeFile(root, 'docs/FRAMEWORK_GUIDE.md', seleniumJavaFrameworkGuide(opts, useCucumber));
+  files.push('docs/FRAMEWORK_GUIDE.md');
+  writeFile(root, 'docs/FOLDER_STRUCTURE.md', seleniumJavaFolderStructure(useCucumber));
+  files.push('docs/FOLDER_STRUCTURE.md');
+  writeFile(root, 'docs/BEST_PRACTICES.md', seleniumJavaBestPractices());
+  files.push('docs/BEST_PRACTICES.md');
+  writeFile(root, 'docs/UTILS_REFERENCE.md', seleniumJavaUtilsReference());
+  files.push('docs/UTILS_REFERENCE.md');
+
+  // ── .gitignore ───────────────────────────────────────────────
+  writeFile(root, '.gitignore', javaGitignore());
+  files.push('.gitignore');
+
+  // ── LLM capability utils ─────────────────────────────────────
+  if (opts.additionalTesting && useLLM) {
+    try {
+      const caps = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const u of caps) { writeFile(root, `src/main/java/${pkg}/utils/${u.filename}`, u.content); files.push(`src/main/java/${pkg}/utils/${u.filename}`); }
+    } catch (_) {}
+  }
+
+  console.log(`[scaffoldSeleniumJava] Generated ${files.length} files`);
+  return files;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── Selenium – C# (.NET + NUnit / SpecFlow) ──────────────────
+// ══════════════════════════════════════════════════════════════
+async function scaffoldSeleniumCSharp(root, opts) {
+  const { appUrl, testCases, reports, locatorAppUrl, locatorUsername, locatorPassword, projectName } = opts;
+  const url = locatorAppUrl || appUrl || 'https://example.com';
+  const files = [];
+  const useLLM = llm.isConfigured();
+  const llmConfig = { framework: 'selenium', language: 'c#', appUrl: url,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature };
+
+  const useSpecFlow = opts.bddEnabled || (reports && reports.some(r => r.toLowerCase() === 'specflow'));
+  const safeProject = (projectName || 'SeleniumTests').replace(/[^a-zA-Z0-9]/g, '');
+
+  // ── Directories ──────────────────────────────────────────────
+  const dirs = ['Config', 'Drivers', 'Pages', 'Utils', 'Tests', 'Reports', 'Screenshots', 'TestData', 'docs'];
+  if (useSpecFlow) dirs.push('Features', 'StepDefinitions', 'Hooks');
+  dirs.forEach(d => ensureDir(path.join(root, d)));
+
+  // ── .csproj ──────────────────────────────────────────────────
+  writeFile(root, `${safeProject}.csproj`, seleniumCSharpCsproj(safeProject, useSpecFlow));
+  files.push(`${safeProject}.csproj`);
+
+  // ── appsettings.json ─────────────────────────────────────────
+  writeFile(root, 'appsettings.json', seleniumCSharpAppSettings(url));
+  files.push('appsettings.json');
+
+  // ── ConfigReader.cs ──────────────────────────────────────────
+  writeFile(root, 'Config/ConfigReader.cs', seleniumCSharpConfigReader(safeProject));
+  files.push('Config/ConfigReader.cs');
+
+  // ── DriverManager.cs ─────────────────────────────────────────
+  writeFile(root, 'Drivers/DriverManager.cs', seleniumCSharpDriverManager(safeProject));
+  files.push('Drivers/DriverManager.cs');
+
+  // ── BasePage.cs ──────────────────────────────────────────────
+  writeFile(root, 'Pages/BasePage.cs', seleniumCSharpBasePage(safeProject));
+  files.push('Pages/BasePage.cs');
+
+  // ── Utils ────────────────────────────────────────────────────
+  writeFile(root, 'Utils/WaitHelper.cs', seleniumCSharpWaitHelper(safeProject));
+  files.push('Utils/WaitHelper.cs');
+  writeFile(root, 'Utils/ScreenshotHelper.cs', seleniumCSharpScreenshotHelper(safeProject));
+  files.push('Utils/ScreenshotHelper.cs');
+  writeFile(root, 'Utils/ElementHelper.cs', seleniumCSharpElementHelper(safeProject));
+  files.push('Utils/ElementHelper.cs');
+
+  // ── BaseTest.cs ──────────────────────────────────────────────
+  writeFile(root, 'Tests/BaseTest.cs', seleniumCSharpBaseTest(safeProject, url));
+  files.push('Tests/BaseTest.cs');
+
+  // ── Test files ───────────────────────────────────────────────
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC_${String(i + 1).padStart(3, '0')}`;
+      const className = `Test_${slugify(tcId).replace(/-/g, '_')}`;
+      const filename = `Tests/${className}.cs`;
+      let testCode;
+      if (useLLM) {
+        try { testCode = await llm.generateTestScript(tc, llmConfig); }
+        catch (_) { testCode = seleniumCSharpTestTemplate(tc, url, className, safeProject); }
+      } else { testCode = seleniumCSharpTestTemplate(tc, url, className, safeProject); }
+      writeFile(root, filename, testCode); files.push(filename);
+    }
+  } else {
+    writeFile(root, 'Tests/SampleTests.cs', seleniumCSharpSampleTest(safeProject, url));
+    files.push('Tests/SampleTests.cs');
+  }
+
+  // ── SpecFlow / BDD ───────────────────────────────────────────
+  if (useSpecFlow) {
+    writeFile(root, 'Features/Sample.feature', seleniumCSharpFeatureFile(url));
+    files.push('Features/Sample.feature');
+    writeFile(root, 'StepDefinitions/CommonSteps.cs', seleniumCSharpCommonSteps(safeProject, url));
+    files.push('StepDefinitions/CommonSteps.cs');
+    writeFile(root, 'Hooks/ScenarioHooks.cs', seleniumCSharpHooks(safeProject));
+    files.push('Hooks/ScenarioHooks.cs');
+  }
+
+  // ── TestDataHelper.cs ────────────────────────────────────────
+  writeFile(root, 'Utils/TestDataHelper.cs', seleniumCSharpTestDataHelper(safeProject));
+  files.push('Utils/TestDataHelper.cs');
+
+  // ── Test data ────────────────────────────────────────────────
+  writeFile(root, 'TestData/test-data.json', JSON.stringify({ users: [{ username: 'testuser', password: 'Test@123' }] }, null, 2));
+  files.push('TestData/test-data.json');
+
+  // ── Documentation ────────────────────────────────────────────
+  writeFile(root, 'docs/FRAMEWORK_GUIDE.md', seleniumCSharpFrameworkGuide(opts, useSpecFlow));
+  files.push('docs/FRAMEWORK_GUIDE.md');
+  writeFile(root, 'docs/FOLDER_STRUCTURE.md', seleniumCSharpFolderStructure(useSpecFlow));
+  files.push('docs/FOLDER_STRUCTURE.md');
+  writeFile(root, 'docs/UTILS_REFERENCE.md', seleniumCSharpUtilsReference());
+  files.push('docs/UTILS_REFERENCE.md');
+  writeFile(root, 'docs/BEST_PRACTICES.md', seleniumCSharpBestPractices());
+  files.push('docs/BEST_PRACTICES.md');
+
+  // ── .gitignore ───────────────────────────────────────────────
+  writeFile(root, '.gitignore', csharpGitignore());
+  files.push('.gitignore');
+
+  // ── LLM capability utils ─────────────────────────────────────
+  if (opts.additionalTesting && useLLM) {
+    try {
+      const caps = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const u of caps) { writeFile(root, `Utils/${u.filename}`, u.content); files.push(`Utils/${u.filename}`); }
+    } catch (_) {}
+  }
+
+  console.log(`[scaffoldSeleniumCSharp] Generated ${files.length} files`);
+  return files;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── Selenium – Python (pytest) ───────────────────────────────
+// ══════════════════════════════════════════════════════════════
+async function scaffoldSeleniumPython(root, opts) {
+  const { appUrl, testCases, reports, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const url = locatorAppUrl || appUrl || 'https://example.com';
+  const files = [];
+  const useLLM = llm.isConfigured();
+  const llmConfig = { framework: 'selenium', language: 'python', appUrl: url,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature };
+
+  const useBehave = opts.bddEnabled || (reports && reports.some(r => r.toLowerCase() === 'cucumber'));
+
+  // ── Directories ──────────────────────────────────────────────
+  const dirs = ['config', 'drivers', 'pages', 'utils', 'tests', 'reports', 'screenshots', 'logs', 'test_data', 'docs'];
+  if (useBehave) dirs.push('features', 'features/steps', 'features/environment');
+  dirs.forEach(d => ensureDir(path.join(root, d)));
+
+  // ── requirements.txt ─────────────────────────────────────────
+  writeFile(root, 'requirements.txt', seleniumPythonRequirements(opts, useBehave));
+  files.push('requirements.txt');
+
+  // ── pytest.ini ───────────────────────────────────────────────
+  writeFile(root, 'pytest.ini', seleniumPythonPytestIni());
+  files.push('pytest.ini');
+
+  // ── config ───────────────────────────────────────────────────
+  writeFile(root, 'config/config.yaml', seleniumPythonConfigYaml(url));
+  files.push('config/config.yaml');
+  writeFile(root, 'config/config_reader.py', seleniumPythonConfigReader());
+  files.push('config/config_reader.py');
+  writeFile(root, 'config/__init__.py', ''); files.push('config/__init__.py');
+
+  // ── Driver manager ───────────────────────────────────────────
+  writeFile(root, 'drivers/driver_manager.py', seleniumPythonDriverManager());
+  files.push('drivers/driver_manager.py');
+  writeFile(root, 'drivers/__init__.py', ''); files.push('drivers/__init__.py');
+
+  // ── Pages ────────────────────────────────────────────────────
+  writeFile(root, 'pages/base_page.py', seleniumPythonBasePage());
+  files.push('pages/base_page.py');
+  writeFile(root, 'pages/__init__.py', ''); files.push('pages/__init__.py');
+
+  // ── Utils ────────────────────────────────────────────────────
+  writeFile(root, 'utils/wait_helper.py', seleniumPythonWaitHelper());
+  files.push('utils/wait_helper.py');
+  writeFile(root, 'utils/screenshot_helper.py', seleniumPythonScreenshotHelper());
+  files.push('utils/screenshot_helper.py');
+  writeFile(root, 'utils/element_helper.py', seleniumPythonElementHelper());
+  files.push('utils/element_helper.py');
+  writeFile(root, 'utils/logger_helper.py', seleniumPythonLoggerHelper());
+  files.push('utils/logger_helper.py');
+  writeFile(root, 'utils/__init__.py', ''); files.push('utils/__init__.py');
+
+  // ── conftest.py (pytest fixtures) ────────────────────────────
+  writeFile(root, 'tests/conftest.py', seleniumPythonConftest(url));
+  files.push('tests/conftest.py');
+  writeFile(root, 'tests/__init__.py', ''); files.push('tests/__init__.py');
+
+  // ── Test files ───────────────────────────────────────────────
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC_${String(i + 1).padStart(3, '0')}`;
+      const filename = `tests/test_${slugify(tcId).replace(/-/g, '_')}.py`;
+      let testCode;
+      if (useLLM) {
+        try { testCode = await llm.generateTestScript(tc, llmConfig); }
+        catch (_) { testCode = seleniumPythonTestTemplate(tc, url); }
+      } else { testCode = seleniumPythonTestTemplate(tc, url); }
+      writeFile(root, filename, testCode); files.push(filename);
+    }
+  } else {
+    writeFile(root, 'tests/test_sample.py', seleniumPythonSampleTest(url));
+    files.push('tests/test_sample.py');
+  }
+
+  // ── Behave / BDD ─────────────────────────────────────────────
+  if (useBehave) {
+    writeFile(root, 'features/sample.feature', seleniumPythonFeatureFile(url));
+    files.push('features/sample.feature');
+    writeFile(root, 'features/steps/common_steps.py', seleniumPythonCommonSteps(url));
+    files.push('features/steps/common_steps.py');
+    writeFile(root, 'features/environment/hooks.py', seleniumPythonBehaveHooks());
+    files.push('features/environment/hooks.py');
+  }
+
+  // ── Test data ────────────────────────────────────────────────
+  writeFile(root, 'test_data/test_data.json', JSON.stringify({ users: [{ username: 'testuser', password: 'Test@123' }] }, null, 2));
+  files.push('test_data/test_data.json');
+
+  // ── Documentation ────────────────────────────────────────────
+  writeFile(root, 'docs/FRAMEWORK_GUIDE.md', seleniumPythonFrameworkGuide(opts, useBehave));
+  files.push('docs/FRAMEWORK_GUIDE.md');
+  writeFile(root, 'docs/FOLDER_STRUCTURE.md', seleniumPythonFolderStructure(useBehave));
+  files.push('docs/FOLDER_STRUCTURE.md');
+  writeFile(root, 'docs/UTILS_REFERENCE.md', seleniumPythonUtilsReference());
+  files.push('docs/UTILS_REFERENCE.md');
+  writeFile(root, 'docs/BEST_PRACTICES.md', seleniumPythonBestPractices());
+  files.push('docs/BEST_PRACTICES.md');
+
+  // ── .gitignore ───────────────────────────────────────────────
+  writeFile(root, '.gitignore', pythonGitignore());
+  files.push('.gitignore');
+
+  // ── LLM capability utils ─────────────────────────────────────
+  if (opts.additionalTesting && useLLM) {
+    try {
+      const caps = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const u of caps) { writeFile(root, `utils/${u.filename}`, u.content); files.push(`utils/${u.filename}`); }
+    } catch (_) {}
+  }
+
+  console.log(`[scaffoldSeleniumPython] Generated ${files.length} files`);
+  return files;
+}
+
+// ── WebdriverIO ──────────────────────────────────────────────
+async function scaffoldWebdriverIO(root, opts) {
+  const { language, appUrl, testCases, locatorAppUrl, locatorUsername, locatorPassword } = opts;
+  const isTs = language.toLowerCase() === 'typescript';
+  const ext  = isTs ? 'ts' : 'js';
+  const files = [];
+  
+  // LLM configuration for test generation - use locatorAppUrl if available, fallback to appUrl
+  const llmConfig = { 
+    framework: 'webdriverio', 
+    language, 
+    appUrl: locatorAppUrl || appUrl,
+    credentials: (locatorUsername && locatorPassword) ? { username: locatorUsername, password: locatorPassword } : null,
+    temperature: opts.llmTemperature,
+  };
+  const useLLM = llm.isConfigured();
+
+  ensureDir(path.join(root, 'test/specs'));
+  ensureDir(path.join(root, 'test/pageobjects'));
+  ensureDir(path.join(root, 'test/data'));
+
+  writeFile(root, 'wdio.conf.js', wdioConfig(opts));
+  files.push('wdio.conf.js');
+
+  writeFile(root, 'package.json', wdioPackageJson(opts));
+  files.push('package.json');
+
+  if (isTs) {
+    writeFile(root, 'tsconfig.json', tsconfigJson());
+    files.push('tsconfig.json');
+  }
+
+  // Generate test files from test cases (with LLM if available)
+  // For Framework mode (no test cases), create sample test files instead
+  if (testCases && testCases.trim()) {
+    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+    
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+      const filename = `test/specs/${slugify(tcId)}.e2e.${ext}`;
+      
+      let testCode;
+      if (useLLM) {
+        console.log(`[scaffoldWebdriverIO] Generating test script with LLM for: ${tc.title}`);
+        try {
+          testCode = await llm.generateTestScript(tc, llmConfig);
+        } catch (err) {
+          console.warn(`[scaffoldWebdriverIO] LLM failed for ${tc.title}, using template:`, err.message);
+          testCode = wdioTestTemplate(tc, appUrl, isTs);
+        }
+      } else {
+        testCode = wdioTestTemplate(tc, appUrl, isTs);
+      }
+      
+      writeFile(root, filename, testCode);
+      files.push(filename);
+    }
+  } else {
+    // Framework mode - create sample test file
+    console.log('[scaffoldWebdriverIO] Framework mode - creating sample test file');
+    writeFile(root, `test/specs/sample.e2e.${ext}`, sampleWdioTest(appUrl, isTs));
+    files.push(`test/specs/sample.e2e.${ext}`);
+  }
+
+  writeFile(root, `test/pageobjects/Page.${ext}`, wdioPageBase(isTs));
+  files.push(`test/pageobjects/Page.${ext}`);
+
+  writeFile(root, '.gitignore', nodeGitignore());
+  files.push('.gitignore');
+
+  // ── Additional Capabilities (LLM-generated) ─────────────────
+  if (opts.additionalTesting && useLLM) {
+    console.log('[scaffoldWebdriverIO] Generating additional capability utilities with LLM...');
+    try {
+      ensureDir(path.join(root, 'test', 'utils'));
+      const capabilityUtils = await llm.generateCapabilityUtils(opts.additionalTesting, llmConfig);
+      for (const util of capabilityUtils) {
+        const utilPath = `test/utils/${util.filename}`;
+        writeFile(root, utilPath, util.content);
+        files.push(utilPath);
+        console.log(`[scaffoldWebdriverIO] Generated capability util: ${utilPath} - ${util.description}`);
+      }
+    } catch (err) {
+      console.warn('[scaffoldWebdriverIO] Failed to generate capability utilities:', err.message);
+    }
+  }
+
+  // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
+  if (opts.bddEnabled) {
+    console.log('[scaffoldWebdriverIO] BDD enabled - generating Cucumber/Gherkin structure');
+    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    files.push(...bddFiles);
+  }
+
+  return files;
+}
+
+// ── BDD (Cucumber/Gherkin) Structure ─────────────────────────
+function scaffoldBDDStructure(root, opts, isTs, ext) {
+  const files = [];
+  
+  // Create BDD directories
+  ensureDir(path.join(root, 'features'));
+  ensureDir(path.join(root, 'features', 'step-definitions'));
+  ensureDir(path.join(root, 'features', 'support'));
+  
+  // Sample feature file
+  writeFile(root, 'features/sample.feature', bddFeatureTemplate(opts));
+  files.push('features/sample.feature');
+  
+  // Step definitions
+  writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs));
+  files.push(`features/step-definitions/common.steps.${ext}`);
+  
+  // World/Support file
+  writeFile(root, `features/support/world.${ext}`, bddWorldTemplate(isTs));
+  files.push(`features/support/world.${ext}`);
+  
+  // Cucumber configuration
+  writeFile(root, 'cucumber.js', bddCucumberConfigTemplate(isTs));
+  files.push('cucumber.js');
+  
+  // BDD documentation
+  writeFile(root, 'docs/BDD_GUIDE.md', bddGuideDocTemplate(opts));
+  files.push('docs/BDD_GUIDE.md');
+  
+  console.log('[scaffoldBDDStructure] Created BDD/Cucumber structure with feature files and step definitions');
+  
+  return files;
+}
+
+// ── BDD Template Functions ───────────────────────────────────
+function bddFeatureTemplate(opts) {
+  const appUrl = opts.appUrl || opts.locatorAppUrl || 'https://example.com';
+  return `# Sample Feature File
+# This file demonstrates BDD/Gherkin syntax with Playwright
+
+Feature: Sample Application Tests
+  As a user of the application
+  I want to verify core functionality
+  So that I can ensure the application works correctly
+
+  Background:
+    Given I am on the application home page
+
+  @smoke @critical
+  Scenario: Verify home page loads successfully
+    Then I should see the page title
+    And the page should be fully loaded
+
+  @regression
+  Scenario: User can navigate to different sections
+    When I click on the navigation menu
+    Then I should see the navigation options
+    When I select a menu option
+    Then I should be redirected to the correct page
+
+  @data-driven
+  Scenario Outline: Validate form inputs
+    Given I am on the form page
+    When I enter "<input_value>" in the "<field_name>" field
+    Then I should see "<expected_result>"
+
+    Examples:
+      | field_name | input_value    | expected_result     |
+      | username   | testuser       | Valid input         |
+      | email      | test@test.com  | Valid email format  |
+      | phone      | 1234567890     | Valid phone number  |
+
+  @api
+  Scenario: Verify API response
+    When I send a GET request to the API endpoint
+    Then the response status should be 200
+    And the response should contain valid data
+`;
+}
+
+function bddStepDefinitionsTemplate(isTs) {
+  const importStatement = isTs 
+    ? `import { Given, When, Then, Before, After } from '@cucumber/cucumber';
+import { expect, Page, Browser, chromium } from '@playwright/test';
+import { World } from '../support/world';`
+    : `const { Given, When, Then, Before, After } = require('@cucumber/cucumber');
+const { expect, chromium } = require('@playwright/test');`;
+
+  const typeAnnotation = isTs ? ': World' : '';
+  
+  return `${importStatement}
+
+// ─── Hooks ───────────────────────────────────────────────────
+
+Before(async function(this${typeAnnotation}) {
+  this.browser = await chromium.launch({ headless: true });
+  this.context = await this.browser.newContext();
+  this.page = await this.context.newPage();
+});
+
+After(async function(this${typeAnnotation}) {
+  await this.page?.close();
+  await this.context?.close();
+  await this.browser?.close();
+});
+
+// ─── Given Steps ─────────────────────────────────────────────
+
+Given('I am on the application home page', async function(this${typeAnnotation}) {
+  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  await this.page.goto(baseUrl);
+  await this.page.waitForLoadState('networkidle');
+});
+
+Given('I am on the form page', async function(this${typeAnnotation}) {
+  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  await this.page.goto(\`\${baseUrl}/form\`);
+});
+
+// ─── When Steps ──────────────────────────────────────────────
+
+When('I click on the navigation menu', async function(this${typeAnnotation}) {
+  await this.page.click('[data-testid="nav-menu"], .nav-menu, #nav-menu');
+});
+
+When('I select a menu option', async function(this${typeAnnotation}) {
+  await this.page.click('[data-testid="menu-option"]:first-child');
+});
+
+When('I enter {string} in the {string} field', async function(this${typeAnnotation}, value${isTs ? ': string' : ''}, fieldName${isTs ? ': string' : ''}) {
+  const selector = \`[name="\${fieldName}"], [data-testid="\${fieldName}"], #\${fieldName}\`;
+  await this.page.fill(selector, value);
+});
+
+When('I send a GET request to the API endpoint', async function(this${typeAnnotation}) {
+  const apiUrl = process.env.API_URL || 'https://api.example.com';
+  this.apiResponse = await this.page.request.get(\`\${apiUrl}/data\`);
+});
+
+// ─── Then Steps ──────────────────────────────────────────────
+
+Then('I should see the page title', async function(this${typeAnnotation}) {
+  const title = await this.page.title();
+  expect(title).toBeTruthy();
+});
+
+Then('the page should be fully loaded', async function(this${typeAnnotation}) {
+  await expect(this.page).toHaveURL(/.*/);
+});
+
+Then('I should see the navigation options', async function(this${typeAnnotation}) {
+  const navOptions = this.page.locator('[data-testid="nav-options"], .nav-options');
+  await expect(navOptions).toBeVisible();
+});
+
+Then('I should be redirected to the correct page', async function(this${typeAnnotation}) {
+  await this.page.waitForLoadState('networkidle');
+  const currentUrl = this.page.url();
+  expect(currentUrl).not.toBe('');
+});
+
+Then('I should see {string}', async function(this${typeAnnotation}, expectedText${isTs ? ': string' : ''}) {
+  const content = await this.page.textContent('body');
+  expect(content).toContain(expectedText);
+});
+
+Then('the response status should be {int}', async function(this${typeAnnotation}, statusCode${isTs ? ': number' : ''}) {
+  expect(this.apiResponse.status()).toBe(statusCode);
+});
+
+Then('the response should contain valid data', async function(this${typeAnnotation}) {
+  const responseBody = await this.apiResponse.json();
+  expect(responseBody).toBeTruthy();
+});
+`;
+}
+
+function bddWorldTemplate(isTs) {
+  if (isTs) {
+    return `import { Browser, BrowserContext, Page, APIResponse } from '@playwright/test';
+import { World as CucumberWorld, IWorldOptions, setWorldConstructor } from '@cucumber/cucumber';
+
+export interface World extends CucumberWorld {
+  browser: Browser;
+  context: BrowserContext;
+  page: Page;
+  apiResponse?: APIResponse;
+}
+
+export class CustomWorld extends CucumberWorld implements World {
+  browser!: Browser;
+  context!: BrowserContext;
+  page!: Page;
+  apiResponse?: APIResponse;
+
+  constructor(options: IWorldOptions) {
+    super(options);
+  }
+}
+
+setWorldConstructor(CustomWorld);
+`;
+  } else {
+    return `const { World, setWorldConstructor } = require('@cucumber/cucumber');
+
+class CustomWorld extends World {
+  constructor(options) {
+    super(options);
+    this.browser = null;
+    this.context = null;
+    this.page = null;
+    this.apiResponse = null;
+  }
+}
+
+setWorldConstructor(CustomWorld);
+
+module.exports = { CustomWorld };
+`;
+  }
+}
+
+function bddCucumberConfigTemplate(isTs) {
+  const ext = isTs ? 'ts' : 'js';
+  return `// Cucumber configuration
+module.exports = {
+  default: {
+    paths: ['features/**/*.feature'],
+    require: [
+      'features/step-definitions/**/*.${ext}',
+      'features/support/**/*.${ext}'
+    ],
+    ${isTs ? "requireModule: ['ts-node/register']," : ''}
+    format: [
+      'progress',
+      'html:reports/cucumber-report.html',
+      'json:reports/cucumber-report.json'
+    ],
+    formatOptions: {
+      snippetInterface: 'async-await'
+    },
+    publishQuiet: true
+  }
+};
+`;
+}
+
+function bddGuideDocTemplate(opts) {
+  return `# BDD (Behavior-Driven Development) Guide
+
+## Overview
+
+This project includes BDD support using **Cucumber** with **Gherkin** syntax, integrated with **${opts.framework}**.
+
+## Directory Structure
+
+\`\`\`
+features/
+├── *.feature              # Feature files with Gherkin scenarios
+├── step-definitions/      # Step implementation files
+│   └── common.steps.${opts.language === 'TypeScript' ? 'ts' : 'js'}
+└── support/
+    └── world.${opts.language === 'TypeScript' ? 'ts' : 'js'}              # World context configuration
+\`\`\`
+
+## Writing Feature Files
+
+Feature files use Gherkin syntax to describe application behavior in plain English:
+
+\`\`\`gherkin
+Feature: User Authentication
+  As a registered user
+  I want to log into the application
+  So that I can access my dashboard
+
+  Scenario: Successful login
+    Given I am on the login page
+    When I enter valid credentials
+    And I click the login button
+    Then I should be redirected to the dashboard
+\`\`\`
+
+## Running BDD Tests
+
+\`\`\`bash
+# Run all feature tests
+npm run test:bdd
+
+# Run specific feature
+npm run test:bdd -- --tags @smoke
+
+# Run with specific tag
+npm run test:bdd -- --tags "@smoke and @critical"
+\`\`\`
+
+## Tags
+
+Use tags to organize and filter tests:
+
+- \`@smoke\` - Quick smoke tests
+- \`@regression\` - Full regression suite
+- \`@critical\` - Critical path tests
+- \`@wip\` - Work in progress (skip in CI)
+- \`@api\` - API-specific tests
+- \`@ui\` - UI-specific tests
+
+## Best Practices
+
+1. **Keep scenarios independent** - Each scenario should be able to run in isolation
+2. **Use Background** - For common setup steps shared across scenarios
+3. **Scenario Outlines** - For data-driven testing with Examples tables
+4. **Descriptive step names** - Steps should be readable and self-documenting
+5. **Reusable steps** - Write generic steps that can be reused across features
+
+## Resources
+
+- [Cucumber Documentation](https://cucumber.io/docs)
+- [Gherkin Reference](https://cucumber.io/docs/gherkin/reference/)
+- [Playwright + Cucumber Integration](https://playwright.dev/docs/test-runners)
+`;
+}
+
+// ── Generic fallback ─────────────────────────────────────────
+async function scaffoldGeneric(root, opts) {
+  const files = [];
+  ensureDir(path.join(root, 'tests'));
+  writeFile(root, 'package.json', JSON.stringify({ name: opts.projectName, version: '1.0.0', scripts: { test: 'echo "Configure your test runner"' } }, null, 2));
+  files.push('package.json');
+  writeFile(root, '.gitignore', nodeGitignore());
+  files.push('.gitignore');
+  return files;
+}
+
+// ── Config templates ─────────────────────────────────────────
+
+function playwrightConfig({ appUrl, language, reports }) {
+  const reporters = buildPlaywrightReporters(reports);
+  const isTs = language.toLowerCase() === 'typescript';
+  return `import { defineConfig, devices } from '@playwright/test';
+${isTs ? '' : '// @ts-check\n'}
+export default defineConfig({
+  testDir: './tests',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  reporter: ${reporters},
+  use: {
+    baseURL: '${appUrl}',
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox',  use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit',   use: { ...devices['Desktop Safari'] } },
+  ],
+});
+`;
+}
+
+function buildPlaywrightReporters(reports = []) {
+  const r = [];
+  if (!reports.length) return "'list'";
+  r.push("['list']");
+  reports.forEach(rep => {
+    const rn = rep.toLowerCase();
+    if (rn === 'html') r.push("['html', { open: 'never' }]");
+    if (rn === 'allure') r.push("['allure-playwright']");
+    if (rn.includes('junit')) r.push("['junit', { outputFile: 'results/junit.xml' }]");
+    if (rn === 'cucumber') r.push("['json', { outputFile: 'reports/cucumber-report.json' }]");
+  });
+  return `[\n    ${r.join(',\n    ')}\n  ]`;
+}
+
+function playwrightPackageJson({ projectName, language, reports, bddEnabled }) {
+  const isTs = language.toLowerCase() === 'typescript';
+  const devDeps = { '@playwright/test': '^1.40.0' };
+  if (isTs) { devDeps['typescript'] = '^5.3.2'; devDeps['@types/node'] = '^20.10.0'; }
+  if (reports.some(r => r.toLowerCase() === 'allure')) devDeps['allure-playwright'] = '^2.9.2';
+  if (reports.some(r => r.toLowerCase() === 'cucumber')) {
+    devDeps['@cucumber/cucumber'] = '^10.0.0';
+    devDeps['cucumber-html-reporter'] = '^7.1.1';
+    devDeps['multiple-cucumber-html-reporter'] = '^3.6.2';
+  }
+  
+  // BDD/Cucumber dependencies
+  if (bddEnabled) {
+    devDeps['@cucumber/cucumber'] = '^10.0.0';
+    if (isTs) {
+      devDeps['ts-node'] = '^10.9.2';
+    }
+  }
+  
+  const scripts = {
+    test: 'playwright test',
+    'test:headed': 'playwright test --headed',
+    'test:debug': 'playwright test --debug',
+    'report:html': 'playwright show-report',
+  };
+  
+  // Add BDD test script
+  if (bddEnabled) {
+    scripts['test:bdd'] = 'cucumber-js';
+    scripts['test:bdd:tags'] = 'cucumber-js --tags';
+  }
+  
+  return JSON.stringify({
+    name: projectName, version: '1.0.0',
+    scripts,
+    devDependencies: devDeps,
+  }, null, 2);
+}
+
+function cypressConfig({ appUrl, reports }) {
+  return `const { defineConfig } = require('cypress');
+
+module.exports = defineConfig({
+  e2e: {
+    baseUrl: '${appUrl}',
+    specPattern: 'cypress/e2e/**/*.cy.{js,ts}',
+    supportFile: 'cypress/support/e2e.{js,ts}',
+    setupNodeEvents(on, config) {
+      // implement node event listeners here
+      ${reports.some(r => r.toLowerCase() === 'allure') ? "require('@shelex/cypress-allure-plugin/writer')(on, config);" : ''}
+      return config;
+    },
+  },
+  reporter: '${reports.includes('Mochawesome') ? 'mochawesome' : 'spec'}',
+  ${reports.includes('Mochawesome') ? `reporterOptions: { reportDir: 'cypress/reports', overwrite: false, html: true, json: true },` : ''}
+  screenshotsFolder: 'cypress/screenshots',
+  videosFolder: 'cypress/videos',
+  video: true,
+});
+`;
+}
+
+function cypressPackageJson({ projectName, language, reports }) {
+  const isTs = language.toLowerCase() === 'typescript';
+  const deps = { cypress: '^13.6.0' };
+  if (reports.some(r => r.toLowerCase() === 'allure')) deps['@shelex/cypress-allure-plugin'] = '^2.40.0';
+  if (reports.some(r => r.toLowerCase() === 'mochawesome')) { deps['mochawesome'] = '^7.1.3'; deps['mochawesome-merge'] = '^4.3.0'; }
+  if (reports.some(r => r.toLowerCase() === 'cucumber')) {
+    deps['@badeball/cypress-cucumber-preprocessor'] = '^20.0.0';
+    deps['cucumber-html-reporter'] = '^7.1.1';
+    deps['multiple-cucumber-html-reporter'] = '^3.6.2';
+  }
+  if (isTs) { deps['typescript'] = '^5.3.2'; }
+  return JSON.stringify({
+    name: projectName, version: '1.0.0',
+    scripts: {
+      'cy:open': 'cypress open',
+      'cy:run': 'cypress run',
+      'cy:run:headed': 'cypress run --headed',
+    },
+    devDependencies: deps,
+  }, null, 2);
+}
+
+function seleniumPackageJson({ projectName, language, reports }) {
+  const isTs = language.toLowerCase() === 'typescript';
+  const deps = { 'selenium-webdriver': '^4.16.0', mocha: '^10.2.0' };
+  if (isTs) { deps['typescript'] = '^5.3.2'; deps['ts-node'] = '^10.9.2'; deps['@types/selenium-webdriver'] = '^4.1.21'; deps['@types/mocha'] = '^10.0.6'; }
+  if (reports && reports.some(r => r.toLowerCase() === 'cucumber')) {
+    deps['@cucumber/cucumber'] = '^10.0.0';
+    deps['cucumber-html-reporter'] = '^7.1.1';
+    deps['multiple-cucumber-html-reporter'] = '^3.6.2';
+  }
+  return JSON.stringify({
+    name: projectName, version: '1.0.0',
+    scripts: { test: isTs ? 'ts-mocha tests/**/*.test.ts' : 'mocha tests/**/*.test.js' },
+    dependencies: { 'selenium-webdriver': '^4.16.0' },
+    devDependencies: deps,
+  }, null, 2);
+}
+
+function wdioConfig({ appUrl, language }) {
+  const isTs = language.toLowerCase() === 'typescript';
+  return `exports.config = {
+  runner: 'local',
+  specs: ['./test/specs/**/*.e2e.${isTs ? 'ts' : 'js'}'],
+  exclude: [],
+  maxInstances: 10,
+  capabilities: [{
+    maxInstances: 5,
+    browserName: 'chrome',
+    acceptInsecureCerts: true,
+  }],
+  logLevel: 'info',
+  bail: 0,
+  baseUrl: '${appUrl}',
+  waitforTimeout: 10000,
+  connectionRetryTimeout: 120000,
+  connectionRetryCount: 3,
+  framework: 'mocha',
+  reporters: ['spec'],
+  mochaOpts: { ui: 'bdd', timeout: 60000 },
+  ${isTs ? `autoCompileOpts: { autoCompile: true, tsNodeOpts: { project: './tsconfig.json' } },` : ''}
+};
+`;
+}
+
+function wdioPackageJson({ projectName, language, reports }) {
+  const isTs = language.toLowerCase() === 'typescript';
+  const deps = { '@wdio/cli': '^8.25.0', '@wdio/local-runner': '^8.25.0', '@wdio/mocha-framework': '^8.25.0', '@wdio/spec-reporter': '^8.25.0', 'chromedriver': 'latest' };
+  if (isTs) { deps['typescript'] = '^5.3.2'; deps['ts-node'] = '^10.9.2'; }
+  if (reports && reports.some(r => r.toLowerCase() === 'cucumber')) {
+    deps['@wdio/cucumber-framework'] = '^8.25.0';
+    deps['@cucumber/cucumber'] = '^10.0.0';
+    deps['cucumber-html-reporter'] = '^7.1.1';
+    deps['multiple-cucumber-html-reporter'] = '^3.6.2';
+  }
+  return JSON.stringify({
+    name: projectName, version: '1.0.0',
+    scripts: { test: 'wdio run wdio.conf.js' },
+    devDependencies: deps,
+  }, null, 2);
+}
+
+// ── Test file templates ───────────────────────────────────────
+
+function playwrightTestTemplate(tc, appUrl, isTs) {
+  const typeImport = isTs ? `import { test, expect } from '@playwright/test';\n\n` : `import { test, expect } from '@playwright/test';\n\n`;
+  return `${typeImport}test.describe('${tc.title}', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('${appUrl}');
+  });
+
+  test('${tc.description || tc.title}', async ({ page }) => {
+    // TODO: Implement test steps for: ${tc.title}
+    // Steps:
+${(tc.steps || ['// Add your test steps here']).map(s => `    // ${s}`).join('\n')}
+
+    // Example assertion — replace with actual logic:
+    await expect(page).toHaveTitle(/.*/);
+  });
+});
+`;
+}
+
+function cypressTestTemplate(tc, appUrl, isTs) {
+  return `describe('${tc.title}', () => {
+  beforeEach(() => {
+    cy.visit('${appUrl}');
+  });
+
+  it('${tc.description || tc.title}', () => {
+    // TODO: Implement test steps for: ${tc.title}
+    // Steps:
+${(tc.steps || ['// Add your test steps here']).map(s => `    // ${s}`).join('\n')}
+
+    // Example assertion — replace with actual logic:
+    cy.title().should('not.be.empty');
+  });
+});
+`;
+}
+
+function seleniumTestTemplate(tc, appUrl, isTs) {
+  const imp = isTs
+    ? `import { Builder, By, until, WebDriver } from 'selenium-webdriver';`
+    : `const { Builder, By, until } = require('selenium-webdriver');`;
+  return `${imp}
+const assert = require('assert');
+
+describe('${tc.title}', function () {
+  this.timeout(30000);
+  let driver${isTs ? ': WebDriver' : ''};
+
+  before(async () => {
+    driver = await new Builder().forBrowser('chrome').build();
+  });
+
+  after(async () => {
+    await driver.quit();
+  });
+
+  it('${tc.description || tc.title}', async () => {
+    await driver.get('${appUrl}');
+    // TODO: Implement test steps for: ${tc.title}
+${(tc.steps || ['// Add your test steps here']).map(s => `    // ${s}`).join('\n')}
+    const title = await driver.getTitle();
+    assert.ok(title, 'Page title should not be empty');
+  });
+});
+`;
+}
+
+function wdioTestTemplate(tc, appUrl, isTs) {
+  return `describe('${tc.title}', () => {
+  before(async () => {
+    await browser.url('${appUrl}');
+  });
+
+  it('${tc.description || tc.title}', async () => {
+    // TODO: Implement test steps for: ${tc.title}
+${(tc.steps || ['// Add your test steps here']).map(s => `    // ${s}`).join('\n')}
+
+    // Example assertion:
+    const title = await browser.getTitle();
+    expect(title).not.toBe('');
+  });
+});
+`;
+}
+
+// ── Sample test templates for Framework mode ──────────────────
+
+function samplePlaywrightTest(appUrl, isTs, hasWebUI, hasAPI) {
+  const url = appUrl || 'https://example.com';
+  let content = `import { test, expect } from '@playwright/test';
+import { BasePage } from '../pages/BasePage';
+import { logger } from '../utils/logger';
+
+/**
+ * Sample test file - Framework Generated
+ * Replace with your actual test cases
+ */
+
+test.describe('Sample Test Suite', () => {
+  test.beforeEach(async ({ page }) => {
+    logger.info('Starting test...');
+    await page.goto('${url}');
+  });
+
+  test.afterEach(async ({ page }) => {
+    logger.info('Test completed');
+  });
+`;
+
+  if (hasWebUI) {
+    content += `
+  test('Sample UI Test - Page Load', async ({ page }) => {
+    // Verify page loads successfully
+    await expect(page).toHaveTitle(/.*/);
+    logger.info('Page loaded successfully');
+    
+    // Add your UI test steps here
+    // Example: await page.getByRole('button', { name: 'Submit' }).click();
+  });
+
+  test('Sample UI Test - Element Visibility', async ({ page }) => {
+    // Check if main content is visible
+    await expect(page.locator('body')).toBeVisible();
+    
+    // Add your visibility checks here
+    // Example: await expect(page.getByTestId('header')).toBeVisible();
+  });
+`;
+  }
+
+  if (hasAPI) {
+    content += `
+  test('Sample API Test - GET Request', async ({ request }) => {
+    // Make a sample API request
+    const response = await request.get('${url}/api/health');
+    
+    // Verify response
+    expect(response.ok()).toBeTruthy();
+    logger.info('API health check passed');
+  });
+
+  test('Sample API Test - POST Request', async ({ request }) => {
+    // Sample POST request
+    const response = await request.post('${url}/api/data', {
+      data: {
+        name: 'Test',
+        value: 123
+      }
+    });
+    
+    // Add your assertions here
+    // expect(response.status()).toBe(201);
+  });
+`;
+  }
+
+  content += `});
+`;
+  return content;
+}
+
+function sampleCypressTest(appUrl, isTs) {
+  const url = appUrl || 'https://example.com';
+  return `/**
+ * Sample test file - Framework Generated
+ * Replace with your actual test cases
+ */
+
+describe('Sample Test Suite', () => {
+  beforeEach(() => {
+    cy.visit('${url}');
+  });
+
+  it('Sample Test - Page Load', () => {
+    // Verify page loads successfully
+    cy.title().should('not.be.empty');
+    
+    // Add your test steps here
+    // Example: cy.get('[data-testid="submit"]').click();
+  });
+
+  it('Sample Test - Element Visibility', () => {
+    // Check if main content is visible
+    cy.get('body').should('be.visible');
+    
+    // Add your visibility checks here
+    // Example: cy.get('[data-testid="header"]').should('be.visible');
+  });
+
+  it('Sample API Test', () => {
+    // Make a sample API request
+    cy.request('${url}/api/health').then((response) => {
+      expect(response.status).to.eq(200);
+    });
+  });
+});
+`;
+}
+
+function sampleSeleniumTest(appUrl, isTs) {
+  const url = appUrl || 'https://example.com';
+  const imp = isTs
+    ? `import { Builder, By, until, WebDriver } from 'selenium-webdriver';`
+    : `const { Builder, By, until } = require('selenium-webdriver');`;
+  return `${imp}
+const assert = require('assert');
+
+/**
+ * Sample test file - Framework Generated
+ * Replace with your actual test cases
+ */
+
+describe('Sample Test Suite', function () {
+  this.timeout(30000);
+  let driver${isTs ? ': WebDriver' : ''};
+
+  before(async () => {
+    driver = await new Builder().forBrowser('chrome').build();
+  });
+
+  after(async () => {
+    await driver.quit();
+  });
+
+  it('Sample Test - Page Load', async () => {
+    await driver.get('${url}');
+    
+    // Verify page loads
+    const title = await driver.getTitle();
+    assert.ok(title, 'Page should have a title');
+    
+    // Add your test steps here
+    // Example: await driver.findElement(By.id('submit')).click();
+  });
+
+  it('Sample Test - Element Visibility', async () => {
+    await driver.get('${url}');
+    
+    // Wait for element to be visible
+    await driver.wait(until.elementLocated(By.tagName('body')), 5000);
+    
+    // Add your visibility checks here
+  });
+});
+`;
+}
+
+function sampleWdioTest(appUrl, isTs) {
+  const url = appUrl || 'https://example.com';
+  return `/**
+ * Sample test file - Framework Generated
+ * Replace with your actual test cases
+ */
+
+describe('Sample Test Suite', () => {
+  before(async () => {
+    await browser.url('${url}');
+  });
+
+  it('Sample Test - Page Load', async () => {
+    // Verify page loads successfully
+    const title = await browser.getTitle();
+    expect(title).not.toBe('');
+    
+    // Add your test steps here
+    // Example: await $('[data-testid="submit"]').click();
+  });
+
+  it('Sample Test - Element Visibility', async () => {
+    // Check if element is displayed
+    const body = await $('body');
+    await expect(body).toBeDisplayed();
+    
+    // Add your visibility checks here
+  });
+});
+`;
+}
+
+// ── Support file templates ────────────────────────────────────
+
+function basePageTemplate(isTs) {
+  return `export class BasePage {
+  ${isTs ? 'readonly page: import("@playwright/test").Page;\n' : ''}
+  constructor(page${isTs ? ': import("@playwright/test").Page' : ''}) {
+    this.page = page;
+  }
+
+  async navigate(path = '/') {
+    await this.page.goto(path);
+  }
+
+  async waitForLoad() {
+    await this.page.waitForLoadState('networkidle');
+  }
+}
+`;
+}
+
+function cypressCommands(isTs) {
+  return `// Add custom Cypress commands here
+// Example:
+// Cypress.Commands.add('login', (email, password) => {
+//   cy.visit('/login');
+//   cy.get('[data-cy=email]').type(email);
+//   cy.get('[data-cy=password]').type(password);
+//   cy.get('[data-cy=submit]').click();
+// });
+${isTs ? '\nexport {};\n' : ''}`;
+}
+
+function seleniumDriverUtil(isTs) {
+  const imp = isTs
+    ? `import { Builder, WebDriver } from 'selenium-webdriver';\n`
+    : `const { Builder } = require('selenium-webdriver');\n`;
+  return `${imp}
+${isTs ? 'export ' : 'module.exports = { '}async function createDriver(browser = 'chrome')${isTs ? ': Promise<WebDriver>' : ''} {
+  return new Builder().forBrowser(browser).build();
+}${isTs ? '' : ' };'}
+`;
+}
+
+function wdioPageBase(isTs) {
+  return `${isTs ? 'export ' : 'module.exports = '}class Page {
+  open(path = '/') {
+    return browser.url(path);
+  }
+}
+`;
+}
+
+// ── NEW: Enhanced Utility Templates ───────────────────────────
+
+/**
+ * Logger utility with browser, OS, and detailed error information
+ */
+function loggerUtilTemplate(isTs) {
+  const types = isTs ? `
+interface LogContext {
+  browser?: string;
+  os?: string;
+  testName?: string;
+  step?: string;
+}
+
+type LogLevel = 'info' | 'warn' | 'error' | 'debug' | 'success';
+` : '';
+
+  const imports = isTs 
+    ? "import * as fs from 'fs';\nimport * as path from 'path';\nimport * as os from 'os';" 
+    : "const fs = require('fs');\nconst path = require('path');\nconst os = require('os');";
+
+  const classFields = isTs 
+    ? 'private logDir: string;\n  private currentLogFile: string;\n  private context: LogContext;' 
+    : '';
+
+  const privateKeyword = isTs ? 'private ' : '';
+
+  return imports + '\n' + types + `
+/**
+ * Enhanced Logger with browser, OS, and error tracking
+ * Generates detailed logs for test execution
+ */
+class Logger {
+  ${classFields}
+
+  constructor(logDir = './logs') {
+    this.logDir = logDir;
+    this.context = {};
+    this.currentLogFile = '';
+    this.ensureLogDir();
+  }
+
+  ${privateKeyword}ensureLogDir() {
+    if (!fs.existsSync(this.logDir)) {
+      fs.mkdirSync(this.logDir, { recursive: true });
+    }
+  }
+
+  /**
+   * Set execution context (browser, OS, test name)
+   */
+  setContext(context${isTs ? ': LogContext' : ''}) {
+    this.context = { ...this.context, ...context };
+  }
+
+  /**
+   * Initialize log file for a test run
+   */
+  initTestLog(testName${isTs ? ': string' : ''}) {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const sanitizedName = testName.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+    this.currentLogFile = path.join(this.logDir, timestamp + '_' + sanitizedName + '.log');
+    
+    const systemInfo = this.getSystemInfo();
+    this.writeToFile([
+      '================================================================================',
+      'TEST EXECUTION LOG',
+      '================================================================================',
+      'Test Name    : ' + testName,
+      'Started At   : ' + new Date().toISOString(),
+      'Browser      : ' + (this.context.browser || 'Not specified'),
+      'OS           : ' + systemInfo.platform + ' ' + systemInfo.release,
+      'Architecture : ' + systemInfo.arch,
+      'Node Version : ' + process.version,
+      'CPU Cores    : ' + systemInfo.cpus,
+      'Memory       : ' + systemInfo.totalMemory,
+      '================================================================================',
+    ].join('\\n'));
+  }
+
+  ${privateKeyword}getSystemInfo() {
+    return {
+      platform: os.platform(),
+      release: os.release(),
+      arch: os.arch(),
+      cpus: os.cpus().length,
+      totalMemory: Math.round(os.totalmem() / 1024 / 1024 / 1024) + 'GB',
+      freeMemory: Math.round(os.freemem() / 1024 / 1024 / 1024) + 'GB',
+      hostname: os.hostname(),
+    };
+  }
+
+  ${privateKeyword}formatMessage(level${isTs ? ': LogLevel' : ''}, message${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}) {
+    const timestamp = new Date().toISOString();
+    const levelColors = {
+      info: '📘',
+      warn: '⚠️',
+      error: '❌',
+      debug: '🔍',
+      success: '✅',
+    };
+    const icon = levelColors[level] || '📝';
+    const contextStr = this.context.step ? ' [Step: ' + this.context.step + ']' : '';
+    let logMessage = '[' + timestamp + '] ' + icon + ' [' + level.toUpperCase() + ']' + contextStr + ' ' + message;
+    
+    if (data) {
+      if (data instanceof Error) {
+        logMessage += '\\n  Error: ' + data.message + '\\n  Stack: ' + data.stack;
+      } else {
+        logMessage += '\\n  Data: ' + JSON.stringify(data, null, 2);
+      }
+    }
+    
+    return logMessage;
+  }
+
+  ${privateKeyword}writeToFile(message${isTs ? ': string' : ''}) {
+    if (this.currentLogFile) {
+      fs.appendFileSync(this.currentLogFile, message + '\\n');
+    }
+  }
+
+  info(message${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}) {
+    const formatted = this.formatMessage('info', message, data);
+    console.log(formatted);
+    this.writeToFile(formatted);
+  }
+
+  warn(message${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}) {
+    const formatted = this.formatMessage('warn', message, data);
+    console.warn(formatted);
+    this.writeToFile(formatted);
+  }
+
+  error(message${isTs ? ': string' : ''}, error${isTs ? '?: Error | any' : ''}) {
+    const formatted = this.formatMessage('error', message, error);
+    console.error(formatted);
+    this.writeToFile(formatted);
+    
+    // Also write to error-specific log
+    const errorLogFile = path.join(this.logDir, 'errors.log');
+    fs.appendFileSync(errorLogFile, formatted + '\\n\\n');
+  }
+
+  debug(message${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}) {
+    if (process.env.DEBUG === 'true') {
+      const formatted = this.formatMessage('debug', message, data);
+      console.log(formatted);
+      this.writeToFile(formatted);
+    }
+  }
+
+  success(message${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}) {
+    const formatted = this.formatMessage('success', message, data);
+    console.log(formatted);
+    this.writeToFile(formatted);
+  }
+
+  step(stepNumber${isTs ? ': number' : ''}, description${isTs ? ': string' : ''}) {
+    this.context.step = String(stepNumber);
+    this.info('Step ' + stepNumber + ': ' + description);
+  }
+
+  /**
+   * Log test completion with summary
+   */
+  endTest(status${isTs ? ': "passed" | "failed" | "skipped"' : ''}, duration${isTs ? ': number' : ''}) {
+    const summary = [
+      '================================================================================',
+      'TEST COMPLETED',
+      '================================================================================',
+      'Status   : ' + status.toUpperCase(),
+      'Duration : ' + duration + 'ms',
+      'Ended At : ' + new Date().toISOString(),
+      '================================================================================',
+    ].join('\\n');
+    this.writeToFile(summary);
+    if (status === 'passed') {
+      this.success('Test completed successfully');
+    } else if (status === 'failed') {
+      this.error('Test failed');
+    }
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { Logger };
+`;
+}
+
+/**
+ * Test context helper for managing test state
+ */
+function testContextTemplate(isTs) {
+  return `${isTs ? "import { BrowserContext, Page } from '@playwright/test';" : ''}
+
+/**
+ * Test Context Manager
+ * Manages browser context, test data, and shared state across tests
+ */
+class TestContext {
+  ${isTs ? 'private static instance: TestContext;\n  private data: Map<string, any> = new Map();\n  public browser: string = "";\n  public browserVersion: string = "";\n  public platform: string = "";' : ''}
+
+  constructor() {
+    ${isTs ? '' : 'this.data = new Map();\n    this.browser = "";\n    this.browserVersion = "";\n    this.platform = "";'}
+  }
+
+  ${isTs ? 'static ' : ''}getInstance()${isTs ? ': TestContext' : ''} {
+    if (!${isTs ? 'TestContext.' : 'this.'}instance) {
+      ${isTs ? 'TestContext.' : 'this.'}instance = new TestContext();
+    }
+    return ${isTs ? 'TestContext.' : 'this.'}instance;
+  }
+
+  /**
+   * Set browser info from Playwright browser
+   */
+  async setBrowserInfo(browser${isTs ? ': any' : ''}) {
+    const browserType = browser.browserType();
+    this.browser = browserType.name();
+    this.browserVersion = browser.version();
+    this.platform = process.platform;
+  }
+
+  /**
+   * Store data in context
+   */
+  set(key${isTs ? ': string' : ''}, value${isTs ? ': any' : ''}) {
+    this.data.set(key, value);
+  }
+
+  /**
+   * Retrieve data from context
+   */
+  get${isTs ? '<T>' : ''}(key${isTs ? ': string' : ''})${isTs ? ': T | undefined' : ''} {
+    return this.data.get(key);
+  }
+
+  /**
+   * Check if key exists
+   */
+  has(key${isTs ? ': string' : ''})${isTs ? ': boolean' : ''} {
+    return this.data.has(key);
+  }
+
+  /**
+   * Clear all stored data
+   */
+  clear() {
+    this.data.clear();
+  }
+
+  /**
+   * Get all stored data as object
+   */
+  toJSON() {
+    const obj${isTs ? ': Record<string, any>' : ''} = {};
+    this.data.forEach((value, key) => {
+      obj[key] = value;
+    });
+    return {
+      browser: this.browser,
+      browserVersion: this.browserVersion,
+      platform: this.platform,
+      data: obj,
+    };
+  }
+}
+
+${isTs ? '' : 'TestContext.instance = null;\n'}
+${isTs ? 'export' : 'module.exports ='} { TestContext };
+`;
+}
+
+/**
+ * Report helper for integrating various report formats
+ */
+function reportHelperTemplate(isTs, reports = []) {
+  const hasHtml = reports.includes('HTML');
+  const hasJunit = reports.includes('JUnit');
+
+  let code = isTs 
+    ? "import * as fs from 'fs';\nimport * as path from 'path';\n\n"
+    : "const fs = require('fs');\nconst path = require('path');\n\n";
+
+  code += `/**
+ * Report Helper
+ * Utilities for generating and managing test reports
+ * Configured reports: ${reports.join(', ') || 'Default HTML'}
+ */
+class ReportHelper {
+  ${isTs ? 'private reportsDir: string;\n' : ''}
+  constructor(reportsDir = './reports') {
+    this.reportsDir = reportsDir;
+    this.ensureDir();
+  }
+
+  ${isTs ? 'private ' : ''}ensureDir() {
+    if (!fs.existsSync(this.reportsDir)) {
+      fs.mkdirSync(this.reportsDir, { recursive: true });
+    }
+  }
+
+  /**
+   * Capture screenshot and save to reports
+   */
+  async captureScreenshot(page${isTs ? ': any' : ''}, name${isTs ? ': string' : ''}) {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = timestamp + '_' + name + '.png';
+    const filepath = path.join(this.reportsDir, 'screenshots', filename);
+    
+    const screenshotDir = path.join(this.reportsDir, 'screenshots');
+    if (!fs.existsSync(screenshotDir)) {
+      fs.mkdirSync(screenshotDir, { recursive: true });
+    }
+
+    await page.screenshot({ path: filepath, fullPage: true });
+    return filepath;
+  }
+
+  /**
+   * Add custom data to report
+   */
+  addReportData(testName${isTs ? ': string' : ''}, data${isTs ? ': Record<string, any>' : ''}) {
+    const reportFile = path.join(this.reportsDir, 'custom-data.json');
+    let existingData = [];
+    
+    if (fs.existsSync(reportFile)) {
+      existingData = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+    }
+    
+    existingData.push({
+      testName,
+      timestamp: new Date().toISOString(),
+      ...data,
+    });
+    
+    fs.writeFileSync(reportFile, JSON.stringify(existingData, null, 2));
+  }
+`;
+
+  if (hasHtml) {
+    code += `
+  /**
+   * Generate HTML summary report
+   */
+  generateHtmlSummary(results${isTs ? ': Array<{name: string; status: string; duration: number}>' : ''}) {
+    const passed = results.filter(r => r.status === 'passed').length;
+    const failed = results.filter(r => r.status === 'failed').length;
+    const skipped = results.filter(r => r.status === 'skipped').length;
+    
+    let rows = results.map(r => '<tr><td>' + r.name + '</td><td class="status-' + r.status + '">' + r.status + '</td><td>' + r.duration + 'ms</td></tr>').join('\\n    ');
+    
+    const html = '<!DOCTYPE html><html><head><title>Test Report</title>' +
+      '<style>body{font-family:Arial,sans-serif;margin:20px}.summary{display:flex;gap:20px;margin-bottom:20px}' +
+      '.stat{padding:15px;border-radius:8px;color:white}.passed{background:#4CAF50}.failed{background:#f44336}' +
+      '.skipped{background:#ff9800}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px;text-align:left}' +
+      'th{background:#f5f5f5}.status-passed{color:#4CAF50}.status-failed{color:#f44336}.status-skipped{color:#ff9800}</style></head>' +
+      '<body><h1>Test Execution Report</h1><p>Generated: ' + new Date().toISOString() + '</p>' +
+      '<div class="summary"><div class="stat passed">Passed: ' + passed + '</div>' +
+      '<div class="stat failed">Failed: ' + failed + '</div><div class="stat skipped">Skipped: ' + skipped + '</div></div>' +
+      '<table><tr><th>Test Name</th><th>Status</th><th>Duration</th></tr>' + rows + '</table></body></html>';
+    
+    const reportPath = path.join(this.reportsDir, 'summary.html');
+    fs.writeFileSync(reportPath, html);
+    return reportPath;
+  }
+`;
+  }
+
+  if (hasJunit) {
+    code += `
+  /**
+   * Generate JUnit XML report
+   */
+  generateJunitReport(testSuite${isTs ? ': string' : ''}, results${isTs ? ': Array<{name: string; status: string; duration: number; error?: string}>' : ''}) {
+    const tests = results.length;
+    const failures = results.filter(r => r.status === 'failed').length;
+    const time = results.reduce((sum, r) => sum + r.duration, 0) / 1000;
+    
+    let xml = '<?xml version="1.0" encoding="UTF-8"?><testsuite name="' + testSuite + '" tests="' + tests + '" failures="' + failures + '" time="' + time.toFixed(3) + '">';
+    
+    results.forEach(r => {
+      xml += '<testcase name="' + r.name + '" time="' + (r.duration / 1000).toFixed(3) + '">';
+      if (r.status === 'failed') {
+        xml += '<failure message="Test failed">' + (r.error || 'Unknown error') + '</failure>';
+      }
+      xml += '</testcase>';
+    });
+    
+    xml += '</testsuite>';
+    
+    const reportPath = path.join(this.reportsDir, 'junit-report.xml');
+    fs.writeFileSync(reportPath, xml);
+    return reportPath;
+  }
+`;
+  }
+
+  code += `}
+
+${isTs ? 'export' : 'module.exports ='} { ReportHelper };
+`;
+
+  return code;
+}
+
+/**
+ * Web helper utilities for browser interactions
+ */
+function webHelperTemplate(isTs) {
+  return `${isTs ? "import { Page, Locator, expect } from '@playwright/test';" : ''}
+
+/**
+ * Web Helper
+ * Reusable methods for common web interactions
+ */
+class WebHelper {
+  ${isTs ? 'private page: Page;' : ''}
+
+  constructor(page${isTs ? ': Page' : ''}) {
+    this.page = page;
+  }
+
+  /**
+   * Navigate to URL with wait
+   */
+  async navigateTo(url${isTs ? ': string' : ''}, waitForLoad = true) {
+    await this.page.goto(url);
+    if (waitForLoad) {
+      await this.page.waitForLoadState('networkidle');
+    }
+  }
+
+  /**
+   * Click element with auto-wait
+   */
+  async click(selector${isTs ? ': string' : ''}, options${isTs ? '?: { force?: boolean; timeout?: number }' : ''} = {}) {
+    const element = this.page.locator(selector);
+    await element.click(options);
+  }
+
+  /**
+   * Type text into input with optional clear
+   */
+  async type(selector${isTs ? ': string' : ''}, text${isTs ? ': string' : ''}, clearFirst = true) {
+    const element = this.page.locator(selector);
+    if (clearFirst) {
+      await element.clear();
+    }
+    await element.fill(text);
+  }
+
+  /**
+   * Select dropdown option by value, label, or index
+   */
+  async selectOption(selector${isTs ? ': string' : ''}, option${isTs ? ': string | { value?: string; label?: string; index?: number }' : ''}) {
+    const element = this.page.locator(selector);
+    if (typeof option === 'string') {
+      await element.selectOption(option);
+    } else {
+      await element.selectOption(option);
+    }
+  }
+
+  /**
+   * Check/uncheck checkbox
+   */
+  async setCheckbox(selector${isTs ? ': string' : ''}, checked${isTs ? ': boolean' : ''}) {
+    const element = this.page.locator(selector);
+    if (checked) {
+      await element.check();
+    } else {
+      await element.uncheck();
+    }
+  }
+
+  /**
+   * Get text content of element
+   */
+  async getText(selector${isTs ? ': string' : ''})${isTs ? ': Promise<string>' : ''} {
+    const element = this.page.locator(selector);
+    return await element.textContent() || '';
+  }
+
+  /**
+   * Get input value
+   */
+  async getValue(selector${isTs ? ': string' : ''})${isTs ? ': Promise<string>' : ''} {
+    const element = this.page.locator(selector);
+    return await element.inputValue();
+  }
+
+  /**
+   * Check if element is visible
+   */
+  async isVisible(selector${isTs ? ': string' : ''})${isTs ? ': Promise<boolean>' : ''} {
+    const element = this.page.locator(selector);
+    return await element.isVisible();
+  }
+
+  /**
+   * Check if element is enabled
+   */
+  async isEnabled(selector${isTs ? ': string' : ''})${isTs ? ': Promise<boolean>' : ''} {
+    const element = this.page.locator(selector);
+    return await element.isEnabled();
+  }
+
+  /**
+   * Hover over element
+   */
+  async hover(selector${isTs ? ': string' : ''}) {
+    const element = this.page.locator(selector);
+    await element.hover();
+  }
+
+  /**
+   * Double click element
+   */
+  async doubleClick(selector${isTs ? ': string' : ''}) {
+    const element = this.page.locator(selector);
+    await element.dblclick();
+  }
+
+  /**
+   * Right click element
+   */
+  async rightClick(selector${isTs ? ': string' : ''}) {
+    const element = this.page.locator(selector);
+    await element.click({ button: 'right' });
+  }
+
+  /**
+   * Press keyboard key
+   */
+  async pressKey(key${isTs ? ': string' : ''}) {
+    await this.page.keyboard.press(key);
+  }
+
+  /**
+   * Upload file
+   */
+  async uploadFile(selector${isTs ? ': string' : ''}, filePath${isTs ? ': string' : ''}) {
+    const element = this.page.locator(selector);
+    await element.setInputFiles(filePath);
+  }
+
+  /**
+   * Accept alert/dialog
+   */
+  async acceptDialog() {
+    this.page.on('dialog', dialog => dialog.accept());
+  }
+
+  /**
+   * Dismiss alert/dialog
+   */
+  async dismissDialog() {
+    this.page.on('dialog', dialog => dialog.dismiss());
+  }
+
+  /**
+   * Switch to iframe
+   */
+  async switchToFrame(selector${isTs ? ': string' : ''}) {
+    const frame = this.page.frameLocator(selector);
+    return frame;
+  }
+
+  /**
+   * Scroll element into view
+   */
+  async scrollIntoView(selector${isTs ? ': string' : ''}) {
+    const element = this.page.locator(selector);
+    await element.scrollIntoViewIfNeeded();
+  }
+
+  /**
+   * Take screenshot
+   */
+  async screenshot(name${isTs ? ': string' : ''}) {
+    await this.page.screenshot({ path: './reports/screenshots/' + name + '.png', fullPage: true });
+  }
+
+  /**
+   * Get current URL
+   */
+  getCurrentUrl()${isTs ? ': string' : ''} {
+    return this.page.url();
+  }
+
+  /**
+   * Get page title
+   */
+  async getTitle()${isTs ? ': Promise<string>' : ''} {
+    return await this.page.title();
+  }
+
+  /**
+   * Refresh page
+   */
+  async refresh() {
+    await this.page.reload();
+    await this.page.waitForLoadState('networkidle');
+  }
+
+  /**
+   * Go back
+   */
+  async goBack() {
+    await this.page.goBack();
+  }
+
+  /**
+   * Go forward
+   */
+  async goForward() {
+    await this.page.goForward();
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { WebHelper };
+`;
+}
+
+/**
+ * Element helper for advanced element interactions
+ */
+function elementHelperTemplate(isTs) {
+  return `${isTs ? "import { Page, Locator } from '@playwright/test';" : ''}
+
+/**
+ * Element Helper
+ * Advanced element finding and manipulation utilities
+ */
+class ElementHelper {
+  ${isTs ? 'private page: Page;' : ''}
+
+  constructor(page${isTs ? ': Page' : ''}) {
+    this.page = page;
+  }
+
+  /**
+   * Find element by various strategies
+   */
+  findElement(strategy${isTs ? ': "css" | "xpath" | "text" | "role" | "testId"' : ''}, value${isTs ? ': string' : ''})${isTs ? ': Locator' : ''} {
+    switch (strategy) {
+      case 'css':
+        return this.page.locator(value);
+      case 'xpath':
+        return this.page.locator('xpath=' + value);
+      case 'text':
+        return this.page.getByText(value);
+      case 'role':
+        return this.page.getByRole(value${isTs ? ' as any' : ''});
+      case 'testId':
+        return this.page.getByTestId(value);
+      default:
+        return this.page.locator(value);
+    }
+  }
+
+  /**
+   * Find all matching elements
+   */
+  findElements(selector${isTs ? ': string' : ''})${isTs ? ': Locator' : ''} {
+    return this.page.locator(selector);
+  }
+
+  /**
+   * Get element count
+   */
+  async getElementCount(selector${isTs ? ': string' : ''})${isTs ? ': Promise<number>' : ''} {
+    return await this.page.locator(selector).count();
+  }
+
+  /**
+   * Get element by index
+   */
+  getElementByIndex(selector${isTs ? ': string' : ''}, index${isTs ? ': number' : ''})${isTs ? ': Locator' : ''} {
+    return this.page.locator(selector).nth(index);
+  }
+
+  /**
+   * Get first element
+   */
+  getFirstElement(selector${isTs ? ': string' : ''})${isTs ? ': Locator' : ''} {
+    return this.page.locator(selector).first();
+  }
+
+  /**
+   * Get last element
+   */
+  getLastElement(selector${isTs ? ': string' : ''})${isTs ? ': Locator' : ''} {
+    return this.page.locator(selector).last();
+  }
+
+  /**
+   * Get element attribute
+   */
+  async getAttribute(selector${isTs ? ': string' : ''}, attribute${isTs ? ': string' : ''})${isTs ? ': Promise<string | null>' : ''} {
+    return await this.page.locator(selector).getAttribute(attribute);
+  }
+
+  /**
+   * Get all attributes of element
+   */
+  async getAllAttributes(selector${isTs ? ': string' : ''}) {
+    return await this.page.locator(selector).evaluate(el => {
+      const attrs${isTs ? ': Record<string, string>' : ''} = {};
+      for (const attr of el.attributes) {
+        attrs[attr.name] = attr.value;
+      }
+      return attrs;
+    });
+  }
+
+  /**
+   * Check if element has class
+   */
+  async hasClass(selector${isTs ? ': string' : ''}, className${isTs ? ': string' : ''})${isTs ? ': Promise<boolean>' : ''} {
+    const classAttr = await this.getAttribute(selector, 'class');
+    return classAttr ? classAttr.includes(className) : false;
+  }
+
+  /**
+   * Get computed style
+   */
+  async getComputedStyle(selector${isTs ? ': string' : ''}, property${isTs ? ': string' : ''}) {
+    return await this.page.locator(selector).evaluate((el, prop) => {
+      return window.getComputedStyle(el).getPropertyValue(prop);
+    }, property);
+  }
+
+  /**
+   * Get element bounding box
+   */
+  async getBoundingBox(selector${isTs ? ': string' : ''}) {
+    return await this.page.locator(selector).boundingBox();
+  }
+
+  /**
+   * Filter elements by condition
+   */
+  filterElements(selector${isTs ? ': string' : ''}, filterFn${isTs ? ': (locator: Locator) => Promise<boolean>' : ''})${isTs ? ': Locator' : ''} {
+    return this.page.locator(selector).filter({ has: this.page.locator('*') });
+  }
+
+  /**
+   * Wait for element state
+   */
+  async waitForState(selector${isTs ? ': string' : ''}, state${isTs ? ': "visible" | "hidden" | "attached" | "detached"' : ''}, timeout = 30000) {
+    await this.page.locator(selector).waitFor({ state, timeout });
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { ElementHelper };
+`;
+}
+
+/**
+ * Wait helper for various wait conditions
+ */
+function waitHelperTemplate(isTs) {
+  return `${isTs ? "import { Page } from '@playwright/test';" : ''}
+
+/**
+ * Wait Helper
+ * Various wait strategies and conditions
+ */
+class WaitHelper {
+  ${isTs ? 'private page: Page;' : ''}
+
+  constructor(page${isTs ? ': Page' : ''}) {
+    this.page = page;
+  }
+
+  /**
+   * Wait for element to be visible
+   */
+  async waitForVisible(selector${isTs ? ': string' : ''}, timeout = 30000) {
+    await this.page.locator(selector).waitFor({ state: 'visible', timeout });
+  }
+
+  /**
+   * Wait for element to be hidden
+   */
+  async waitForHidden(selector${isTs ? ': string' : ''}, timeout = 30000) {
+    await this.page.locator(selector).waitFor({ state: 'hidden', timeout });
+  }
+
+  /**
+   * Wait for element to be enabled
+   */
+  async waitForEnabled(selector${isTs ? ': string' : ''}, timeout = 30000) {
+    await this.page.locator(selector).waitFor({ state: 'visible', timeout });
+    await this.page.waitForFunction(
+      (sel) => {
+        const el = document.querySelector(sel);
+        return el && !el.hasAttribute('disabled');
+      },
+      selector,
+      { timeout }
+    );
+  }
+
+  /**
+   * Wait for text to be present
+   */
+  async waitForText(selector${isTs ? ': string' : ''}, text${isTs ? ': string' : ''}, timeout = 30000) {
+    await this.page.locator(selector).filter({ hasText: text }).waitFor({ timeout });
+  }
+
+  /**
+   * Wait for URL to match
+   */
+  async waitForUrl(urlPattern${isTs ? ': string | RegExp' : ''}, timeout = 30000) {
+    await this.page.waitForURL(urlPattern, { timeout });
+  }
+
+  /**
+   * Wait for network idle
+   */
+  async waitForNetworkIdle(timeout = 30000) {
+    await this.page.waitForLoadState('networkidle', { timeout });
+  }
+
+  /**
+   * Wait for DOM content loaded
+   */
+  async waitForDomContentLoaded(timeout = 30000) {
+    await this.page.waitForLoadState('domcontentloaded', { timeout });
+  }
+
+  /**
+   * Wait for specific network request
+   */
+  async waitForRequest(urlPattern${isTs ? ': string | RegExp' : ''}, timeout = 30000) {
+    return await this.page.waitForRequest(urlPattern, { timeout });
+  }
+
+  /**
+   * Wait for specific network response
+   */
+  async waitForResponse(urlPattern${isTs ? ': string | RegExp' : ''}, timeout = 30000) {
+    return await this.page.waitForResponse(urlPattern, { timeout });
+  }
+
+  /**
+   * Wait for download
+   */
+  async waitForDownload(timeout = 30000) {
+    return await this.page.waitForEvent('download', { timeout });
+  }
+
+  /**
+   * Wait for popup/new window
+   */
+  async waitForPopup(timeout = 30000) {
+    return await this.page.waitForEvent('popup', { timeout });
+  }
+
+  /**
+   * Wait for custom condition
+   */
+  async waitForCondition(conditionFn${isTs ? ': () => Promise<boolean>' : ''}, timeout = 30000, pollInterval = 100) {
+    const startTime = Date.now();
+    while (Date.now() - startTime < timeout) {
+      if (await conditionFn()) {
+        return true;
+      }
+      await this.page.waitForTimeout(pollInterval);
+    }
+    throw new Error('Condition not met within ' + timeout + 'ms');
+  }
+
+  /**
+   * Simple delay
+   */
+  async delay(ms${isTs ? ': number' : ''}) {
+    await this.page.waitForTimeout(ms);
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { WaitHelper };
+`;
+}
+
+/**
+ * API helper for API testing
+ */
+function apiHelperTemplate(isTs) {
+  return `${isTs ? "import { APIRequestContext, APIResponse } from '@playwright/test';" : ''}
+
+/**
+ * API Helper
+ * Reusable methods for API testing
+ */
+class ApiHelper {
+  ${isTs ? 'private request: APIRequestContext;\n  private baseUrl: string;\n  private defaultHeaders: Record<string, string>;' : ''}
+
+  constructor(request${isTs ? ': APIRequestContext' : ''}, baseUrl = '') {
+    this.request = request;
+    this.baseUrl = baseUrl;
+    this.defaultHeaders = {
+      'Content-Type': 'application/json',
+    };
+  }
+
+  /**
+   * Set default headers for all requests
+   */
+  setDefaultHeaders(headers${isTs ? ': Record<string, string>' : ''}) {
+    this.defaultHeaders = { ...this.defaultHeaders, ...headers };
+  }
+
+  /**
+   * Set authorization token
+   */
+  setAuthToken(token${isTs ? ': string' : ''}, type = 'Bearer') {
+    this.defaultHeaders['Authorization'] = type + ' ' + token;
+  }
+
+  /**
+   * Build full URL
+   */
+  ${isTs ? 'private ' : ''}buildUrl(endpoint${isTs ? ': string' : ''})${isTs ? ': string' : ''} {
+    if (endpoint.startsWith('http')) return endpoint;
+    return this.baseUrl + endpoint;
+  }
+
+  /**
+   * GET request
+   */
+  async get(endpoint${isTs ? ': string' : ''}, options${isTs ? '?: { headers?: Record<string, string>; params?: Record<string, string> }' : ''} = {})${isTs ? ': Promise<APIResponse>' : ''} {
+    const url = this.buildUrl(endpoint);
+    return await this.request.get(url, {
+      headers: { ...this.defaultHeaders, ...options.headers },
+      params: options.params,
+    });
+  }
+
+  /**
+   * POST request
+   */
+  async post(endpoint${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}, options${isTs ? '?: { headers?: Record<string, string> }' : ''} = {})${isTs ? ': Promise<APIResponse>' : ''} {
+    const url = this.buildUrl(endpoint);
+    return await this.request.post(url, {
+      headers: { ...this.defaultHeaders, ...options.headers },
+      data,
+    });
+  }
+
+  /**
+   * PUT request
+   */
+  async put(endpoint${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}, options${isTs ? '?: { headers?: Record<string, string> }' : ''} = {})${isTs ? ': Promise<APIResponse>' : ''} {
+    const url = this.buildUrl(endpoint);
+    return await this.request.put(url, {
+      headers: { ...this.defaultHeaders, ...options.headers },
+      data,
+    });
+  }
+
+  /**
+   * PATCH request
+   */
+  async patch(endpoint${isTs ? ': string' : ''}, data${isTs ? '?: any' : ''}, options${isTs ? '?: { headers?: Record<string, string> }' : ''} = {})${isTs ? ': Promise<APIResponse>' : ''} {
+    const url = this.buildUrl(endpoint);
+    return await this.request.patch(url, {
+      headers: { ...this.defaultHeaders, ...options.headers },
+      data,
+    });
+  }
+
+  /**
+   * DELETE request
+   */
+  async delete(endpoint${isTs ? ': string' : ''}, options${isTs ? '?: { headers?: Record<string, string> }' : ''} = {})${isTs ? ': Promise<APIResponse>' : ''} {
+    const url = this.buildUrl(endpoint);
+    return await this.request.delete(url, {
+      headers: { ...this.defaultHeaders, ...options.headers },
+    });
+  }
+
+  /**
+   * Get response body as JSON
+   */
+  async getJson${isTs ? '<T>' : ''}(response${isTs ? ': APIResponse' : ''})${isTs ? ': Promise<T>' : ''} {
+    return await response.json();
+  }
+
+  /**
+   * Get response body as text
+   */
+  async getText(response${isTs ? ': APIResponse' : ''})${isTs ? ': Promise<string>' : ''} {
+    return await response.text();
+  }
+
+  /**
+   * Check response status
+   */
+  isOk(response${isTs ? ': APIResponse' : ''})${isTs ? ': boolean' : ''} {
+    return response.ok();
+  }
+
+  /**
+   * Get response status code
+   */
+  getStatusCode(response${isTs ? ': APIResponse' : ''})${isTs ? ': number' : ''} {
+    return response.status();
+  }
+
+  /**
+   * Get response headers
+   */
+  getHeaders(response${isTs ? ': APIResponse' : ''})${isTs ? ': Record<string, string>' : ''} {
+    return response.headers();
+  }
+
+  /**
+   * Get specific header
+   */
+  getHeader(response${isTs ? ': APIResponse' : ''}, name${isTs ? ': string' : ''})${isTs ? ': string | undefined' : ''} {
+    return response.headers()[name.toLowerCase()];
+  }
+
+  /**
+   * Measure response time
+   */
+  async measureResponseTime(requestFn${isTs ? ': () => Promise<APIResponse>' : ''})${isTs ? ': Promise<{ response: APIResponse; duration: number }>' : ''} {
+    const startTime = Date.now();
+    const response = await requestFn();
+    const duration = Date.now() - startTime;
+    return { response, duration };
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { ApiHelper };
+`;
+}
+
+/**
+ * API validator for response validation
+ */
+function apiValidatorTemplate(isTs) {
+  return `${isTs ? "import { APIResponse, expect } from '@playwright/test';" : "const { expect } = require('@playwright/test');"}
+
+/**
+ * API Validator
+ * Response validation utilities
+ */
+class ApiValidator {
+  ${isTs ? 'private response: APIResponse;' : ''}
+
+  constructor(response${isTs ? ': APIResponse' : ''}) {
+    this.response = response;
+  }
+
+  /**
+   * Validate status code
+   */
+  async expectStatus(status${isTs ? ': number' : ''}) {
+    expect(this.response.status()).toBe(status);
+    return this;
+  }
+
+  /**
+   * Validate status is success (2xx)
+   */
+  async expectSuccess() {
+    expect(this.response.ok()).toBeTruthy();
+    return this;
+  }
+
+  /**
+   * Validate status is error (4xx or 5xx)
+   */
+  async expectError() {
+    expect(this.response.ok()).toBeFalsy();
+    return this;
+  }
+
+  /**
+   * Validate response has header
+   */
+  expectHeader(name${isTs ? ': string' : ''}, value${isTs ? '?: string' : ''}) {
+    const headers = this.response.headers();
+    expect(headers[name.toLowerCase()]).toBeDefined();
+    if (value !== undefined) {
+      expect(headers[name.toLowerCase()]).toBe(value);
+    }
+    return this;
+  }
+
+  /**
+   * Validate content type
+   */
+  expectContentType(type${isTs ? ': string' : ''}) {
+    const contentType = this.response.headers()['content-type'];
+    expect(contentType).toContain(type);
+    return this;
+  }
+
+  /**
+   * Validate JSON body contains keys
+   */
+  async expectJsonKeys(keys${isTs ? ': string[]' : ''}) {
+    const body = await this.response.json();
+    for (const key of keys) {
+      expect(body).toHaveProperty(key);
+    }
+    return this;
+  }
+
+  /**
+   * Validate JSON body matches schema (basic validation)
+   */
+  async expectJsonSchema(schema${isTs ? ': Record<string, string>' : ''}) {
+    const body = await this.response.json();
+    for (const [key, type] of Object.entries(schema)) {
+      expect(body).toHaveProperty(key);
+      expect(typeof body[key]).toBe(type);
+    }
+    return this;
+  }
+
+  /**
+   * Validate JSON body value
+   */
+  async expectJsonValue(path${isTs ? ': string' : ''}, value${isTs ? ': any' : ''}) {
+    const body = await this.response.json();
+    const keys = path.split('.');
+    let current = body;
+    for (const key of keys) {
+      current = current[key];
+    }
+    expect(current).toEqual(value);
+    return this;
+  }
+
+  /**
+   * Validate response time
+   */
+  expectResponseTime(maxMs${isTs ? ': number' : ''}) {
+    // Note: This needs to be called with actual timing data
+    // Implementation depends on how timing is captured
+    return this;
+  }
+
+  /**
+   * Validate JSON array length
+   */
+  async expectArrayLength(path${isTs ? ': string' : ''}, length${isTs ? ': number' : ''}) {
+    const body = await this.response.json();
+    const keys = path.split('.');
+    let current = body;
+    for (const key of keys) {
+      current = current[key];
+    }
+    expect(Array.isArray(current)).toBeTruthy();
+    expect(current.length).toBe(length);
+    return this;
+  }
+
+  /**
+   * Validate JSON body is not empty
+   */
+  async expectNotEmpty() {
+    const body = await this.response.json();
+    if (Array.isArray(body)) {
+      expect(body.length).toBeGreaterThan(0);
+    } else {
+      expect(Object.keys(body).length).toBeGreaterThan(0);
+    }
+    return this;
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { ApiValidator };
+`;
+}
+
+/**
+ * Data helper for test data management
+ */
+function dataHelperTemplate(isTs) {
+  return `${isTs ? "import * as fs from 'fs';\nimport * as path from 'path';" : "const fs = require('fs');\nconst path = require('path');"}
+
+/**
+ * Data Helper
+ * Test data generation and management utilities
+ */
+class DataHelper {
+  /**
+   * Generate random string
+   */
+  static randomString(length = 10)${isTs ? ': string' : ''} {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    let result = '';
+    for (let i = 0; i < length; i++) {
+      result += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return result;
+  }
+
+  /**
+   * Generate random email
+   */
+  static randomEmail(domain = 'test.com')${isTs ? ': string' : ''} {
+    return 'test_' + Date.now() + '_' + this.randomString(5) + '@' + domain;
+  }
+
+  /**
+   * Generate random number
+   */
+  static randomNumber(min = 0, max = 100)${isTs ? ': number' : ''} {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+
+  /**
+   * Generate random phone number
+   */
+  static randomPhone()${isTs ? ': string' : ''} {
+    return '+1' + this.randomNumber(200, 999) + this.randomNumber(200, 999) + this.randomNumber(1000, 9999);
+  }
+
+  /**
+   * Generate random date
+   */
+  static randomDate(start = new Date(2020, 0, 1), end = new Date())${isTs ? ': Date' : ''} {
+    return new Date(start.getTime() + Math.random() * (end.getTime() - start.getTime()));
+  }
+
+  /**
+   * Generate UUID
+   */
+  static uuid()${isTs ? ': string' : ''} {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  /**
+   * Load test data from JSON file
+   */
+  static loadJson${isTs ? '<T>' : ''}(filePath${isTs ? ': string' : ''})${isTs ? ': T' : ''} {
+    const fullPath = path.resolve(filePath);
+    const data = fs.readFileSync(fullPath, 'utf8');
+    return JSON.parse(data);
+  }
+
+  /**
+   * Load test data from CSV file
+   */
+  static loadCsv(filePath${isTs ? ': string' : ''})${isTs ? ': Record<string, string>[]' : ''} {
+    const fullPath = path.resolve(filePath);
+    const data = fs.readFileSync(fullPath, 'utf8');
+    const lines = data.split('\\n').filter(line => line.trim());
+    const headers = lines[0].split(',').map(h => h.trim());
+    
+    return lines.slice(1).map(line => {
+      const values = line.split(',').map(v => v.trim());
+      const row${isTs ? ': Record<string, string>' : ''} = {};
+      headers.forEach((header, index) => {
+        row[header] = values[index] || '';
+      });
+      return row;
+    });
+  }
+
+  /**
+   * Parameterize test data
+   */
+  static parameterize${isTs ? '<T>' : ''}(testCases${isTs ? ': T[]' : ''})${isTs ? ': T[]' : ''} {
+    return testCases;
+  }
+
+  /**
+   * Deep clone object
+   */
+  static clone${isTs ? '<T>' : ''}(obj${isTs ? ': T' : ''})${isTs ? ': T' : ''} {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  /**
+   * Merge objects
+   */
+  static merge${isTs ? '<T extends object>' : ''}(target${isTs ? ': T' : ''}, ...sources${isTs ? ': Partial<T>[]' : ''})${isTs ? ': T' : ''} {
+    return Object.assign({}, target, ...sources);
+  }
+
+  /**
+   * Timestamp generator
+   */
+  static timestamp()${isTs ? ': string' : ''} {
+    return new Date().toISOString();
+  }
+
+  /**
+   * Format date
+   */
+  static formatDate(date${isTs ? ': Date' : ''}, format = 'YYYY-MM-DD')${isTs ? ': string' : ''} {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    
+    return format
+      .replace('YYYY', String(year))
+      .replace('MM', month)
+      .replace('DD', day);
+  }
+}
+
+${isTs ? 'export' : 'module.exports ='} { DataHelper };
+`;
+}
+
+/**
+ * Test fixtures template
+ */
+function testFixturesTemplate(isTs, hasWebUI, hasAPI) {
+  return `${isTs ? "import { test as base } from '@playwright/test';" : "const { test: base } = require('@playwright/test');"}
+${isTs ? "import { Logger } from '../utils/logger';" : "const { Logger } = require('../utils/logger');"}
+${isTs ? "import { TestContext } from '../utils/testContext';" : "const { TestContext } = require('../utils/testContext');"}
+${isTs ? "import { ReportHelper } from '../utils/reportHelper';" : "const { ReportHelper } = require('../utils/reportHelper');"}
+${hasWebUI ? (isTs ? "import { WebHelper } from '../utils/webHelper';" : "const { WebHelper } = require('../utils/webHelper');") : ''}
+${hasWebUI ? (isTs ? "import { WaitHelper } from '../utils/waitHelper';" : "const { WaitHelper } = require('../utils/waitHelper');") : ''}
+${hasAPI ? (isTs ? "import { ApiHelper } from '../utils/apiHelper';" : "const { ApiHelper } = require('../utils/apiHelper');") : ''}
+
+${isTs ? `
+// Define custom fixtures type
+type CustomFixtures = {
+  logger: Logger;
+  testContext: TestContext;
+  reportHelper: ReportHelper;${hasWebUI ? '\n  webHelper: WebHelper;\n  waitHelper: WaitHelper;' : ''}${hasAPI ? '\n  apiHelper: ApiHelper;' : ''}
+};
+` : ''}
+
+/**
+ * Extended test with custom fixtures
+ */
+export const test = base.extend${isTs ? '<CustomFixtures>' : ''}({
+  // Logger fixture
+  logger: async ({}, use, testInfo) => {
+    const logger = new Logger('./logs');
+    logger.initTestLog(testInfo.title);
+    await use(logger);
+    logger.endTest(testInfo.status${isTs ? ' as any' : ''} || 'unknown', testInfo.duration);
+  },
+
+  // Test context fixture
+  testContext: async ({ browser }, use) => {
+    const context = TestContext${isTs ? '.getInstance()' : '.prototype.getInstance()'};
+    await context.setBrowserInfo(browser);
+    await use(context);
+    context.clear();
+  },
+
+  // Report helper fixture
+  reportHelper: async ({}, use) => {
+    const helper = new ReportHelper('./reports');
+    await use(helper);
+  },
+${hasWebUI ? `
+  // Web helper fixture
+  webHelper: async ({ page }, use) => {
+    const helper = new WebHelper(page);
+    await use(helper);
+  },
+
+  // Wait helper fixture
+  waitHelper: async ({ page }, use) => {
+    const helper = new WaitHelper(page);
+    await use(helper);
+  },
+` : ''}${hasAPI ? `
+  // API helper fixture
+  apiHelper: async ({ request }, use) => {
+    const helper = new ApiHelper(request, process.env.API_BASE_URL || '');
+    await use(helper);
+  },
+` : ''}});
+
+export { expect } from '@playwright/test';
+`;
+}
+
+/**
+ * Framework guide documentation
+ */
+function frameworkGuideDoc(opts, hasWebUI, hasAPI) {
+  const { framework, language, reports } = opts;
+  const ext = language.toLowerCase() === 'typescript' ? 'ts' : 'js';
+  const lang = language.toLowerCase() === 'typescript' ? 'typescript' : 'javascript';
+  
+  let content = `# Framework Guide
+
+## Overview
+
+This test automation framework is built with **${framework}** using **${language}**.
+It follows industry best practices for maintainable, scalable, and reliable test automation.
+
+## Quick Start
+
+\`\`\`bash
+# Install dependencies
+npm install
+
+# Run all tests
+npm test
+
+# Run tests with UI
+npm run test:ui
+
+# Run specific test file
+npm test -- tests/your-test.spec.${ext}
+\`\`\`
+
+## Key Features
+
+`;
+
+  if (hasWebUI) {
+    content += `### Web UI Testing
+- **Page Object Model**: Organized page classes in \`pages/\` directory
+- **Web Helper**: Reusable methods for common interactions
+- **Wait Helper**: Smart waiting strategies
+- **Element Helper**: Advanced element finding utilities
+
+`;
+  }
+
+  if (hasAPI) {
+    content += `### API Testing
+- **API Helper**: RESTful API request methods
+- **API Validator**: Response validation utilities
+- **Request/Response logging**: Detailed API logs
+
+`;
+  }
+
+  content += `### Logging & Reporting
+- **Detailed Logs**: Browser, OS, timestamp, step-by-step execution
+- **Reports**: ${reports.join(', ') || 'HTML report'}
+- **Screenshots**: Automatic capture on failures
+
+### Test Data Management
+- **Data Helper**: Random data generation
+- **Fixtures**: Test data files support
+- **Environment Config**: \`.env\` based configuration
+
+## Configuration
+
+### Environment Variables
+
+Create a \`.env\` file (copy from \`.env.example\`):
+
+\`\`\`
+BASE_URL=https://your-app.com
+${hasAPI ? 'API_BASE_URL=https://api.your-app.com\n' : ''}DEBUG=false
+\`\`\`
+
+### Playwright Config
+
+Key configuration options in \`playwright.config.${ext}\`:
+
+- **Browsers**: Chromium, Firefox, WebKit
+- **Retries**: Automatic retry on failure
+- **Parallel**: Run tests in parallel
+- **Reporters**: ${reports.join(', ') || 'HTML'}
+
+## Writing Tests
+
+### Basic Test Structure
+
+\`\`\`${lang}
+import { test, expect } from '../fixtures/testFixtures';
+
+test('example test', async ({ page, logger, webHelper }) => {
+  logger.step(1, 'Navigate to homepage');
+  await webHelper.navigateTo('https://example.com');
+  
+  logger.step(2, 'Verify page title');
+  await expect(page).toHaveTitle(/Example/);
+  
+  logger.success('Test completed');
+});
+\`\`\`
+
+## Best Practices
+
+1. **Use Page Objects** for UI interactions
+2. **Use fixtures** for shared setup/teardown
+3. **Log steps** for better debugging
+4. **Keep tests independent** - no test should depend on another
+5. **Use meaningful test names** that describe the scenario
+6. **Handle dynamic waits** properly - avoid hardcoded sleeps
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Element not found**: Check selectors, add proper waits
+2. **Timeout errors**: Increase timeout or check network
+3. **Flaky tests**: Use proper wait conditions
+
+### Getting Help
+
+- Check the [Playwright Documentation](https://playwright.dev/docs/intro)
+- Review logs in \`./logs\` directory
+- Check screenshots in \`./reports/screenshots\`
+`;
+
+  return content;
+}
+
+/**
+ * Folder structure documentation
+ */
+function folderStructureDoc(opts, hasWebUI, hasAPI) {
+  const ext = opts.language.toLowerCase() === 'typescript' ? 'ts' : 'js';
+  
+  let utilsSection = `│   ├── logger.${ext}          # Logging utility
+│   ├── testContext.${ext}     # Test context manager
+│   ├── reportHelper.${ext}    # Report generation
+│   ├── dataHelper.${ext}      # Test data utilities`;
+  
+  if (hasWebUI) {
+    utilsSection += `
+│   ├── webHelper.${ext}       # Web interaction methods
+│   ├── elementHelper.${ext}   # Element utilities
+│   └── waitHelper.${ext}      # Wait strategies`;
+  }
+  
+  if (hasAPI) {
+    utilsSection += `
+│   ├── apiHelper.${ext}       # API request methods
+│   └── apiValidator.${ext}    # Response validation`;
+  }
+
+  return `# Folder Structure
+
+## Project Layout
+
+\`\`\`
+project-root/
+├── tests/                    # Test files
+│   └── *.spec.${ext}          # Test specifications
+│
+├── pages/                    # Page Object Models
+│   └── BasePage.${ext}        # Base page class
+│
+├── utils/                    # Utility functions
+${utilsSection}
+│
+├── fixtures/                 # Test fixtures
+│   └── testFixtures.${ext}    # Custom test fixtures
+│
+├── logs/                     # Test execution logs
+│   └── *.log                 # Log files
+│
+├── reports/                  # Test reports
+│   ├── screenshots/          # Failure screenshots
+│   └── *.html                # HTML reports
+│
+├── docs/                     # Documentation
+│   ├── FRAMEWORK_GUIDE.md    # This guide
+│   ├── FOLDER_STRUCTURE.md   # Structure overview
+│   ├── UTILS_REFERENCE.md    # Utils API reference
+│   └── BEST_PRACTICES.md     # Best practices
+│
+├── playwright.config.${ext}   # Playwright configuration
+├── package.json              # Dependencies
+├── .env.example              # Environment template
+├── .gitignore                # Git ignore rules
+└── README.md                 # Project README
+\`\`\`
+
+## Directory Descriptions
+
+### \`/tests\`
+Contains all test specification files. Each file should test a specific feature or user flow.
+
+### \`/pages\`
+Page Object Model classes. Each page of your application should have a corresponding class.
+
+### \`/utils\`
+Shared utility functions and helpers used across tests.
+
+### \`/fixtures\`
+Playwright fixtures for dependency injection and test setup.
+
+### \`/logs\`
+Execution logs with detailed information including browser, OS, timestamps, and errors.
+
+### \`/reports\`
+Generated test reports and screenshots from test runs.
+
+### \`/docs\`
+Framework documentation and guides.
+`;
+}
+
+/**
+ * Utils reference documentation
+ */
+function utilsReferenceDoc(opts, hasWebUI, hasAPI) {
+  let content = `# Utils Reference
+
+## Logger
+
+Enhanced logging with browser, OS, and error details.
+
+### Methods
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`initTestLog(testName)\` | Initialize log file for test | testName: string |
+| \`setContext(context)\` | Set execution context | context: { browser?, os?, testName? } |
+| \`info(message, data?)\` | Log info message | message: string, data?: any |
+| \`warn(message, data?)\` | Log warning | message: string, data?: any |
+| \`error(message, error?)\` | Log error with stack | message: string, error?: Error |
+| \`debug(message, data?)\` | Debug log (when DEBUG=true) | message: string, data?: any |
+| \`success(message, data?)\` | Log success | message: string, data?: any |
+| \`step(num, description)\` | Log test step | num: number, description: string |
+| \`endTest(status, duration)\` | Finalize test log | status: string, duration: number |
+
+---
+
+## DataHelper
+
+Test data generation and management.
+
+### Static Methods
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`randomString(length)\` | Random alphanumeric | string |
+| \`randomEmail(domain?)\` | Random email address | string |
+| \`randomNumber(min, max)\` | Random integer | number |
+| \`randomPhone()\` | Random phone number | string |
+| \`randomDate(start?, end?)\` | Random date | Date |
+| \`uuid()\` | Generate UUID v4 | string |
+| \`loadJson(path)\` | Load JSON file | object |
+| \`loadCsv(path)\` | Load CSV as array | object[] |
+| \`clone(obj)\` | Deep clone object | object |
+| \`timestamp()\` | Current ISO timestamp | string |
+
+`;
+
+  if (hasWebUI) {
+    content += `---
+
+## WebHelper
+
+Common web interaction methods.
+
+### Methods
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`navigateTo(url, waitForLoad?)\` | Navigate to URL | url: string |
+| \`click(selector, options?)\` | Click element | selector: string |
+| \`type(selector, text, clear?)\` | Type into input | selector, text: string |
+| \`selectOption(selector, option)\` | Select dropdown | selector, option: string |
+| \`setCheckbox(selector, checked)\` | Check/uncheck | selector: string, checked: bool |
+| \`getText(selector)\` | Get text content | selector: string |
+| \`getValue(selector)\` | Get input value | selector: string |
+| \`isVisible(selector)\` | Check visibility | selector: string |
+| \`isEnabled(selector)\` | Check if enabled | selector: string |
+| \`hover(selector)\` | Hover element | selector: string |
+| \`uploadFile(selector, path)\` | Upload file | selector, path: string |
+| \`screenshot(name)\` | Take screenshot | name: string |
+| \`refresh()\` | Refresh page | - |
+
+---
+
+## WaitHelper
+
+Wait strategies and conditions.
+
+### Methods
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`waitForVisible(selector, timeout?)\` | Wait visible | selector: string |
+| \`waitForHidden(selector, timeout?)\` | Wait hidden | selector: string |
+| \`waitForEnabled(selector, timeout?)\` | Wait enabled | selector: string |
+| \`waitForText(selector, text)\` | Wait for text | selector, text: string |
+| \`waitForUrl(pattern, timeout?)\` | Wait URL match | pattern: string/RegExp |
+| \`waitForNetworkIdle(timeout?)\` | Wait network idle | timeout?: number |
+| \`waitForRequest(pattern)\` | Wait for request | pattern: string/RegExp |
+| \`waitForResponse(pattern)\` | Wait for response | pattern: string/RegExp |
+| \`delay(ms)\` | Simple delay | ms: number |
+
+`;
+  }
+
+  if (hasAPI) {
+    content += `---
+
+## ApiHelper
+
+RESTful API request methods.
+
+### Methods
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`setDefaultHeaders(headers)\` | Set default headers | headers: object |
+| \`setAuthToken(token, type?)\` | Set auth token | token: string |
+| \`get(endpoint, options?)\` | GET request | endpoint: string |
+| \`post(endpoint, data?, options?)\` | POST request | endpoint, data: any |
+| \`put(endpoint, data?, options?)\` | PUT request | endpoint, data: any |
+| \`patch(endpoint, data?, options?)\` | PATCH request | endpoint, data: any |
+| \`delete(endpoint, options?)\` | DELETE request | endpoint: string |
+| \`getJson(response)\` | Get JSON body | response: APIResponse |
+| \`getText(response)\` | Get text body | response: APIResponse |
+| \`isOk(response)\` | Check success | response: APIResponse |
+| \`getStatusCode(response)\` | Get status | response: APIResponse |
+
+---
+
+## ApiValidator
+
+Response validation utilities.
+
+### Methods
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`expectStatus(status)\` | Validate status code | this |
+| \`expectSuccess()\` | Validate 2xx | this |
+| \`expectError()\` | Validate 4xx/5xx | this |
+| \`expectHeader(name, value?)\` | Validate header | this |
+| \`expectContentType(type)\` | Validate content-type | this |
+| \`expectJsonKeys(keys)\` | Validate JSON keys | this |
+| \`expectJsonValue(path, value)\` | Validate JSON value | this |
+| \`expectArrayLength(path, len)\` | Validate array length | this |
+
+`;
+  }
+
+  return content;
+}
+
+/**
+ * Best practices documentation
+ */
+function bestPracticesDoc(opts) {
+  return `# Best Practices
+
+## Test Design
+
+### 1. Keep Tests Independent
+Each test should be able to run independently without relying on other tests.
+
+\`\`\`javascript
+// Good - Self-contained test
+test('user can login', async ({ page }) => {
+  await page.goto('/login');
+  await page.fill('#email', 'test@example.com');
+  await page.fill('#password', 'password');
+  await page.click('#submit');
+  await expect(page).toHaveURL('/dashboard');
+});
+
+// Bad - Depends on previous test state
+test('user can logout', async ({ page }) => {
+  // Assumes user is already logged in from previous test
+  await page.click('#logout');
+});
+\`\`\`
+
+### 2. Use Meaningful Test Names
+Test names should describe the scenario and expected outcome.
+
+\`\`\`javascript
+// Good
+test('should display error when login with invalid credentials', ...);
+
+// Bad
+test('test1', ...);
+test('login test', ...);
+\`\`\`
+
+### 3. Follow AAA Pattern
+Arrange, Act, Assert - structure your tests clearly.
+
+\`\`\`javascript
+test('example AAA pattern', async ({ page }) => {
+  // Arrange - Setup test data and conditions
+  const testUser = DataHelper.randomEmail();
+  
+  // Act - Perform the action
+  await page.goto('/register');
+  await page.fill('#email', testUser);
+  await page.click('#submit');
+  
+  // Assert - Verify the outcome
+  await expect(page.locator('.success')).toBeVisible();
+});
+\`\`\`
+
+## Selectors
+
+### Prefer Stable Selectors
+Use data attributes over CSS classes or text content.
+
+\`\`\`javascript
+// Best - Data test ID
+await page.click('[data-testid="submit-button"]');
+
+// Good - Semantic role
+await page.getByRole('button', { name: 'Submit' });
+
+// Okay - CSS selector
+await page.click('#submit-btn');
+
+// Avoid - Fragile selectors
+await page.click('.btn.btn-primary.mt-4');
+await page.click('div > form > button:nth-child(2)');
+\`\`\`
+
+## Waits
+
+### Avoid Hard-Coded Waits
+Use proper waiting mechanisms instead of waitForTimeout.
+
+\`\`\`javascript
+// Good - Wait for specific condition
+await page.waitForSelector('#result');
+await expect(page.locator('#result')).toBeVisible();
+
+// Good - Wait for network
+await page.waitForLoadState('networkidle');
+
+// Bad - Arbitrary wait
+await page.waitForTimeout(5000);
+\`\`\`
+
+## Error Handling
+
+### Log Meaningful Errors
+Provide context when errors occur.
+
+\`\`\`javascript
+test('test with error handling', async ({ page, logger }) => {
+  try {
+    logger.step(1, 'Attempting to click element');
+    await page.click('#element', { timeout: 5000 });
+  } catch (error) {
+    logger.error('Failed to click element', error);
+    await page.screenshot({ path: 'error-screenshot.png' });
+    throw error;
+  }
+});
+\`\`\`
+
+## Page Objects
+
+### Keep Page Objects Focused
+Each page object should represent one page or component.
+
+\`\`\`javascript
+// Good - Focused page object
+class LoginPage {
+  constructor(page) { this.page = page; }
+  
+  async login(email, password) {
+    await this.page.fill('#email', email);
+    await this.page.fill('#password', password);
+    await this.page.click('#submit');
+  }
+}
+
+// Bad - Too many responsibilities
+class AppPage {
+  async login() { ... }
+  async register() { ... }
+  async checkout() { ... }
+  async profile() { ... }
+}
+\`\`\`
+
+## Test Data
+
+### Use Dynamic Test Data
+Generate unique data to avoid conflicts.
+
+\`\`\`javascript
+// Good - Unique data each run
+const email = DataHelper.randomEmail();
+
+// Bad - Static data may cause conflicts
+const email = 'test@example.com';
+\`\`\`
+
+## Reporting
+
+### Add Context to Reports
+Include relevant information for debugging.
+
+\`\`\`javascript
+test('test with reporting', async ({ logger, reportHelper }) => {
+  logger.setContext({ feature: 'checkout', priority: 'high' });
+  
+  logger.step(1, 'Add item to cart');
+  // ... test steps
+  
+  reportHelper.addReportData('checkout-test', {
+    items: 3,
+    total: 99.99
+  });
+});
+\`\`\`
+`;
+}
+
+/**
+ * Environment example file
+ */
+function envExampleTemplate(opts, hasWebUI, hasAPI) {
+  let content = `# Environment Configuration
+# Copy this file to .env and update values
+
+# Application URL
+BASE_URL=${opts.appUrl || 'https://your-app.com'}
+
+`;
+
+  if (hasAPI) {
+    content += `# API Base URL
+API_BASE_URL=https://api.your-app.com
+
+`;
+  }
+
+  content += `# Debug mode (enables verbose logging)
+DEBUG=false
+
+# Browser settings
+HEADLESS=true
+SLOW_MO=0
+
+# Test timeout (ms)
+TEST_TIMEOUT=30000
+
+# Retry failed tests
+RETRIES=1
+
+# Parallel workers
+WORKERS=4
+`;
+
+  if (opts.pipeline) {
+    content += `
+# CI/CD Settings
+CI=true
+`;
+  }
+
+  return content;
+}
+
+// ── Shared templates ─────────────────────────────────────────
+
+function tsconfigJson() {
+  return JSON.stringify({
+    compilerOptions: {
+      target: 'ES2020', module: 'commonjs', lib: ['ES2020'],
+      strict: true, esModuleInterop: true, resolveJsonModule: true,
+      outDir: './dist', rootDir: './', skipLibCheck: true,
+    },
+    include: ['**/*.ts'], exclude: ['node_modules', 'dist'],
+  }, null, 2);
+}
+
+function nodeGitignore() {
+  return `node_modules/
+dist/
+.env
+*.log
+test-results/
+playwright-report/
+cypress/screenshots/
+cypress/videos/
+cypress/reports/
+allure-results/
+allure-report/
+reports/
+`;
+}
+
+/**
+ * Generate markdown validation report
+ */
+function generateValidationMarkdown(validation) {
+  if (!validation) {
+    return '# Framework Validation Report\n\nValidation was skipped or not available.\n';
+  }
+
+  const gradeEmoji = {
+    'A': '[A+]',
+    'B': '[B]',
+    'C': '[C]',
+    'D': '[D]',
+    'F': '[F]',
+  };
+
+  let md = `# Framework Validation Report
+
+> Generated by Auto-PlayPilot Quality Assurance
+
+## Overall Score
+
+| Score | Grade | Status |
+|-------|-------|--------|
+| **${validation.overallScore || 0}/100** | **${validation.grade || 'N/A'}** | ${gradeEmoji[validation.grade] || '[?]'} |
+
+---
+
+## Category Scores
+
+| Category | Score | Rating |
+|----------|-------|--------|
+`;
+
+  for (const cat of (validation.categories || [])) {
+    const percentage = Math.round((cat.score / cat.maxScore) * 100);
+    const rating = percentage >= 90 ? 'Excellent' : percentage >= 70 ? 'Good' : percentage >= 50 ? 'Fair' : 'Needs Work';
+    md += `| ${cat.name} | ${cat.score}/${cat.maxScore} | ${rating} |
+`;
+  }
+
+  md += `
+---
+
+## Detailed Feedback
+
+`;
+
+  for (const cat of (validation.categories || [])) {
+    md += `### ${cat.name}
+
+**Score:** ${cat.score}/${cat.maxScore}
+
+${cat.feedback}
+
+`;
+  }
+
+  md += `---
+
+## Strengths
+
+`;
+
+  for (const strength of (validation.strengths || [])) {
+    md += `- ${strength}
+`;
+  }
+
+  md += `
+## Areas for Improvement
+
+`;
+
+  for (const improvement of (validation.improvements || [])) {
+    md += `- ${improvement}
+`;
+  }
+
+  md += `
+## Best Practices Followed
+
+`;
+
+  for (const practice of (validation.bestPracticesFollowed || [])) {
+    md += `- ${practice}
+`;
+  }
+
+  md += `
+---
+
+## Summary
+
+${validation.summary || 'No summary available.'}
+
+---
+
+*Validated at: ${validation.validatedAt || 'N/A'}*
+*Validated by: ${validation.validatedBy || 'Auto-PlayPilot'}*
+`;
+
+  return md;
+}
+
+function buildReadme({ appName, projectName, framework, language, reports, appUrl }, projectPath) {
+  const lang = (language || '').toLowerCase();
+  const isSeleniumJava = framework.toLowerCase() === 'selenium' && lang === 'java';
+  const isSeleniumCSharp = framework.toLowerCase() === 'selenium' && lang === 'c#';
+  const isSeleniumPython = framework.toLowerCase() === 'selenium' && lang === 'python';
+
+  let quickStart;
+  let structure;
+
+  if (isSeleniumJava) {
+    quickStart = `\`\`\`bash
+# Install dependencies
+mvn clean install -DskipTests
+
+# Run all tests
+mvn test
+
+# Run smoke tests
+mvn test -Dgroups=smoke
+\`\`\``;
+    structure = `\`\`\`
+${projectName}/
+├── pom.xml
+├── testng.xml
+├── src/main/java/com/automation/
+│   ├── pages/          # Page Object Models
+│   ├── drivers/        # WebDriver management
+│   ├── utils/          # Helpers & utilities
+│   └── config/         # Configuration reader
+├── src/test/java/com/automation/
+│   ├── tests/          # Test classes
+│   └── base/           # BaseTest lifecycle
+├── qa-autopilot.config.json
+└── README.md
+\`\`\``;
+  } else if (isSeleniumCSharp) {
+    quickStart = `\`\`\`bash
+# Restore packages
+dotnet restore
+
+# Run all tests
+dotnet test
+
+# Run by category
+dotnet test --filter "TestCategory=Smoke"
+\`\`\``;
+    structure = `\`\`\`
+${projectName}/
+├── ${(projectName || 'SeleniumTests').replace(/[^a-zA-Z0-9]/g, '')}.csproj
+├── appsettings.json
+├── Pages/              # Page Object Models
+├── Drivers/            # WebDriver management
+├── Utils/              # Helpers & utilities
+├── Config/             # Configuration reader
+├── Tests/              # Test classes
+├── qa-autopilot.config.json
+└── README.md
+\`\`\``;
+  } else if (isSeleniumPython) {
+    quickStart = `\`\`\`bash
+# Create virtual environment
+python -m venv venv && source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run all tests
+pytest
+
+# Run smoke tests
+pytest -m smoke
+\`\`\``;
+    structure = `\`\`\`
+${projectName}/
+├── requirements.txt
+├── pytest.ini
+├── config/             # Configuration
+├── pages/              # Page Object Models
+├── drivers/            # WebDriver management
+├── utils/              # Helpers & utilities
+├── tests/              # Test classes (conftest.py + tests)
+├── qa-autopilot.config.json
+└── README.md
+\`\`\``;
+  } else {
+    quickStart = `\`\`\`bash
+# Install dependencies
+npm install
+
+# Run tests
+npm test
+\`\`\``;
+    structure = `\`\`\`
+${projectName}/
+├── tests/              # Test files
+├── pages/              # Page Object Models
+├── utils/              # Helpers & utilities
+├── qa-autopilot.config.json
+└── README.md
+\`\`\``;
+  }
+
+  return `# ${projectName}
+
+> Auto-generated by **QA Autopilot** 🚀
+
+## Configuration
+
+| Field | Value |
+|-------|-------|
+| Application | ${appName} |
+| URL | ${appUrl} |
+| Framework | ${framework} |
+| Language | ${language} |
+| Reports | ${reports.length ? reports.join(', ') : 'Default'} |
+
+## Getting Started
+
+${quickStart}
+
+## Project Structure
+
+${structure}
+
+## Generated by QA Autopilot
+_${new Date().toISOString()}_
+`;
+}
+
+// ── Utilities ─────────────────────────────────────────────────
+
+function parseTestCases(raw = '') {
+  const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+  return lines.map((line, index) => {
+    // Extract embedded ID marker [ID:xxx] if present (from JSON/pipeline input)
+    const idMarkerMatch = line.match(/^\[ID:([^\]]+)\]\s*/);
+    let id = '';
+    let cleanLine = line;
+    if (idMarkerMatch) {
+      id = idMarkerMatch[1].trim();
+      cleanLine = line.slice(idMarkerMatch[0].length);
+    }
+
+    // Extract TC prefix ID (e.g., TC001, TC00001)
+    const tcMatch = cleanLine.match(/^(TC\d+)\s*:?\s*(.+)/i);
+    if (tcMatch && !id) {
+      id = tcMatch[1];
+    }
+
+    const match = cleanLine.match(/^(?:TC\d+\s*:?\s*|Given\s+|Scenario\s*:?\s*)?(.+)/i);
+    return {
+      id: id || `TC-${String(index + 1).padStart(3, '0')}`,
+      title: match ? match[1].trim() : cleanLine,
+      description: cleanLine,
+      steps: [],
+    };
+  });
+}
+
+function ensureDir(dirPath) {
+  if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+}
+
+function writeFile(root, relPath, content) {
+  const full = path.join(root, relPath);
+  ensureDir(path.dirname(full));
+  fs.writeFileSync(full, content, 'utf8');
+}
+
+function slugify(v) {
+  return (v || '').trim().toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-');
+}
+
+// ── CI/CD Pipeline Generation ─────────────────────────────────────────────────
+
+/**
+ * Generate CI/CD pipeline files based on selected platform
+ * @param {string} projectPath - Root path of the generated project
+ * @param {string} pipeline - Pipeline type: 'github', 'azure', 'jenkins'
+ * @param {string} framework - Test framework: 'playwright', 'cypress', etc.
+ * @param {object} opts - Project options
+ * @returns {string[]} Array of created file paths
+ */
+function generatePipeline(projectPath, pipeline, framework, opts) {
+  const files = [];
+  const pl = pipeline.toLowerCase();
+  const fw = framework.toLowerCase();
+
+  if (pl === 'github') {
+    ensureDir(path.join(projectPath, '.github', 'workflows'));
+    writeFile(projectPath, '.github/workflows/test.yml', githubActionsWorkflow(fw, opts));
+    files.push('.github/workflows/test.yml');
+  } else if (pl === 'azure') {
+    writeFile(projectPath, 'azure-pipelines.yml', azureDevOpsPipeline(fw, opts));
+    files.push('azure-pipelines.yml');
+  } else if (pl === 'jenkins') {
+    writeFile(projectPath, 'Jenkinsfile', jenkinsfile(fw, opts));
+    files.push('Jenkinsfile');
+  } else if (pl === 'gitlab') {
+    writeFile(projectPath, '.gitlab-ci.yml', gitlabCIPipeline(fw, opts));
+    files.push('.gitlab-ci.yml');
+  }
+
+  return files;
+}
+
+/**
+ * GitHub Actions workflow
+ */
+function githubActionsWorkflow(framework, opts) {
+  const { projectName } = opts;
+  
+  if (framework === 'playwright') {
+    return `name: Playwright Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Install Playwright Browsers
+      run: npx playwright install --with-deps
+      
+    - name: Run Playwright tests
+      run: npx playwright test
+      
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: playwright-report
+        path: playwright-report/
+        retention-days: 30
+`;
+  } else if (framework === 'cypress') {
+    return `name: Cypress Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  cypress-run:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Run Cypress tests
+      uses: cypress-io/github-action@v6
+      with:
+        browser: chrome
+        
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: cypress-screenshots
+        path: cypress/screenshots/
+        retention-days: 30
+        
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: cypress-videos
+        path: cypress/videos/
+        retention-days: 30
+`;
+  } else {
+    // Language-aware pipeline for Selenium / generic
+    const lang = (opts.language || '').toLowerCase();
+    if (lang === 'java') {
+      return `name: Selenium Java Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Cache Maven packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2
+        key: \${{ runner.os }}-m2-\${{ hashFiles('**/pom.xml') }}
+
+    - name: Run tests
+      run: mvn clean test
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-results
+        path: |
+          reports/
+          target/surefire-reports/
+          screenshots/
+        retention-days: 30
+`;
+    } else if (lang === 'c#') {
+      return `name: Selenium C# Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Restore packages
+      run: dotnet restore
+
+    - name: Build
+      run: dotnet build --no-restore
+
+    - name: Run tests
+      run: dotnet test --no-build --logger "trx;LogFileName=results.trx"
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-results
+        path: |
+          TestResults/
+          Reports/
+          Screenshots/
+        retention-days: 30
+`;
+    } else if (lang === 'python') {
+      return `name: Selenium Python Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Run tests
+      run: pytest --html=reports/report.html --self-contained-html
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-results
+        path: |
+          reports/
+          screenshots/
+        retention-days: 30
+`;
+    } else {
+      return `name: Test Automation
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run tests
+      run: npm test
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-results
+        path: reports/
+        retention-days: 30
+`;
+    }
+  }
+}
+
+/**
+ * Azure DevOps Pipeline
+ */
+function azureDevOpsPipeline(framework, opts) {
+  if (framework === 'playwright') {
+    return `trigger:
+  - main
+  - master
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+steps:
+- task: NodeTool@0
+  inputs:
+    versionSpec: '20.x'
+  displayName: 'Install Node.js'
+
+- script: npm ci
+  displayName: 'Install dependencies'
+
+- script: npx playwright install --with-deps
+  displayName: 'Install Playwright Browsers'
+
+- script: npx playwright test
+  displayName: 'Run Playwright tests'
+  continueOnError: true
+
+- task: PublishTestResults@2
+  inputs:
+    testResultsFormat: 'JUnit'
+    testResultsFiles: '**/results/*.xml'
+    failTaskOnFailedTests: true
+  condition: always()
+
+- task: PublishPipelineArtifact@1
+  inputs:
+    targetPath: 'playwright-report'
+    artifact: 'playwright-report'
+    publishLocation: 'pipeline'
+  condition: always()
+`;
+  } else if (framework === 'cypress') {
+    return `trigger:
+  - main
+  - master
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+steps:
+- task: NodeTool@0
+  inputs:
+    versionSpec: '20.x'
+  displayName: 'Install Node.js'
+
+- script: npm ci
+  displayName: 'Install dependencies'
+
+- script: npx cypress run --browser chrome
+  displayName: 'Run Cypress tests'
+  continueOnError: true
+
+- task: PublishTestResults@2
+  inputs:
+    testResultsFormat: 'JUnit'
+    testResultsFiles: '**/cypress/results/*.xml'
+    failTaskOnFailedTests: true
+  condition: always()
+
+- task: PublishPipelineArtifact@1
+  inputs:
+    targetPath: 'cypress/screenshots'
+    artifact: 'cypress-screenshots'
+    publishLocation: 'pipeline'
+  condition: always()
+
+- task: PublishPipelineArtifact@1
+  inputs:
+    targetPath: 'cypress/videos'
+    artifact: 'cypress-videos'
+    publishLocation: 'pipeline'
+  condition: always()
+`;
+  } else {
+    const lang = (opts.language || '').toLowerCase();
+    if (lang === 'java') {
+      return `trigger:\n  - main\n  - master\n\npool:\n  vmImage: 'ubuntu-latest'\n\nsteps:\n- task: JavaToolInstaller@0\n  inputs:\n    versionSpec: '17'\n    jdkArchitectureOption: x64\n    jdkSourceOption: PreInstalled\n  displayName: 'Set up Java 17'\n\n- script: mvn clean test\n  displayName: 'Run tests'\n  continueOnError: true\n\n- task: PublishTestResults@2\n  inputs:\n    testResultsFormat: 'JUnit'\n    testResultsFiles: '**/target/surefire-reports/*.xml'\n    failTaskOnFailedTests: true\n  condition: always()\n\n- task: PublishPipelineArtifact@1\n  inputs:\n    targetPath: 'reports'\n    artifact: 'test-reports'\n    publishLocation: 'pipeline'\n  condition: always()\n`;
+    } else if (lang === 'c#') {
+      return `trigger:\n  - main\n  - master\n\npool:\n  vmImage: 'ubuntu-latest'\n\nsteps:\n- task: UseDotNet@2\n  inputs:\n    packageType: sdk\n    version: 8.0.x\n  displayName: 'Set up .NET 8'\n\n- script: dotnet restore\n  displayName: 'Restore packages'\n\n- script: dotnet test --logger "trx;LogFileName=results.trx"\n  displayName: 'Run tests'\n  continueOnError: true\n\n- task: PublishTestResults@2\n  inputs:\n    testResultsFormat: 'VSTest'\n    testResultsFiles: '**/*.trx'\n    failTaskOnFailedTests: true\n  condition: always()\n`;
+    } else if (lang === 'python') {
+      return `trigger:\n  - main\n  - master\n\npool:\n  vmImage: 'ubuntu-latest'\n\nsteps:\n- task: UsePythonVersion@0\n  inputs:\n    versionSpec: '3.11'\n  displayName: 'Set up Python'\n\n- script: |\n    python -m pip install --upgrade pip\n    pip install -r requirements.txt\n  displayName: 'Install dependencies'\n\n- script: pytest --html=reports/report.html --self-contained-html\n  displayName: 'Run tests'\n  continueOnError: true\n\n- task: PublishPipelineArtifact@1\n  inputs:\n    targetPath: 'reports'\n    artifact: 'test-reports'\n    publishLocation: 'pipeline'\n  condition: always()\n`;
+    } else {
+      return `trigger:\n  - main\n  - master\n\npool:\n  vmImage: 'ubuntu-latest'\n\nsteps:\n- task: NodeTool@0\n  inputs:\n    versionSpec: '20.x'\n  displayName: 'Install Node.js'\n\n- script: npm ci\n  displayName: 'Install dependencies'\n\n- script: npm test\n  displayName: 'Run tests'\n  continueOnError: true\n\n- task: PublishTestResults@2\n  inputs:\n    testResultsFormat: 'JUnit'\n    testResultsFiles: '**/results/*.xml'\n    failTaskOnFailedTests: true\n  condition: always()\n`;
+    }
+  }
+}
+
+/**
+ * Jenkinsfile
+ */
+function jenkinsfile(framework, opts) {
+  if (framework === 'playwright') {
+    return `pipeline {
+    agent any
+    
+    tools {
+        nodejs 'Node-20'
+    }
+    
+    environment {
+        CI = 'true'
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        
+        stage('Install Dependencies') {
+            steps {
+                sh 'npm ci'
+            }
+        }
+        
+        stage('Install Playwright Browsers') {
+            steps {
+                sh 'npx playwright install --with-deps'
+            }
+        }
+        
+        stage('Run Tests') {
+            steps {
+                sh 'npx playwright test'
+            }
+        }
+    }
+    
+    post {
+        always {
+            publishHTML(target: [
+                allowMissing: true,
+                alwaysLinkToLastBuild: true,
+                keepAll: true,
+                reportDir: 'playwright-report',
+                reportFiles: 'index.html',
+                reportName: 'Playwright Report'
+            ])
+            
+            archiveArtifacts artifacts: 'playwright-report/**/*', allowEmptyArchive: true
+        }
+        
+        failure {
+            echo 'Tests failed!'
+        }
+        
+        success {
+            echo 'Tests passed!'
+        }
+    }
+}
+`;
+  } else if (framework === 'cypress') {
+    return `pipeline {
+    agent any
+    
+    tools {
+        nodejs 'Node-20'
+    }
+    
+    environment {
+        CI = 'true'
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        
+        stage('Install Dependencies') {
+            steps {
+                sh 'npm ci'
+            }
+        }
+        
+        stage('Run Cypress Tests') {
+            steps {
+                sh 'npx cypress run --browser chrome'
+            }
+        }
+    }
+    
+    post {
+        always {
+            archiveArtifacts artifacts: 'cypress/screenshots/**/*', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'cypress/videos/**/*', allowEmptyArchive: true
+            
+            junit 'cypress/results/*.xml'
+        }
+        
+        failure {
+            echo 'Tests failed!'
+        }
+        
+        success {
+            echo 'Tests passed!'
+        }
+    }
+}
+`;
+  } else {
+    const lang = (opts.language || '').toLowerCase();
+    if (lang === 'java') {
+      return `pipeline {
+    agent any
+    tools { maven 'Maven-3' \n        jdk 'JDK-17' }
+    environment { CI = 'true' }
+    stages {
+        stage('Checkout') { steps { checkout scm } }
+        stage('Run Tests') { steps { sh 'mvn clean test' } }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'reports/**/*,screenshots/**/*', allowEmptyArchive: true
+            junit '**/target/surefire-reports/*.xml'
+        }
+        failure { echo 'Tests failed!' }
+        success { echo 'Tests passed!' }
+    }
+}
+`;
+    } else if (lang === 'c#') {
+      return `pipeline {
+    agent any
+    environment { CI = 'true' }
+    stages {
+        stage('Checkout') { steps { checkout scm } }
+        stage('Restore') { steps { sh 'dotnet restore' } }
+        stage('Build') { steps { sh 'dotnet build --no-restore' } }
+        stage('Test') { steps { sh 'dotnet test --no-build --logger "trx"' } }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'Reports/**/*,Screenshots/**/*', allowEmptyArchive: true
+            mstest testResultsFile: '**/*.trx'
+        }
+        failure { echo 'Tests failed!' }
+        success { echo 'Tests passed!' }
+    }
+}
+`;
+    } else if (lang === 'python') {
+      return `pipeline {
+    agent any
+    environment { CI = 'true' }
+    stages {
+        stage('Checkout') { steps { checkout scm } }
+        stage('Setup') { steps { sh 'pip install -r requirements.txt' } }
+        stage('Test') { steps { sh 'pytest --html=reports/report.html --self-contained-html' } }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'reports/**/*,screenshots/**/*', allowEmptyArchive: true
+            publishHTML(target: [reportDir: 'reports', reportFiles: 'report.html', reportName: 'Test Report'])
+        }
+        failure { echo 'Tests failed!' }
+        success { echo 'Tests passed!' }
+    }
+}
+`;
+    } else {
+      return `pipeline {
+    agent any
+    tools { nodejs 'Node-20' }
+    environment { CI = 'true' }
+    stages {
+        stage('Checkout') { steps { checkout scm } }
+        stage('Install Dependencies') { steps { sh 'npm ci' } }
+        stage('Run Tests') { steps { sh 'npm test' } }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'reports/**/*', allowEmptyArchive: true
+            junit '**/results/*.xml'
+        }
+        failure { echo 'Tests failed!' }
+        success { echo 'Tests passed!' }
+    }
+}
+`;
+    }
+  }
+}
+
+/**
+ * GitLab CI Pipeline
+ */
+function gitlabCIPipeline(framework, opts) {
+  if (framework === 'playwright') {
+    return `image: mcr.microsoft.com/playwright:v1.40.0-jammy
+
+stages:
+  - test
+
+variables:
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+cache:
+  paths:
+    - .npm/
+    - node_modules/
+
+test:
+  stage: test
+  script:
+    - npm ci
+    - npx playwright test
+  artifacts:
+    when: always
+    paths:
+      - playwright-report/
+    expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+`;
+  } else if (framework === 'cypress') {
+    return `image: cypress/browsers:node-20.9.0-chrome-118.0.5993.88-1-ff-118.0.2-edge-118.0.2088.46-1
+
+stages:
+  - test
+
+variables:
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+cache:
+  paths:
+    - .npm/
+    - node_modules/
+
+test:
+  stage: test
+  script:
+    - npm ci
+    - npx cypress run --browser chrome
+  artifacts:
+    when: always
+    paths:
+      - cypress/screenshots/
+      - cypress/videos/
+    expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+`;
+  } else {
+    const lang = (opts.language || '').toLowerCase();
+    if (lang === 'java') {
+      return `image: maven:3.9-eclipse-temurin-17\n\nstages:\n  - test\n\ncache:\n  paths:\n    - .m2/repository\n\nvariables:\n  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"\n\ntest:\n  stage: test\n  script:\n    - mvn clean test\n  artifacts:\n    when: always\n    paths:\n      - reports/\n      - target/surefire-reports/\n      - screenshots/\n    expire_in: 1 week\n    reports:\n      junit: target/surefire-reports/*.xml\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n`;
+    } else if (lang === 'c#') {
+      return `image: mcr.microsoft.com/dotnet/sdk:8.0\n\nstages:\n  - test\n\ntest:\n  stage: test\n  script:\n    - dotnet restore\n    - dotnet test --logger "trx;LogFileName=results.trx"\n  artifacts:\n    when: always\n    paths:\n      - TestResults/\n      - Reports/\n      - Screenshots/\n    expire_in: 1 week\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n`;
+    } else if (lang === 'python') {
+      return `image: python:3.11\n\nstages:\n  - test\n\ncache:\n  paths:\n    - .pip/\n\nvariables:\n  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip"\n\ntest:\n  stage: test\n  script:\n    - pip install -r requirements.txt\n    - pytest --html=reports/report.html --self-contained-html\n  artifacts:\n    when: always\n    paths:\n      - reports/\n      - screenshots/\n    expire_in: 1 week\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n`;
+    } else {
+      return `image: node:20\n\nstages:\n  - test\n\nvariables:\n  npm_config_cache: "$CI_PROJECT_DIR/.npm"\n\ncache:\n  paths:\n    - .npm/\n    - node_modules/\n\ntest:\n  stage: test\n  script:\n    - npm ci\n    - npm test\n  artifacts:\n    when: always\n    paths:\n      - reports/\n    expire_in: 1 week\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n`;
+    }
+  }
+}
+
+// ── Push to Repository ────────────────────────────────────────────────────────
+
+/**
+ * Initialize git and push generated project to remote repository
+ * @param {string} projectPath - Path to generated project
+ * @param {object} opts - Options containing repoUrl, repoBranch, repoToken
+ * @returns {object} Result with success status and message
+ */
+async function pushToRepository(projectPath, opts) {
+  const { repoUrl, repoBranch = 'main', repoToken } = opts;
+  
+  if (!repoUrl || !repoToken) {
+    return { success: false, message: 'Repository URL and token are required' };
+  }
+
+  try {
+    // Parse repo URL to inject token for authentication
+    const urlObj = new URL(repoUrl);
+    let authenticatedUrl;
+    
+    if (urlObj.hostname.includes('github.com')) {
+      // GitHub: https://token@github.com/user/repo.git
+      authenticatedUrl = `https://${repoToken}@${urlObj.hostname}${urlObj.pathname}`;
+    } else if (urlObj.hostname.includes('dev.azure.com')) {
+      // Azure DevOps: https://token@dev.azure.com/org/project/_git/repo
+      authenticatedUrl = `https://${repoToken}@${urlObj.hostname}${urlObj.pathname}`;
+    } else {
+      // Generic: try basic token auth
+      authenticatedUrl = `https://${repoToken}@${urlObj.hostname}${urlObj.pathname}`;
+    }
+
+    const execOptions = { cwd: projectPath, stdio: 'pipe', encoding: 'utf8' };
+
+    // Initialize git repository
+    execSync('git init', execOptions);
+    
+    // Configure git user (use generic for automation)
+    execSync('git config user.email "autoplaypilot@zenseai.com"', execOptions);
+    execSync('git config user.name "Auto-PlayPilot"', execOptions);
+    
+    // Add all files
+    execSync('git add .', execOptions);
+    
+    // Commit
+    execSync('git commit -m "Initial test automation framework - Generated by Auto-PlayPilot"', execOptions);
+    
+    // Rename branch to target branch
+    execSync(`git branch -M ${repoBranch}`, execOptions);
+    
+    // Add remote and push
+    execSync(`git remote add origin ${authenticatedUrl}`, execOptions);
+    execSync(`git push -u origin ${repoBranch} --force`, execOptions);
+
+    return { 
+      success: true, 
+      message: `Successfully pushed to ${repoUrl} on branch ${repoBranch}`,
+      repoUrl,
+      branch: repoBranch,
+    };
+  } catch (error) {
+    console.error('[pushToRepository] Error:', error.message);
+    return { 
+      success: false, 
+      message: `Failed to push to repository: ${error.message}`,
+      error: error.message,
+    };
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── JAVA SELENIUM TEMPLATE FUNCTIONS ─────────────────────────
+// ══════════════════════════════════════════════════════════════
+
+function seleniumJavaPom(opts, useCucumber) {
+  const projName = opts.projectName || 'selenium-automation';
+  const reports = opts.reports || [];
+  const hasExtent = reports.some(r => r.toLowerCase().includes('extent'));
+  const hasAllure = reports.some(r => r.toLowerCase() === 'allure');
+  let deps = `
+    <!-- Selenium -->
+    <dependency>
+      <groupId>org.seleniumhq.selenium</groupId>
+      <artifactId>selenium-java</artifactId>
+      <version>4.27.0</version>
+    </dependency>
+    <!-- WebDriverManager -->
+    <dependency>
+      <groupId>io.github.bonigarcia</groupId>
+      <artifactId>webdrivermanager</artifactId>
+      <version>5.9.2</version>
+    </dependency>`;
+  if (!useCucumber) {
+    deps += `
+    <!-- TestNG -->
+    <dependency>
+      <groupId>org.testng</groupId>
+      <artifactId>testng</artifactId>
+      <version>7.10.2</version>
+      <scope>test</scope>
+    </dependency>`;
+  }
+  if (useCucumber) {
+    deps += `
+    <!-- Cucumber -->
+    <dependency>
+      <groupId>io.cucumber</groupId>
+      <artifactId>cucumber-java</artifactId>
+      <version>7.20.1</version>
+    </dependency>
+    <dependency>
+      <groupId>io.cucumber</groupId>
+      <artifactId>cucumber-testng</artifactId>
+      <version>7.20.1</version>
+    </dependency>`;
+  }
+  if (hasExtent || useCucumber) {
+    deps += `
+    <!-- Extent Reports -->
+    <dependency>
+      <groupId>com.aventstack</groupId>
+      <artifactId>extentreports</artifactId>
+      <version>5.1.2</version>
+    </dependency>`;
+    if (useCucumber) {
+      deps += `
+    <dependency>
+      <groupId>tech.grasshopper</groupId>
+      <artifactId>extentreports-cucumber7-adapter</artifactId>
+      <version>1.14.0</version>
+    </dependency>`;
+    }
+  }
+  if (hasAllure) {
+    deps += `
+    <!-- Allure -->
+    <dependency>
+      <groupId>io.qameta.allure</groupId>
+      <artifactId>allure-testng</artifactId>
+      <version>2.25.0</version>
+    </dependency>`;
+  }
+  deps += `
+    <!-- Logging -->
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>2.24.3</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-api</artifactId>
+      <version>2.24.3</version>
+    </dependency>
+    <!-- JSON parsing -->
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>2.11.0</version>
+    </dependency>
+    <!-- Faker for test data -->
+    <dependency>
+      <groupId>com.github.javafaker</groupId>
+      <artifactId>javafaker</artifactId>
+      <version>1.0.2</version>
+    </dependency>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.automation</groupId>
+  <artifactId>${projName}</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+  <name>${projName}</name>
+
+  <properties>
+    <maven.compiler.source>17</maven.compiler.source>
+    <maven.compiler.target>17</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <dependencies>${deps}
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          ${useCucumber ? '<suiteXmlFiles><suiteXmlFile>testng.xml</suiteXmlFile></suiteXmlFiles>' : '<suiteXmlFiles><suiteXmlFile>testng.xml</suiteXmlFile></suiteXmlFiles>'}
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <source>17</source>
+          <target>17</target>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+`;
+}
+
+function seleniumJavaConfig(url) {
+  return `# Application Configuration
+base.url=${url}
+browser=chrome
+implicit.wait=10
+explicit.wait=15
+page.load.timeout=30
+
+# Browser Options
+headless=false
+maximize=true
+
+# Screenshot Settings
+screenshot.on.failure=true
+screenshot.path=screenshots/
+
+# Report Settings
+report.path=reports/
+`;
+}
+
+function seleniumJavaLog4j2() {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss} [%t] %-5level %logger{36} - %msg%n"/>
+    </Console>
+    <RollingFile name="File" fileName="logs/automation.log"
+                 filePattern="logs/automation-%d{yyyy-MM-dd}-%i.log.gz">
+      <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss} [%t] %-5level %logger{36} - %msg%n"/>
+      <Policies>
+        <SizeBasedTriggeringPolicy size="10MB"/>
+      </Policies>
+      <DefaultRolloverStrategy max="5"/>
+    </RollingFile>
+  </Appenders>
+  <Loggers>
+    <Root level="info">
+      <AppenderRef ref="Console"/>
+      <AppenderRef ref="File"/>
+    </Root>
+  </Loggers>
+</Configuration>
+`;
+}
+
+function seleniumJavaConfigReader() {
+  return `package com.automation.config;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.Properties;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Reads configuration properties from config.properties file.
+ * Provides centralised access to all configuration values.
+ */
+public class ConfigReader {
+    private static final Logger logger = LogManager.getLogger(ConfigReader.class);
+    private static Properties properties;
+
+    static {
+        try {
+            properties = new Properties();
+            FileInputStream fis = new FileInputStream("src/test/resources/config.properties");
+            properties.load(fis);
+            fis.close();
+            logger.info("Configuration loaded successfully");
+        } catch (IOException e) {
+            logger.error("Failed to load config.properties", e);
+            throw new RuntimeException("Could not load config.properties", e);
+        }
+    }
+
+    public static String get(String key) {
+        String value = System.getProperty(key);
+        if (value != null) return value;
+        return properties.getProperty(key);
+    }
+
+    public static String get(String key, String defaultValue) {
+        String value = get(key);
+        return value != null ? value : defaultValue;
+    }
+
+    public static int getInt(String key, int defaultValue) {
+        String value = get(key);
+        try { return value != null ? Integer.parseInt(value) : defaultValue; }
+        catch (NumberFormatException e) { return defaultValue; }
+    }
+
+    public static boolean getBoolean(String key, boolean defaultValue) {
+        String value = get(key);
+        return value != null ? Boolean.parseBoolean(value) : defaultValue;
+    }
+}
+`;
+}
+
+function seleniumJavaDriverManager() {
+  return `package com.automation.drivers;
+
+import io.github.bonigarcia.wdm.WebDriverManager;
+import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.chrome.ChromeDriver;
+import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.firefox.FirefoxDriver;
+import org.openqa.selenium.firefox.FirefoxOptions;
+import org.openqa.selenium.edge.EdgeDriver;
+import org.openqa.selenium.edge.EdgeOptions;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import com.automation.config.ConfigReader;
+
+import java.time.Duration;
+
+/**
+ * Thread-safe WebDriver manager using ThreadLocal for parallel execution.
+ */
+public class DriverManager {
+    private static final Logger logger = LogManager.getLogger(DriverManager.class);
+    private static final ThreadLocal<WebDriver> driver = new ThreadLocal<>();
+
+    public static WebDriver getDriver() {
+        return driver.get();
+    }
+
+    public static void initDriver() {
+        initDriver(ConfigReader.get("browser", "chrome"));
+    }
+
+    public static void initDriver(String browser) {
+        if (driver.get() != null) return;
+        logger.info("Initialising {} browser", browser);
+
+        WebDriver webDriver;
+        boolean headless = ConfigReader.getBoolean("headless", false);
+
+        switch (browser.toLowerCase()) {
+            case "firefox":
+                WebDriverManager.firefoxdriver().setup();
+                FirefoxOptions ffOpts = new FirefoxOptions();
+                if (headless) ffOpts.addArguments("--headless");
+                webDriver = new FirefoxDriver(ffOpts);
+                break;
+            case "edge":
+                WebDriverManager.edgedriver().setup();
+                EdgeOptions edgeOpts = new EdgeOptions();
+                if (headless) edgeOpts.addArguments("--headless");
+                webDriver = new EdgeDriver(edgeOpts);
+                break;
+            default:
+                WebDriverManager.chromedriver().setup();
+                ChromeOptions chromeOpts = new ChromeOptions();
+                if (headless) chromeOpts.addArguments("--headless=new");
+                chromeOpts.addArguments("--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage");
+                webDriver = new ChromeDriver(chromeOpts);
+                break;
+        }
+
+        int implicitWait = ConfigReader.getInt("implicit.wait", 10);
+        int pageLoad = ConfigReader.getInt("page.load.timeout", 30);
+        webDriver.manage().timeouts().implicitlyWait(Duration.ofSeconds(implicitWait));
+        webDriver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(pageLoad));
+        if (ConfigReader.getBoolean("maximize", true)) webDriver.manage().window().maximize();
+
+        driver.set(webDriver);
+        logger.info("{} browser initialised successfully", browser);
+    }
+
+    public static void quitDriver() {
+        WebDriver d = driver.get();
+        if (d != null) {
+            logger.info("Quitting browser");
+            d.quit();
+            driver.remove();
+        }
+    }
+}
+`;
+}
+
+function seleniumJavaBasePage() {
+  return `package com.automation.pages;
+
+import org.openqa.selenium.*;
+import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.support.PageFactory;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.Select;
+import org.openqa.selenium.support.ui.WebDriverWait;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import com.automation.drivers.DriverManager;
+
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * Base page object with reusable Selenium helper methods.
+ * All page objects should extend this class.
+ */
+public class BasePage {
+    protected static final Logger logger = LogManager.getLogger(BasePage.class);
+    protected WebDriver driver;
+    protected WebDriverWait wait;
+
+    public BasePage() {
+        this.driver = DriverManager.getDriver();
+        this.wait = new WebDriverWait(driver, Duration.ofSeconds(15));
+        PageFactory.initElements(driver, this);
+    }
+
+    // ── Navigation ─────────────────────────────────────────────
+    public void navigateTo(String url) {
+        driver.get(url);
+        logger.info("Navigated to: {}", url);
+    }
+
+    public String getPageTitle() { return driver.getTitle(); }
+    public String getCurrentUrl() { return driver.getCurrentUrl(); }
+
+    // ── Click ──────────────────────────────────────────────────
+    public void click(By locator) {
+        waitForClickable(locator).click();
+        logger.info("Clicked element: {}", locator);
+    }
+
+    // ── Input ──────────────────────────────────────────────────
+    public void type(By locator, String text) {
+        WebElement el = waitForVisible(locator);
+        el.clear();
+        el.sendKeys(text);
+        logger.info("Typed '{}' into: {}", text, locator);
+    }
+
+    // ── Read ───────────────────────────────────────────────────
+    public String getText(By locator) {
+        return waitForVisible(locator).getText();
+    }
+
+    public String getAttribute(By locator, String attr) {
+        return waitForVisible(locator).getAttribute(attr);
+    }
+
+    // ── Visibility ─────────────────────────────────────────────
+    public boolean isDisplayed(By locator) {
+        try { return driver.findElement(locator).isDisplayed(); }
+        catch (NoSuchElementException e) { return false; }
+    }
+
+    public boolean isEnabled(By locator) { return driver.findElement(locator).isEnabled(); }
+
+    // ── Dropdowns ──────────────────────────────────────────────
+    public void selectByVisibleText(By locator, String text) {
+        new Select(waitForVisible(locator)).selectByVisibleText(text);
+    }
+
+    public void selectByValue(By locator, String value) {
+        new Select(waitForVisible(locator)).selectByValue(value);
+    }
+
+    // ── Waits ──────────────────────────────────────────────────
+    public WebElement waitForVisible(By locator) {
+        return wait.until(ExpectedConditions.visibilityOfElementLocated(locator));
+    }
+
+    public WebElement waitForClickable(By locator) {
+        return wait.until(ExpectedConditions.elementToBeClickable(locator));
+    }
+
+    public boolean waitForInvisible(By locator) {
+        return wait.until(ExpectedConditions.invisibilityOfElementLocated(locator));
+    }
+
+    // ── Actions ────────────────────────────────────────────────
+    public void hover(By locator) {
+        new Actions(driver).moveToElement(driver.findElement(locator)).perform();
+    }
+
+    public void doubleClick(By locator) {
+        new Actions(driver).doubleClick(driver.findElement(locator)).perform();
+    }
+
+    public void rightClick(By locator) {
+        new Actions(driver).contextClick(driver.findElement(locator)).perform();
+    }
+
+    // ── JavaScript ─────────────────────────────────────────────
+    public Object executeJs(String script, Object... args) {
+        return ((JavascriptExecutor) driver).executeScript(script, args);
+    }
+
+    public void scrollToElement(By locator) {
+        executeJs("arguments[0].scrollIntoView({behavior:'smooth',block:'center'});", driver.findElement(locator));
+    }
+
+    // ── Frames / Windows ───────────────────────────────────────
+    public void switchToFrame(By locator) { driver.switchTo().frame(driver.findElement(locator)); }
+    public void switchToDefaultContent() { driver.switchTo().defaultContent(); }
+
+    // ── Alerts ─────────────────────────────────────────────────
+    public void acceptAlert() { driver.switchTo().alert().accept(); }
+    public void dismissAlert() { driver.switchTo().alert().dismiss(); }
+    public String getAlertText() { return driver.switchTo().alert().getText(); }
+
+    // ── Collections ────────────────────────────────────────────
+    public List<WebElement> findElements(By locator) { return driver.findElements(locator); }
+    public int getElementCount(By locator) { return findElements(locator).size(); }
+}
+`;
+}
+
+function seleniumJavaWaitHelper() {
+  return `package com.automation.utils;
+
+import org.openqa.selenium.*;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.FluentWait;
+import org.openqa.selenium.support.ui.WebDriverWait;
+import com.automation.drivers.DriverManager;
+
+import java.time.Duration;
+import java.util.function.Function;
+
+/**
+ * Advanced wait utilities for Selenium tests.
+ */
+public class WaitHelper {
+
+    public static WebElement waitForVisible(By locator, int timeoutSec) {
+        return new WebDriverWait(DriverManager.getDriver(), Duration.ofSeconds(timeoutSec))
+                .until(ExpectedConditions.visibilityOfElementLocated(locator));
+    }
+
+    public static WebElement waitForClickable(By locator, int timeoutSec) {
+        return new WebDriverWait(DriverManager.getDriver(), Duration.ofSeconds(timeoutSec))
+                .until(ExpectedConditions.elementToBeClickable(locator));
+    }
+
+    public static boolean waitForInvisible(By locator, int timeoutSec) {
+        return new WebDriverWait(DriverManager.getDriver(), Duration.ofSeconds(timeoutSec))
+                .until(ExpectedConditions.invisibilityOfElementLocated(locator));
+    }
+
+    public static boolean waitForUrlContains(String urlPart, int timeoutSec) {
+        return new WebDriverWait(DriverManager.getDriver(), Duration.ofSeconds(timeoutSec))
+                .until(ExpectedConditions.urlContains(urlPart));
+    }
+
+    public static void waitForPageLoad(int timeoutSec) {
+        new WebDriverWait(DriverManager.getDriver(), Duration.ofSeconds(timeoutSec)).until(
+            d -> ((JavascriptExecutor) d).executeScript("return document.readyState").equals("complete"));
+    }
+
+    public static <V> V fluentWait(Function<WebDriver, V> condition, int timeoutSec, int pollMs) {
+        return new FluentWait<>(DriverManager.getDriver())
+                .withTimeout(Duration.ofSeconds(timeoutSec))
+                .pollingEvery(Duration.ofMillis(pollMs))
+                .ignoring(NoSuchElementException.class)
+                .ignoring(StaleElementReferenceException.class)
+                .until(condition);
+    }
+}
+`;
+}
+
+function seleniumJavaScreenshotHelper() {
+  return `package com.automation.utils;
+
+import org.openqa.selenium.OutputType;
+import org.openqa.selenium.TakesScreenshot;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import com.automation.drivers.DriverManager;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+/**
+ * Screenshot utilities for capturing test evidence.
+ */
+public class ScreenshotHelper {
+    private static final Logger logger = LogManager.getLogger(ScreenshotHelper.class);
+
+    public static String capture(String testName) {
+        try {
+            String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+            String fileName = testName.replaceAll("[^a-zA-Z0-9]", "_") + "_" + timestamp + ".png";
+            Path destDir = Paths.get("screenshots");
+            Files.createDirectories(destDir);
+            File src = ((TakesScreenshot) DriverManager.getDriver()).getScreenshotAs(OutputType.FILE);
+            Path dest = destDir.resolve(fileName);
+            Files.copy(src.toPath(), dest);
+            logger.info("Screenshot saved: {}", dest);
+            return dest.toString();
+        } catch (IOException e) {
+            logger.error("Failed to capture screenshot", e);
+            return null;
+        }
+    }
+
+    public static String captureAsBase64() {
+        return ((TakesScreenshot) DriverManager.getDriver()).getScreenshotAs(OutputType.BASE64);
+    }
+}
+`;
+}
+
+function seleniumJavaElementHelper() {
+  return `package com.automation.utils;
+
+import org.openqa.selenium.*;
+import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.Select;
+import org.openqa.selenium.support.ui.WebDriverWait;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import com.automation.drivers.DriverManager;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Comprehensive element interaction helper with logging and error handling.
+ * Provides reusable methods for all common Selenium interactions.
+ */
+public class ElementHelper {
+    private static final Logger logger = LogManager.getLogger(ElementHelper.class);
+    private static final int DEFAULT_TIMEOUT = 15;
+
+    private static WebDriver driver() { return DriverManager.getDriver(); }
+
+    private static WebDriverWait wait() {
+        return new WebDriverWait(driver(), Duration.ofSeconds(DEFAULT_TIMEOUT));
+    }
+
+    private static WebDriverWait wait(int seconds) {
+        return new WebDriverWait(driver(), Duration.ofSeconds(seconds));
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── CLICK ACTIONS ────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Click an element after waiting for it to be clickable. */
+    public static void click(By locator) {
+        try {
+            wait().until(ExpectedConditions.elementToBeClickable(locator)).click();
+            logger.info("Clicked element: {}", locator);
+        } catch (TimeoutException e) {
+            logger.error("Element not clickable within timeout: {}", locator);
+            throw new RuntimeException("Element not clickable: " + locator, e);
+        } catch (ElementClickInterceptedException e) {
+            logger.warn("Click intercepted on {}. Trying JS click.", locator);
+            jsClick(locator);
+        } catch (Exception e) {
+            logger.error("Failed to click element: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Click failed on: " + locator, e);
+        }
+    }
+
+    /** Click an element using JavaScript (for obscured elements). */
+    public static void jsClick(By locator) {
+        try {
+            WebElement el = driver().findElement(locator);
+            ((JavascriptExecutor) driver()).executeScript("arguments[0].click();", el);
+            logger.info("JS-clicked element: {}", locator);
+        } catch (Exception e) {
+            logger.error("JS click failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("JS click failed on: " + locator, e);
+        }
+    }
+
+    /** Double-click an element. */
+    public static void doubleClick(By locator) {
+        try {
+            WebElement el = wait().until(ExpectedConditions.elementToBeClickable(locator));
+            new Actions(driver()).doubleClick(el).perform();
+            logger.info("Double-clicked element: {}", locator);
+        } catch (Exception e) {
+            logger.error("Double-click failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Double-click failed on: " + locator, e);
+        }
+    }
+
+    /** Right-click (context click) an element. */
+    public static void rightClick(By locator) {
+        try {
+            WebElement el = wait().until(ExpectedConditions.elementToBeClickable(locator));
+            new Actions(driver()).contextClick(el).perform();
+            logger.info("Right-clicked element: {}", locator);
+        } catch (Exception e) {
+            logger.error("Right-click failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Right-click failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TEXT INPUT ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Clear field and type text. */
+    public static void clearAndType(By locator, String text) {
+        try {
+            WebElement el = wait().until(ExpectedConditions.visibilityOfElementLocated(locator));
+            el.clear();
+            el.sendKeys(text);
+            logger.info("Typed '{}' into: {}", text, locator);
+        } catch (Exception e) {
+            logger.error("Failed to type into: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Type failed on: " + locator, e);
+        }
+    }
+
+    /** Clear field and type using JavaScript (for non-standard inputs). */
+    public static void jsClearAndType(By locator, String text) {
+        try {
+            WebElement el = driver().findElement(locator);
+            ((JavascriptExecutor) driver()).executeScript(
+                    "arguments[0].value='';", el);
+            el.sendKeys(text);
+            logger.info("JS-typed '{}' into: {}", text, locator);
+        } catch (Exception e) {
+            logger.error("JS type failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("JS type failed on: " + locator, e);
+        }
+    }
+
+    /** Send keyboard keys to an element. */
+    public static void sendKeys(By locator, CharSequence... keys) {
+        try {
+            wait().until(ExpectedConditions.visibilityOfElementLocated(locator)).sendKeys(keys);
+            logger.info("Sent keys to: {}", locator);
+        } catch (Exception e) {
+            logger.error("SendKeys failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("SendKeys failed on: " + locator, e);
+        }
+    }
+
+    /** Clear the input field. */
+    public static void clearField(By locator) {
+        try {
+            wait().until(ExpectedConditions.visibilityOfElementLocated(locator)).clear();
+            logger.info("Cleared field: {}", locator);
+        } catch (Exception e) {
+            logger.error("Clear failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Clear failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TEXT / ATTRIBUTE READING ──────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Get visible text of an element. */
+    public static String getText(By locator) {
+        try {
+            String text = wait().until(ExpectedConditions.visibilityOfElementLocated(locator)).getText();
+            logger.info("Got text '{}' from: {}", text, locator);
+            return text;
+        } catch (Exception e) {
+            logger.error("getText failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("getText failed on: " + locator, e);
+        }
+    }
+
+    /** Get the value of an attribute. */
+    public static String getAttribute(By locator, String attribute) {
+        try {
+            String val = driver().findElement(locator).getAttribute(attribute);
+            logger.info("Got attribute '{}={}' from: {}", attribute, val, locator);
+            return val;
+        } catch (Exception e) {
+            logger.error("getAttribute('{}') failed on: {} — {}", attribute, locator, e.getMessage());
+            throw new RuntimeException("getAttribute failed on: " + locator, e);
+        }
+    }
+
+    /** Get the CSS property value. */
+    public static String getCssValue(By locator, String property) {
+        try {
+            return driver().findElement(locator).getCssValue(property);
+        } catch (Exception e) {
+            logger.error("getCssValue('{}') failed on: {} — {}", property, locator, e.getMessage());
+            throw new RuntimeException("getCssValue failed on: " + locator, e);
+        }
+    }
+
+    /** Get the tag name of an element. */
+    public static String getTagName(By locator) {
+        try {
+            return driver().findElement(locator).getTagName();
+        } catch (Exception e) {
+            logger.error("getTagName failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("getTagName failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── ELEMENT STATE CHECKS ─────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Check if element is displayed (no exception on missing). */
+    public static boolean isDisplayed(By locator) {
+        try {
+            boolean displayed = driver().findElement(locator).isDisplayed();
+            logger.debug("isDisplayed({}) = {}", locator, displayed);
+            return displayed;
+        } catch (NoSuchElementException e) {
+            logger.debug("Element not found for isDisplayed: {}", locator);
+            return false;
+        } catch (StaleElementReferenceException e) {
+            logger.debug("Stale element for isDisplayed: {}", locator);
+            return false;
+        }
+    }
+
+    /** Check if element is enabled. */
+    public static boolean isEnabled(By locator) {
+        try {
+            return driver().findElement(locator).isEnabled();
+        } catch (NoSuchElementException e) {
+            logger.debug("Element not found for isEnabled: {}", locator);
+            return false;
+        }
+    }
+
+    /** Check if checkbox/radio is selected. */
+    public static boolean isSelected(By locator) {
+        try {
+            return driver().findElement(locator).isSelected();
+        } catch (NoSuchElementException e) {
+            logger.debug("Element not found for isSelected: {}", locator);
+            return false;
+        }
+    }
+
+    /** Check if element exists in the DOM. */
+    public static boolean isPresent(By locator) {
+        try {
+            driver().findElement(locator);
+            return true;
+        } catch (NoSuchElementException e) {
+            return false;
+        }
+    }
+
+    /** Get count of elements matching locator. */
+    public static int getElementCount(By locator) {
+        try {
+            return driver().findElements(locator).size();
+        } catch (Exception e) {
+            logger.error("getElementCount failed on: {} — {}", locator, e.getMessage());
+            return 0;
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── DROPDOWNS / SELECT ───────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Select dropdown option by visible text. */
+    public static void selectDropdownByText(By locator, String text) {
+        try {
+            new Select(wait().until(ExpectedConditions.visibilityOfElementLocated(locator)))
+                    .selectByVisibleText(text);
+            logger.info("Selected dropdown text '{}' on: {}", text, locator);
+        } catch (Exception e) {
+            logger.error("selectDropdownByText('{}') failed on: {} — {}", text, locator, e.getMessage());
+            throw new RuntimeException("Dropdown select by text failed on: " + locator, e);
+        }
+    }
+
+    /** Select dropdown option by value attribute. */
+    public static void selectDropdownByValue(By locator, String value) {
+        try {
+            new Select(wait().until(ExpectedConditions.visibilityOfElementLocated(locator)))
+                    .selectByValue(value);
+            logger.info("Selected dropdown value '{}' on: {}", value, locator);
+        } catch (Exception e) {
+            logger.error("selectDropdownByValue('{}') failed on: {} — {}", value, locator, e.getMessage());
+            throw new RuntimeException("Dropdown select by value failed on: " + locator, e);
+        }
+    }
+
+    /** Select dropdown option by index. */
+    public static void selectDropdownByIndex(By locator, int index) {
+        try {
+            new Select(wait().until(ExpectedConditions.visibilityOfElementLocated(locator)))
+                    .selectByIndex(index);
+            logger.info("Selected dropdown index {} on: {}", index, locator);
+        } catch (Exception e) {
+            logger.error("selectDropdownByIndex({}) failed on: {} — {}", index, locator, e.getMessage());
+            throw new RuntimeException("Dropdown select by index failed on: " + locator, e);
+        }
+    }
+
+    /** Get all dropdown option texts. */
+    public static List<String> getAllDropdownOptions(By locator) {
+        try {
+            List<String> options = new Select(driver().findElement(locator)).getOptions()
+                    .stream().map(WebElement::getText).collect(Collectors.toList());
+            logger.info("Got {} dropdown options from: {}", options.size(), locator);
+            return options;
+        } catch (Exception e) {
+            logger.error("getAllDropdownOptions failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("getAllDropdownOptions failed on: " + locator, e);
+        }
+    }
+
+    /** Get currently selected dropdown option text. */
+    public static String getSelectedDropdownText(By locator) {
+        try {
+            return new Select(driver().findElement(locator)).getFirstSelectedOption().getText();
+        } catch (Exception e) {
+            logger.error("getSelectedDropdownText failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("getSelectedDropdownText failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── CHECKBOXES & RADIO BUTTONS ───────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Set checkbox to checked or unchecked. */
+    public static void setCheckbox(By locator, boolean check) {
+        try {
+            WebElement cb = wait().until(ExpectedConditions.elementToBeClickable(locator));
+            if (cb.isSelected() != check) {
+                cb.click();
+                logger.info("Checkbox {} set to: {}", locator, check);
+            } else {
+                logger.debug("Checkbox {} already in desired state: {}", locator, check);
+            }
+        } catch (Exception e) {
+            logger.error("setCheckbox failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("setCheckbox failed on: " + locator, e);
+        }
+    }
+
+    /** Select a radio button. */
+    public static void selectRadio(By locator) {
+        try {
+            WebElement radio = wait().until(ExpectedConditions.elementToBeClickable(locator));
+            if (!radio.isSelected()) {
+                radio.click();
+                logger.info("Selected radio button: {}", locator);
+            }
+        } catch (Exception e) {
+            logger.error("selectRadio failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("selectRadio failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── MOUSE / HOVER / DRAG ─────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Hover over an element. */
+    public static void hover(By locator) {
+        try {
+            WebElement el = wait().until(ExpectedConditions.visibilityOfElementLocated(locator));
+            new Actions(driver()).moveToElement(el).perform();
+            logger.info("Hovered on: {}", locator);
+        } catch (Exception e) {
+            logger.error("Hover failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("Hover failed on: " + locator, e);
+        }
+    }
+
+    /** Drag element from source to target. */
+    public static void dragAndDrop(By source, By target) {
+        try {
+            WebElement src = driver().findElement(source);
+            WebElement tgt = driver().findElement(target);
+            new Actions(driver()).dragAndDrop(src, tgt).perform();
+            logger.info("Dragged from {} to {}", source, target);
+        } catch (Exception e) {
+            logger.error("Drag-and-drop failed from {} to {} — {}", source, target, e.getMessage());
+            throw new RuntimeException("DragAndDrop failed", e);
+        }
+    }
+
+    /** Drag element by pixel offset. */
+    public static void dragAndDropByOffset(By locator, int xOffset, int yOffset) {
+        try {
+            WebElement el = driver().findElement(locator);
+            new Actions(driver()).dragAndDropBy(el, xOffset, yOffset).perform();
+            logger.info("Dragged {} by ({}, {})", locator, xOffset, yOffset);
+        } catch (Exception e) {
+            logger.error("DragAndDropByOffset failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("DragAndDropByOffset failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── SCROLLING ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Scroll element into view (center). */
+    public static void scrollToElement(By locator) {
+        try {
+            WebElement el = driver().findElement(locator);
+            ((JavascriptExecutor) driver()).executeScript(
+                    "arguments[0].scrollIntoView({behavior:'smooth',block:'center'});", el);
+            logger.info("Scrolled to element: {}", locator);
+        } catch (Exception e) {
+            logger.error("scrollToElement failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("scrollToElement failed on: " + locator, e);
+        }
+    }
+
+    /** Scroll page to top. */
+    public static void scrollToTop() {
+        try {
+            ((JavascriptExecutor) driver()).executeScript("window.scrollTo(0, 0);");
+            logger.info("Scrolled to top of page");
+        } catch (Exception e) {
+            logger.error("scrollToTop failed — {}", e.getMessage());
+        }
+    }
+
+    /** Scroll page to bottom. */
+    public static void scrollToBottom() {
+        try {
+            ((JavascriptExecutor) driver()).executeScript("window.scrollTo(0, document.body.scrollHeight);");
+            logger.info("Scrolled to bottom of page");
+        } catch (Exception e) {
+            logger.error("scrollToBottom failed — {}", e.getMessage());
+        }
+    }
+
+    /** Scroll by pixel amount. */
+    public static void scrollByPixels(int x, int y) {
+        try {
+            ((JavascriptExecutor) driver()).executeScript("window.scrollBy(" + x + "," + y + ");");
+            logger.info("Scrolled by ({}, {})", x, y);
+        } catch (Exception e) {
+            logger.error("scrollByPixels failed — {}", e.getMessage());
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── FILE UPLOAD ──────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Upload a file via file input element. */
+    public static void uploadFile(By locator, String filePath) {
+        try {
+            driver().findElement(locator).sendKeys(filePath);
+            logger.info("Uploaded file '{}' to: {}", filePath, locator);
+        } catch (Exception e) {
+            logger.error("uploadFile failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("File upload failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TABLES ───────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Get the number of rows in a table. */
+    public static int getTableRowCount(By tableLocator) {
+        try {
+            int count = driver().findElement(tableLocator).findElements(By.tagName("tr")).size();
+            logger.info("Table {} has {} rows", tableLocator, count);
+            return count;
+        } catch (Exception e) {
+            logger.error("getTableRowCount failed on: {} — {}", tableLocator, e.getMessage());
+            throw new RuntimeException("getTableRowCount failed on: " + tableLocator, e);
+        }
+    }
+
+    /** Get the number of columns in first row. */
+    public static int getTableColumnCount(By tableLocator) {
+        try {
+            WebElement firstRow = driver().findElement(tableLocator).findElement(By.tagName("tr"));
+            int cols = firstRow.findElements(By.tagName("th")).size();
+            if (cols == 0) cols = firstRow.findElements(By.tagName("td")).size();
+            logger.info("Table {} has {} columns", tableLocator, cols);
+            return cols;
+        } catch (Exception e) {
+            logger.error("getTableColumnCount failed on: {} — {}", tableLocator, e.getMessage());
+            throw new RuntimeException("getTableColumnCount failed on: " + tableLocator, e);
+        }
+    }
+
+    /** Get cell text by row and column index (0-based). */
+    public static String getTableCellText(By tableLocator, int row, int col) {
+        try {
+            List<WebElement> rows = driver().findElement(tableLocator).findElements(By.tagName("tr"));
+            List<WebElement> cells = rows.get(row).findElements(By.tagName("td"));
+            if (cells.isEmpty()) cells = rows.get(row).findElements(By.tagName("th"));
+            String text = cells.get(col).getText();
+            logger.info("Table cell [{},{}] = '{}'", row, col, text);
+            return text;
+        } catch (IndexOutOfBoundsException e) {
+            logger.error("Table cell index out of bounds: [{},{}] on {}", row, col, tableLocator);
+            throw new RuntimeException("Table cell out of bounds: [" + row + "," + col + "]", e);
+        } catch (Exception e) {
+            logger.error("getTableCellText failed on: {} — {}", tableLocator, e.getMessage());
+            throw new RuntimeException("getTableCellText failed on: " + tableLocator, e);
+        }
+    }
+
+    /** Get all text from a table column by column index (0-based, skips header). */
+    public static List<String> getTableColumnTexts(By tableLocator, int colIndex) {
+        try {
+            List<WebElement> rows = driver().findElement(tableLocator).findElements(By.tagName("tr"));
+            List<String> texts = new ArrayList<>();
+            for (int i = 1; i < rows.size(); i++) {
+                List<WebElement> cells = rows.get(i).findElements(By.tagName("td"));
+                if (colIndex < cells.size()) texts.add(cells.get(colIndex).getText());
+            }
+            return texts;
+        } catch (Exception e) {
+            logger.error("getTableColumnTexts failed — {}", e.getMessage());
+            throw new RuntimeException("getTableColumnTexts failed", e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── ALERTS ───────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Accept (OK) the current alert. */
+    public static void acceptAlert() {
+        try {
+            wait().until(ExpectedConditions.alertIsPresent());
+            driver().switchTo().alert().accept();
+            logger.info("Alert accepted");
+        } catch (Exception e) {
+            logger.error("acceptAlert failed — {}", e.getMessage());
+            throw new RuntimeException("acceptAlert failed", e);
+        }
+    }
+
+    /** Dismiss (Cancel) the current alert. */
+    public static void dismissAlert() {
+        try {
+            wait().until(ExpectedConditions.alertIsPresent());
+            driver().switchTo().alert().dismiss();
+            logger.info("Alert dismissed");
+        } catch (Exception e) {
+            logger.error("dismissAlert failed — {}", e.getMessage());
+            throw new RuntimeException("dismissAlert failed", e);
+        }
+    }
+
+    /** Get alert text. */
+    public static String getAlertText() {
+        try {
+            wait().until(ExpectedConditions.alertIsPresent());
+            String text = driver().switchTo().alert().getText();
+            logger.info("Alert text: {}", text);
+            return text;
+        } catch (Exception e) {
+            logger.error("getAlertText failed — {}", e.getMessage());
+            throw new RuntimeException("getAlertText failed", e);
+        }
+    }
+
+    /** Type into the alert prompt and accept. */
+    public static void typeIntoAlertAndAccept(String text) {
+        try {
+            wait().until(ExpectedConditions.alertIsPresent());
+            Alert alert = driver().switchTo().alert();
+            alert.sendKeys(text);
+            alert.accept();
+            logger.info("Typed '{}' into alert and accepted", text);
+        } catch (Exception e) {
+            logger.error("typeIntoAlertAndAccept failed — {}", e.getMessage());
+            throw new RuntimeException("typeIntoAlertAndAccept failed", e);
+        }
+    }
+
+    /** Check if alert is present. */
+    public static boolean isAlertPresent() {
+        try {
+            driver().switchTo().alert();
+            return true;
+        } catch (NoAlertPresentException e) {
+            return false;
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── FRAMES / IFRAMES ─────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Switch to a frame by locator. */
+    public static void switchToFrame(By locator) {
+        try {
+            wait().until(ExpectedConditions.frameToBeAvailableAndSwitchToIt(locator));
+            logger.info("Switched to frame: {}", locator);
+        } catch (Exception e) {
+            logger.error("switchToFrame failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("switchToFrame failed on: " + locator, e);
+        }
+    }
+
+    /** Switch to frame by index. */
+    public static void switchToFrame(int index) {
+        try {
+            driver().switchTo().frame(index);
+            logger.info("Switched to frame index: {}", index);
+        } catch (Exception e) {
+            logger.error("switchToFrame({}) failed — {}", index, e.getMessage());
+            throw new RuntimeException("switchToFrame failed at index: " + index, e);
+        }
+    }
+
+    /** Switch back to default content. */
+    public static void switchToDefaultContent() {
+        try {
+            driver().switchTo().defaultContent();
+            logger.info("Switched to default content");
+        } catch (Exception e) {
+            logger.error("switchToDefaultContent failed — {}", e.getMessage());
+        }
+    }
+
+    /** Switch to parent frame. */
+    public static void switchToParentFrame() {
+        try {
+            driver().switchTo().parentFrame();
+            logger.info("Switched to parent frame");
+        } catch (Exception e) {
+            logger.error("switchToParentFrame failed — {}", e.getMessage());
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── WINDOWS / TABS ───────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Switch to a new window/tab (the latest opened). */
+    public static void switchToNewWindow() {
+        try {
+            String current = driver().getWindowHandle();
+            Set<String> handles = driver().getWindowHandles();
+            for (String handle : handles) {
+                if (!handle.equals(current)) {
+                    driver().switchTo().window(handle);
+                    logger.info("Switched to new window: {}", handle);
+                    return;
+                }
+            }
+            logger.warn("No new window found to switch to");
+        } catch (Exception e) {
+            logger.error("switchToNewWindow failed — {}", e.getMessage());
+            throw new RuntimeException("switchToNewWindow failed", e);
+        }
+    }
+
+    /** Switch to a window by its title. */
+    public static void switchToWindowByTitle(String title) {
+        try {
+            for (String handle : driver().getWindowHandles()) {
+                driver().switchTo().window(handle);
+                if (driver().getTitle().contains(title)) {
+                    logger.info("Switched to window with title containing: {}", title);
+                    return;
+                }
+            }
+            throw new RuntimeException("No window found with title: " + title);
+        } catch (Exception e) {
+            logger.error("switchToWindowByTitle('{}') failed — {}", title, e.getMessage());
+            throw new RuntimeException("switchToWindowByTitle failed", e);
+        }
+    }
+
+    /** Close current window and switch back to the original. */
+    public static void closeCurrentWindow() {
+        try {
+            String current = driver().getWindowHandle();
+            driver().close();
+            Set<String> remaining = driver().getWindowHandles();
+            if (!remaining.isEmpty()) {
+                driver().switchTo().window(remaining.iterator().next());
+            }
+            logger.info("Closed window: {}", current);
+        } catch (Exception e) {
+            logger.error("closeCurrentWindow failed — {}", e.getMessage());
+        }
+    }
+
+    /** Get count of open windows/tabs. */
+    public static int getWindowCount() {
+        return driver().getWindowHandles().size();
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── JAVASCRIPT EXECUTION ─────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Execute JavaScript and return the result. */
+    public static Object executeJs(String script, Object... args) {
+        try {
+            Object result = ((JavascriptExecutor) driver()).executeScript(script, args);
+            logger.debug("Executed JS: {}", script.substring(0, Math.min(80, script.length())));
+            return result;
+        } catch (Exception e) {
+            logger.error("executeJs failed — {}", e.getMessage());
+            throw new RuntimeException("JavaScript execution failed", e);
+        }
+    }
+
+    /** Highlight an element briefly (useful for debugging). */
+    public static void highlightElement(By locator) {
+        try {
+            WebElement el = driver().findElement(locator);
+            String originalStyle = el.getAttribute("style");
+            ((JavascriptExecutor) driver()).executeScript(
+                    "arguments[0].setAttribute('style','border:3px solid red;background:#ffffcc');", el);
+            Thread.sleep(300);
+            ((JavascriptExecutor) driver()).executeScript(
+                    "arguments[0].setAttribute('style','" + (originalStyle != null ? originalStyle : "") + "');", el);
+        } catch (Exception e) {
+            logger.debug("highlightElement failed on: {} — {}", locator, e.getMessage());
+        }
+    }
+
+    /** Set a hidden element's value via JavaScript. */
+    public static void jsSetValue(By locator, String value) {
+        try {
+            WebElement el = driver().findElement(locator);
+            ((JavascriptExecutor) driver()).executeScript(
+                    "arguments[0].value='" + value + "';", el);
+            logger.info("JS set value '{}' on: {}", value, locator);
+        } catch (Exception e) {
+            logger.error("jsSetValue failed on: {} — {}", locator, e.getMessage());
+            throw new RuntimeException("jsSetValue failed on: " + locator, e);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── COOKIES ──────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Get a cookie by name. */
+    public static Cookie getCookie(String name) {
+        try {
+            return driver().manage().getCookieNamed(name);
+        } catch (Exception e) {
+            logger.error("getCookie('{}') failed — {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    /** Delete a cookie by name. */
+    public static void deleteCookie(String name) {
+        try {
+            driver().manage().deleteCookieNamed(name);
+            logger.info("Deleted cookie: {}", name);
+        } catch (Exception e) {
+            logger.error("deleteCookie('{}') failed — {}", name, e.getMessage());
+        }
+    }
+
+    /** Delete all cookies. */
+    public static void deleteAllCookies() {
+        try {
+            driver().manage().deleteAllCookies();
+            logger.info("All cookies deleted");
+        } catch (Exception e) {
+            logger.error("deleteAllCookies failed — {}", e.getMessage());
+        }
+    }
+
+    /** Add a cookie. */
+    public static void addCookie(String name, String value) {
+        try {
+            driver().manage().addCookie(new Cookie(name, value));
+            logger.info("Added cookie: {}={}", name, value);
+        } catch (Exception e) {
+            logger.error("addCookie('{}') failed — {}", name, e.getMessage());
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── NAVIGATION ───────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Navigate back. */
+    public static void navigateBack() {
+        try { driver().navigate().back(); logger.info("Navigated back"); }
+        catch (Exception e) { logger.error("navigateBack failed — {}", e.getMessage()); }
+    }
+
+    /** Navigate forward. */
+    public static void navigateForward() {
+        try { driver().navigate().forward(); logger.info("Navigated forward"); }
+        catch (Exception e) { logger.error("navigateForward failed — {}", e.getMessage()); }
+    }
+
+    /** Refresh the page. */
+    public static void refreshPage() {
+        try { driver().navigate().refresh(); logger.info("Page refreshed"); }
+        catch (Exception e) { logger.error("refreshPage failed — {}", e.getMessage()); }
+    }
+
+    /** Navigate to URL. */
+    public static void navigateTo(String url) {
+        try { driver().navigate().to(url); logger.info("Navigated to: {}", url); }
+        catch (Exception e) { logger.error("navigateTo('{}') failed — {}", url, e.getMessage()); throw new RuntimeException("Navigation failed to: " + url, e); }
+    }
+
+    /** Get current page title. */
+    public static String getPageTitle() { return driver().getTitle(); }
+
+    /** Get current page URL. */
+    public static String getCurrentUrl() { return driver().getCurrentUrl(); }
+
+    /** Get page source. */
+    public static String getPageSource() { return driver().getPageSource(); }
+
+    // ══════════════════════════════════════════════════════════
+    // ── COLLECTION HELPERS ───────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    /** Get text of all matching elements. */
+    public static List<String> getAllTexts(By locator) {
+        try {
+            return driver().findElements(locator).stream()
+                    .map(WebElement::getText).collect(Collectors.toList());
+        } catch (Exception e) {
+            logger.error("getAllTexts failed on: {} — {}", locator, e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /** Click the first element in a list matching the text. */
+    public static void clickElementByText(By locator, String text) {
+        try {
+            List<WebElement> elements = driver().findElements(locator);
+            for (WebElement el : elements) {
+                if (el.getText().trim().equalsIgnoreCase(text)) {
+                    el.click();
+                    logger.info("Clicked element with text '{}' in: {}", text, locator);
+                    return;
+                }
+            }
+            throw new RuntimeException("No element found with text: " + text);
+        } catch (Exception e) {
+            logger.error("clickElementByText('{}') failed — {}", text, e.getMessage());
+            throw new RuntimeException("clickElementByText failed", e);
+        }
+    }
+}
+`;
+}
+
+function seleniumJavaTestDataHelper() {
+  return `package com.automation.utils;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
+
+import java.io.FileReader;
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Test data loading from JSON files.
+ */
+public class TestDataHelper {
+    private static final Gson gson = new Gson();
+
+    public static JsonObject loadJson(String filePath) throws IOException {
+        try (FileReader reader = new FileReader(filePath)) {
+            return gson.fromJson(reader, JsonObject.class);
+        }
+    }
+
+    public static <T> T loadJson(String filePath, Class<T> clazz) throws IOException {
+        try (FileReader reader = new FileReader(filePath)) {
+            return gson.fromJson(reader, clazz);
+        }
+    }
+
+    public static List<Map<String, String>> loadJsonArray(String filePath) throws IOException {
+        try (FileReader reader = new FileReader(filePath)) {
+            Type type = new TypeToken<List<Map<String, String>>>(){}.getType();
+            return gson.fromJson(reader, type);
+        }
+    }
+}
+`;
+}
+
+function seleniumJavaTestListener() {
+  return `package com.automation.listeners;
+
+import com.automation.utils.ScreenshotHelper;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.testng.ITestListener;
+import org.testng.ITestResult;
+
+/**
+ * TestNG listener for logging and screenshot capture on failure.
+ */
+public class TestListener implements ITestListener {
+    private static final Logger logger = LogManager.getLogger(TestListener.class);
+
+    @Override public void onTestStart(ITestResult result) {
+        logger.info("▶ STARTING: {}", result.getMethod().getMethodName());
+    }
+
+    @Override public void onTestSuccess(ITestResult result) {
+        logger.info("✅ PASSED: {}", result.getMethod().getMethodName());
+    }
+
+    @Override public void onTestFailure(ITestResult result) {
+        logger.error("❌ FAILED: {} — {}", result.getMethod().getMethodName(), result.getThrowable().getMessage());
+        ScreenshotHelper.capture(result.getMethod().getMethodName());
+    }
+
+    @Override public void onTestSkipped(ITestResult result) {
+        logger.warn("⏭ SKIPPED: {}", result.getMethod().getMethodName());
+    }
+}
+`;
+}
+
+function seleniumJavaBaseTest(url) {
+  return `package com.automation.base;
+
+import com.automation.config.ConfigReader;
+import com.automation.drivers.DriverManager;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.testng.annotations.*;
+
+/**
+ * Base test class — all TestNG test classes should extend this.
+ * Handles browser lifecycle per method.
+ */
+@Listeners(com.automation.listeners.TestListener.class)
+public class BaseTest {
+    protected static final Logger logger = LogManager.getLogger(BaseTest.class);
+
+    @BeforeMethod
+    public void setUp() {
+        DriverManager.initDriver();
+        DriverManager.getDriver().get(ConfigReader.get("base.url", "${url}"));
+        logger.info("Browser started and navigated to base URL");
+    }
+
+    @AfterMethod
+    public void tearDown() {
+        DriverManager.quitDriver();
+        logger.info("Browser closed");
+    }
+}
+`;
+}
+
+function seleniumJavaTestTemplate(tc, url, className) {
+  return `package com.automation.tests;
+
+import com.automation.base.BaseTest;
+import com.automation.drivers.DriverManager;
+import org.openqa.selenium.By;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+/**
+ * Test: ${tc.title}
+ */
+public class ${className} extends BaseTest {
+
+    @Test(description = "${(tc.description || tc.title).replace(/"/g, '\\"')}")
+    public void ${className.charAt(0).toLowerCase() + className.slice(1)}() {
+        // TODO: Implement test steps for: ${tc.title}
+${(tc.steps || ['// Add your test steps here']).map(s => `        // ${s}`).join('\n')}
+
+        String title = DriverManager.getDriver().getTitle();
+        Assert.assertNotNull(title, "Page title should not be null");
+        logger.info("Test executed: ${tc.title}");
+    }
+}
+`;
+}
+
+function seleniumJavaSampleTest(url) {
+  return `package com.automation.tests;
+
+import com.automation.base.BaseTest;
+import com.automation.drivers.DriverManager;
+import com.automation.utils.WaitHelper;
+import com.automation.utils.ScreenshotHelper;
+import org.openqa.selenium.By;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+/**
+ * Sample test class — replace with your actual test cases.
+ */
+public class SampleTest extends BaseTest {
+
+    @Test(priority = 1, groups = {"smoke"}, description = "Verify page loads successfully")
+    public void testPageLoad() {
+        WaitHelper.waitForPageLoad(10);
+        String title = DriverManager.getDriver().getTitle();
+        Assert.assertNotNull(title, "Page title should not be null");
+        logger.info("Page loaded with title: {}", title);
+    }
+
+    @Test(priority = 2, groups = {"smoke"}, description = "Verify page title is not empty")
+    public void testPageTitle() {
+        String title = DriverManager.getDriver().getTitle();
+        Assert.assertFalse(title.isEmpty(), "Page title should not be empty");
+    }
+
+    @Test(priority = 3, groups = {"regression"}, description = "Verify page URL")
+    public void testPageUrl() {
+        String currentUrl = DriverManager.getDriver().getCurrentUrl();
+        Assert.assertTrue(currentUrl.contains("${url.replace(/^https?:\/\//, '')}"),
+                "URL should contain the base domain");
+    }
+
+    @Test(priority = 4, groups = {"regression"}, description = "Capture screenshot")
+    public void testScreenshotCapture() {
+        String path = ScreenshotHelper.capture("sampleTest");
+        Assert.assertNotNull(path, "Screenshot path should not be null");
+        logger.info("Screenshot saved at: {}", path);
+    }
+}
+`;
+}
+
+function seleniumJavaCucumberRunner() {
+  return `package com.automation.runners;
+
+import io.cucumber.testng.AbstractTestNGCucumberTests;
+import io.cucumber.testng.CucumberOptions;
+import org.testng.annotations.DataProvider;
+
+@CucumberOptions(
+    features = "src/test/resources/features",
+    glue = {"com.automation.stepdefinitions", "com.automation.hooks"},
+    plugin = {
+        "pretty",
+        "html:reports/cucumber-report.html",
+        "json:reports/cucumber-report.json",
+        "com.aventstack.extentreports.cucumber.adapter.ExtentCucumberAdapter:"
+    },
+    tags = "@smoke or @regression",
+    monochrome = true
+)
+public class TestRunner extends AbstractTestNGCucumberTests {
+
+    @Override
+    @DataProvider(parallel = true)
+    public Object[][] scenarios() {
+        return super.scenarios();
+    }
+}
+`;
+}
+
+function seleniumJavaCucumberHooks() {
+  return `package com.automation.hooks;
+
+import com.automation.drivers.DriverManager;
+import com.automation.utils.ScreenshotHelper;
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
+import io.cucumber.java.Scenario;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public class Hooks {
+    private static final Logger logger = LogManager.getLogger(Hooks.class);
+
+    @Before
+    public void setUp(Scenario scenario) {
+        logger.info("▶ Starting scenario: {}", scenario.getName());
+        DriverManager.initDriver();
+    }
+
+    @After
+    public void tearDown(Scenario scenario) {
+        if (scenario.isFailed()) {
+            logger.error("❌ Scenario failed: {}", scenario.getName());
+            String base64 = ScreenshotHelper.captureAsBase64();
+            if (base64 != null) {
+                scenario.attach(java.util.Base64.getDecoder().decode(base64),
+                        "image/png", scenario.getName());
+            }
+        }
+        DriverManager.quitDriver();
+        logger.info("Browser closed after scenario: {}", scenario.getName());
+    }
+}
+`;
+}
+
+function seleniumJavaCommonSteps(url) {
+  return `package com.automation.stepdefinitions;
+
+import com.automation.config.ConfigReader;
+import com.automation.drivers.DriverManager;
+import com.automation.utils.WaitHelper;
+import io.cucumber.java.en.*;
+import org.openqa.selenium.By;
+import org.testng.Assert;
+
+public class CommonSteps {
+
+    @Given("I am on the application home page")
+    public void iAmOnTheHomePage() {
+        DriverManager.getDriver().get(ConfigReader.get("base.url", "${url}"));
+        WaitHelper.waitForPageLoad(10);
+    }
+
+    @Then("I should see the page title")
+    public void iShouldSeeThePageTitle() {
+        String title = DriverManager.getDriver().getTitle();
+        Assert.assertNotNull(title, "Page title should not be null");
+    }
+
+    @Then("the page should be fully loaded")
+    public void thePageShouldBeFullyLoaded() {
+        WaitHelper.waitForPageLoad(15);
+    }
+
+    @When("I click on element {string}")
+    public void iClickOnElement(String locator) {
+        DriverManager.getDriver().findElement(By.cssSelector(locator)).click();
+    }
+
+    @When("I enter {string} in the {string} field")
+    public void iEnterInTheField(String value, String field) {
+        DriverManager.getDriver().findElement(By.name(field)).sendKeys(value);
+    }
+
+    @Then("I should see text {string}")
+    public void iShouldSeeText(String text) {
+        Assert.assertTrue(DriverManager.getDriver().getPageSource().contains(text),
+                "Page should contain text: " + text);
+    }
+}
+`;
+}
+
+function seleniumJavaFeatureFile(url) {
+  return `# Sample Feature File
+# Generated by Auto-PlayPilot
+
+Feature: Sample Application Tests
+  As a user of the application
+  I want to verify core functionality
+  So that I can ensure the application works correctly
+
+  Background:
+    Given I am on the application home page
+
+  @smoke @critical
+  Scenario: Verify home page loads successfully
+    Then I should see the page title
+    And the page should be fully loaded
+
+  @regression
+  Scenario Outline: Validate form inputs
+    When I enter "<value>" in the "<field>" field
+    Then I should see text "<expected>"
+
+    Examples:
+      | field    | value         | expected     |
+      | username | testuser      | testuser     |
+      | email    | test@test.com | test@test.com|
+`;
+}
+
+function seleniumJavaTestNGXml(opts) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="${opts.projectName || 'Selenium Test Suite'}" parallel="methods" thread-count="3">
+  <listeners>
+    <listener class-name="com.automation.listeners.TestListener"/>
+  </listeners>
+  <test name="Smoke Tests">
+    <groups>
+      <run><include name="smoke"/></run>
+    </groups>
+    <packages>
+      <package name="com.automation.tests"/>
+    </packages>
+  </test>
+  <test name="Regression Tests">
+    <groups>
+      <run><include name="regression"/></run>
+    </groups>
+    <packages>
+      <package name="com.automation.tests"/>
+    </packages>
+  </test>
+</suite>
+`;
+}
+
+function javaGitignore() {
+  return `target/
+*.class
+*.jar
+*.war
+*.ear
+.idea/
+*.iml
+.project
+.classpath
+.settings/
+logs/
+reports/
+screenshots/
+allure-results/
+allure-report/
+test-output/
+.env
+`;
+}
+
+function seleniumJavaFrameworkGuide(opts, useCucumber) {
+  return `# Selenium Java Framework Guide
+
+## Overview
+This is a **Selenium 4 + Java 17 + ${useCucumber ? 'Cucumber BDD' : 'TestNG'}** test automation framework
+generated by Auto-PlayPilot.
+
+## Prerequisites
+- Java JDK 17+
+- Apache Maven 3.8+
+- Chrome / Firefox / Edge browser
+
+## Quick Start
+
+\`\`\`bash
+# Install dependencies
+mvn clean install -DskipTests
+
+# Run all tests
+mvn test
+
+# Run smoke tests only
+mvn test -Dgroups=smoke
+
+# Run with a specific browser
+mvn test -Dbrowser=firefox
+\`\`\`
+
+${useCucumber ? `## BDD / Cucumber
+- Feature files: \`src/test/resources/features/\`
+- Step definitions: \`src/test/java/com/automation/stepdefinitions/\`
+- Run with tags: \`mvn test -Dcucumber.filter.tags="@smoke"\`
+` : ''}
+
+## Key Components
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| Page Objects | \`src/main/java/com/automation/pages/\` | Page Object Model classes |
+| Tests | \`src/test/java/com/automation/tests/\` | TestNG test classes |
+| Utilities | \`src/main/java/com/automation/utils/\` | Reusable helpers |
+| Config | \`src/test/resources/config.properties\` | Environment configuration |
+| Driver | \`src/main/java/com/automation/drivers/\` | Thread-safe WebDriver management |
+
+## Reports
+After test execution, reports are available in:
+- \`reports/\` — HTML reports
+- \`test-output/\` — TestNG default reports
+${opts.reports && opts.reports.some(r => r.toLowerCase() === 'allure') ? '- `allure-results/` — Run `allure serve allure-results`' : ''}
+`;
+}
+
+function seleniumJavaFolderStructure(useCucumber) {
+  return `# Folder Structure
+
+\`\`\`
+├── pom.xml                          # Maven build config
+├── testng.xml                       # TestNG suite config
+├── src/
+│   ├── main/java/com/automation/
+│   │   ├── config/
+│   │   │   └── ConfigReader.java    # Properties loader
+│   │   ├── drivers/
+│   │   │   └── DriverManager.java   # Thread-safe driver factory
+│   │   ├── pages/
+│   │   │   └── BasePage.java        # Base POM with helpers
+│   │   ├── utils/
+│   │   │   ├── WaitHelper.java      # Explicit/fluent waits
+│   │   │   ├── ScreenshotHelper.java
+│   │   │   ├── ElementHelper.java   # Extended interactions
+│   │   │   └── TestDataHelper.java  # JSON data loader
+│   │   └── listeners/
+│   │       └── TestListener.java    # Auto screenshots on failure
+│   └── test/
+│       ├── java/com/automation/
+│       │   ├── base/
+│       │   │   └── BaseTest.java    # Setup/teardown lifecycle
+│       │   ├── tests/
+│       │   │   └── SampleTest.java  # Sample test class
+${useCucumber ? `│       │   ├── runners/
+│       │   │   └── TestRunner.java  # Cucumber runner
+│       │   ├── stepdefinitions/
+│       │   │   └── CommonSteps.java
+│       │   └── hooks/
+│       │       └── Hooks.java       # Cucumber hooks` : '│       │   └── ...'}
+│       └── resources/
+│           ├── config.properties    # Test configuration
+│           ├── log4j2.xml           # Logging config
+${useCucumber ? '│           └── features/\n│               └── sample.feature' : ''}
+├── test-data/                       # External test data
+├── screenshots/                     # Failure screenshots
+├── reports/                         # Generated reports
+├── logs/                            # Execution logs
+└── docs/                            # Documentation
+\`\`\`
+`;
+}
+
+function seleniumJavaBestPractices() {
+  return `# Best Practices
+
+## Page Object Model
+- One page class per application page/component
+- Extend \`BasePage\` for built-in helpers
+- Use \`@FindBy\` annotations or \`By\` locators
+- Keep locators private, expose actions as public methods
+
+## Test Design
+- Extend \`BaseTest\` for automatic setup/teardown
+- Use TestNG \`@Test(groups = {"smoke"})\` for categorisation
+- Keep tests independent — no test should depend on another
+- Use data providers for data-driven testing
+
+## Waits
+- **Never use** \`Thread.sleep()\`
+- Use \`WaitHelper\` for explicit waits
+- Use fluent waits for polling conditions
+
+## Configuration
+- All environment values in \`config.properties\`
+- Override via system properties: \`-Dbrowser=firefox\`
+
+## Parallel Execution
+- \`DriverManager\` uses \`ThreadLocal\` — safe for parallel tests
+- Configure in \`testng.xml\`: \`parallel="methods" thread-count=3\`
+`;
+}
+
+function seleniumJavaUtilsReference() {
+  return `# Utils API Reference — Selenium Java
+
+> Auto-generated documentation for all utility classes in the framework.
+
+---
+
+## ElementHelper
+
+Comprehensive element interaction helper with Log4j2 logging and try-catch error handling.
+
+### Click Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`click(By)\` | Click element (waits for clickable, falls back to JS click) | locator |
+| \`jsClick(By)\` | Click via JavaScript | locator |
+| \`doubleClick(By)\` | Double-click element | locator |
+| \`rightClick(By)\` | Context click element | locator |
+
+### Text Input
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`clearAndType(By, String)\` | Clear field and type text | locator, text |
+| \`jsClearAndType(By, String)\` | Clear via JS and type | locator, text |
+| \`sendKeys(By, CharSequence...)\` | Send keys to element | locator, keys |
+| \`clearField(By)\` | Clear input field | locator |
+
+### Reading Values
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`getText(By)\` | Get visible text | String |
+| \`getAttribute(By, String)\` | Get attribute value | String |
+| \`getCssValue(By, String)\` | Get CSS property value | String |
+| \`getTagName(By)\` | Get element tag name | String |
+
+### State Checks
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`isDisplayed(By)\` | Check if displayed (safe) | boolean |
+| \`isEnabled(By)\` | Check if enabled | boolean |
+| \`isSelected(By)\` | Check if selected | boolean |
+| \`isPresent(By)\` | Check if exists in DOM | boolean |
+| \`getElementCount(By)\` | Count matching elements | int |
+
+### Dropdowns
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`selectDropdownByText(By, String)\` | Select by visible text | locator, text |
+| \`selectDropdownByValue(By, String)\` | Select by value attribute | locator, value |
+| \`selectDropdownByIndex(By, int)\` | Select by index | locator, index |
+| \`getAllDropdownOptions(By)\` | Get all option texts | locator |
+| \`getSelectedDropdownText(By)\` | Get selected option text | locator |
+
+### Checkboxes & Radio
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`setCheckbox(By, boolean)\` | Set checkbox state | locator, check |
+| \`selectRadio(By)\` | Select radio button | locator |
+
+### Mouse Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`hover(By)\` | Hover over element | locator |
+| \`dragAndDrop(By, By)\` | Drag source to target | source, target |
+| \`dragAndDropByOffset(By, int, int)\` | Drag by pixel offset | locator, x, y |
+
+### Scrolling
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`scrollToElement(By)\` | Scroll element to center | locator |
+| \`scrollToTop()\` | Scroll page to top | — |
+| \`scrollToBottom()\` | Scroll page to bottom | — |
+| \`scrollByPixels(int, int)\` | Scroll by x,y pixels | x, y |
+
+### File Upload
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`uploadFile(By, String)\` | Upload via file input | locator, filePath |
+
+### Tables
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`getTableRowCount(By)\` | Get table row count | int |
+| \`getTableColumnCount(By)\` | Get column count | int |
+| \`getTableCellText(By, int, int)\` | Get cell text | String |
+| \`getTableColumnTexts(By, int)\` | Get all column texts | List\\<String\\> |
+
+### Alerts
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`acceptAlert()\` | Accept alert dialog | void |
+| \`dismissAlert()\` | Dismiss alert dialog | void |
+| \`getAlertText()\` | Get alert text | String |
+| \`typeIntoAlertAndAccept(String)\` | Type into prompt and accept | void |
+| \`isAlertPresent()\` | Check if alert is present | boolean |
+
+### Frames & Windows
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`switchToFrame(By)\` | Switch to frame by locator | locator |
+| \`switchToFrame(int)\` | Switch to frame by index | index |
+| \`switchToDefaultContent()\` | Switch to default content | — |
+| \`switchToParentFrame()\` | Switch to parent frame | — |
+| \`switchToNewWindow()\` | Switch to latest window/tab | — |
+| \`switchToWindowByTitle(String)\` | Switch by window title | title |
+| \`closeCurrentWindow()\` | Close current window | — |
+| \`getWindowCount()\` | Count open windows | — |
+
+### JavaScript & Cookies
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`executeJs(String, Object...)\` | Execute JavaScript | script, args |
+| \`highlightElement(By)\` | Highlight for debugging | locator |
+| \`jsSetValue(By, String)\` | Set value via JS | locator, value |
+| \`getCookie(String)\` | Get cookie by name | name |
+| \`deleteCookie(String)\` | Delete cookie by name | name |
+| \`deleteAllCookies()\` | Delete all cookies | — |
+| \`addCookie(String, String)\` | Add a cookie | name, value |
+
+### Navigation & Collections
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`navigateBack()\` | Go back | void |
+| \`navigateForward()\` | Go forward | void |
+| \`refreshPage()\` | Refresh page | void |
+| \`navigateTo(String)\` | Navigate to URL | void |
+| \`getPageTitle()\` | Get page title | String |
+| \`getCurrentUrl()\` | Get current URL | String |
+| \`getPageSource()\` | Get page source | String |
+| \`getAllTexts(By)\` | Get text from all matches | List\\<String\\> |
+| \`clickElementByText(By, String)\` | Click element matching text | locator, text |
+
+---
+
+## WaitHelper
+
+Explicit and fluent wait strategies.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`waitForVisible(By, int)\` | Wait for element visible | locator, timeoutSec |
+| \`waitForClickable(By, int)\` | Wait for element clickable | locator, timeoutSec |
+| \`waitForInvisible(By, int)\` | Wait for element hidden | locator, timeoutSec |
+| \`waitForPageLoad(int)\` | Wait for page ready state | timeoutSec |
+| \`waitForUrlContains(String, int)\` | Wait for URL pattern | pattern, timeoutSec |
+| \`fluentWait(Function, int, int)\` | Custom polling wait | condition, timeout, polling |
+
+---
+
+## ScreenshotHelper
+
+Screenshot capture utility with timestamped file names.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`captureScreenshot(WebDriver, String)\` | Take full-page screenshot | driver, testName |
+| \`getScreenshotPath()\` | Get screenshots directory | — |
+
+---
+
+## TestDataHelper
+
+JSON-based test data loader.
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`loadTestData(String)\` | Load JSON file as JsonObject | JsonObject |
+| \`getTestDataValue(String, String)\` | Get value by key path | String |
+
+---
+
+## BasePage
+
+Base Page Object Model class with built-in helpers.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`navigateTo(String)\` | Open URL | url |
+| \`click(By)\` | Click element with wait | locator |
+| \`type(By, String)\` | Clear and type | locator, text |
+| \`getText(By)\` | Get element text | locator |
+| \`isDisplayed(By)\` | Check visibility | locator |
+| \`waitForVisible(By)\` | Wait until visible | locator |
+| \`waitForClickable(By)\` | Wait until clickable | locator |
+| \`getTitle()\` | Get page title | — |
+| \`takeScreenshot(String)\` | Capture screenshot | name |
+
+---
+
+## ConfigReader
+
+Properties file reader for \`config.properties\`.
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`getProperty(String)\` | Get property value | String |
+| \`getBaseUrl()\` | Get base URL | String |
+| \`getBrowser()\` | Get browser name | String |
+| \`isHeadless()\` | Check headless mode | boolean |
+
+---
+
+## DriverManager
+
+Thread-safe WebDriver lifecycle management using ThreadLocal.
+
+| Method | Description |
+|--------|-------------|
+| \`getDriver()\` | Get current thread's WebDriver |
+| \`initDriver(String)\` | Initialize browser (chrome/firefox/edge) |
+| \`quitDriver()\` | Quit and dispose driver |
+`;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── C# SELENIUM TEMPLATE FUNCTIONS ──────────────────────────
+// ══════════════════════════════════════════════════════════════
+
+function seleniumCSharpCsproj(projectName, useSpecFlow) {
+  let pkgs = `
+    <PackageReference Include="Selenium.WebDriver" Version="4.27.0" />
+    <PackageReference Include="Selenium.Support" Version="4.27.0" />
+    <PackageReference Include="WebDriverManager" Version="2.17.4" />
+    <PackageReference Include="NUnit" Version="4.3.2" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.0" />
+    <PackageReference Include="ExtentReports" Version="5.0.4" />
+    <PackageReference Include="Serilog" Version="4.2.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="6.0.4" />`;
+  if (useSpecFlow) {
+    pkgs += `
+    <PackageReference Include="SpecFlow" Version="3.9.74" />
+    <PackageReference Include="SpecFlow.NUnit" Version="3.9.74" />
+    <PackageReference Include="SpecFlow.Tools.MsBuild.Generation" Version="3.9.74" />`;
+  }
+
+  return `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>${projectName}</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>${pkgs}
+  </ItemGroup>
+</Project>
+`;
+}
+
+function seleniumCSharpAppSettings(url) {
+  return JSON.stringify({
+    TestSettings: {
+      BaseUrl: url,
+      Browser: 'chrome',
+      Headless: false,
+      ImplicitWaitSeconds: 10,
+      PageLoadTimeoutSeconds: 30,
+      ScreenshotOnFailure: true,
+      ScreenshotPath: 'Screenshots/',
+      ReportPath: 'Reports/'
+    }
+  }, null, 2);
+}
+
+function seleniumCSharpConfigReader(ns) {
+  return `using Microsoft.Extensions.Configuration;
+
+namespace ${ns}.Config;
+
+/// <summary>
+/// Reads test configuration from appsettings.json.
+/// </summary>
+public static class ConfigReader
+{
+    private static readonly IConfiguration _config;
+
+    static ConfigReader()
+    {
+        _config = new ConfigurationBuilder()
+            .SetBasePath(Directory.GetCurrentDirectory())
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+            .Build();
+    }
+
+    public static string Get(string key) => _config[$"TestSettings:{key}"] ?? "";
+    public static string Get(string key, string defaultValue) => _config[$"TestSettings:{key}"] ?? defaultValue;
+    public static int GetInt(string key, int defaultValue) =>
+        int.TryParse(_config[$"TestSettings:{key}"], out var v) ? v : defaultValue;
+    public static bool GetBool(string key, bool defaultValue) =>
+        bool.TryParse(_config[$"TestSettings:{key}"], out var v) ? v : defaultValue;
+}
+`;
+}
+
+function seleniumCSharpDriverManager(ns) {
+  return `using OpenQA.Selenium;
+using OpenQA.Selenium.Chrome;
+using OpenQA.Selenium.Firefox;
+using OpenQA.Selenium.Edge;
+using WebDriverManager;
+using WebDriverManager.DriverConfigs.Impl;
+using ${ns}.Config;
+
+namespace ${ns}.Drivers;
+
+/// <summary>
+/// Thread-safe WebDriver factory using ThreadLocal for parallel execution.
+/// </summary>
+public static class DriverManager
+{
+    private static readonly ThreadLocal<IWebDriver> _driver = new();
+
+    public static IWebDriver Driver => _driver.Value
+        ?? throw new InvalidOperationException("Driver not initialised. Call InitDriver() first.");
+
+    public static void InitDriver(string? browser = null)
+    {
+        browser ??= ConfigReader.Get("Browser", "chrome");
+        bool headless = ConfigReader.GetBool("Headless", false);
+
+        IWebDriver driver = browser.ToLower() switch
+        {
+            "firefox" => InitFirefox(headless),
+            "edge" => InitEdge(headless),
+            _ => InitChrome(headless),
+        };
+
+        int implicitWait = ConfigReader.GetInt("ImplicitWaitSeconds", 10);
+        int pageLoad = ConfigReader.GetInt("PageLoadTimeoutSeconds", 30);
+        driver.Manage().Timeouts().ImplicitWait = TimeSpan.FromSeconds(implicitWait);
+        driver.Manage().Timeouts().PageLoad = TimeSpan.FromSeconds(pageLoad);
+        driver.Manage().Window.Maximize();
+
+        _driver.Value = driver;
+    }
+
+    private static IWebDriver InitChrome(bool headless)
+    {
+        new DriverManager().SetUpDriver(new ChromeConfig());
+        var opts = new ChromeOptions();
+        if (headless) opts.AddArgument("--headless=new");
+        opts.AddArguments("--disable-gpu", "--no-sandbox");
+        return new ChromeDriver(opts);
+    }
+
+    private static IWebDriver InitFirefox(bool headless)
+    {
+        new DriverManager().SetUpDriver(new FirefoxConfig());
+        var opts = new FirefoxOptions();
+        if (headless) opts.AddArgument("--headless");
+        return new FirefoxDriver(opts);
+    }
+
+    private static IWebDriver InitEdge(bool headless)
+    {
+        new DriverManager().SetUpDriver(new EdgeConfig());
+        var opts = new EdgeOptions();
+        if (headless) opts.AddArgument("--headless");
+        return new EdgeDriver(opts);
+    }
+
+    public static void QuitDriver()
+    {
+        _driver.Value?.Quit();
+        _driver.Value = null;
+    }
+}
+`;
+}
+
+function seleniumCSharpBasePage(ns) {
+  return `using OpenQA.Selenium;
+using OpenQA.Selenium.Interactions;
+using OpenQA.Selenium.Support.UI;
+using ${ns}.Drivers;
+
+namespace ${ns}.Pages;
+
+/// <summary>
+/// Base page object with reusable Selenium helper methods.
+/// All page objects should extend this class.
+/// </summary>
+public abstract class BasePage
+{
+    protected IWebDriver Driver => DriverManager.Driver;
+    protected WebDriverWait Wait => new(Driver, TimeSpan.FromSeconds(15));
+
+    // ── Navigation ─────────────────────────────────────
+    public void NavigateTo(string url) => Driver.Navigate().GoToUrl(url);
+    public string PageTitle => Driver.Title;
+    public string CurrentUrl => Driver.Url;
+
+    // ── Click ──────────────────────────────────────────
+    public void Click(By locator) => WaitForClickable(locator).Click();
+
+    // ── Input ──────────────────────────────────────────
+    public void Type(By locator, string text)
+    {
+        var el = WaitForVisible(locator);
+        el.Clear();
+        el.SendKeys(text);
+    }
+
+    // ── Read ───────────────────────────────────────────
+    public string GetText(By locator) => WaitForVisible(locator).Text;
+    public string GetAttribute(By locator, string attr) => WaitForVisible(locator).GetAttribute(attr);
+
+    // ── Visibility ─────────────────────────────────────
+    public bool IsDisplayed(By locator)
+    {
+        try { return Driver.FindElement(locator).Displayed; }
+        catch (NoSuchElementException) { return false; }
+    }
+
+    // ── Dropdowns ──────────────────────────────────────
+    public void SelectByText(By locator, string text) =>
+        new SelectElement(WaitForVisible(locator)).SelectByText(text);
+
+    // ── Waits ──────────────────────────────────────────
+    public IWebElement WaitForVisible(By locator) =>
+        Wait.Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!;
+    public IWebElement WaitForClickable(By locator) =>
+        Wait.Until(d => { var e = d.FindElement(locator); return e.Displayed && e.Enabled ? e : null; })!;
+
+    // ── Actions ────────────────────────────────────────
+    public void Hover(By locator) =>
+        new Actions(Driver).MoveToElement(Driver.FindElement(locator)).Perform();
+
+    // ── JavaScript ─────────────────────────────────────
+    public object ExecuteJs(string script, params object[] args) =>
+        ((IJavaScriptExecutor)Driver).ExecuteScript(script, args);
+
+    public void ScrollToElement(By locator) =>
+        ExecuteJs("arguments[0].scrollIntoView({behavior:'smooth',block:'center'});", Driver.FindElement(locator));
+}
+`;
+}
+
+function seleniumCSharpWaitHelper(ns) {
+  return `using OpenQA.Selenium;
+using OpenQA.Selenium.Support.UI;
+using ${ns}.Drivers;
+
+namespace ${ns}.Utils;
+
+/// <summary>
+/// Advanced wait utilities.
+/// </summary>
+public static class WaitHelper
+{
+    public static IWebElement WaitForVisible(By locator, int timeoutSec = 15)
+    {
+        var wait = new WebDriverWait(DriverManager.Driver, TimeSpan.FromSeconds(timeoutSec));
+        return wait.Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!;
+    }
+
+    public static IWebElement WaitForClickable(By locator, int timeoutSec = 15)
+    {
+        var wait = new WebDriverWait(DriverManager.Driver, TimeSpan.FromSeconds(timeoutSec));
+        return wait.Until(d => { var e = d.FindElement(locator); return e.Displayed && e.Enabled ? e : null; })!;
+    }
+
+    public static void WaitForPageLoad(int timeoutSec = 30)
+    {
+        var wait = new WebDriverWait(DriverManager.Driver, TimeSpan.FromSeconds(timeoutSec));
+        wait.Until(d => ((IJavaScriptExecutor)d).ExecuteScript("return document.readyState").Equals("complete"));
+    }
+
+    public static void WaitForUrlContains(string urlPart, int timeoutSec = 15)
+    {
+        var wait = new WebDriverWait(DriverManager.Driver, TimeSpan.FromSeconds(timeoutSec));
+        wait.Until(d => d.Url.Contains(urlPart));
+    }
+}
+`;
+}
+
+function seleniumCSharpScreenshotHelper(ns) {
+  return `using OpenQA.Selenium;
+using ${ns}.Drivers;
+
+namespace ${ns}.Utils;
+
+/// <summary>
+/// Screenshot capture utilities.
+/// </summary>
+public static class ScreenshotHelper
+{
+    public static string Capture(string testName)
+    {
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        var fileName = $"{testName.Replace(" ", "_")}_{timestamp}.png";
+        var dir = Path.Combine(Directory.GetCurrentDirectory(), "Screenshots");
+        Directory.CreateDirectory(dir);
+        var filePath = Path.Combine(dir, fileName);
+
+        var screenshot = ((ITakesScreenshot)DriverManager.Driver).GetScreenshot();
+        screenshot.SaveAsFile(filePath);
+        return filePath;
+    }
+}
+`;
+}
+
+function seleniumCSharpElementHelper(ns) {
+  return `using OpenQA.Selenium;
+using OpenQA.Selenium.Interactions;
+using OpenQA.Selenium.Support.UI;
+using Serilog;
+using ${ns}.Drivers;
+
+namespace ${ns}.Utils;
+
+/// <summary>
+/// Comprehensive element interaction helper with logging and error handling.
+/// Provides reusable methods for all common Selenium interactions.
+/// </summary>
+public static class ElementHelper
+{
+    private static readonly ILogger Log = Serilog.Log.ForContext(typeof(ElementHelper));
+    private static IWebDriver Driver => DriverManager.Driver;
+    private static WebDriverWait Wait(int sec = 15) => new(Driver, TimeSpan.FromSeconds(sec));
+
+    // ══════════════════════════════════════════════════════════
+    // ── CLICK ACTIONS ────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void Click(By locator)
+    {
+        try
+        {
+            Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed && e.Enabled ? e : null; })!.Click();
+            Log.Information("Clicked element: {Locator}", locator);
+        }
+        catch (WebDriverException ex) when (ex.Message.Contains("intercept"))
+        {
+            Log.Warning("Click intercepted on {Locator}. Trying JS click.", locator);
+            JsClick(locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Click failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Click failed on: {locator}", ex);
+        }
+    }
+
+    public static void JsClick(By locator)
+    {
+        try
+        {
+            var el = Driver.FindElement(locator);
+            ((IJavaScriptExecutor)Driver).ExecuteScript("arguments[0].click();", el);
+            Log.Information("JS-clicked element: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "JS click failed on: {Locator}", locator);
+            throw new InvalidOperationException($"JS click failed on: {locator}", ex);
+        }
+    }
+
+    public static void DoubleClick(By locator)
+    {
+        try
+        {
+            var el = Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!;
+            new Actions(Driver).DoubleClick(el).Perform();
+            Log.Information("Double-clicked: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Double-click failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Double-click failed on: {locator}", ex);
+        }
+    }
+
+    public static void RightClick(By locator)
+    {
+        try
+        {
+            var el = Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!;
+            new Actions(Driver).ContextClick(el).Perform();
+            Log.Information("Right-clicked: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Right-click failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Right-click failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TEXT INPUT ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void ClearAndType(By locator, string text)
+    {
+        try
+        {
+            var el = Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!;
+            el.Clear();
+            el.SendKeys(text);
+            Log.Information("Typed '{Text}' into: {Locator}", text, locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Type failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Type failed on: {locator}", ex);
+        }
+    }
+
+    public static void SendKeys(By locator, string keys)
+    {
+        try
+        {
+            Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!.SendKeys(keys);
+            Log.Information("Sent keys to: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SendKeys failed on: {Locator}", locator);
+            throw new InvalidOperationException($"SendKeys failed on: {locator}", ex);
+        }
+    }
+
+    public static void ClearField(By locator)
+    {
+        try
+        {
+            Driver.FindElement(locator).Clear();
+            Log.Information("Cleared field: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Clear failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Clear failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TEXT / ATTRIBUTE READING ──────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static string GetText(By locator)
+    {
+        try
+        {
+            var text = Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!.Text;
+            Log.Information("Got text '{Text}' from: {Locator}", text, locator);
+            return text;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetText failed on: {Locator}", locator);
+            throw new InvalidOperationException($"GetText failed on: {locator}", ex);
+        }
+    }
+
+    public static string GetAttribute(By locator, string attribute)
+    {
+        try { return Driver.FindElement(locator).GetAttribute(attribute); }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetAttribute('{Attr}') failed on: {Locator}", attribute, locator);
+            throw new InvalidOperationException($"GetAttribute failed on: {locator}", ex);
+        }
+    }
+
+    public static string GetCssValue(By locator, string property)
+    {
+        try { return Driver.FindElement(locator).GetCssValue(property); }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetCssValue('{Prop}') failed on: {Locator}", property, locator);
+            throw new InvalidOperationException($"GetCssValue failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── ELEMENT STATE ────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static bool IsDisplayed(By locator)
+    {
+        try { return Driver.FindElement(locator).Displayed; }
+        catch (NoSuchElementException) { return false; }
+        catch (StaleElementReferenceException) { return false; }
+    }
+
+    public static bool IsEnabled(By locator)
+    {
+        try { return Driver.FindElement(locator).Enabled; }
+        catch (NoSuchElementException) { return false; }
+    }
+
+    public static bool IsSelected(By locator)
+    {
+        try { return Driver.FindElement(locator).Selected; }
+        catch (NoSuchElementException) { return false; }
+    }
+
+    public static bool IsPresent(By locator)
+    {
+        try { Driver.FindElement(locator); return true; }
+        catch (NoSuchElementException) { return false; }
+    }
+
+    public static int GetElementCount(By locator)
+    {
+        try { return Driver.FindElements(locator).Count; }
+        catch { return 0; }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── DROPDOWNS ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void SelectDropdownByText(By locator, string text)
+    {
+        try
+        {
+            new SelectElement(Wait().Until(d => { var e = d.FindElement(locator); return e.Displayed ? e : null; })!)
+                .SelectByText(text);
+            Log.Information("Selected dropdown text '{Text}' on: {Locator}", text, locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SelectDropdownByText('{Text}') failed on: {Locator}", text, locator);
+            throw new InvalidOperationException($"Dropdown select by text failed on: {locator}", ex);
+        }
+    }
+
+    public static void SelectDropdownByValue(By locator, string value)
+    {
+        try
+        {
+            new SelectElement(Driver.FindElement(locator)).SelectByValue(value);
+            Log.Information("Selected dropdown value '{Value}' on: {Locator}", value, locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SelectDropdownByValue failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Dropdown select by value failed on: {locator}", ex);
+        }
+    }
+
+    public static void SelectDropdownByIndex(By locator, int index)
+    {
+        try
+        {
+            new SelectElement(Driver.FindElement(locator)).SelectByIndex(index);
+            Log.Information("Selected dropdown index {Index} on: {Locator}", index, locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SelectDropdownByIndex failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Dropdown select by index failed on: {locator}", ex);
+        }
+    }
+
+    public static List<string> GetAllDropdownOptions(By locator)
+    {
+        try { return new SelectElement(Driver.FindElement(locator)).Options.Select(o => o.Text).ToList(); }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetAllDropdownOptions failed on: {Locator}", locator);
+            throw new InvalidOperationException($"GetAllDropdownOptions failed on: {locator}", ex);
+        }
+    }
+
+    public static string GetSelectedDropdownText(By locator)
+    {
+        try { return new SelectElement(Driver.FindElement(locator)).SelectedOption.Text; }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetSelectedDropdownText failed on: {Locator}", locator);
+            throw new InvalidOperationException($"GetSelectedDropdownText failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── CHECKBOXES & RADIO ───────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void SetCheckbox(By locator, bool check)
+    {
+        try
+        {
+            var cb = Driver.FindElement(locator);
+            if (cb.Selected != check) { cb.Click(); Log.Information("Checkbox {Locator} set to {State}", locator, check); }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SetCheckbox failed on: {Locator}", locator);
+            throw new InvalidOperationException($"SetCheckbox failed on: {locator}", ex);
+        }
+    }
+
+    public static void SelectRadio(By locator)
+    {
+        try
+        {
+            var radio = Driver.FindElement(locator);
+            if (!radio.Selected) { radio.Click(); Log.Information("Selected radio: {Locator}", locator); }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "SelectRadio failed on: {Locator}", locator);
+            throw new InvalidOperationException($"SelectRadio failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── MOUSE / HOVER / DRAG ─────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void Hover(By locator)
+    {
+        try
+        {
+            new Actions(Driver).MoveToElement(Driver.FindElement(locator)).Perform();
+            Log.Information("Hovered on: {Locator}", locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Hover failed on: {Locator}", locator);
+            throw new InvalidOperationException($"Hover failed on: {locator}", ex);
+        }
+    }
+
+    public static void DragAndDrop(By source, By target)
+    {
+        try
+        {
+            new Actions(Driver).DragAndDrop(Driver.FindElement(source), Driver.FindElement(target)).Perform();
+            Log.Information("Dragged from {Src} to {Tgt}", source, target);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "DragAndDrop failed");
+            throw new InvalidOperationException("DragAndDrop failed", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── SCROLLING ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void ScrollToElement(By locator)
+    {
+        try
+        {
+            ((IJavaScriptExecutor)Driver).ExecuteScript(
+                "arguments[0].scrollIntoView({behavior:'smooth',block:'center'});",
+                Driver.FindElement(locator));
+            Log.Information("Scrolled to: {Locator}", locator);
+        }
+        catch (Exception ex) { Log.Error(ex, "ScrollToElement failed on: {Locator}", locator); }
+    }
+
+    public static void ScrollToTop() =>
+        ((IJavaScriptExecutor)Driver).ExecuteScript("window.scrollTo(0,0);");
+
+    public static void ScrollToBottom() =>
+        ((IJavaScriptExecutor)Driver).ExecuteScript("window.scrollTo(0,document.body.scrollHeight);");
+
+    // ══════════════════════════════════════════════════════════
+    // ── FILE UPLOAD ──────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void UploadFile(By locator, string filePath)
+    {
+        try
+        {
+            Driver.FindElement(locator).SendKeys(filePath);
+            Log.Information("Uploaded file '{File}' to: {Locator}", filePath, locator);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "UploadFile failed on: {Locator}", locator);
+            throw new InvalidOperationException($"UploadFile failed on: {locator}", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── TABLES ───────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static int GetTableRowCount(By tableLocator)
+    {
+        try { return Driver.FindElement(tableLocator).FindElements(By.TagName("tr")).Count; }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetTableRowCount failed on: {Locator}", tableLocator);
+            throw new InvalidOperationException($"GetTableRowCount failed on: {tableLocator}", ex);
+        }
+    }
+
+    public static string GetTableCellText(By tableLocator, int row, int col)
+    {
+        try
+        {
+            var rows = Driver.FindElement(tableLocator).FindElements(By.TagName("tr"));
+            var cells = rows[row].FindElements(By.TagName("td"));
+            if (cells.Count == 0) cells = rows[row].FindElements(By.TagName("th"));
+            return cells[col].Text;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "GetTableCellText failed at [{Row},{Col}]", row, col);
+            throw new InvalidOperationException($"GetTableCellText failed at [{row},{col}]", ex);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── ALERTS ───────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void AcceptAlert()
+    {
+        try { Wait().Until(d => d.SwitchTo().Alert()); Driver.SwitchTo().Alert().Accept(); Log.Information("Alert accepted"); }
+        catch (Exception ex) { Log.Error(ex, "AcceptAlert failed"); throw; }
+    }
+
+    public static void DismissAlert()
+    {
+        try { Wait().Until(d => d.SwitchTo().Alert()); Driver.SwitchTo().Alert().Dismiss(); Log.Information("Alert dismissed"); }
+        catch (Exception ex) { Log.Error(ex, "DismissAlert failed"); throw; }
+    }
+
+    public static string GetAlertText()
+    {
+        try { Wait().Until(d => d.SwitchTo().Alert()); return Driver.SwitchTo().Alert().Text; }
+        catch (Exception ex) { Log.Error(ex, "GetAlertText failed"); throw; }
+    }
+
+    public static bool IsAlertPresent()
+    {
+        try { Driver.SwitchTo().Alert(); return true; }
+        catch (NoAlertPresentException) { return false; }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── FRAMES ───────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void SwitchToFrame(By locator)
+    {
+        try { Wait().Until(d => d.SwitchTo().Frame(d.FindElement(locator))); Log.Information("Switched to frame: {Locator}", locator); }
+        catch (Exception ex) { Log.Error(ex, "SwitchToFrame failed on: {Locator}", locator); throw; }
+    }
+
+    public static void SwitchToFrame(int index)
+    {
+        try { Driver.SwitchTo().Frame(index); Log.Information("Switched to frame index: {Index}", index); }
+        catch (Exception ex) { Log.Error(ex, "SwitchToFrame({Index}) failed", index); throw; }
+    }
+
+    public static void SwitchToDefaultContent() => Driver.SwitchTo().DefaultContent();
+    public static void SwitchToParentFrame() => Driver.SwitchTo().ParentFrame();
+
+    // ══════════════════════════════════════════════════════════
+    // ── WINDOWS / TABS ───────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void SwitchToNewWindow()
+    {
+        try
+        {
+            var current = Driver.CurrentWindowHandle;
+            foreach (var h in Driver.WindowHandles)
+            {
+                if (h != current) { Driver.SwitchTo().Window(h); Log.Information("Switched to window: {Handle}", h); return; }
+            }
+            Log.Warning("No new window found");
+        }
+        catch (Exception ex) { Log.Error(ex, "SwitchToNewWindow failed"); throw; }
+    }
+
+    public static void SwitchToWindowByTitle(string title)
+    {
+        try
+        {
+            foreach (var h in Driver.WindowHandles)
+            {
+                Driver.SwitchTo().Window(h);
+                if (Driver.Title.Contains(title)) { Log.Information("Switched to window with title: {Title}", title); return; }
+            }
+            throw new InvalidOperationException($"No window with title: {title}");
+        }
+        catch (Exception ex) { Log.Error(ex, "SwitchToWindowByTitle failed"); throw; }
+    }
+
+    public static int GetWindowCount() => Driver.WindowHandles.Count;
+
+    // ══════════════════════════════════════════════════════════
+    // ── JAVASCRIPT ───────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static object? ExecuteJs(string script, params object[] args)
+    {
+        try { return ((IJavaScriptExecutor)Driver).ExecuteScript(script, args); }
+        catch (Exception ex) { Log.Error(ex, "ExecuteJs failed"); throw; }
+    }
+
+    public static void HighlightElement(By locator)
+    {
+        try
+        {
+            var el = Driver.FindElement(locator);
+            var js = (IJavaScriptExecutor)Driver;
+            var orig = el.GetAttribute("style") ?? "";
+            js.ExecuteScript("arguments[0].setAttribute('style','border:3px solid red;background:#ffffcc');", el);
+            Thread.Sleep(300);
+            js.ExecuteScript($"arguments[0].setAttribute('style','{orig}');", el);
+        }
+        catch { /* debug-only, swallow */ }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // ── COOKIES ──────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static Cookie? GetCookie(string name)
+    { try { return Driver.Manage().Cookies.GetCookieNamed(name); } catch { return null; } }
+
+    public static void DeleteCookie(string name)
+    { try { Driver.Manage().Cookies.DeleteCookieNamed(name); Log.Information("Deleted cookie: {Name}", name); } catch (Exception ex) { Log.Error(ex, "DeleteCookie failed"); } }
+
+    public static void DeleteAllCookies()
+    { try { Driver.Manage().Cookies.DeleteAllCookies(); Log.Information("All cookies deleted"); } catch (Exception ex) { Log.Error(ex, "DeleteAllCookies failed"); } }
+
+    // ══════════════════════════════════════════════════════════
+    // ── NAVIGATION ───────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static void NavigateBack() { Driver.Navigate().Back(); Log.Information("Navigated back"); }
+    public static void NavigateForward() { Driver.Navigate().Forward(); Log.Information("Navigated forward"); }
+    public static void RefreshPage() { Driver.Navigate().Refresh(); Log.Information("Page refreshed"); }
+    public static void NavigateTo(string url) { Driver.Navigate().GoToUrl(url); Log.Information("Navigated to: {Url}", url); }
+    public static string GetPageTitle() => Driver.Title;
+    public static string GetCurrentUrl() => Driver.Url;
+
+    // ══════════════════════════════════════════════════════════
+    // ── COLLECTION HELPERS ───────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+
+    public static List<string> GetAllTexts(By locator)
+    {
+        try { return Driver.FindElements(locator).Select(e => e.Text).ToList(); }
+        catch (Exception ex) { Log.Error(ex, "GetAllTexts failed on: {Locator}", locator); return new List<string>(); }
+    }
+
+    public static void ClickElementByText(By locator, string text)
+    {
+        try
+        {
+            foreach (var el in Driver.FindElements(locator))
+            {
+                if (el.Text.Trim().Equals(text, StringComparison.OrdinalIgnoreCase))
+                { el.Click(); Log.Information("Clicked element with text '{Text}'", text); return; }
+            }
+            throw new InvalidOperationException($"No element with text: {text}");
+        }
+        catch (Exception ex) { Log.Error(ex, "ClickElementByText failed"); throw; }
+    }
+}
+`;
+}
+
+function seleniumCSharpBaseTest(ns, url) {
+  return `using NUnit.Framework;
+using ${ns}.Config;
+using ${ns}.Drivers;
+using ${ns}.Utils;
+
+namespace ${ns}.Tests;
+
+/// <summary>
+/// Base test class — all NUnit test classes should extend this.
+/// </summary>
+public class BaseTest
+{
+    [SetUp]
+    public void SetUp()
+    {
+        DriverManager.InitDriver();
+        DriverManager.Driver.Navigate().GoToUrl(ConfigReader.Get("BaseUrl", "${url}"));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        if (TestContext.CurrentContext.Result.Outcome.Status == NUnit.Framework.Interfaces.TestStatus.Failed)
+        {
+            ScreenshotHelper.Capture(TestContext.CurrentContext.Test.Name);
+        }
+        DriverManager.QuitDriver();
+    }
+}
+`;
+}
+
+function seleniumCSharpTestTemplate(tc, url, className, ns) {
+  return `using NUnit.Framework;
+using OpenQA.Selenium;
+using ${ns}.Drivers;
+
+namespace ${ns}.Tests;
+
+/// <summary>
+/// Test: ${tc.title}
+/// </summary>
+[TestFixture]
+public class ${className} : BaseTest
+{
+    [Test, Description("${(tc.description || tc.title).replace(/"/g, '\\"')}")]
+    public void ${className}Test()
+    {
+        // TODO: Implement test steps for: ${tc.title}
+${(tc.steps || ['// Add your test steps here']).map(s => `        // ${s}`).join('\n')}
+
+        Assert.That(DriverManager.Driver.Title, Is.Not.Null.And.Not.Empty,
+            "Page title should not be empty");
+    }
+}
+`;
+}
+
+function seleniumCSharpSampleTest(ns, url) {
+  return `using NUnit.Framework;
+using OpenQA.Selenium;
+using ${ns}.Drivers;
+using ${ns}.Utils;
+
+namespace ${ns}.Tests;
+
+/// <summary>
+/// Sample test class — replace with your actual test cases.
+/// </summary>
+[TestFixture]
+public class SampleTests : BaseTest
+{
+    [Test, Category("Smoke"), Description("Verify page loads successfully")]
+    public void TestPageLoad()
+    {
+        WaitHelper.WaitForPageLoad();
+        Assert.That(DriverManager.Driver.Title, Is.Not.Null, "Page title should not be null");
+    }
+
+    [Test, Category("Smoke"), Description("Verify page title is not empty")]
+    public void TestPageTitle()
+    {
+        Assert.That(DriverManager.Driver.Title, Is.Not.Empty, "Page title should not be empty");
+    }
+
+    [Test, Category("Regression"), Description("Verify page URL")]
+    public void TestPageUrl()
+    {
+        Assert.That(DriverManager.Driver.Url, Does.Contain("${url.replace(/^https?:\/\//, '')}"),
+            "URL should contain the base domain");
+    }
+
+    [Test, Category("Regression"), Description("Capture screenshot")]
+    public void TestScreenshotCapture()
+    {
+        var path = ScreenshotHelper.Capture("SampleTest");
+        Assert.That(path, Is.Not.Null, "Screenshot path should not be null");
+    }
+}
+`;
+}
+
+function seleniumCSharpFeatureFile(url) {
+  return `# Sample Feature File
+# Generated by Auto-PlayPilot
+
+Feature: Sample Application Tests
+  As a user of the application
+  I want to verify core functionality
+  So that I can ensure the application works correctly
+
+  Background:
+    Given I am on the application home page
+
+  @smoke @critical
+  Scenario: Verify home page loads successfully
+    Then I should see the page title
+    And the page should be fully loaded
+
+  @regression
+  Scenario Outline: Validate form inputs
+    When I enter "<value>" in the "<field>" field
+    Then I should see text "<expected>"
+
+    Examples:
+      | field    | value         | expected      |
+      | username | testuser      | testuser      |
+      | email    | test@test.com | test@test.com |
+`;
+}
+
+function seleniumCSharpCommonSteps(ns, url) {
+  return `using TechTalk.SpecFlow;
+using NUnit.Framework;
+using ${ns}.Config;
+using ${ns}.Drivers;
+using ${ns}.Utils;
+
+namespace ${ns}.StepDefinitions;
+
+[Binding]
+public class CommonSteps
+{
+    [Given("I am on the application home page")]
+    public void GivenIAmOnTheHomePage()
+    {
+        DriverManager.Driver.Navigate().GoToUrl(ConfigReader.Get("BaseUrl", "${url}"));
+        WaitHelper.WaitForPageLoad();
+    }
+
+    [Then("I should see the page title")]
+    public void ThenIShouldSeeThePageTitle()
+    {
+        Assert.That(DriverManager.Driver.Title, Is.Not.Null.And.Not.Empty);
+    }
+
+    [Then("the page should be fully loaded")]
+    public void ThenThePageShouldBeFullyLoaded()
+    {
+        WaitHelper.WaitForPageLoad();
+    }
+
+    [When("I enter {string} in the {string} field")]
+    public void WhenIEnterInTheField(string value, string field)
+    {
+        DriverManager.Driver.FindElement(OpenQA.Selenium.By.Name(field)).SendKeys(value);
+    }
+
+    [Then("I should see text {string}")]
+    public void ThenIShouldSeeText(string text)
+    {
+        Assert.That(DriverManager.Driver.PageSource, Does.Contain(text));
+    }
+}
+`;
+}
+
+function seleniumCSharpHooks(ns) {
+  return `using TechTalk.SpecFlow;
+using ${ns}.Drivers;
+using ${ns}.Utils;
+
+namespace ${ns}.Hooks;
+
+[Binding]
+public class ScenarioHooks
+{
+    [BeforeScenario]
+    public void BeforeScenario()
+    {
+        DriverManager.InitDriver();
+    }
+
+    [AfterScenario]
+    public void AfterScenario(ScenarioContext context)
+    {
+        if (context.TestError != null)
+        {
+            ScreenshotHelper.Capture(context.ScenarioInfo.Title);
+        }
+        DriverManager.QuitDriver();
+    }
+}
+`;
+}
+
+function csharpGitignore() {
+  return `bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+TestResults/
+Reports/
+Screenshots/
+logs/
+.env
+*.nupkg
+`;
+}
+
+function seleniumCSharpFrameworkGuide(opts, useSpecFlow) {
+  return `# Selenium C# Framework Guide
+
+## Overview
+This is a **Selenium 4 + .NET 8 + ${useSpecFlow ? 'SpecFlow BDD' : 'NUnit'}** test automation framework
+generated by Auto-PlayPilot.
+
+## Prerequisites
+- .NET 8 SDK
+- Chrome / Firefox / Edge browser
+
+## Quick Start
+
+\`\`\`bash
+# Restore packages
+dotnet restore
+
+# Run all tests
+dotnet test
+
+# Run by category
+dotnet test --filter "TestCategory=Smoke"
+
+# Run with verbose output
+dotnet test --logger "console;verbosity=detailed"
+\`\`\`
+
+${useSpecFlow ? `## SpecFlow / BDD
+- Feature files: \`Features/\`
+- Step definitions: \`StepDefinitions/\`
+- Hooks: \`Hooks/\`
+` : ''}
+
+## Key Components
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| Page Objects | \`Pages/\` | Page Object Model classes |
+| Tests | \`Tests/\` | NUnit test classes |
+| Utilities | \`Utils/\` | Reusable helpers |
+| Config | \`appsettings.json\` | Environment configuration |
+| Driver | \`Drivers/\` | Thread-safe WebDriver management |
+`;
+}
+
+function seleniumCSharpFolderStructure(useSpecFlow) {
+  return `# Folder Structure
+
+\`\`\`
+├── ${useSpecFlow ? 'ProjectName' : 'ProjectName'}.csproj   # .NET project file
+├── appsettings.json              # Test configuration
+├── Config/
+│   └── ConfigReader.cs           # Configuration reader
+├── Drivers/
+│   └── DriverManager.cs          # Thread-safe driver factory
+├── Pages/
+│   └── BasePage.cs               # Base POM with helpers
+├── Utils/
+│   ├── WaitHelper.cs             # Explicit waits
+│   ├── ScreenshotHelper.cs       # Screenshot capture
+│   └── ElementHelper.cs          # Extended interactions
+├── Tests/
+│   ├── BaseTest.cs               # Setup/teardown lifecycle
+│   └── SampleTests.cs            # Sample test class
+${useSpecFlow ? `├── Features/
+│   └── Sample.feature            # Gherkin scenarios
+├── StepDefinitions/
+│   └── CommonSteps.cs            # Step implementations
+├── Hooks/
+│   └── ScenarioHooks.cs          # SpecFlow hooks` : ''}
+├── Reports/                      # Generated reports
+├── Screenshots/                  # Failure screenshots
+└── docs/                         # Documentation
+\`\`\`
+`;
+}
+
+function seleniumCSharpTestDataHelper(ns) {
+  return `using System.Text.Json;
+using Serilog;
+
+namespace ${ns}.Utils;
+
+/// <summary>
+/// Test data management: JSON loading, random data generation, and data factories.
+/// </summary>
+public static class TestDataHelper
+{
+    private static readonly ILogger Log = Serilog.Log.ForContext(typeof(TestDataHelper));
+    private static readonly Random Rng = new();
+
+    // ── JSON Data Loading ────────────────────────────────────────
+
+    /// <summary>Load JSON file and deserialize to type T.</summary>
+    public static T LoadJson<T>(string filePath)
+    {
+        try
+        {
+            var json = File.ReadAllText(filePath);
+            Log.Information("Loaded test data from: {File}", filePath);
+            return JsonSerializer.Deserialize<T>(json)!;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to load JSON from: {File}", filePath);
+            throw;
+        }
+    }
+
+    /// <summary>Load JSON file as dynamic JsonDocument.</summary>
+    public static JsonDocument LoadJsonDocument(string filePath)
+    {
+        var json = File.ReadAllText(filePath);
+        return JsonDocument.Parse(json);
+    }
+
+    // ── Random Data Generation ───────────────────────────────────
+
+    public static string RandomString(int length = 10)
+    {
+        const string chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        return new string(Enumerable.Range(0, length).Select(_ => chars[Rng.Next(chars.Length)]).ToArray());
+    }
+
+    public static string RandomEmail(string domain = "test.com")
+        => $"user_{RandomString(8)}@{domain}";
+
+    public static int RandomNumber(int min = 1, int max = 10000)
+        => Rng.Next(min, max + 1);
+
+    public static string RandomPhone()
+        => $"+1{Rng.Next(200, 999)}{Rng.Next(1000000, 9999999)}";
+
+    public static DateTime RandomDate(int daysBack = 365)
+        => DateTime.Now.AddDays(-Rng.Next(0, daysBack));
+
+    public static string Uuid() => Guid.NewGuid().ToString();
+
+    public static string Timestamp() => DateTime.UtcNow.ToString("o");
+
+    public static string RandomFromList(params string[] items)
+        => items[Rng.Next(items.Length)];
+
+    // ── Deep Clone ───────────────────────────────────────────────
+
+    public static T DeepClone<T>(T obj)
+    {
+        var json = JsonSerializer.Serialize(obj);
+        return JsonSerializer.Deserialize<T>(json)!;
+    }
+}
+`;
+}
+
+function seleniumCSharpUtilsReference() {
+  return `# Utils API Reference — Selenium C# (.NET)
+
+> Auto-generated documentation for all utility classes in the framework.
+
+---
+
+## ElementHelper
+
+Comprehensive element interaction helper with Serilog logging and try-catch error handling.
+
+### Click Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`Click(By)\` | Click element (waits for clickable, falls back to JS click) | locator |
+| \`JsClick(By)\` | Click via JavaScript | locator |
+| \`DoubleClick(By)\` | Double-click element | locator |
+| \`RightClick(By)\` | Context click element | locator |
+
+### Text Input
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`ClearAndType(By, string)\` | Clear field and type text | locator, text |
+| \`SendKeys(By, string)\` | Send keys to element | locator, keys |
+| \`ClearField(By)\` | Clear input field | locator |
+
+### Reading Values
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`GetText(By)\` | Get visible text | string |
+| \`GetAttribute(By, string)\` | Get attribute value | string |
+| \`GetCssValue(By, string)\` | Get CSS property value | string |
+
+### State Checks
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`IsDisplayed(By)\` | Check if displayed (safe) | bool |
+| \`IsEnabled(By)\` | Check if enabled | bool |
+| \`IsSelected(By)\` | Check if selected | bool |
+| \`IsPresent(By)\` | Check if exists in DOM | bool |
+| \`GetElementCount(By)\` | Count matching elements | int |
+
+### Dropdowns
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`SelectDropdownByText(By, string)\` | Select by visible text | locator, text |
+| \`SelectDropdownByValue(By, string)\` | Select by value attribute | locator, value |
+| \`SelectDropdownByIndex(By, int)\` | Select by index | locator, index |
+| \`GetAllDropdownOptions(By)\` | Get all option texts | locator |
+| \`GetSelectedDropdownText(By)\` | Get selected option text | locator |
+
+### Checkboxes & Radio
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`SetCheckbox(By, bool)\` | Set checkbox state | locator, check |
+| \`SelectRadio(By)\` | Select radio button | locator |
+
+### Mouse Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`Hover(By)\` | Hover over element | locator |
+| \`DragAndDrop(By, By)\` | Drag source to target | source, target |
+
+### Scrolling
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`ScrollToElement(By)\` | Scroll element to center | locator |
+| \`ScrollToTop()\` | Scroll page to top | — |
+| \`ScrollToBottom()\` | Scroll page to bottom | — |
+
+### Alerts
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`AcceptAlert()\` | Accept alert dialog | void |
+| \`DismissAlert()\` | Dismiss alert dialog | void |
+| \`GetAlertText()\` | Get alert text | string |
+| \`IsAlertPresent()\` | Check if alert is present | bool |
+
+### Frames & Windows
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`SwitchToFrame(By)\` | Switch to frame by locator | locator |
+| \`SwitchToFrame(int)\` | Switch to frame by index | index |
+| \`SwitchToDefaultContent()\` | Switch to default content | — |
+| \`SwitchToNewWindow()\` | Switch to latest window/tab | — |
+| \`SwitchToWindowByTitle(string)\` | Switch by window title | title |
+| \`GetWindowCount()\` | Count open windows | — |
+
+### JavaScript & Cookies
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`ExecuteJs(string, params)\` | Execute JavaScript | script, args |
+| \`HighlightElement(By)\` | Highlight for debugging | locator |
+| \`GetCookie(string)\` | Get cookie by name | name |
+| \`DeleteCookie(string)\` | Delete cookie by name | name |
+| \`DeleteAllCookies()\` | Delete all cookies | — |
+
+### Navigation & Collections
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`NavigateBack()\` | Go back | void |
+| \`NavigateForward()\` | Go forward | void |
+| \`RefreshPage()\` | Refresh page | void |
+| \`NavigateTo(string)\` | Navigate to URL | void |
+| \`GetPageTitle()\` | Get page title | string |
+| \`GetCurrentUrl()\` | Get current URL | string |
+| \`GetAllTexts(By)\` | Get text from all matches | List\\<string\\> |
+| \`ClickElementByText(By, string)\` | Click element matching text | locator, text |
+
+---
+
+## WaitHelper
+
+Explicit and fluent wait strategies.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`WaitForVisible(By, int?)\` | Wait for element visible | locator, timeout |
+| \`WaitForClickable(By, int?)\` | Wait for element clickable | locator, timeout |
+| \`WaitForInvisible(By, int?)\` | Wait for element hidden | locator, timeout |
+| \`WaitForPageLoad(int?)\` | Wait for page ready state | timeout |
+| \`WaitForUrlContains(string, int?)\` | Wait for URL pattern | pattern, timeout |
+| \`FluentWait(Func, int?, int?)\` | Custom polling wait | condition, timeout, interval |
+
+---
+
+## ScreenshotHelper
+
+Screenshot capture utility.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`CaptureScreenshot(IWebDriver, string)\` | Take full-page screenshot | driver, testName |
+| \`GetScreenshotPath()\` | Get screenshots directory | — |
+
+---
+
+## TestDataHelper
+
+Test data management and random data generation.
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`LoadJson<T>(string)\` | Load JSON file as typed object | T |
+| \`LoadJsonDocument(string)\` | Load JSON as JsonDocument | JsonDocument |
+| \`RandomString(int)\` | Random alphanumeric string | string |
+| \`RandomEmail(string?)\` | Random email address | string |
+| \`RandomNumber(int, int)\` | Random integer in range | int |
+| \`RandomPhone()\` | Random US phone number | string |
+| \`RandomDate(int)\` | Random date within N days back | DateTime |
+| \`Uuid()\` | Generate UUID | string |
+| \`Timestamp()\` | Current ISO timestamp | string |
+| \`RandomFromList(params string[])\` | Pick random from list | string |
+| \`DeepClone<T>(T)\` | Deep clone via JSON | T |
+
+---
+
+## BasePage
+
+Base Page Object Model class with built-in helpers.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`NavigateTo(string)\` | Open URL | url |
+| \`Click(By)\` | Click element | locator |
+| \`Type(By, string)\` | Clear and type | locator, text |
+| \`GetText(By)\` | Get element text | locator |
+| \`IsDisplayed(By)\` | Check if displayed | locator |
+| \`WaitForVisible(By, int?)\` | Wait until visible | locator, timeout |
+| \`WaitForClickable(By, int?)\` | Wait until clickable | locator, timeout |
+| \`GetPageTitle()\` | Get current title | — |
+| \`TakeScreenshot(string)\` | Capture screenshot | name |
+
+---
+
+## ConfigReader
+
+Configuration reader for \`appsettings.json\`.
+
+| Property | Description | Type |
+|----------|-------------|------|
+| \`BaseUrl\` | Application base URL | string |
+| \`Browser\` | Browser name (chrome/firefox/edge) | string |
+| \`Headless\` | Run headless mode | bool |
+| \`ImplicitWaitSeconds\` | Implicit wait timeout | int |
+| \`PageLoadTimeoutSeconds\` | Page load timeout | int |
+| \`ScreenshotOnFailure\` | Auto-capture on failure | bool |
+
+---
+
+## DriverManager
+
+Thread-safe WebDriver lifecycle management.
+
+| Property/Method | Description |
+|-----------------|-------------|
+| \`Driver\` | Get current thread's WebDriver |
+| \`InitDriver(string?)\` | Initialize browser (chrome/firefox/edge) |
+| \`QuitDriver()\` | Quit and dispose driver |
+`;
+}
+
+function seleniumCSharpBestPractices() {
+  return `# Best Practices — Selenium C# (.NET)
+
+## Page Object Model
+
+### Keep Page Objects Focused
+Each page object should represent one page or component.
+
+${'```'}csharp
+// Good — Focused page object
+public class LoginPage : BasePage
+{
+    private readonly By _emailField = By.Id("email");
+    private readonly By _passwordField = By.Id("password");
+    private readonly By _submitBtn = By.Id("submit");
+
+    public LoginPage(IWebDriver driver) : base(driver) { }
+
+    public void Login(string email, string password)
+    {
+        Type(_emailField, email);
+        Type(_passwordField, password);
+        Click(_submitBtn);
+    }
+}
+
+// Bad — Too many responsibilities
+public class AppPage : BasePage
+{
+    public void Login() { /* ... */ }
+    public void Register() { /* ... */ }
+    public void Checkout() { /* ... */ }
+}
+${'```'}
+
+## Test Design
+
+### Follow AAA Pattern
+Arrange, Act, Assert — structure tests clearly.
+
+${'```'}csharp
+[Test]
+[Category("Smoke")]
+public void ShouldDisplayError_WhenLoginWithInvalidCredentials()
+{
+    // Arrange
+    var email = TestDataHelper.RandomEmail();
+
+    // Act
+    ElementHelper.ClearAndType(By.Id("email"), email);
+    ElementHelper.ClearAndType(By.Id("password"), "wrong");
+    ElementHelper.Click(By.Id("submit"));
+
+    // Assert
+    Assert.That(ElementHelper.IsDisplayed(By.CssSelector(".error-message")), Is.True);
+}
+${'```'}
+
+### Use Meaningful Test Names
+${'```'}csharp
+// Good
+[Test] public void ShouldDisplayError_WhenLoginWithInvalidCredentials() { }
+
+// Bad
+[Test] public void Test1() { }
+${'```'}
+
+### Keep Tests Independent
+Each test must run independently — no shared state between tests.
+
+## Selectors
+
+### Prefer Stable Selectors
+${'```'}csharp
+// Best — Data test ID
+By.CssSelector("[data-testid='submit-button']")
+
+// Good — ID
+By.Id("submit-btn")
+
+// Okay — CSS selector
+By.CssSelector("#form .submit")
+
+// Avoid — Fragile XPath
+By.XPath("//div[3]/form/button[2]")
+${'```'}
+
+## Waits
+
+### Never Use Thread.Sleep()
+${'```'}csharp
+// Good — Explicit wait
+WaitHelper.WaitForVisible(By.Id("result"));
+
+// Bad — Hard-coded wait
+Thread.Sleep(5000);
+${'```'}
+
+## Configuration
+
+- All settings in ${'`'}appsettings.json${'`'}
+- Use ${'`'}ConfigReader${'`'} for type-safe access
+- Override via environment variables for CI/CD
+
+## Parallel Execution
+
+- ${'`'}DriverManager${'`'} uses ${'`'}ThreadLocal<IWebDriver>${'`'} — safe for parallel runs
+- Configure in ${'`'}.runsettings${'`'}: ${'`'}<MaxCpuCount>0</MaxCpuCount>${'`'}
+- Or via CLI: ${'`'}dotnet test --settings .runsettings${'`'}
+
+## Error Handling
+
+${'```'}csharp
+// ElementHelper methods already have try-catch with Serilog logging.
+// For custom test-level error handling:
+try
+{
+    ElementHelper.Click(By.Id("submit"));
+}
+catch (Exception ex)
+{
+    Log.Error(ex, "Custom error context");
+    ScreenshotHelper.CaptureScreenshot(driver, "error_submit");
+    throw;
+}
+${'```'}
+`;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ── PYTHON SELENIUM TEMPLATE FUNCTIONS ──────────────────────
+// ══════════════════════════════════════════════════════════════
+
+function seleniumPythonRequirements(opts, useBehave) {
+  const reports = opts.reports || [];
+  const hasAllure = reports.some(r => r.toLowerCase() === 'allure');
+  let deps = `selenium==4.27.1
+webdriver-manager==4.0.2
+pytest==8.3.4
+pytest-html==4.1.1
+pytest-xdist==3.5.0
+PyYAML==6.0.2
+python-dotenv==1.0.1
+Faker==33.1.0`;
+  if (hasAllure) deps += '\nallure-pytest==2.13.5';
+  if (useBehave) deps += '\nbehave==1.2.6\nbehave-html-formatter==0.9.10';
+  return deps + '\n';
+}
+
+function seleniumPythonPytestIni() {
+  return `[pytest]
+testpaths = tests
+python_files = test_*.py
+python_classes = Test*
+python_functions = test_*
+addopts = -v --tb=short --html=reports/report.html --self-contained-html
+markers =
+    smoke: Smoke test cases
+    regression: Regression test cases
+    sanity: Sanity test cases
+`;
+}
+
+function seleniumPythonConfigYaml(url) {
+  return `# Test Configuration
+base_url: "${url}"
+browser: chrome
+headless: false
+implicit_wait: 10
+explicit_wait: 15
+page_load_timeout: 30
+maximize: true
+
+# Screenshot Settings
+screenshot_on_failure: true
+screenshot_path: screenshots/
+
+# Report Settings
+report_path: reports/
+`;
+}
+
+function seleniumPythonConfigReader() {
+  return `import os
+import yaml
+
+
+class ConfigReader:
+    """Reads configuration from config.yaml file."""
+
+    _config = None
+
+    @classmethod
+    def _load(cls):
+        if cls._config is None:
+            config_path = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "config.yaml"
+            )
+            with open(config_path, "r") as f:
+                cls._config = yaml.safe_load(f)
+        return cls._config
+
+    @classmethod
+    def get(cls, key, default=None):
+        """Get a config value. Supports env var override via uppercase key."""
+        env_val = os.environ.get(key.upper())
+        if env_val is not None:
+            return env_val
+        return cls._load().get(key, default)
+
+    @classmethod
+    def get_bool(cls, key, default=False):
+        val = cls.get(key, default)
+        if isinstance(val, bool):
+            return val
+        return str(val).lower() in ("true", "1", "yes")
+
+    @classmethod
+    def get_int(cls, key, default=0):
+        try:
+            return int(cls.get(key, default))
+        except (ValueError, TypeError):
+            return default
+`;
+}
+
+function seleniumPythonDriverManager() {
+  return `import threading
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service as ChromeService
+from selenium.webdriver.firefox.service import Service as FirefoxService
+from selenium.webdriver.edge.service import Service as EdgeService
+from webdriver_manager.chrome import ChromeDriverManager
+from webdriver_manager.firefox import GeckoDriverManager
+from webdriver_manager.microsoft import EdgeChromiumDriverManager
+from config.config_reader import ConfigReader
+
+
+class DriverManager:
+    """Thread-safe WebDriver manager for parallel execution."""
+
+    _driver = threading.local()
+
+    @classmethod
+    def get_driver(cls):
+        driver = getattr(cls._driver, "instance", None)
+        if driver is None:
+            raise RuntimeError("Driver not initialised. Call init_driver() first.")
+        return driver
+
+    @classmethod
+    def init_driver(cls, browser=None):
+        if getattr(cls._driver, "instance", None) is not None:
+            return cls._driver.instance
+
+        browser = browser or ConfigReader.get("browser", "chrome")
+        headless = ConfigReader.get_bool("headless", False)
+
+        if browser.lower() == "firefox":
+            opts = webdriver.FirefoxOptions()
+            if headless:
+                opts.add_argument("--headless")
+            driver = webdriver.Firefox(
+                service=FirefoxService(GeckoDriverManager().install()), options=opts
+            )
+        elif browser.lower() == "edge":
+            opts = webdriver.EdgeOptions()
+            if headless:
+                opts.add_argument("--headless")
+            driver = webdriver.Edge(
+                service=EdgeService(EdgeChromiumDriverManager().install()), options=opts
+            )
+        else:
+            opts = webdriver.ChromeOptions()
+            if headless:
+                opts.add_argument("--headless=new")
+            opts.add_argument("--disable-gpu")
+            opts.add_argument("--no-sandbox")
+            opts.add_argument("--disable-dev-shm-usage")
+            driver = webdriver.Chrome(
+                service=ChromeService(ChromeDriverManager().install()), options=opts
+            )
+
+        implicit_wait = ConfigReader.get_int("implicit_wait", 10)
+        page_load = ConfigReader.get_int("page_load_timeout", 30)
+        driver.implicitly_wait(implicit_wait)
+        driver.set_page_load_timeout(page_load)
+        if ConfigReader.get_bool("maximize", True):
+            driver.maximize_window()
+
+        cls._driver.instance = driver
+        return driver
+
+    @classmethod
+    def quit_driver(cls):
+        driver = getattr(cls._driver, "instance", None)
+        if driver:
+            driver.quit()
+            cls._driver.instance = None
+`;
+}
+
+function seleniumPythonBasePage() {
+  return `from selenium.webdriver.common.by import By
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.support.ui import WebDriverWait, Select
+from selenium.webdriver.support import expected_conditions as EC
+from drivers.driver_manager import DriverManager
+from utils.logger_helper import logger
+
+
+class BasePage:
+    """Base page object with reusable Selenium helper methods.
+    All page objects should extend this class.
+    """
+
+    def __init__(self):
+        self.driver = DriverManager.get_driver()
+        self.wait = WebDriverWait(self.driver, 15)
+
+    # ── Navigation ─────────────────────────────────────
+    def navigate_to(self, url):
+        self.driver.get(url)
+        logger.info(f"Navigated to: {url}")
+
+    @property
+    def page_title(self):
+        return self.driver.title
+
+    @property
+    def current_url(self):
+        return self.driver.current_url
+
+    # ── Click ──────────────────────────────────────────
+    def click(self, locator):
+        self.wait_for_clickable(locator).click()
+        logger.info(f"Clicked element: {locator}")
+
+    # ── Input ──────────────────────────────────────────
+    def type_text(self, locator, text):
+        el = self.wait_for_visible(locator)
+        el.clear()
+        el.send_keys(text)
+        logger.info(f"Typed '{text}' into: {locator}")
+
+    # ── Read ───────────────────────────────────────────
+    def get_text(self, locator):
+        return self.wait_for_visible(locator).text
+
+    def get_attribute(self, locator, attr):
+        return self.wait_for_visible(locator).get_attribute(attr)
+
+    # ── Visibility ─────────────────────────────────────
+    def is_displayed(self, locator):
+        try:
+            return self.driver.find_element(*locator).is_displayed()
+        except Exception:
+            return False
+
+    # ── Dropdowns ──────────────────────────────────────
+    def select_by_visible_text(self, locator, text):
+        Select(self.wait_for_visible(locator)).select_by_visible_text(text)
+
+    def select_by_value(self, locator, value):
+        Select(self.wait_for_visible(locator)).select_by_value(value)
+
+    # ── Waits ──────────────────────────────────────────
+    def wait_for_visible(self, locator):
+        return self.wait.until(EC.visibility_of_element_located(locator))
+
+    def wait_for_clickable(self, locator):
+        return self.wait.until(EC.element_to_be_clickable(locator))
+
+    def wait_for_invisible(self, locator):
+        return self.wait.until(EC.invisibility_of_element_located(locator))
+
+    # ── Actions ────────────────────────────────────────
+    def hover(self, locator):
+        ActionChains(self.driver).move_to_element(
+            self.driver.find_element(*locator)
+        ).perform()
+
+    # ── JavaScript ─────────────────────────────────────
+    def execute_js(self, script, *args):
+        return self.driver.execute_script(script, *args)
+
+    def scroll_to_element(self, locator):
+        el = self.driver.find_element(*locator)
+        self.execute_js(
+            "arguments[0].scrollIntoView({behavior:'smooth',block:'center'});", el
+        )
+
+    # ── Alerts ─────────────────────────────────────────
+    def accept_alert(self):
+        self.driver.switch_to.alert.accept()
+
+    def dismiss_alert(self):
+        self.driver.switch_to.alert.dismiss()
+
+    # ── Frames ─────────────────────────────────────────
+    def switch_to_frame(self, locator):
+        self.driver.switch_to.frame(self.driver.find_element(*locator))
+
+    def switch_to_default(self):
+        self.driver.switch_to.default_content()
+`;
+}
+
+function seleniumPythonWaitHelper() {
+  return `from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
+from drivers.driver_manager import DriverManager
+
+
+class WaitHelper:
+    """Advanced wait utilities for Selenium tests."""
+
+    @staticmethod
+    def wait_for_visible(locator, timeout=15):
+        return WebDriverWait(DriverManager.get_driver(), timeout).until(
+            EC.visibility_of_element_located(locator)
+        )
+
+    @staticmethod
+    def wait_for_clickable(locator, timeout=15):
+        return WebDriverWait(DriverManager.get_driver(), timeout).until(
+            EC.element_to_be_clickable(locator)
+        )
+
+    @staticmethod
+    def wait_for_invisible(locator, timeout=15):
+        return WebDriverWait(DriverManager.get_driver(), timeout).until(
+            EC.invisibility_of_element_located(locator)
+        )
+
+    @staticmethod
+    def wait_for_url_contains(url_part, timeout=15):
+        return WebDriverWait(DriverManager.get_driver(), timeout).until(
+            EC.url_contains(url_part)
+        )
+
+    @staticmethod
+    def wait_for_page_load(timeout=30):
+        WebDriverWait(DriverManager.get_driver(), timeout).until(
+            lambda d: d.execute_script("return document.readyState") == "complete"
+        )
+
+    @staticmethod
+    def fluent_wait(condition, timeout=15, poll_frequency=0.5):
+        return WebDriverWait(
+            DriverManager.get_driver(),
+            timeout,
+            poll_frequency=poll_frequency,
+            ignored_exceptions=[NoSuchElementException, StaleElementReferenceException],
+        ).until(condition)
+`;
+}
+
+function seleniumPythonScreenshotHelper() {
+  return `import os
+from datetime import datetime
+from drivers.driver_manager import DriverManager
+from utils.logger_helper import logger
+
+
+class ScreenshotHelper:
+    """Screenshot capture utilities."""
+
+    @staticmethod
+    def capture(test_name, directory="screenshots"):
+        os.makedirs(directory, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = test_name.replace(" ", "_").replace("/", "_")
+        file_path = os.path.join(directory, f"{safe_name}_{timestamp}.png")
+        try:
+            DriverManager.get_driver().save_screenshot(file_path)
+            logger.info(f"Screenshot saved: {file_path}")
+            return file_path
+        except Exception as e:
+            logger.error(f"Failed to capture screenshot: {e}")
+            return None
+`;
+}
+
+function seleniumPythonElementHelper() {
+  return `import logging
+from typing import List, Optional
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import Select, WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    StaleElementReferenceException,
+    TimeoutException,
+    NoAlertPresentException,
+    ElementClickInterceptedException,
+)
+from drivers.driver_manager import DriverManager
+
+logger = logging.getLogger("automation.element_helper")
+DEFAULT_TIMEOUT = 15
+
+
+class ElementHelper:
+    """Comprehensive element interaction helper with logging and error handling.
+    Provides reusable methods for all common Selenium interactions.
+    """
+
+    # ══════════════════════════════════════════════════════════
+    # ── PRIVATE HELPERS ───────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @staticmethod
+    def _driver():
+        return DriverManager.get_driver()
+
+    @classmethod
+    def _wait(cls, timeout=DEFAULT_TIMEOUT):
+        return WebDriverWait(cls._driver(), timeout)
+
+    # ══════════════════════════════════════════════════════════
+    # ── CLICK ACTIONS ─────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def click(cls, locator, timeout=DEFAULT_TIMEOUT):
+        """Click element after waiting for it to be clickable."""
+        try:
+            cls._wait(timeout).until(EC.element_to_be_clickable(locator)).click()
+            logger.info(f"Clicked element: {locator}")
+        except ElementClickInterceptedException:
+            logger.warning(f"Click intercepted on {locator}. Trying JS click.")
+            cls.js_click(locator)
+        except TimeoutException as e:
+            logger.error(f"Element not clickable within {timeout}s: {locator}")
+            raise RuntimeError(f"Element not clickable: {locator}") from e
+        except Exception as e:
+            logger.error(f"Click failed on: {locator} — {e}")
+            raise RuntimeError(f"Click failed on: {locator}") from e
+
+    @classmethod
+    def js_click(cls, locator):
+        """Click element using JavaScript (for obscured elements)."""
+        try:
+            el = cls._driver().find_element(*locator)
+            cls._driver().execute_script("arguments[0].click();", el)
+            logger.info(f"JS-clicked element: {locator}")
+        except Exception as e:
+            logger.error(f"JS click failed on: {locator} — {e}")
+            raise RuntimeError(f"JS click failed on: {locator}") from e
+
+    @classmethod
+    def double_click(cls, locator, timeout=DEFAULT_TIMEOUT):
+        """Double-click an element."""
+        try:
+            el = cls._wait(timeout).until(EC.element_to_be_clickable(locator))
+            ActionChains(cls._driver()).double_click(el).perform()
+            logger.info(f"Double-clicked: {locator}")
+        except Exception as e:
+            logger.error(f"Double-click failed on: {locator} — {e}")
+            raise RuntimeError(f"Double-click failed on: {locator}") from e
+
+    @classmethod
+    def right_click(cls, locator, timeout=DEFAULT_TIMEOUT):
+        """Right-click (context click) an element."""
+        try:
+            el = cls._wait(timeout).until(EC.element_to_be_clickable(locator))
+            ActionChains(cls._driver()).context_click(el).perform()
+            logger.info(f"Right-clicked: {locator}")
+        except Exception as e:
+            logger.error(f"Right-click failed on: {locator} — {e}")
+            raise RuntimeError(f"Right-click failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── TEXT INPUT ────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def clear_and_type(cls, locator, text, timeout=DEFAULT_TIMEOUT):
+        """Clear field and type text."""
+        try:
+            el = cls._wait(timeout).until(EC.visibility_of_element_located(locator))
+            el.clear()
+            el.send_keys(text)
+            logger.info(f"Typed '{text}' into: {locator}")
+        except Exception as e:
+            logger.error(f"Type failed on: {locator} — {e}")
+            raise RuntimeError(f"Type failed on: {locator}") from e
+
+    @classmethod
+    def js_clear_and_type(cls, locator, text):
+        """Clear field using JS and type (for non-standard inputs)."""
+        try:
+            el = cls._driver().find_element(*locator)
+            cls._driver().execute_script("arguments[0].value='';", el)
+            el.send_keys(text)
+            logger.info(f"JS-typed '{text}' into: {locator}")
+        except Exception as e:
+            logger.error(f"JS type failed on: {locator} — {e}")
+            raise RuntimeError(f"JS type failed on: {locator}") from e
+
+    @classmethod
+    def send_keys(cls, locator, *keys, timeout=DEFAULT_TIMEOUT):
+        """Send keyboard keys to an element."""
+        try:
+            cls._wait(timeout).until(EC.visibility_of_element_located(locator)).send_keys(*keys)
+            logger.info(f"Sent keys to: {locator}")
+        except Exception as e:
+            logger.error(f"SendKeys failed on: {locator} — {e}")
+            raise RuntimeError(f"SendKeys failed on: {locator}") from e
+
+    @classmethod
+    def clear_field(cls, locator, timeout=DEFAULT_TIMEOUT):
+        """Clear input field."""
+        try:
+            cls._wait(timeout).until(EC.visibility_of_element_located(locator)).clear()
+            logger.info(f"Cleared field: {locator}")
+        except Exception as e:
+            logger.error(f"Clear failed on: {locator} — {e}")
+            raise RuntimeError(f"Clear failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── TEXT / ATTRIBUTE READING ──────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def get_text(cls, locator, timeout=DEFAULT_TIMEOUT) -> str:
+        """Get visible text of an element."""
+        try:
+            text = cls._wait(timeout).until(EC.visibility_of_element_located(locator)).text
+            logger.info(f"Got text '{text}' from: {locator}")
+            return text
+        except Exception as e:
+            logger.error(f"get_text failed on: {locator} — {e}")
+            raise RuntimeError(f"get_text failed on: {locator}") from e
+
+    @classmethod
+    def get_attribute(cls, locator, attribute) -> Optional[str]:
+        """Get the value of an attribute."""
+        try:
+            return cls._driver().find_element(*locator).get_attribute(attribute)
+        except Exception as e:
+            logger.error(f"get_attribute('{attribute}') failed on: {locator} — {e}")
+            raise RuntimeError(f"get_attribute failed on: {locator}") from e
+
+    @classmethod
+    def get_css_value(cls, locator, prop) -> str:
+        """Get CSS property value."""
+        try:
+            return cls._driver().find_element(*locator).value_of_css_property(prop)
+        except Exception as e:
+            logger.error(f"get_css_value('{prop}') failed on: {locator} — {e}")
+            raise RuntimeError(f"get_css_value failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── ELEMENT STATE ─────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def is_displayed(cls, locator) -> bool:
+        """Check if element is displayed (safe, no exception)."""
+        try:
+            return cls._driver().find_element(*locator).is_displayed()
+        except (NoSuchElementException, StaleElementReferenceException):
+            return False
+
+    @classmethod
+    def is_enabled(cls, locator) -> bool:
+        try:
+            return cls._driver().find_element(*locator).is_enabled()
+        except NoSuchElementException:
+            return False
+
+    @classmethod
+    def is_selected(cls, locator) -> bool:
+        try:
+            return cls._driver().find_element(*locator).is_selected()
+        except NoSuchElementException:
+            return False
+
+    @classmethod
+    def is_present(cls, locator) -> bool:
+        """Check if element exists in the DOM."""
+        try:
+            cls._driver().find_element(*locator)
+            return True
+        except NoSuchElementException:
+            return False
+
+    @classmethod
+    def get_element_count(cls, locator) -> int:
+        try:
+            return len(cls._driver().find_elements(*locator))
+        except Exception:
+            return 0
+
+    # ══════════════════════════════════════════════════════════
+    # ── DROPDOWNS ─────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def select_dropdown_by_text(cls, locator, text, timeout=DEFAULT_TIMEOUT):
+        """Select dropdown option by visible text."""
+        try:
+            Select(cls._wait(timeout).until(EC.visibility_of_element_located(locator))).select_by_visible_text(text)
+            logger.info(f"Selected dropdown text '{text}' on: {locator}")
+        except Exception as e:
+            logger.error(f"select_dropdown_by_text('{text}') failed on: {locator} — {e}")
+            raise RuntimeError(f"Dropdown select by text failed on: {locator}") from e
+
+    @classmethod
+    def select_dropdown_by_value(cls, locator, value, timeout=DEFAULT_TIMEOUT):
+        """Select dropdown option by value attribute."""
+        try:
+            Select(cls._wait(timeout).until(EC.visibility_of_element_located(locator))).select_by_value(value)
+            logger.info(f"Selected dropdown value '{value}' on: {locator}")
+        except Exception as e:
+            logger.error(f"select_dropdown_by_value('{value}') failed on: {locator} — {e}")
+            raise RuntimeError(f"Dropdown select by value failed on: {locator}") from e
+
+    @classmethod
+    def select_dropdown_by_index(cls, locator, index, timeout=DEFAULT_TIMEOUT):
+        """Select dropdown option by index."""
+        try:
+            Select(cls._wait(timeout).until(EC.visibility_of_element_located(locator))).select_by_index(index)
+            logger.info(f"Selected dropdown index {index} on: {locator}")
+        except Exception as e:
+            logger.error(f"select_dropdown_by_index({index}) failed on: {locator} — {e}")
+            raise RuntimeError(f"Dropdown select by index failed on: {locator}") from e
+
+    @classmethod
+    def get_all_dropdown_options(cls, locator) -> List[str]:
+        """Get all dropdown option texts."""
+        try:
+            return [o.text for o in Select(cls._driver().find_element(*locator)).options]
+        except Exception as e:
+            logger.error(f"get_all_dropdown_options failed on: {locator} — {e}")
+            raise RuntimeError(f"get_all_dropdown_options failed on: {locator}") from e
+
+    @classmethod
+    def get_selected_dropdown_text(cls, locator) -> str:
+        """Get currently selected dropdown option text."""
+        try:
+            return Select(cls._driver().find_element(*locator)).first_selected_option.text
+        except Exception as e:
+            logger.error(f"get_selected_dropdown_text failed on: {locator} — {e}")
+            raise RuntimeError(f"get_selected_dropdown_text failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── CHECKBOXES & RADIO ────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def set_checkbox(cls, locator, check=True):
+        """Set checkbox to checked or unchecked."""
+        try:
+            cb = cls._wait().until(EC.element_to_be_clickable(locator))
+            if cb.is_selected() != check:
+                cb.click()
+                logger.info(f"Checkbox {locator} set to: {check}")
+        except Exception as e:
+            logger.error(f"set_checkbox failed on: {locator} — {e}")
+            raise RuntimeError(f"set_checkbox failed on: {locator}") from e
+
+    @classmethod
+    def select_radio(cls, locator):
+        """Select a radio button."""
+        try:
+            radio = cls._wait().until(EC.element_to_be_clickable(locator))
+            if not radio.is_selected():
+                radio.click()
+                logger.info(f"Selected radio: {locator}")
+        except Exception as e:
+            logger.error(f"select_radio failed on: {locator} — {e}")
+            raise RuntimeError(f"select_radio failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── MOUSE / HOVER / DRAG ──────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def hover(cls, locator, timeout=DEFAULT_TIMEOUT):
+        """Hover over an element."""
+        try:
+            el = cls._wait(timeout).until(EC.visibility_of_element_located(locator))
+            ActionChains(cls._driver()).move_to_element(el).perform()
+            logger.info(f"Hovered on: {locator}")
+        except Exception as e:
+            logger.error(f"Hover failed on: {locator} — {e}")
+            raise RuntimeError(f"Hover failed on: {locator}") from e
+
+    @classmethod
+    def drag_and_drop(cls, source, target):
+        """Drag element from source to target."""
+        try:
+            src = cls._driver().find_element(*source)
+            tgt = cls._driver().find_element(*target)
+            ActionChains(cls._driver()).drag_and_drop(src, tgt).perform()
+            logger.info(f"Dragged from {source} to {target}")
+        except Exception as e:
+            logger.error(f"drag_and_drop failed — {e}")
+            raise RuntimeError("drag_and_drop failed") from e
+
+    @classmethod
+    def drag_and_drop_by_offset(cls, locator, x_offset, y_offset):
+        """Drag element by pixel offset."""
+        try:
+            el = cls._driver().find_element(*locator)
+            ActionChains(cls._driver()).drag_and_drop_by_offset(el, x_offset, y_offset).perform()
+            logger.info(f"Dragged {locator} by ({x_offset}, {y_offset})")
+        except Exception as e:
+            logger.error(f"drag_and_drop_by_offset failed on: {locator} — {e}")
+            raise RuntimeError(f"drag_and_drop_by_offset failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── SCROLLING ─────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def scroll_to_element(cls, locator):
+        """Scroll element into view (center)."""
+        try:
+            el = cls._driver().find_element(*locator)
+            cls._driver().execute_script(
+                "arguments[0].scrollIntoView({behavior:'smooth',block:'center'});", el
+            )
+            logger.info(f"Scrolled to: {locator}")
+        except Exception as e:
+            logger.error(f"scroll_to_element failed on: {locator} — {e}")
+
+    @classmethod
+    def scroll_to_top(cls):
+        try:
+            cls._driver().execute_script("window.scrollTo(0, 0);")
+            logger.info("Scrolled to top")
+        except Exception as e:
+            logger.error(f"scroll_to_top failed — {e}")
+
+    @classmethod
+    def scroll_to_bottom(cls):
+        try:
+            cls._driver().execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            logger.info("Scrolled to bottom")
+        except Exception as e:
+            logger.error(f"scroll_to_bottom failed — {e}")
+
+    @classmethod
+    def scroll_by_pixels(cls, x, y):
+        try:
+            cls._driver().execute_script(f"window.scrollBy({x}, {y});")
+        except Exception as e:
+            logger.error(f"scroll_by_pixels failed — {e}")
+
+    # ══════════════════════════════════════════════════════════
+    # ── FILE UPLOAD ───────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def upload_file(cls, locator, file_path):
+        """Upload a file via file input element."""
+        try:
+            cls._driver().find_element(*locator).send_keys(file_path)
+            logger.info(f"Uploaded file '{file_path}' to: {locator}")
+        except Exception as e:
+            logger.error(f"upload_file failed on: {locator} — {e}")
+            raise RuntimeError(f"File upload failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── TABLES ────────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def get_table_row_count(cls, table_locator) -> int:
+        try:
+            return len(cls._driver().find_element(*table_locator).find_elements(By.TAG_NAME, "tr"))
+        except Exception as e:
+            logger.error(f"get_table_row_count failed on: {table_locator} — {e}")
+            raise RuntimeError(f"get_table_row_count failed on: {table_locator}") from e
+
+    @classmethod
+    def get_table_column_count(cls, table_locator) -> int:
+        try:
+            first_row = cls._driver().find_element(*table_locator).find_element(By.TAG_NAME, "tr")
+            cols = first_row.find_elements(By.TAG_NAME, "th")
+            if not cols:
+                cols = first_row.find_elements(By.TAG_NAME, "td")
+            return len(cols)
+        except Exception as e:
+            logger.error(f"get_table_column_count failed — {e}")
+            raise RuntimeError(f"get_table_column_count failed") from e
+
+    @classmethod
+    def get_table_cell_text(cls, table_locator, row, col) -> str:
+        try:
+            rows = cls._driver().find_element(*table_locator).find_elements(By.TAG_NAME, "tr")
+            cells = rows[row].find_elements(By.TAG_NAME, "td")
+            if not cells:
+                cells = rows[row].find_elements(By.TAG_NAME, "th")
+            return cells[col].text
+        except IndexError as e:
+            logger.error(f"Table cell out of bounds: [{row},{col}]")
+            raise RuntimeError(f"Table cell out of bounds: [{row},{col}]") from e
+        except Exception as e:
+            logger.error(f"get_table_cell_text failed — {e}")
+            raise RuntimeError(f"get_table_cell_text failed") from e
+
+    @classmethod
+    def get_table_column_texts(cls, table_locator, col_index) -> List[str]:
+        """Get all text from a column (skipping header row)."""
+        try:
+            rows = cls._driver().find_element(*table_locator).find_elements(By.TAG_NAME, "tr")
+            texts = []
+            for row in rows[1:]:
+                cells = row.find_elements(By.TAG_NAME, "td")
+                if col_index < len(cells):
+                    texts.append(cells[col_index].text)
+            return texts
+        except Exception as e:
+            logger.error(f"get_table_column_texts failed — {e}")
+            raise RuntimeError(f"get_table_column_texts failed") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── ALERTS ────────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def accept_alert(cls, timeout=DEFAULT_TIMEOUT):
+        try:
+            cls._wait(timeout).until(EC.alert_is_present())
+            cls._driver().switch_to.alert.accept()
+            logger.info("Alert accepted")
+        except Exception as e:
+            logger.error(f"accept_alert failed — {e}")
+            raise RuntimeError("accept_alert failed") from e
+
+    @classmethod
+    def dismiss_alert(cls, timeout=DEFAULT_TIMEOUT):
+        try:
+            cls._wait(timeout).until(EC.alert_is_present())
+            cls._driver().switch_to.alert.dismiss()
+            logger.info("Alert dismissed")
+        except Exception as e:
+            logger.error(f"dismiss_alert failed — {e}")
+            raise RuntimeError("dismiss_alert failed") from e
+
+    @classmethod
+    def get_alert_text(cls, timeout=DEFAULT_TIMEOUT) -> str:
+        try:
+            cls._wait(timeout).until(EC.alert_is_present())
+            return cls._driver().switch_to.alert.text
+        except Exception as e:
+            logger.error(f"get_alert_text failed — {e}")
+            raise RuntimeError("get_alert_text failed") from e
+
+    @classmethod
+    def type_into_alert_and_accept(cls, text, timeout=DEFAULT_TIMEOUT):
+        try:
+            cls._wait(timeout).until(EC.alert_is_present())
+            alert = cls._driver().switch_to.alert
+            alert.send_keys(text)
+            alert.accept()
+            logger.info(f"Typed '{text}' into alert and accepted")
+        except Exception as e:
+            logger.error(f"type_into_alert_and_accept failed — {e}")
+            raise RuntimeError("type_into_alert_and_accept failed") from e
+
+    @classmethod
+    def is_alert_present(cls) -> bool:
+        try:
+            cls._driver().switch_to.alert
+            return True
+        except NoAlertPresentException:
+            return False
+
+    # ══════════════════════════════════════════════════════════
+    # ── FRAMES / IFRAMES ──────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def switch_to_frame(cls, locator_or_index, timeout=DEFAULT_TIMEOUT):
+        """Switch to frame by locator tuple or integer index."""
+        try:
+            if isinstance(locator_or_index, int):
+                cls._driver().switch_to.frame(locator_or_index)
+                logger.info(f"Switched to frame index: {locator_or_index}")
+            else:
+                cls._wait(timeout).until(EC.frame_to_be_available_and_switch_to_it(locator_or_index))
+                logger.info(f"Switched to frame: {locator_or_index}")
+        except Exception as e:
+            logger.error(f"switch_to_frame failed — {e}")
+            raise RuntimeError(f"switch_to_frame failed") from e
+
+    @classmethod
+    def switch_to_default_content(cls):
+        cls._driver().switch_to.default_content()
+        logger.info("Switched to default content")
+
+    @classmethod
+    def switch_to_parent_frame(cls):
+        cls._driver().switch_to.parent_frame()
+        logger.info("Switched to parent frame")
+
+    # ══════════════════════════════════════════════════════════
+    # ── WINDOWS / TABS ────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def switch_to_new_window(cls):
+        """Switch to the latest opened window/tab."""
+        try:
+            current = cls._driver().current_window_handle
+            for handle in cls._driver().window_handles:
+                if handle != current:
+                    cls._driver().switch_to.window(handle)
+                    logger.info(f"Switched to new window: {handle}")
+                    return
+            logger.warning("No new window found")
+        except Exception as e:
+            logger.error(f"switch_to_new_window failed — {e}")
+            raise RuntimeError("switch_to_new_window failed") from e
+
+    @classmethod
+    def switch_to_window_by_title(cls, title):
+        """Switch to window matching title."""
+        try:
+            for handle in cls._driver().window_handles:
+                cls._driver().switch_to.window(handle)
+                if title in cls._driver().title:
+                    logger.info(f"Switched to window with title: {title}")
+                    return
+            raise RuntimeError(f"No window with title: {title}")
+        except Exception as e:
+            logger.error(f"switch_to_window_by_title('{title}') failed — {e}")
+            raise
+
+    @classmethod
+    def close_current_window(cls):
+        try:
+            cls._driver().close()
+            remaining = cls._driver().window_handles
+            if remaining:
+                cls._driver().switch_to.window(remaining[0])
+            logger.info("Closed current window")
+        except Exception as e:
+            logger.error(f"close_current_window failed — {e}")
+
+    @classmethod
+    def get_window_count(cls) -> int:
+        return len(cls._driver().window_handles)
+
+    # ══════════════════════════════════════════════════════════
+    # ── JAVASCRIPT ────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def execute_js(cls, script, *args):
+        try:
+            return cls._driver().execute_script(script, *args)
+        except Exception as e:
+            logger.error(f"execute_js failed — {e}")
+            raise RuntimeError("JavaScript execution failed") from e
+
+    @classmethod
+    def highlight_element(cls, locator, duration=0.3):
+        """Highlight element briefly (for debugging)."""
+        import time
+        try:
+            el = cls._driver().find_element(*locator)
+            original = el.get_attribute("style") or ""
+            cls._driver().execute_script(
+                "arguments[0].setAttribute('style','border:3px solid red;background:#ffffcc');", el
+            )
+            time.sleep(duration)
+            cls._driver().execute_script(
+                f"arguments[0].setAttribute('style','{original}');", el
+            )
+        except Exception:
+            pass  # debug-only, swallow
+
+    @classmethod
+    def js_set_value(cls, locator, value):
+        """Set hidden element value via JS."""
+        try:
+            el = cls._driver().find_element(*locator)
+            cls._driver().execute_script(f"arguments[0].value='{value}';", el)
+            logger.info(f"JS set value '{value}' on: {locator}")
+        except Exception as e:
+            logger.error(f"js_set_value failed on: {locator} — {e}")
+            raise RuntimeError(f"js_set_value failed on: {locator}") from e
+
+    # ══════════════════════════════════════════════════════════
+    # ── COOKIES ───────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def get_cookie(cls, name) -> Optional[dict]:
+        try:
+            return cls._driver().get_cookie(name)
+        except Exception as e:
+            logger.error(f"get_cookie('{name}') failed — {e}")
+            return None
+
+    @classmethod
+    def delete_cookie(cls, name):
+        try:
+            cls._driver().delete_cookie(name)
+            logger.info(f"Deleted cookie: {name}")
+        except Exception as e:
+            logger.error(f"delete_cookie('{name}') failed — {e}")
+
+    @classmethod
+    def delete_all_cookies(cls):
+        try:
+            cls._driver().delete_all_cookies()
+            logger.info("All cookies deleted")
+        except Exception as e:
+            logger.error(f"delete_all_cookies failed — {e}")
+
+    @classmethod
+    def add_cookie(cls, cookie_dict):
+        """Add cookie. E.g. {'name': 'foo', 'value': 'bar'}."""
+        try:
+            cls._driver().add_cookie(cookie_dict)
+            logger.info(f"Added cookie: {cookie_dict.get('name')}")
+        except Exception as e:
+            logger.error(f"add_cookie failed — {e}")
+
+    # ══════════════════════════════════════════════════════════
+    # ── NAVIGATION ────────────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def navigate_back(cls):
+        try:
+            cls._driver().back()
+            logger.info("Navigated back")
+        except Exception as e:
+            logger.error(f"navigate_back failed — {e}")
+
+    @classmethod
+    def navigate_forward(cls):
+        try:
+            cls._driver().forward()
+            logger.info("Navigated forward")
+        except Exception as e:
+            logger.error(f"navigate_forward failed — {e}")
+
+    @classmethod
+    def refresh_page(cls):
+        try:
+            cls._driver().refresh()
+            logger.info("Page refreshed")
+        except Exception as e:
+            logger.error(f"refresh_page failed — {e}")
+
+    @classmethod
+    def navigate_to(cls, url):
+        try:
+            cls._driver().get(url)
+            logger.info(f"Navigated to: {url}")
+        except Exception as e:
+            logger.error(f"navigate_to('{url}') failed — {e}")
+            raise RuntimeError(f"Navigation failed to: {url}") from e
+
+    @classmethod
+    def get_page_title(cls) -> str:
+        return cls._driver().title
+
+    @classmethod
+    def get_current_url(cls) -> str:
+        return cls._driver().current_url
+
+    @classmethod
+    def get_page_source(cls) -> str:
+        return cls._driver().page_source
+
+    # ══════════════════════════════════════════════════════════
+    # ── COLLECTION HELPERS ────────────────────────────────────
+    # ══════════════════════════════════════════════════════════
+
+    @classmethod
+    def get_all_texts(cls, locator) -> List[str]:
+        """Get text of all matching elements."""
+        try:
+            return [el.text for el in cls._driver().find_elements(*locator)]
+        except Exception as e:
+            logger.error(f"get_all_texts failed on: {locator} — {e}")
+            return []
+
+    @classmethod
+    def click_element_by_text(cls, locator, text):
+        """Click first element in a list that matches text."""
+        try:
+            for el in cls._driver().find_elements(*locator):
+                if el.text.strip().lower() == text.strip().lower():
+                    el.click()
+                    logger.info(f"Clicked element with text '{text}'")
+                    return
+            raise RuntimeError(f"No element found with text: {text}")
+        except Exception as e:
+            logger.error(f"click_element_by_text('{text}') failed — {e}")
+            raise
+`;
+}
+
+function seleniumPythonLoggerHelper() {
+  return `import logging
+import os
+from datetime import datetime
+
+
+def _setup_logger():
+    log_dir = "logs"
+    os.makedirs(log_dir, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_file = os.path.join(log_dir, f"automation_{timestamp}.log")
+
+    log = logging.getLogger("automation")
+    log.setLevel(logging.DEBUG)
+
+    fmt = logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(name)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    fh = logging.FileHandler(log_file)
+    fh.setLevel(logging.DEBUG)
+    fh.setFormatter(fmt)
+
+    ch = logging.StreamHandler()
+    ch.setLevel(logging.INFO)
+    ch.setFormatter(fmt)
+
+    log.addHandler(fh)
+    log.addHandler(ch)
+    return log
+
+
+logger = _setup_logger()
+`;
+}
+
+function seleniumPythonConftest(url) {
+  return `import pytest
+from drivers.driver_manager import DriverManager
+from config.config_reader import ConfigReader
+from utils.screenshot_helper import ScreenshotHelper
+from utils.logger_helper import logger
+
+
+@pytest.fixture(autouse=True)
+def setup_teardown(request):
+    """Fixture: initialise browser before each test, quit after."""
+    logger.info(f"▶ Starting test: {request.node.name}")
+    driver = DriverManager.init_driver()
+    driver.get(ConfigReader.get("base_url", "${url}"))
+
+    yield driver
+
+    # Screenshot on failure
+    if request.node.rep_call and request.node.rep_call.failed:
+        ScreenshotHelper.capture(request.node.name)
+
+    DriverManager.quit_driver()
+    logger.info(f"Browser closed after: {request.node.name}")
+
+
+@pytest.hookimpl(tryfirst=True, hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Hook to make test result available in fixture."""
+    import pytest
+    outcome = yield
+    rep = outcome.get_result()
+    setattr(item, f"rep_{rep.when}", rep)
+`;
+}
+
+function seleniumPythonTestTemplate(tc, url) {
+  return `import pytest
+from drivers.driver_manager import DriverManager
+from utils.wait_helper import WaitHelper
+
+
+class Test_${(tc.id || 'TC_001').replace(/-/g, '_')}:
+    """Test: ${tc.title}"""
+
+    def test_${(tc.title || 'sample').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()}(self):
+        driver = DriverManager.get_driver()
+        # TODO: Implement test steps for: ${tc.title}
+${(tc.steps || ['# Add your test steps here']).map(s => `        # ${s}`).join('\n')}
+
+        assert driver.title is not None, "Page title should not be None"
+`;
+}
+
+function seleniumPythonSampleTest(url) {
+  return `import pytest
+from drivers.driver_manager import DriverManager
+from utils.wait_helper import WaitHelper
+from utils.screenshot_helper import ScreenshotHelper
+from utils.logger_helper import logger
+
+
+class TestSample:
+    """Sample test class — replace with your actual test cases."""
+
+    @pytest.mark.smoke
+    def test_page_load(self):
+        """Verify page loads successfully."""
+        driver = DriverManager.get_driver()
+        WaitHelper.wait_for_page_load()
+        assert driver.title is not None, "Page title should not be None"
+        logger.info(f"Page loaded with title: {driver.title}")
+
+    @pytest.mark.smoke
+    def test_page_title_not_empty(self):
+        """Verify page title is not empty."""
+        driver = DriverManager.get_driver()
+        assert len(driver.title) > 0, "Page title should not be empty"
+
+    @pytest.mark.regression
+    def test_page_url(self):
+        """Verify page URL contains expected domain."""
+        driver = DriverManager.get_driver()
+        assert "${url.replace(/^https?:\/\//, '')}" in driver.current_url, \\
+            "URL should contain the base domain"
+
+    @pytest.mark.regression
+    def test_screenshot_capture(self):
+        """Verify screenshot capture works."""
+        path = ScreenshotHelper.capture("sample_test")
+        assert path is not None, "Screenshot path should not be None"
+        logger.info(f"Screenshot saved at: {path}")
+`;
+}
+
+function seleniumPythonFeatureFile(url) {
+  return `# Sample Feature File
+# Generated by Auto-PlayPilot
+
+Feature: Sample Application Tests
+  As a user of the application
+  I want to verify core functionality
+  So that I can ensure the application works correctly
+
+  Background:
+    Given I am on the application home page
+
+  @smoke @critical
+  Scenario: Verify home page loads successfully
+    Then I should see the page title
+    And the page should be fully loaded
+
+  @regression
+  Scenario Outline: Validate form inputs
+    When I enter "<value>" in the "<field>" field
+    Then I should see text "<expected>"
+
+    Examples:
+      | field    | value         | expected      |
+      | username | testuser      | testuser      |
+      | email    | test@test.com | test@test.com |
+`;
+}
+
+function seleniumPythonCommonSteps(url) {
+  return `from behave import given, when, then
+from selenium.webdriver.common.by import By
+from drivers.driver_manager import DriverManager
+from config.config_reader import ConfigReader
+from utils.wait_helper import WaitHelper
+
+
+@given("I am on the application home page")
+def step_on_home_page(context):
+    context.driver = DriverManager.get_driver()
+    context.driver.get(ConfigReader.get("base_url", "${url}"))
+    WaitHelper.wait_for_page_load()
+
+
+@then("I should see the page title")
+def step_see_page_title(context):
+    assert context.driver.title is not None, "Page title should not be None"
+
+
+@then("the page should be fully loaded")
+def step_page_fully_loaded(context):
+    WaitHelper.wait_for_page_load()
+
+
+@when('I enter "{value}" in the "{field}" field')
+def step_enter_value(context, value, field):
+    context.driver.find_element(By.NAME, field).send_keys(value)
+
+
+@then('I should see text "{text}"')
+def step_see_text(context, text):
+    assert text in context.driver.page_source, f"Page should contain text: {text}"
+`;
+}
+
+function seleniumPythonBehaveHooks() {
+  return `from drivers.driver_manager import DriverManager
+from utils.screenshot_helper import ScreenshotHelper
+from utils.logger_helper import logger
+
+
+def before_scenario(context, scenario):
+    logger.info(f"▶ Starting scenario: {scenario.name}")
+    context.driver = DriverManager.init_driver()
+
+
+def after_scenario(context, scenario):
+    if scenario.status == "failed":
+        logger.error(f"❌ Scenario failed: {scenario.name}")
+        ScreenshotHelper.capture(scenario.name)
+    DriverManager.quit_driver()
+    logger.info(f"Browser closed after scenario: {scenario.name}")
+`;
+}
+
+function pythonGitignore() {
+  return `__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+.venv/
+.env
+*.log
+logs/
+reports/
+screenshots/
+allure-results/
+allure-report/
+.pytest_cache/
+htmlcov/
+.coverage
+`;
+}
+
+function seleniumPythonFrameworkGuide(opts, useBehave) {
+  return `# Selenium Python Framework Guide
+
+## Overview
+This is a **Selenium 4 + Python + ${useBehave ? 'Behave BDD' : 'pytest'}** test automation framework
+generated by Auto-PlayPilot.
+
+## Prerequisites
+- Python 3.9+
+- pip package manager
+- Chrome / Firefox / Edge browser
+
+## Quick Start
+
+\`\`\`bash
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # macOS/Linux
+# venv\\Scripts\\activate   # Windows
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run all tests
+pytest
+
+# Run smoke tests only
+pytest -m smoke
+
+# Run with parallel execution
+pytest -n auto
+
+# Run with Allure reporting
+pytest --alluredir=allure-results
+allure serve allure-results
+\`\`\`
+
+${useBehave ? `## BDD / Behave
+\`\`\`bash
+# Run behave
+behave
+
+# Run specific tags
+behave --tags=@smoke
+\`\`\`
+- Feature files: \`features/\`
+- Step definitions: \`features/steps/\`
+- Environment hooks: \`features/environment/\`
+` : ''}
+
+## Key Components
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| Page Objects | \`pages/\` | Page Object Model classes |
+| Tests | \`tests/\` | pytest test classes |
+| Utilities | \`utils/\` | Reusable helpers |
+| Config | \`config/config.yaml\` | Environment configuration |
+| Driver | \`drivers/\` | Thread-safe WebDriver management |
+| Fixtures | \`tests/conftest.py\` | pytest fixtures (setup/teardown) |
+`;
+}
+
+function seleniumPythonFolderStructure(useBehave) {
+  return `# Folder Structure
+
+\`\`\`
+├── requirements.txt              # Python dependencies
+├── pytest.ini                    # pytest configuration
+├── config/
+│   ├── config.yaml               # Test configuration
+│   └── config_reader.py          # YAML config reader
+├── drivers/
+│   └── driver_manager.py         # Thread-safe driver factory
+├── pages/
+│   └── base_page.py              # Base POM with helpers
+├── utils/
+│   ├── wait_helper.py            # Explicit/fluent waits
+│   ├── screenshot_helper.py      # Screenshot capture
+│   ├── element_helper.py         # Extended interactions
+│   └── logger_helper.py          # Logging configuration
+├── tests/
+│   ├── conftest.py               # pytest fixtures
+│   └── test_sample.py            # Sample test class
+${useBehave ? `├── features/
+│   ├── sample.feature            # Gherkin scenarios
+│   ├── steps/
+│   │   └── common_steps.py       # Step implementations
+│   └── environment/
+│       └── hooks.py              # Behave hooks` : ''}
+├── test_data/                    # External test data
+├── screenshots/                  # Failure screenshots
+├── reports/                      # Generated reports
+├── logs/                         # Execution logs
+└── docs/                         # Documentation
+\`\`\`
+`;
+}
+
+function seleniumPythonUtilsReference() {
+  return `# Utils API Reference — Selenium Python
+
+> Auto-generated documentation for all utility modules in the framework.
+
+---
+
+## ElementHelper
+
+Comprehensive element interaction helper with logging and try-except error handling.
+
+### Click Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`click(locator, timeout)\` | Click element (waits, falls back to JS click) | locator tuple, timeout |
+| \`js_click(locator)\` | Click via JavaScript | locator tuple |
+| \`double_click(locator, timeout)\` | Double-click element | locator tuple, timeout |
+| \`right_click(locator, timeout)\` | Context click element | locator tuple, timeout |
+
+### Text Input
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`clear_and_type(locator, text, timeout)\` | Clear field and type text | locator, text, timeout |
+| \`js_clear_and_type(locator, text)\` | Clear via JS and type | locator, text |
+| \`send_keys(locator, *keys, timeout)\` | Send keys to element | locator, keys, timeout |
+| \`clear_field(locator, timeout)\` | Clear input field | locator, timeout |
+
+### Reading Values
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`get_text(locator, timeout)\` | Get visible text | str |
+| \`get_attribute(locator, attribute)\` | Get attribute value | Optional[str] |
+| \`get_css_value(locator, prop)\` | Get CSS property value | str |
+
+### State Checks
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`is_displayed(locator)\` | Check if displayed (safe) | bool |
+| \`is_enabled(locator)\` | Check if enabled | bool |
+| \`is_selected(locator)\` | Check if selected | bool |
+| \`is_present(locator)\` | Check if exists in DOM | bool |
+| \`get_element_count(locator)\` | Count matching elements | int |
+
+### Dropdowns
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`select_dropdown_by_text(locator, text)\` | Select by visible text | locator, text |
+| \`select_dropdown_by_value(locator, value)\` | Select by value attribute | locator, value |
+| \`select_dropdown_by_index(locator, index)\` | Select by index | locator, index |
+| \`get_all_dropdown_options(locator)\` | Get all option texts | locator |
+| \`get_selected_dropdown_text(locator)\` | Get selected text | locator |
+
+### Checkboxes & Radio
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`set_checkbox(locator, check)\` | Set checkbox state | locator, check=True |
+| \`select_radio(locator)\` | Select radio button | locator |
+
+### Mouse Actions
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`hover(locator, timeout)\` | Hover over element | locator, timeout |
+| \`drag_and_drop(source, target)\` | Drag source to target | source, target |
+| \`drag_and_drop_by_offset(locator, x, y)\` | Drag by pixel offset | locator, x, y |
+
+### Scrolling
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`scroll_to_element(locator)\` | Scroll element to center | locator |
+| \`scroll_to_top()\` | Scroll page to top | — |
+| \`scroll_to_bottom()\` | Scroll page to bottom | — |
+| \`scroll_by_pixels(x, y)\` | Scroll by x,y pixels | x, y |
+
+### Tables
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`get_table_row_count(table_locator)\` | Get table row count | int |
+| \`get_table_column_count(table_locator)\` | Get column count | int |
+| \`get_table_cell_text(table_locator, row, col)\` | Get cell text | str |
+| \`get_table_column_texts(table_locator, col_index)\` | Get all column texts | List[str] |
+
+### Alerts
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`accept_alert(timeout)\` | Accept alert dialog | None |
+| \`dismiss_alert(timeout)\` | Dismiss alert dialog | None |
+| \`get_alert_text(timeout)\` | Get alert text | str |
+| \`type_into_alert_and_accept(text, timeout)\` | Type into prompt & accept | None |
+| \`is_alert_present()\` | Check if alert is present | bool |
+
+### Frames & Windows
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`switch_to_frame(locator_or_index)\` | Switch to frame | locator tuple or int |
+| \`switch_to_default_content()\` | Switch to default content | — |
+| \`switch_to_parent_frame()\` | Switch to parent frame | — |
+| \`switch_to_new_window()\` | Switch to latest window | — |
+| \`switch_to_window_by_title(title)\` | Switch by window title | title |
+| \`close_current_window()\` | Close current window | — |
+| \`get_window_count()\` | Count open windows | — |
+
+### JavaScript, Cookies & Navigation
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`execute_js(script, *args)\` | Execute JavaScript | any |
+| \`highlight_element(locator, duration)\` | Highlight for debugging | None |
+| \`js_set_value(locator, value)\` | Set value via JS | None |
+| \`get_cookie(name)\` | Get cookie by name | Optional[dict] |
+| \`delete_cookie(name)\` | Delete cookie | None |
+| \`delete_all_cookies()\` | Delete all cookies | None |
+| \`add_cookie(cookie_dict)\` | Add a cookie | None |
+| \`navigate_back()\` | Go back | None |
+| \`navigate_forward()\` | Go forward | None |
+| \`refresh_page()\` | Refresh page | None |
+| \`navigate_to(url)\` | Navigate to URL | None |
+| \`get_page_title()\` | Get page title | str |
+| \`get_current_url()\` | Get current URL | str |
+| \`get_all_texts(locator)\` | Get text from all matches | List[str] |
+| \`click_element_by_text(locator, text)\` | Click element matching text | None |
+
+---
+
+## WaitHelper
+
+Explicit and fluent wait strategies.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`wait_for_visible(locator, timeout)\` | Wait for element visible | locator, timeout |
+| \`wait_for_clickable(locator, timeout)\` | Wait for element clickable | locator, timeout |
+| \`wait_for_invisible(locator, timeout)\` | Wait for element hidden | locator, timeout |
+| \`wait_for_page_load(timeout)\` | Wait for page ready state | timeout |
+| \`wait_for_url_contains(text, timeout)\` | Wait for URL pattern | text, timeout |
+| \`fluent_wait(condition, timeout, poll)\` | Custom polling wait | condition, timeout, poll |
+
+---
+
+## ScreenshotHelper
+
+Screenshot capture utility with timestamped file names.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`capture_screenshot(driver, test_name)\` | Take full-page screenshot | driver, test_name |
+| \`get_screenshot_path()\` | Get screenshots directory path | — |
+
+---
+
+## LoggerHelper
+
+Custom logging configuration for tests.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`setup_logger(name, log_dir)\` | Create file+console logger | name, log_dir |
+| \`get_logger(name)\` | Get named logger instance | name |
+
+---
+
+## BasePage
+
+Base Page Object Model class with built-in helpers.
+
+| Method | Description | Parameters |
+|--------|-------------|------------|
+| \`navigate_to(url)\` | Open URL | url |
+| \`click(locator)\` | Click element with wait | locator |
+| \`type_text(locator, text)\` | Clear and type | locator, text |
+| \`get_text(locator)\` | Get element text | locator |
+| \`is_displayed(locator)\` | Check visibility (safe) | locator |
+| \`wait_for_visible(locator)\` | Wait until visible | locator |
+| \`wait_for_clickable(locator)\` | Wait until clickable | locator |
+| \`get_title()\` | Get page title | — |
+| \`take_screenshot(name)\` | Capture screenshot | name |
+
+---
+
+## ConfigReader
+
+YAML-based configuration reader for \`config/config.yaml\`.
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| \`get(key)\` | Get config value by key | str |
+| \`get_base_url()\` | Get base URL | str |
+| \`get_browser()\` | Get browser name | str |
+| \`is_headless()\` | Check headless mode | bool |
+
+---
+
+## DriverManager
+
+Thread-safe WebDriver lifecycle management using threading.local().
+
+| Method | Description |
+|--------|-------------|
+| \`get_driver()\` | Get current thread's WebDriver |
+| \`init_driver(browser)\` | Initialize browser (chrome/firefox/edge) |
+| \`quit_driver()\` | Quit and dispose driver |
+`;
+}
+
+function seleniumPythonBestPractices() {
+  return `# Best Practices — Selenium Python
+
+## Page Object Model
+
+### Keep Page Objects Focused
+Each page object should represent one page or component.
+
+${'```'}python
+# Good — Focused page object
+class LoginPage(BasePage):
+    EMAIL = (By.ID, "email")
+    PASSWORD = (By.ID, "password")
+    SUBMIT = (By.ID, "submit")
+
+    def login(self, email, password):
+        self.type_text(self.EMAIL, email)
+        self.type_text(self.PASSWORD, password)
+        self.click(self.SUBMIT)
+
+# Bad — Too many responsibilities
+class AppPage(BasePage):
+    def login(self): ...
+    def register(self): ...
+    def checkout(self): ...
+${'```'}
+
+## Test Design
+
+### Follow AAA Pattern
+Arrange, Act, Assert — structure tests clearly.
+
+${'```'}python
+class TestLogin:
+    def test_should_display_error_on_invalid_login(self, driver):
+        # Arrange
+        page = LoginPage(driver)
+
+        # Act
+        page.login("invalid@test.com", "wrong")
+
+        # Assert
+        assert ElementHelper.is_displayed((By.CSS_SELECTOR, ".error-msg"))
+${'```'}
+
+### Use Meaningful Test Names
+${'```'}python
+# Good
+def test_should_display_error_when_login_with_invalid_credentials(self): ...
+
+# Bad
+def test_1(self): ...
+${'```'}
+
+### Keep Tests Independent
+Each test must run independently — no shared state between tests.
+
+## Selectors
+
+### Prefer Stable Selectors
+${'```'}python
+# Best — Data test ID
+(By.CSS_SELECTOR, "[data-testid='submit-button']")
+
+# Good — ID
+(By.ID, "submit-btn")
+
+# Okay — CSS selector
+(By.CSS_SELECTOR, "#form .submit")
+
+# Avoid — Fragile XPath
+(By.XPATH, "//div[3]/form/button[2]")
+${'```'}
+
+## Waits
+
+### Never Use time.sleep()
+${'```'}python
+# Good — Explicit wait
+WaitHelper.wait_for_visible((By.ID, "result"))
+
+# Bad — Hard-coded wait
+import time; time.sleep(5)
+${'```'}
+
+## Configuration
+
+- All settings in config/config.yaml
+- Use ConfigReader for type-safe access
+- Use .env + python-dotenv for secrets
+
+## Parallel Execution
+
+- DriverManager uses threading.local() — safe for parallel runs
+- Run with: pytest -n auto (requires pytest-xdist)
+
+## Fixtures
+
+- Use conftest.py for shared fixtures (driver, pages, data)
+- pytest fixtures are preferred over setup/teardown methods
+- Scope fixtures appropriately: function, class, session
+
+## Error Handling
+
+ElementHelper methods have built-in try-except with logging. For custom handling:
+
+${'```'}python
+try:
+    ElementHelper.click((By.ID, "submit"))
+except RuntimeError as e:
+    logger.error(f"Custom context: {e}")
+    ScreenshotHelper.capture_screenshot(driver, "error_submit")
+    raise
+${'```'}
+`;
+}
+
+module.exports = { saveProjectConfig, generateProject };

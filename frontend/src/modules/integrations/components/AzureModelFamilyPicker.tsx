@@ -1,0 +1,234 @@
+"use client";
+
+import { useState } from "react";
+import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp } from "lucide-react";
+
+type ModelDef = { id: string; label: string };
+
+export type FamilyDef = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  colorClass: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  models: ModelDef[];
+};
+
+export const AZURE_FAMILIES: FamilyDef[] = [
+  {
+    id: "openai",
+    label: "OpenAI GPT",
+    shortLabel: "OpenAI",
+    colorClass: "bg-emerald-600",
+    Icon: Bot,
+    models: [
+      { id: "gpt-5.4",        label: "GPT-5.4" },
+      { id: "gpt-5.4-pro",    label: "GPT-5.4 Pro" },
+      { id: "gpt-5.4-mini",   label: "GPT-5.4 Mini" },
+      { id: "gpt-5.4-nano",   label: "GPT-5.4 Nano" },
+      { id: "gpt-4o",         label: "GPT-4o" },
+      { id: "gpt-4o-mini",    label: "GPT-4o Mini" },
+      { id: "gpt-4-turbo",    label: "GPT-4 Turbo" },
+    ],
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic Claude",
+    shortLabel: "Claude",
+    colorClass: "bg-orange-500",
+    Icon: MessageSquare,
+    models: [
+      { id: "claude-opus-4-6",    label: "Claude Opus 4.6" },
+      { id: "claude-sonnet-4-6",  label: "Claude Sonnet 4.6" },
+      { id: "claude-sonnet-4-5",  label: "Claude Sonnet 4.5" },
+      { id: "claude-haiku-4-5",   label: "Claude Haiku 4.5" },
+    ],
+  },
+  {
+    id: "llama",
+    label: "Meta Llama",
+    shortLabel: "Llama",
+    colorClass: "bg-blue-600",
+    Icon: Flame,
+    models: [
+      { id: "Llama-3.3-70B-Instruct", label: "Llama 3.3 70B" },
+      { id: "Llama-3.1-70B-Instruct", label: "Llama 3.1 70B" },
+      { id: "Llama-3.1-8B-Instruct",  label: "Llama 3.1 8B" },
+    ],
+  },
+  {
+    id: "mistral",
+    label: "Mistral",
+    shortLabel: "Mistral",
+    colorClass: "bg-violet-600",
+    Icon: Wind,
+    models: [
+      { id: "Mistral-Large-2",       label: "Mistral Large 2" },
+      { id: "Mistral-Small-3.1",     label: "Mistral Small 3.1" },
+      { id: "mistral-large-latest",  label: "Mistral Large" },
+      { id: "mistral-medium-latest", label: "Mistral Medium" },
+      { id: "codestral-latest",      label: "Codestral" },
+      { id: "Ministral-3B",          label: "Ministral 3B" },
+    ],
+  },
+  {
+    id: "xai",
+    label: "xAI Grok",
+    shortLabel: "Grok",
+    colorClass: "bg-slate-700",
+    Icon: Zap,
+    models: [
+      { id: "grok-4.2", label: "Grok 4.2" },
+      { id: "grok-3",   label: "Grok 3" },
+    ],
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    shortLabel: "DeepSeek",
+    colorClass: "bg-sky-600",
+    Icon: Cpu,
+    models: [
+      { id: "deepseek-r1", label: "DeepSeek R1" },
+      { id: "deepseek-v3", label: "DeepSeek V3" },
+    ],
+  },
+  {
+    id: "cohere",
+    label: "Cohere",
+    shortLabel: "Cohere",
+    colorClass: "bg-pink-600",
+    Icon: Layers,
+    models: [
+      { id: "command-r-plus", label: "Command R+" },
+      { id: "command-r",      label: "Command R" },
+    ],
+  },
+];
+
+interface AzureModelFamilyPickerProps {
+  selected: string[];
+  onChange: (selected: string[]) => void;
+}
+
+export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyPickerProps) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
+    () => Object.fromEntries(AZURE_FAMILIES.map((f) => [f.id, true]))
+  );
+
+  const toggleModel = (modelId: string) => {
+    onChange(
+      selected.includes(modelId)
+        ? selected.filter((m) => m !== modelId)
+        : [...selected, modelId],
+    );
+  };
+
+  const toggleFamily = (family: FamilyDef) => {
+    const ids = family.models.map((m) => m.id);
+    const allOn = ids.every((id) => selected.includes(id));
+    onChange(
+      allOn
+        ? selected.filter((m) => !ids.includes(m))
+        : [...selected, ...ids.filter((id) => !selected.includes(id))],
+    );
+  };
+
+  const toggleCollapse = (familyId: string) =>
+    setCollapsed((prev) => ({ ...prev, [familyId]: !prev[familyId] }));
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {AZURE_FAMILIES.map((family) => {
+        const ids = family.models.map((m) => m.id);
+        const count = ids.filter((id) => selected.includes(id)).length;
+        const allOn = count === ids.length;
+        const someOn = count > 0 && !allOn;
+        const isCollapsed = !!collapsed[family.id];
+        const { Icon } = family;
+
+        return (
+          <div
+            key={family.id}
+            className={`rounded-xl border transition-all overflow-hidden ${
+              count > 0
+                ? "border-primary/40 bg-primary/5 dark:bg-primary/10"
+                : "border-border bg-card"
+            }`}
+          >
+            {/* Family header */}
+            <div className="flex items-center justify-between px-3 py-2.5 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`w-6 h-6 rounded-md ${family.colorClass} flex items-center justify-center flex-shrink-0`}
+                >
+                  <Icon className="w-3.5 h-3.5 text-white" />
+                </div>
+                <span className="text-sm font-medium truncate">{family.label}</span>
+                {count > 0 && (
+                  <span className="text-xs font-semibold text-primary shrink-0">
+                    {count}/{ids.length}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleFamily(family)}
+                  className={`text-[11px] px-1.5 py-0.5 rounded border transition-colors leading-tight ${
+                    allOn
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : someOn
+                        ? "border-primary text-primary bg-primary/10"
+                        : "border-border text-muted-foreground hover:border-primary/60 hover:text-primary"
+                  }`}
+                >
+                  {allOn ? "All on" : "All"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleCollapse(family.id)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  {isCollapsed ? (
+                    <ChevronDown className="w-4 h-4" />
+                  ) : (
+                    <ChevronUp className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Model list */}
+            {!isCollapsed && (
+              <div className="border-t divide-y dark:divide-border/50">
+                {family.models.map((model) => {
+                  const on = selected.includes(model.id);
+                  return (
+                    <button
+                      key={model.id}
+                      type="button"
+                      onClick={() => toggleModel(model.id)}
+                      className={`w-full flex items-center justify-between px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60 ${
+                        on ? "text-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      <span>{model.label}</span>
+                      <div
+                        className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
+                          on ? "border-primary bg-primary" : "border-muted-foreground/30"
+                        }`}
+                      >
+                        {on && <Check className="w-2.5 h-2.5 text-white" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

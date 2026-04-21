@@ -1,0 +1,229 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-04-17 01:02:15
+Application : Credit Card Application Portal
+Pattern     : Multi-Step Onboarding Flow
+Confidence  : HIGH (90%)
+LLM Model   : gemini-2.5-flash
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  Credit Card Application Portal
+  Pattern            :  Multi-Step Onboarding Flow  (MEDIUM confidence)
+  Secondary patterns  :  Status Tracking Flow
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  100,000 - 500,000
+  Peak-Hour Users    :  333 - 2,500
+  Concurrent (peak)  :  375
+  System TPS (peak)  :  4.2
+  Campaign Burst TPS :  12.5  (2.0x - 3.0x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (90%)
+  BRD Coverage       :  38%  of assumptions direct from BRD
+  Benchmark Defaults :  62%  of assumptions from industry benchmarks
+  Total Assumptions  :  8  (5 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  7  test scenarios recommended
+  Est. Run Time      :  13.8 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Multi-Step Onboarding Flow' determined
+the hourly traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 100,000 to 500,000. Daily active visitors: 3,333 to 16,666. Peak-hour
+visitors: 333 to 2,500. Peak hour modelled at hour N/A, reflecting the lunch and early-
+evening usage pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Pagination limit: 20  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Idempotency window: 24  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] Document upload size: 5  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.1, avg: 0.9, peak: 4.2. Peak concurrent sessions: 212 to 375. Derived
+via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 2.0x to 3.0x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 10.4 to 12.5.
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (90%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+38% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 62% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                94%  HIGH      GREEN             6     8%
+  journeys                  94%  HIGH      GREEN             4    12%
+  transactions              94%  HIGH      GREEN            19    15% ()
+  volumetrics               94%  HIGH      GREEN             3    28% ()
+  nfrs                      94%  HIGH      GREEN            29    22% ()
+  assumptions               52%  MEDIUM    AMBER            19    10%
+  dependencies              94%  HIGH      GREEN            15     5%
+  --------------------------------------------------------------------
+  OVERALL                   90%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, dependencies.
+
+
+Medium Confidence — Review Recommended
+--------------------------------------
+
+Partially extracted; validate benchmark defaults applied: assumptions.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+5 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): assumptions. Defaults supplement extracted values.
+
+
+Default Register
+----------------
+
+  [ASM-001] Average Session Duration
+      Value      : 6 – 12 minutes
+      Confidence : MEDIUM
+      Source     : Benchmark: financial services application sessions
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Multi-step applications keep users
+      engaged longer than browse sessions. BRD had partial data for assumptions.
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency; 15–25% is typical. BRD had partial data for assumptions.
+
+  [ASM-003] OTP Retry Rate
+      Value      : 15% – 25% of OTP requests
+      Confidence : MEDIUM
+      Source     : Benchmark: mobile OTP flows with SMS delivery variance
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies OTP transaction
+      volume; plan for 1.25x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Status Check Frequency per Applicant
+      Value      : 3 – 5 checks per submitted application
+      Confidence : LOW
+      Source     : Benchmark: post-submission behaviour for financial applications
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Applicants typically check twice in the
+      first day, then once per day for 2–3 days. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 60% – 70% mobile, 30% – 40% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: Indian financial services digital channels 2023–2024
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Mobile-first behaviour dominates;
+      desktop higher for complex form completion. BRD had partial data for assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 7. Estimated total run time: 13.8 hours. Pattern basis: multisteponboarding.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                  0.9       212     60  **
+  SCN-002    Peak Load Test                     Peak                     4.16       375     60  
+  SCN-003    Campaign Burst Test                Campaign Burst          12.48     1,125    120  
+  SCN-004    Submission Critical Path Test      Critical Path            4.16       375     45  
+  SCN-005    OTP Dependency Stress Test         Dependency Stress        4.16       375     30   
+  SCN-006    Document Upload Concurrency Test   Concurrency              4.16       212     30   
+  SCN-007    Endurance / Soak Test              Endurance                 0.9       212    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+This performance model for the Credit Card Application Portal, featuring a multi-step onboarding flow, presents a reasonable baseline for a greenfield financial application. The projected monthly visitors ranging from 100,000 to 500,000, translating to peak-hour users between 333 and 2,500, reflects a typical ramp-up for a new product, accounting for initial launch and subsequent market penetration or successful marketing efforts. These figures drive the calculated average system TPS of 0.9028 and a peak system TPS of 4.16, which are derived from an assumed average session duration for completing the multi-step application. The peak concurrent sessions of 375 align with these user volumes and the expected time spent within the application flow.
+
+A critical aspect of this model is the anticipated campaign uplift, projecting a 2.0x to 3.0x increase, leading to a high campaign TPS of 12.48. This uplift is highly plausible for credit card applications, which are frequently driven by targeted marketing campaigns and promotional offers. The 12.48 TPS represents a realistic surge scenario that the system must withstand. The overall model confidence is HIGH at 90%, indicating a robust initial assessment.
+
+However, the five flagged assumptions are paramount and require validation before these figures can be solidified as test targets. Key assumptions driving these numbers include the average time a user spends completing the multi-step application, the conversion rate from visitors to successful applicants, and the specific impact of external dependencies like credit check services on overall transaction latency. The architect must validate these factors, along with confirming the anticipated marketing campaign schedules and their projected user influx, to ensure the performance targets accurately reflect real-world operational demands.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+This review highlights critical areas needing immediate attention.
+
+ASM-002: Concurrent Sessions Ratio (15% – 25% of hourly active users)
+This assumption is highly ambiguous and critical. A 15-25% concurrent ratio for "hourly active users" is a significant driver of peak load and could easily over- or underestimate actual concurrency. If wrong, it directly leads to severe under-provisioning (system failure) or over-provisioning (wasted spend). Validate by obtaining historical concurrent user data from similar financial application portals or conducting detailed user journey analysis to define true active concurrency.
+
+ASM-004: Status Check Frequency per Applicant (3 – 5 checks per submitted application)
+The "LOW" confidence is a major red flag. Users of credit card applications are typically anxious and may check far more frequently, especially if the approval process is lengthy. If actual checks are significantly higher, this will generate substantial, repetitive read load on the backend, potentially degrading performance for all users. Validate immediately through business intelligence on existing status portals or by surveying target users.
+
+ASM-001: Average Session Duration (6 – 12 minutes)
+This duration is plausible for a multi-step application. However, if actual durations are longer, it will increase concurrent user load and resource holding times, potentially leading to resource exhaustion under peak conditions. Validate by analyzing existing application portal analytics or conducting user journey mapping.
+
+ASM-003: OTP Retry Rate (15% – 25% of OTP requests)
+This rate seems reasonable. If higher, it will increase load on the OTP service and associated backend processing, potentially causing delays or throttling. Validate by consulting product teams on expected user behavior and reviewing existing OTP service logs from other applications.
+
+ASM-005: Mobile Channel Share (60% – 70% mobile, 30% – 40% desktop)
+This share is reasonable for a modern consumer application. If significantly different, it impacts client-side performance, network patterns, and potentially API load if mobile and desktop paths diverge. Validate with existing website analytics or market research.

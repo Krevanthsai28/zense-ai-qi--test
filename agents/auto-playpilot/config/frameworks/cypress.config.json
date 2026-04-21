@@ -1,0 +1,7 @@
+{
+    "cypress": {
+      "outputDir": "output/automation/cypress",
+      "language": "javascript",
+      "folderStructure-reference": "config/frameworks/folder-structure/cypress.md"
+    }
+  }

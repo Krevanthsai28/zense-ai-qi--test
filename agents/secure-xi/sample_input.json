@@ -1,0 +1,27 @@
+{
+  "source_type": "custom",
+  "project": "DEMO",
+  "issue_key": "DEMO-100",
+  "summary": "Create transfer API",
+  "description": "Implement transfer endpoint /v1/transfer for public mobile app users.",
+  "acceptance_criteria": [
+    "JWT auth",
+    "Input validation for amount"
+  ],
+  "artifact_type": "api",
+  "application_name": "DigitalBankingAPI",
+  "services": ["TransferService"],
+  "api_inventory": ["/v1/transfer", "/v1/admin/settlement"],
+  "tech_stack": {
+    "languages": ["python"],
+    "frameworks": ["fastapi"],
+    "infra": ["kubernetes"],
+    "auth": ["jwt"]
+  },
+  "security_context": {
+    "data_classification": "confidential",
+    "internet_exposed": true,
+    "business_criticality": "high",
+    "deployment_env": "production"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "agent_id": "threat_modeling",
+  "input_schema": {
+    "run_id": "string",
+    "metadata": {
+      "tenant_id": "string",
+      "artifact": {
+        "name_token": "masked_string",
+        "endpoint_tokens": [
+          "masked_string"
+        ]
+      },
+      "story": {
+        "summary_masked": "string",
+        "description_masked": "string",
+        "acceptance_criteria_masked": [
+          "string"
+        ],
+        "labels": [
+          "string"
+        ]
+      },
+      "tech_context": {
+        "auth": [
+          "string"
+        ],
+        "languages": [
+          "string"
+        ],
+        "frameworks": [
+          "string"
+        ]
+      },
+      "security_context": {
+        "data_classification": "string",
+        "internet_exposed": "bool",
+        "business_criticality": "string",
+        "compliance_tags": [
+          "string"
+        ]
+      }
+    },
+    "shared_context": {
+      "asset_discovery": "optional object",
+      "all_findings": "optional findings list"
+    }
+  }
+}

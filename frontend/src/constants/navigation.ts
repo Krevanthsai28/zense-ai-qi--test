@@ -1,0 +1,25 @@
+import {
+  Bot,
+  FolderKanban,
+  BarChart3,
+  Plug,
+  Settings,
+  Brain,
+  type LucideIcon,
+} from "lucide-react";
+
+export interface NavItem {
+  path: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+export const mainNavItems: NavItem[] = [
+  { path: "/", label: "QI Foundry", icon: Bot },
+  // { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/projects", label: "QI Projects", icon: FolderKanban },
+  { path: "/knowledge", label: "Knowledge Base", icon: Brain },
+  { path: "/analytics", label: "Analytics", icon: BarChart3 },
+  { path: "/integrations", label: "Integrations", icon: Plug },
+  { path: "/settings", label: "Settings", icon: Settings },
+];

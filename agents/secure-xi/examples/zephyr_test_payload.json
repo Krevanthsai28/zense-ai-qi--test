@@ -1,0 +1,25 @@
+{
+  "source": {
+    "type": "zephyr",
+    "project": "MOBAPP",
+    "issue_token": "TC-9921"
+  },
+  "title": "Validate authorization boundaries for internal admin API",
+  "details": "Test role based access to /api/admin/users and /api/admin/audit for unauthorized profiles.",
+  "criteria": [
+    "Unauthorized role receives 403",
+    "Sensitive fields are redacted"
+  ],
+  "artifact_type": "microservice",
+  "app_name": "MobileAdminService",
+  "services": ["IdentityService"],
+  "endpoints": ["/api/admin/users", "/api/admin/audit"],
+  "languages": ["java"],
+  "frameworks": ["spring"],
+  "auth": ["jwt"],
+  "data_classification": "restricted",
+  "internet_exposed": true,
+  "business_impact": "critical",
+  "environment": "prod",
+  "tags": ["api-security", "regression"]
+}

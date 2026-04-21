@@ -1,0 +1,224 @@
+"""Google Gemini client for DeepSpeci.
+
+Uses the official `google-genai` SDK (v1+), which replaces the deprecated
+`google-generativeai` package. Activated when LLM_PROVIDER=google is set.
+
+All public functions mirror ollama_client.py signatures so model_adapter.py
+can swap providers without any agent-level changes.
+"""
+
+import logging
+import os
+import time
+from typing import Optional
+
+_logger = logging.getLogger(__name__)
+
+
+class ModelOverloadedError(Exception):
+    """Raised when the API returns 503 / quota exhausted / rate limit.
+
+    model_adapter.py catches this to trigger immediate model failover
+    without retrying the same model.
+    """
+    pass
+
+try:
+    from google import genai
+    from google.genai import types as genai_types
+    _GENAI_AVAILABLE = True
+except ImportError:
+    _GENAI_AVAILABLE = False
+
+from config.model_config import GOOGLE_MODEL
+
+# ── Defaults ─────────────────────────────────────────────────────
+_DEFAULT_MAX_OUTPUT_TOKENS = 16384  # Gemini 2.5+ supports up to 65 536
+
+# Minimum output tokens for Google.
+# With thinking disabled, we don't need the high floor that was required
+# when thinking tokens consumed part of max_output_tokens.
+_MIN_OUTPUT_TOKENS = 1024
+
+# Disable thinking (thinking_budget=0) for ALL tasks.
+# With json_mode enforced and detailed prompts, thinking adds 10-30s latency
+# per call without meaningful quality improvement. The prompts already contain
+# all the reasoning context the model needs.
+# For Gemini 2.5 Pro: minimum budget is enforced by the API regardless.
+_DISABLE_THINKING_GLOBALLY = True
+
+# ── Safety settings — permissive for business/technical content ──
+_SAFETY_SETTINGS = [
+    {"category": "HARM_CATEGORY_HARASSMENT",        "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_HATE_SPEECH",        "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",  "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT",  "threshold": "BLOCK_NONE"},
+]
+
+_client: Optional["genai.Client"] = None
+
+
+def _get_client() -> "genai.Client":
+    """Return a cached google.genai Client, initialising on first call."""
+    global _client
+    if _client is not None:
+        return _client
+
+    if not _GENAI_AVAILABLE:
+        raise ImportError(
+            "google-genai is not installed. "
+            "Run: pip install google-genai"
+        )
+
+    api_key = os.getenv("GOOGLE_API_KEY", "")
+    if not api_key:
+        raise EnvironmentError(
+            "GOOGLE_API_KEY is not set. "
+            "Add it to your .env: GOOGLE_API_KEY=<your-key>"
+        )
+
+    _client = genai.Client(api_key=api_key)
+    return _client
+
+
+def generate_response(
+    prompt: str,
+    model: str = None,
+    temperature: float = 0.1,
+    num_predict: int = None,   # mirrors Ollama param → max_output_tokens
+    num_ctx: int = None,       # mirrors Ollama param — ignored (Gemini manages ctx)
+    task: str = None,          # task name for thinking-mode optimisation
+    json_mode: bool = False,   # force structured JSON output via response_mime_type
+) -> str:
+    """Call Google Gemini and return the response text.
+
+    Args:
+        prompt:      Full prompt string.
+        model:       Gemini model ID (e.g. "gemini-2.5-flash").
+                     Defaults to GOOGLE_MODEL env var.
+        temperature: 0.0–2.0 (Gemini range). Kept low (0.1) for deterministic JSON.
+        num_predict: Max output tokens (maps to max_output_tokens).
+                     A floor of _MIN_OUTPUT_TOKENS is enforced so Gemini 2.5
+                     thinking overhead doesn't truncate the actual response.
+        num_ctx:     Ignored — Gemini manages its own 1M-token context window.
+        task:        Task name (used to decide whether to disable thinking).
+
+    Returns:
+        Response text string. On failure, returns a string starting with "Error:".
+    """
+    resolved_model = model or GOOGLE_MODEL
+    # Enforce a minimum floor for safety (avoids truncation on small Ollama limits)
+    raw_max = num_predict or _DEFAULT_MAX_OUTPUT_TOKENS
+    max_tokens = max(raw_max, _MIN_OUTPUT_TOKENS)
+
+    # Disable thinking for all tasks — saves 10-30s per call.
+    # json_mode + detailed prompts provide sufficient structure.
+    disable_thinking = _DISABLE_THINKING_GLOBALLY
+    thinking_config = (
+        genai_types.ThinkingConfig(thinking_budget=0)
+        if disable_thinking
+        else None
+    )
+
+    # ── LLM API call logging ─────────────────────────────────────────
+    _api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{resolved_model}:generateContent"
+    _logger.info("[Google Gemini] ========================================")
+    _logger.info("[Google Gemini] URL: %s", _api_url)
+    _logger.info("[Google Gemini] Config: model=%s | task=%s | temperature=%s | max_output_tokens=%s | top_p=0.9 | thinking=%s | json_mode=%s | prompt_len=%d chars",
+                 resolved_model, task or '-', temperature, max_tokens,
+                 'off(budget=0)' if disable_thinking else 'on',
+                 'on' if json_mode else 'off', len(prompt))
+    _logger.info("[Google Gemini] ========================================")
+
+    try:
+        client = _get_client()
+
+        config = genai_types.GenerateContentConfig(
+            temperature=temperature,
+            max_output_tokens=max_tokens,
+            top_p=0.9,  # Standard value for balanced quality/consistency
+            thinking_config=thinking_config,
+            response_mime_type="application/json" if json_mode else None,
+            safety_settings=[
+                genai_types.SafetySetting(
+                    category=s["category"],
+                    threshold=s["threshold"],
+                )
+                for s in _SAFETY_SETTINGS
+            ],
+        )
+
+        t0 = time.time()
+        response = client.models.generate_content(
+            model=resolved_model,
+            contents=prompt,
+            config=config,
+        )
+        elapsed = time.time() - t0
+
+        # Handle blocked / empty candidates
+        if not response.candidates:
+            _logger.warning("[Google Gemini] No candidates returned — prompt may have been blocked")
+            return "Error: Gemini returned no candidates — prompt may have been blocked"
+
+        # Check finish reason for truncation
+        candidate = response.candidates[0]
+        finish_reason = getattr(candidate, 'finish_reason', None)
+        if finish_reason:
+            finish_str = str(finish_reason).upper()
+            if 'MAX_TOKENS' in finish_str or 'LENGTH' in finish_str:
+                _logger.warning("[Google Gemini] Response TRUNCATED (finish_reason=%s) — increase max_output_tokens", finish_str)
+            elif 'SAFETY' in finish_str:
+                _logger.warning("[Google Gemini] Response blocked by SAFETY filter (finish_reason=%s)", finish_str)
+                return "Error: Response blocked by safety filter"
+            elif 'STOP' not in finish_str and 'END' not in finish_str:
+                _logger.info("[Google Gemini] finish_reason=%s", finish_str)
+
+        text = response.text or ""
+        if not text.strip():
+            _logger.warning("[Google Gemini] Empty text in response")
+            return "Error: Gemini returned empty text"
+
+        _logger.info("[Google Gemini] %s responded in %.1fs — response_len=%d | finish_reason=%s", 
+                     resolved_model, elapsed, len(text), finish_reason or 'unknown')
+        return text
+
+    except Exception as exc:
+        exc_str = str(exc).lower()
+        # Detect 503 / overloaded / quota / rate-limit → raise specific error
+        # so model_adapter can do immediate failover (no retry on same model)
+        _overload_patterns = [
+            "503", "overloaded", "resource has been exhausted",
+            "rate limit", "quota exceeded", "service unavailable",
+            "too many requests", "429",
+        ]
+        if any(p in exc_str for p in _overload_patterns):
+            _logger.warning("[Google Gemini] MODEL OVERLOADED (%s): %s", resolved_model, exc)
+            raise ModelOverloadedError(f"{resolved_model}: {exc}")
+
+        _logger.error("[Google Gemini] API Error: %s", exc)
+        return f"Error communicating with Google Gemini: {str(exc)}"
+
+
+def list_available_models() -> list[str]:
+    """Return supported Gemini model IDs (short names, no 'models/' prefix)."""
+    from config.model_config import SUPPORTED_GOOGLE_MODELS
+    return list(SUPPORTED_GOOGLE_MODELS)
+
+
+# ── LangChain-compatible wrapper ──────────────────────────────────
+
+class GoogleLLMWrapper:
+    """LangChain-compatible wrapper for Google Gemini.
+
+    Mirrors OllamaLLMWrapper so callers are provider-agnostic.
+    """
+
+    def __init__(self, model_name: str = None):
+        self.model_name = model_name or GOOGLE_MODEL
+
+    def invoke(self, prompt: str) -> str:
+        return generate_response(prompt, model=self.model_name)
+
+    def __call__(self, prompt: str) -> str:
+        return self.invoke(prompt)

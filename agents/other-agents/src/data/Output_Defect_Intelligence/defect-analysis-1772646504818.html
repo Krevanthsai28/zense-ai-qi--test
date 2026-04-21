@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Execution RCA Analysis Report</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 10px; }
+        h2 { color: #34495e; margin-top: 30px; }
+        h3 { color: #16a085; }
+        .summary-dashboard { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 10px; margin: 20px 0; }
+        .metric { display: inline-block; margin: 10px 20px; text-align: center; }
+        .metric-value { font-size: 2em; font-weight: bold; display: block; }
+        .metric-label { font-size: 0.9em; opacity: 0.9; }
+        .cluster { border: 1px solid #ddd; margin: 15px 0; border-radius: 8px; overflow: hidden; }
+        .cluster-header { background: #3498db; color: white; padding: 15px; cursor: pointer; transition: background 0.3s; }
+        .cluster-header:hover { background: #2980b9; }
+        .cluster-content { display: none; padding: 20px; background: #fafafa; }
+        .cluster-content.expanded { display: block; }
+        .test-case { border-left: 4px solid #e74c3c; margin: 10px 0; padding: 10px; background: white; border-radius: 5px; }
+        .test-case-header { font-weight: bold; color: #c0392b; margin-bottom: 5px; }
+        .error-message { color: #e74c3c; font-family: monospace; background: #fff5f5; padding: 8px; border-radius: 4px; margin: 5px 0; }
+        .recommendations { background: #e8f5e8; border: 1px solid #4caf50; border-radius: 8px; padding: 20px; margin: 20px 0; }
+        .quick-win { background: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; margin: 8px 0; }
+        .strategic { background: #d1ecf1; border-left: 4px solid #17a2b8; padding: 10px; margin: 8px 0; }
+        .evidence { background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; border-radius: 5px; margin: 15px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background: #f2f2f2; font-weight: bold; }
+        .pattern-list { background: #fff; border: 1px solid #ddd; border-radius: 5px; padding: 15px; margin: 10px 0; }
+        .expand-btn { float: right; font-size: 1.2em; transition: transform 0.3s; }
+        .rotate { transform: rotate(180deg); }
+    </style>
+    <script>
+        function toggleCluster(element) {
+            const content = element.nextElementSibling;
+            const btn = element.querySelector('.expand-btn');
+            if (content.classList.contains('expanded')) {
+                content.classList.remove('expanded');
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            } else {
+                content.classList.add('expanded');
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            }
+        }
+        
+        function expandAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.add('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            });
+        }
+        
+        function collapseAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.remove('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            });
+        }
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Execution RCA Analysis Report</h1>
+        <p><strong>Report Generated:</strong> 4/3/2026, 11:18:24 pm</p>
+        
+        <div class="summary-dashboard">
+            <h2 style="margin-top: 0; color: white;">📊 SUMMARY DASHBOARD</h2>
+            <div class="metric">
+                <span class="metric-value">0</span>
+                <span class="metric-label">Total Test Cases</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">0</span>
+                <span class="metric-label">Passed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">0</span>
+                <span class="metric-label">Failed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">0.0%</span>
+                <span class="metric-label">Pass Rate</span>
+            </div>
+        </div>
+        
+        <div style="margin: 20px 0;">
+            <strong>High-level Observation:</strong> Insufficient data to provide a meaningful observation.  The provided data only contains file structure information.  A complete test execution report is required for analysis.
+        </div>
+        
+        
+        
+        <h2>🔧 FAILURE CLUSTERS & ROOT CAUSE ANALYSIS</h2>
+        <p>
+            <button onclick="expandAll()" style="background: #3498db; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Expand All</button>
+            <button onclick="collapseAll()" style="background: #95a5a6; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Collapse All</button>
+        </p>
+        
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 [Descriptive name - Needs data] (0 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <h4>Root Cause Analysis:</h4>
+                <p><strong>Category:</strong> [Script/Application/Data/Environment/Other - Needs data]
+Cluster Name: [Descriptive name - Needs data]
+No. of Failures: [Number - Needs data]
+% of Total Tests: [Percentage - Needs data]%
+Impact Level: [Critical/High/Medium/Low - Needs data]
+Root Cause: [Detailed root cause analysis - Needs data]
+Category: [UI/Automation Framework/Backend Service/Test Data/etc. - Needs data]</p>
+                <p><strong>Issue Category:</strong> [Script/Application/Data/Environment/Other - Needs data]</p>
+                <p><strong>Impact:</strong> [Critical/High/Medium/Low - Needs data] - 0.0% of total test execution affected</p>
+                <p><strong>Root Cause:</strong> [Detailed root cause analysis - Needs data]</p>
+                <p><strong>Recommendation:</strong> [Specific actionable fix - Needs data]</p>
+                
+                <h4>Failed Test Cases:</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: [test name - Needs data]</div>
+                    <div><strong>Status:</strong> Fail</div>
+                    <div><strong>Execution Time:</strong> [execution time - Needs data]</div>
+                    <div><strong>Scenario:</strong> [test name - Needs data]</div>
+                    <div class="error-message"><strong>Error:</strong> [error message - Needs data]</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: [test name - Needs data]</div>
+                    <div><strong>Status:</strong> Fail</div>
+                    <div><strong>Execution Time:</strong> [execution time - Needs data]</div>
+                    <div><strong>Scenario:</strong> [test name - Needs data]</div>
+                    <div class="error-message"><strong>Error:</strong> [error message - Needs data]</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: [test name - Needs data]</div>
+                    <div><strong>Status:</strong> Fail</div>
+                    <div><strong>Execution Time:</strong> [execution time - Needs data]</div>
+                    <div><strong>Scenario:</strong> [test name - Needs data]</div>
+                    <div class="error-message"><strong>Error:</strong> [error message - Needs data]</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        
+        
+        
+        
+        
+        <h2>🎯 KEY TAKEAWAYS & FOCUS AREAS</h2>
+        <div class="recommendations">
+            
+            <h3>Primary Failure Modes:</h3>
+            <ul>
+                <li>[list 3-5 key patterns - Needs data]</li>
+            </ul>
+            
+            
+            
+            <h3>Systemic vs Isolated Analysis:</h3>
+            <p>[analysis of which issues are systemic - Needs data]
+-</p>
+            
+            
+            
+            <h3>Quality Risk Hotspots:</h3>
+            <p>[areas of highest risk - Needs data]</p>
+            
+        </div>
+        
+        <h2>💡 RECOMMENDATIONS (PRIORITIZED)</h2>
+        
+        
+        <h3>🚀 Quick Wins (High Impact, Low Effort)</h3>
+        <div class="quick-win">• (High Impact, Low Effort):</div><div class="quick-win">• [Specific actionable recommendation - Needs data]</div><div class="quick-win">• [Specific actionable recommendation - Needs data]</div><div class="quick-win">• [Specific actionable recommendation - Needs data]</div>
+        
+        
+        
+        <h3>📋 Next Sprint Focus</h3>
+        <div class="strategic">• [Recommendation for next sprint - Needs data]</div><div class="strategic">• [Recommendation for next sprint - Needs data]</div>
+        
+        
+        
+        <h3>🏗️ Medium-term Improvements</h3>
+        <div class="strategic">• Improvements:</div><div class="strategic">• [Strategic recommendation - Needs data]</div><div class="strategic">• [Strategic recommendation - Needs data]</div>
+        
+        
+        <div style="text-align: center; margin-top: 40px; padding: 20px; background: #f8f9fa; border-radius: 5px;">
+            <h3>📊 Analysis Complete</h3>
+            <p>This report provides evidence-based insights for immediate action and strategic improvement planning.</p>
+        </div>
+    </div>
+</body>
+</html>

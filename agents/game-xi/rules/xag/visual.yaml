@@ -1,0 +1,167 @@
+# Xbox Accessibility Guidelines (XAG) — Visual Category
+# Reference: https://learn.microsoft.com/en-us/gaming/accessibility/guidelines
+# High-priority rules for Phase 1
+
+- id: XAG-VIS-001
+  standard: XAG
+  category: visual
+  subcategory: text_contrast
+  title: Text & UI Contrast
+  description: >
+    All text and essential UI elements must have a minimum contrast ratio
+    of 4.5:1 against their background. Large text (18pt+) may use 3:1.
+  severity: critical
+  testability: partial
+  automation_method: cv_analysis
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §101 — Contrast"
+    - "WCAG 1.4.3"
+
+- id: XAG-VIS-002
+  standard: XAG
+  category: visual
+  subcategory: text_size
+  title: Text Resizing
+  description: >
+    Players must be able to resize in-game text to at least 200% of the
+    default size. Subtitle text must support resizing independently.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §102 — Text size & scaling"
+
+- id: XAG-VIS-003
+  standard: XAG
+  category: visual
+  subcategory: colorblind_mode
+  title: Colour-blind Modes
+  description: >
+    Games must not rely solely on colour to convey critical information.
+    Provide alternative visual cues (shapes, patterns, labels) or offer
+    colour-blind filter presets (protanopia, deuteranopia, tritanopia).
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §103 — Color and contrast"
+
+- id: XAG-VIS-004
+  standard: XAG
+  category: visual
+  subcategory: high_contrast
+  title: High Contrast Mode
+  description: >
+    Provide an optional high-contrast UI mode that makes essential game
+    elements (player, enemies, interactables, hazards) visually distinct.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §103 — Color and contrast"
+
+- id: XAG-VIS-005
+  standard: XAG
+  category: visual
+  subcategory: screen_narration
+  title: Screen Narration / UI Narration
+  description: >
+    All menu text, UI elements, and interactive controls must support
+    screen narration (TTS) for players who cannot read the screen.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §104 — UI navigation"
+
+- id: XAG-VIS-006
+  standard: XAG
+  category: visual
+  subcategory: subtitles
+  title: Subtitles & Captions
+  description: >
+    Subtitles must be available for all dialogue. Closed captions must be
+    available for all significant sounds. Speaker identification and
+    directional indicators should be provided.
+  severity: critical
+  testability: partial
+  automation_method: config_check
+  priority: P0
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §105 — Screen narration"
+
+- id: XAG-VIS-007
+  standard: XAG
+  category: visual
+  subcategory: hud_customization
+  title: HUD Customization
+  description: >
+    Players should be able to resize, reposition, or toggle HUD elements.
+    Critical information should have background contrast options.
+  severity: moderate
+  testability: partial
+  automation_method: config_check
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §106 — Visual UI"
+
+- id: XAG-VIS-008
+  standard: XAG
+  category: visual
+  subcategory: minimap_accessibility
+  title: Minimap and Map Accessibility
+  description: >
+    Minimap icons should be distinguishable without colour alone. Map zoom
+    and pan controls should be accessible.
+  severity: moderate
+  testability: partial
+  automation_method: cv_analysis
+  priority: P2
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §106 — Visual UI"
+
+- id: XAG-VIS-009
+  standard: XAG
+  category: visual
+  subcategory: font_legibility
+  title: Font Legibility
+  description: >
+    Body text should use legible sans-serif fonts. Decorative fonts may
+    only be used for titles/flavor. Minimum 18px effective size at 1080p.
+  severity: serious
+  testability: partial
+  automation_method: cv_analysis
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §102 — Text size & scaling"
+
+- id: XAG-VIS-010
+  standard: XAG
+  category: visual
+  subcategory: motion_reduction
+  title: Motion Reduction / Visual Effects
+  description: >
+    Provide options to reduce or disable screen shake, motion blur, flash
+    effects, and rapid visual transitions. Critical for photosensitive
+    players and those with vestibular disorders.
+  severity: serious
+  testability: partial
+  automation_method: config_check
+  priority: P1
+  platforms: [xbox, pc, playstation, switch]
+  references:
+    - "XAG §107 — Display options"
