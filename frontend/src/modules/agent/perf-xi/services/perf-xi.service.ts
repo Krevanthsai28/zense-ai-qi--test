@@ -181,11 +181,22 @@ export async function generateScriptBundle(
       : {}),
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 660_000); // 11 min — slightly beyond backend 600s timeout
+
   const res = await fetch(`${BASE_URL}/script-automation/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: controller.signal,
+  }).catch((err: unknown) => {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Script generation timed out (>10 min). Try reducing the number of endpoints or use a faster model.");
+    }
+    throw err;
   });
+  clearTimeout(timer);
 
   if (!res.ok) {
     throw new Error(await parseError(res, `Script bundle generation failed: ${res.status}`));
