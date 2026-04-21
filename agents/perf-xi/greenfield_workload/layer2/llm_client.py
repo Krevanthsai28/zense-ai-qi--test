@@ -534,7 +534,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -569,7 +569,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -600,7 +600,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
