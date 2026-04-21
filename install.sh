@@ -144,17 +144,36 @@ echo "  ✓ Playwright browsers installed"
 cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
+echo ""
+echo "▶ Setting up environment files..."
+
+# Shared agents/.env
 if [ ! -f "$AGENTS/.env" ]; then
-  if [ -f "$AGENTS/deepspeci/.env.example" ]; then
-    cp "$AGENTS/deepspeci/.env.example" "$AGENTS/.env"
-    echo ""
-    echo "⚠ Created agents/.env from .env.example."
-    echo "  Edit agents/.env and add your API keys before running dev.sh."
+  if [ -f "$AGENTS/.env.example" ]; then
+    cp "$AGENTS/.env.example" "$AGENTS/.env"
+    echo "  ⚠ Created agents/.env from agents/.env.example"
+    echo "    Edit agents/.env and add your API keys before running dev.sh."
   fi
 else
-  echo ""
   echo "  ✓ agents/.env already exists"
 fi
+
+# Per-agent .env files
+copy_env_example() {
+  local dir="$1"
+  local label="$2"
+  if [ -f "$dir/.env.example" ] && [ ! -f "$dir/.env" ]; then
+    cp "$dir/.env.example" "$dir/.env"
+    echo "  ⚠ Created $label/.env from .env.example"
+  elif [ -f "$dir/.env" ]; then
+    echo "  ✓ $label/.env already exists"
+  fi
+}
+
+copy_env_example "$AGENTS/Accessibility"                    "agents/Accessibility"
+copy_env_example "$AGENTS/auto-playpilot/autopilot-ui"      "agents/auto-playpilot/autopilot-ui"
+copy_env_example "$AGENTS/deepspeci"                        "agents/deepspeci"
+copy_env_example "$AGENTS/secure-xi"                        "agents/secure-xi"
 
 # ── Knowledge Base Docker data setup ──────────────────────────────────────────
 echo ""
