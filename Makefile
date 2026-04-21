@@ -5,3 +5,6 @@ install:
 
 dev:
 	@bash dev.sh
+
+kill:
+	@bash kill.sh
