@@ -4,11 +4,14 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
-# Cross-platform: Windows venv uses Scripts/, Unix uses bin/
+# Cross-platform: on Windows use bare commands (venv is on PATH after activation);
+# on Mac/Linux use the venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
-  VENV_BIN="Scripts"
+  PY="python"
+  PIP="pip"
 else
-  VENV_BIN="bin"
+  PY=".venv/bin/python3"
+  PIP=".venv/bin/pip"
 fi
 
 echo ""
@@ -43,8 +46,9 @@ check_prereqs() {
   fi
 
   if ! command -v docker &>/dev/null; then
-    echo "✗ docker not found. Install Docker first."
-    missing=1
+    echo "⚠ docker not found (optional — required only for Knowledge Base agent)."
+    echo "  Install with: brew install --cask docker  (macOS)"
+    echo "             or: https://docs.docker.com/get-docker/"
   else
     echo "  ✓ docker $(docker --version | sed 's/,.*//')"
   fi
@@ -81,8 +85,8 @@ install_python() {
     python3 -m venv .venv
     echo "  Created .venv"
   fi
-  .venv/$VENV_BIN/pip install --quiet --upgrade pip
-  .venv/$VENV_BIN/pip install --quiet -r requirements.txt
+  $PIP install --quiet --upgrade pip
+  $PIP install --quiet -r requirements.txt
   echo "  ✓ [$name] Python packages installed"
   cd "$ROOT"
 }
@@ -177,29 +181,34 @@ copy_env_example "$AGENTS/secure-xi"                        "agents/secure-xi"
 
 # ── Knowledge Base Docker data setup ──────────────────────────────────────────
 echo ""
-echo "▶ [knowledge] Starting PostgreSQL container..."
-bash "$AGENTS/knowledge/docker-setup.sh" start
-
-knowledge_db_initialized="$(
-  docker exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
-    "SELECT EXISTS (
-       SELECT 1
-       FROM information_schema.tables
-       WHERE table_schema = 'public'
-     ) OR EXISTS (
-       SELECT 1
-       FROM pg_type t
-       JOIN pg_namespace n ON n.oid = t.typnamespace
-       WHERE n.nspname = 'public' AND t.typname = 'agent_source'
-     );" | tr -d '[:space:]'
-)"
-
-if [[ "$knowledge_db_initialized" == "t" ]]; then
-  echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
+if ! command -v docker &>/dev/null; then
+  echo "⚠ [knowledge] Docker not found — skipping Knowledge Base setup."
+  echo "  Install Docker and re-run install.sh to enable the Knowledge Base agent."
 else
-  echo "▶ [knowledge] Restoring knowledge backup..."
-  bash "$AGENTS/knowledge/docker-setup.sh" restore
-  echo "  ✓ [knowledge] Knowledge data restored"
+  echo "▶ [knowledge] Starting PostgreSQL container..."
+  bash "$AGENTS/knowledge/docker-setup.sh" start
+
+  knowledge_db_initialized="$(
+    docker exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
+      "SELECT EXISTS (
+         SELECT 1
+         FROM information_schema.tables
+         WHERE table_schema = 'public'
+       ) OR EXISTS (
+         SELECT 1
+         FROM pg_type t
+         JOIN pg_namespace n ON n.oid = t.typnamespace
+         WHERE n.nspname = 'public' AND t.typname = 'agent_source'
+       );" | tr -d '[:space:]'
+  )"
+
+  if [[ "$knowledge_db_initialized" == "t" ]]; then
+    echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
+  else
+    echo "▶ [knowledge] Restoring knowledge backup..."
+    bash "$AGENTS/knowledge/docker-setup.sh" restore
+    echo "  ✓ [knowledge] Knowledge data restored"
+  fi
 fi
 
 echo ""
