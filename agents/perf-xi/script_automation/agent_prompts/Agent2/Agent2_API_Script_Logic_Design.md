@@ -481,8 +481,11 @@ to the resolved hostname from the collection.
             "extract":[],
             "validate":[],
             "use":[] } ],
-            "correlation_points":[],
-"dynamic_data":[], "assumptions":[] 
+            "correlation_points": [
+                "variableName: extracted from METHOD /endpoint, used by METHOD /endpoint2"
+            ],
+            "dynamic_data": ["paramName1", "paramName2"],
+            "assumptions": ["Free-text assumption string."]
 }
 ```
 
