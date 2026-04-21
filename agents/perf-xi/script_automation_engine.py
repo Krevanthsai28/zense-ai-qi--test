@@ -72,8 +72,16 @@ def _strip_fence(raw: str) -> str:
     Also handles preamble text before the opening fence (e.g. "Here is the file:\n```xml").
     """
     raw = raw.strip()
-    # If the response contains a code block, extract just the content inside the fences.
-    # This handles preamble text + any language tag: ```xml ... ```, ```json ... ```, etc.
+    # Prefer a fenced JSON block specifically, so multi-output responses
+    # (JSON + HTML) don't accidentally return the HTML block.
+    json_fence = re.search(
+        r"```(?:json)?\s*\n(\{.*?)\n\s*```",
+        raw,
+        re.DOTALL,
+    )
+    if json_fence:
+        return json_fence.group(1).strip()
+    # Fall back to the first code block of any language
     fence_match = re.search(
         r"```[a-zA-Z0-9_-]*\s*\n(.*?)\n\s*```",
         raw,
@@ -85,6 +93,39 @@ def _strip_fence(raw: str) -> str:
     raw = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", raw)
     raw = re.sub(r"\s*```\s*$", "", raw)
     return raw.strip()
+
+
+def _extract_json_object(raw: str) -> str:
+    """Extract the first complete top-level JSON object from an LLM response.
+
+    Handles models that prefix with prose or append an HTML report after the JSON.
+    Walk character-by-character tracking brace depth so nested objects are handled.
+    """
+    start = raw.find("{")
+    if start == -1:
+        return raw.strip()
+    depth = 0
+    in_string = False
+    escape_next = False
+    for i, ch in enumerate(raw[start:], start):
+        if escape_next:
+            escape_next = False
+            continue
+        if ch == "\\" and in_string:
+            escape_next = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return raw[start : i + 1].strip()
+    return raw[start:].strip()
 
 
 def _convert_file_to_text(file_content: bytes, file_name: str) -> str:
@@ -278,6 +319,12 @@ def generate_logic(
             f"LLM returned an empty response (raw={raw!r}). "
             "Check that the API key, model name, and provider are correctly configured."
         )
+    # If strip_fence returned something that doesn't start with '{' (e.g. an HTML
+    # block from a multi-output Claude response), fall back to brace-scanning.
+    if not stripped.lstrip().startswith("{"):
+        logging.info("[engine] strip_fence result is not JSON — falling back to brace-scan extractor")
+        stripped = _extract_json_object(raw)
+        logging.info("[engine] brace-scan result (first 200 chars): %r", stripped[:200])
     logic: Dict[str, Any] = json.loads(stripped, strict=False)
     logging.info("[engine] JSON parsed OK  top-level keys: %s", list(logic.keys()))
 
