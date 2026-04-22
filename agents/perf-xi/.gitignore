@@ -146,4 +146,4 @@ cython_debug/
 Thumbs.db
 .idea/
 
-perf-xi/workspace/
+workspace/
