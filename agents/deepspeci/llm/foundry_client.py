@@ -19,12 +19,18 @@ from __future__ import annotations
 import os
 import time
 
+import os
+
 import requests
 
 _DEFAULT_MAX_TOKENS = 8192  # Increased for complex generation tasks
 _DEFAULT_TIMEOUT = 90  # Increased for large outputs
 _MAX_RETRIES = 2
 _GPT_API_VERSION = "2025-04-01-preview"
+
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
 
 # ── Public exceptions for failover/handling in model_adapter ─────────────────
 
@@ -98,7 +104,7 @@ def _post_with_retry(url: str, headers: dict, payload: dict, parser, model: str 
     last_err: Exception | None = None
     for attempt in range(_MAX_RETRIES + 1):
         try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=_DEFAULT_TIMEOUT)
+            resp = requests.post(url, headers=headers, json=payload, timeout=_DEFAULT_TIMEOUT, verify=_SSL_VERIFY)
             
             # ── Check for model not deployed (404 with DeploymentNotFound) ──
             if resp.status_code == 404:
