@@ -180,7 +180,7 @@ def _call_gpt_responses(
                 for part in item.get("content", []):
                     if part.get("type") in ("output_text", "text"):
                         text = part.get("text", "")
-                        print(f"   [Foundry/GPT] ✓ {len(text)} chars")
+                        print(f"   [Foundry/GPT] [OK] {len(text)} chars")
                         return text
         
         # Fallback: try choices format (Chat Completions compat)
@@ -195,7 +195,7 @@ def _call_gpt_responses(
             elif finish_reason not in ("stop", "unknown"):
                 print(f"   [Foundry/GPT] ⚠️ Unusual finish_reason: {finish_reason}")
             
-            print(f"   [Foundry/GPT] ✓ {len(content)} chars (via choices, finish_reason={finish_reason})")
+            print(f"   [Foundry/GPT] [OK] {len(content)} chars (via choices, finish_reason={finish_reason})")
             return content
         
         # Nothing found
@@ -240,7 +240,7 @@ def _call_anthropic(
         
         if parts:
             result = "\n".join(parts)
-            print(f"   [Foundry/Claude] ✓ {len(result)} chars")
+            print(f"   [Foundry/Claude] [OK] {len(result)} chars")
             return result
         
         # Nothing found - log full response
@@ -276,7 +276,7 @@ def _call_chat_completions(
         choices = data.get("choices", [])
         if choices:
             content = choices[0].get("message", {}).get("content", "")
-            print(f"   [Foundry/Other] ✓ {len(content)} chars")
+            print(f"   [Foundry/Other] [OK] {len(content)} chars")
             return content
         
         # Nothing found

@@ -269,7 +269,7 @@ def calculate_dynamic_max_tokens(
     
     # Log significant adjustments
     if dynamic_max != TASK_TOKEN_LIMITS.get(task, 4096):
-        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, "
+        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, "
               f"task_default={TASK_TOKEN_LIMITS.get(task, 4096)}, dynamic_max={dynamic_max}")
     
     return dynamic_max
@@ -1056,7 +1056,7 @@ def parse_json_response(response_text: str) -> dict:
         try:
             parsed = json.loads(json_str)
             if attempt > 0:
-                print(f"   [parse_json] ✓ Fixed after {attempt} repair(s)")
+                print(f"   [parse_json] [OK] Fixed after {attempt} repair(s)")
             return parsed
         except json.JSONDecodeError as parse_err:
             last_error = parse_err
@@ -1077,7 +1077,7 @@ def parse_json_response(response_text: str) -> dict:
         truncated += ']' * open_brackets + '}' * open_braces
         try:
             parsed = json.loads(truncated)
-            print(f"   [parse_json] ✓ Recovered by truncating at error position")
+            print(f"   [parse_json] [OK] Recovered by truncating at error position")
             return parsed
         except json.JSONDecodeError:
             pass
@@ -1145,7 +1145,7 @@ def generate_response_with_json_retry(
             if not parsed:
                 raise ValueError("Parsed JSON is empty", response_text)
             if attempt > 0:
-                print(f"   [json_parse] ✓ Fixed after {attempt} repair(s)")
+                print(f"   [json_parse] [OK] Fixed after {attempt} repair(s)")
             return parsed
         except json.JSONDecodeError as parse_err:
             last_error = parse_err
@@ -1171,7 +1171,7 @@ def generate_response_with_json_retry(
         try:
             parsed = json.loads(truncated)
             if parsed:
-                print(f"   [json_parse] ✓ Recovered by truncating at error position")
+                print(f"   [json_parse] [OK] Recovered by truncating at error position")
                 return parsed
         except json.JSONDecodeError:
             pass  # Truncation didn't help
