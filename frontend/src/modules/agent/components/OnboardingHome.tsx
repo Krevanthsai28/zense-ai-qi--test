@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -12,6 +11,22 @@ import {
   Bot,
   ShieldCheck,
   Gauge,
+  CreditCard,
+  Building2,
+  FileCheck2,
+  PiggyBank,
+  ShoppingCart,
+  Truck,
+  Package,
+  Store,
+  Stethoscope,
+  Heart,
+  FileText,
+  Activity,
+  Cloud,
+  Play,
+  Wifi,
+  Gamepad2,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +41,8 @@ import { cn } from "@/lib/utils";
 import { agents, PERSONA_OPTIONS, type Persona } from "../types";
 import { AgentCard } from "./AgentCard";
 import { useSector } from "@/modules/sector";
-import zensarLogo from "@/assets/loading-zensar-ai.gif";
+import { SECTOR_ICONS } from "@/modules/sector/config";
+import type { SectorId } from "@/modules/sector/types";
 
 const CORE_AGENT_IDS = [
   "deepspeci",
@@ -42,6 +58,80 @@ export const COMING_SOON_IDS = [
   "datageni",
   "insights360",
 ];
+
+/* ── Sector-specific hero content ── */
+interface SectorHero {
+  tagline: string;
+  description: string;
+  highlights: string[];
+  gradient: string;
+  bgGradient: string;
+  bgImage: string;
+  icons: LucideIcon[];
+}
+
+const SECTOR_HEROES: Record<SectorId, SectorHero> = {
+  bfsi: {
+    tagline: "AI-Powered Quality for Banking & Insurance",
+    description:
+      "Accelerate testing across digital banking, payments, lending workflows, wealth management portals, and insurance claims — with built-in compliance and regulatory coverage.",
+    highlights: [
+      "PCI-DSS & SOX compliance validation",
+      "Payment gateway & transaction flow testing",
+      "KYC / AML workflow coverage",
+      "Insurance claims & policy lifecycle",
+    ],
+    gradient: "from-emerald-500 to-teal-600",
+    bgGradient: "from-emerald-500/10 via-teal-500/5 to-transparent",
+    bgImage: "/sectors/bfsi.jpg",
+    icons: [CreditCard, Building2, FileCheck2, PiggyBank],
+  },
+  mcs: {
+    tagline: "AI-Powered Quality for Consumer & Services",
+    description:
+      "End-to-end test coverage for e-commerce, retail platforms, supply chain systems, food delivery, and consumer service applications.",
+    highlights: [
+      "Cart, checkout & payment flow testing",
+      "Inventory & supply chain validation",
+      "Multi-platform responsive testing",
+      "Order tracking & delivery workflows",
+    ],
+    gradient: "from-amber-500 to-orange-600",
+    bgGradient: "from-amber-500/10 via-orange-500/5 to-transparent",
+    bgImage: "/sectors/mcs.jpg",
+    icons: [ShoppingCart, Truck, Package, Store],
+  },
+  hls: {
+    tagline: "AI-Powered Quality for Healthcare",
+    description:
+      "Ensure reliability and compliance across patient portals, clinical workflows, telemedicine, pharmaceutical systems, and EHR platforms.",
+    highlights: [
+      "HIPAA compliance & PHI data security",
+      "Clinical workflow & EHR integration testing",
+      "Telemedicine & patient portal validation",
+      "HL7/FHIR interoperability testing",
+    ],
+    gradient: "from-rose-500 to-pink-600",
+    bgGradient: "from-rose-500/10 via-pink-500/5 to-transparent",
+    bgImage: "/sectors/hls.jpg",
+    icons: [Stethoscope, Heart, FileText, Activity],
+  },
+  tmt: {
+    tagline: "AI-Powered Quality for Tech & Media",
+    description:
+      "Comprehensive testing for SaaS platforms, streaming services, telecom networks, EdTech solutions, and gaming applications.",
+    highlights: [
+      "API & microservices reliability testing",
+      "Streaming media load & performance",
+      "Telecom billing & provisioning flows",
+      "Cross-device & cross-browser coverage",
+    ],
+    gradient: "from-violet-500 to-purple-600",
+    bgGradient: "from-violet-500/10 via-purple-500/5 to-transparent",
+    bgImage: "/sectors/tmt.jpg",
+    icons: [Cloud, Play, Wifi, Gamepad2],
+  },
+};
 
 type PersonaFilter = Persona | "all";
 
@@ -94,6 +184,9 @@ export function OnboardingHome() {
   const [selectedPersona, setSelectedPersona] = useState<PersonaFilter>("all");
   const [personaOpen, setPersonaOpen] = useState(false);
   const { sectorConfig } = useSector();
+  const sectorId = sectorConfig?.id ?? "bfsi";
+  const hero = SECTOR_HEROES[sectorId];
+  const SectorIcon = SECTOR_ICONS[sectorId];
 
   const handleAgentClick = (agentId: string) => {
     // Clear any stale pipeline context so the agent opens in standalone mode
@@ -117,25 +210,55 @@ export function OnboardingHome() {
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Welcome Section */}
-      <div className="text-center space-y-4 pt-8">
-        <div className="inline-flex items-center justify-center w-[70px] h-[70px] mb-4">
-          <Image
-            src={zensarLogo}
-            alt="Zensar Logo"
-            width={70}
-            height={70}
-            className="object-contain"
-            unoptimized
-          />
+      {/* Sector-themed Hero */}
+      <div className="relative rounded-2xl overflow-hidden shadow-xl">
+        {/* Background image */}
+        <div
+          className="absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: `url(${hero.bgImage})` }}
+        />
+        {/* Dark overlay with sector gradient tint */}
+        <div className={cn("absolute inset-0 bg-gradient-to-r from-black/80 via-black/60 to-black/40")} />
+        <div className={cn("absolute inset-0 bg-gradient-to-r opacity-30", hero.gradient)} />
+
+        {/* Content */}
+        <div className="relative z-10 px-8 py-10 flex flex-col md:flex-row items-start md:items-center gap-6">
+          {/* Sector icon */}
+          <div className={cn("w-16 h-16 rounded-2xl bg-gradient-to-br flex items-center justify-center shadow-lg shrink-0 ring-2 ring-white/20", hero.gradient)}>
+            <SectorIcon className="w-8 h-8 text-white" />
+          </div>
+          {/* Text */}
+          <div className="flex-1 space-y-2">
+            <div className="flex items-center gap-3">
+              <span className={cn("px-2.5 py-0.5 text-xs font-semibold rounded-full text-white bg-gradient-to-r", hero.gradient)}>
+                {sectorConfig?.label}
+              </span>
+              <span className="text-xs text-white/70">{sectorConfig?.fullName}</span>
+            </div>
+            <h1 className="text-2xl font-bold text-white">{hero.tagline}</h1>
+            <p className="text-sm text-white/80 max-w-2xl">{hero.description}</p>
+          </div>
+          {/* Right-side sector icons */}
+          <div className="hidden lg:grid grid-cols-2 gap-3 shrink-0">
+            {hero.icons.map((Icon, i) => (
+              <div
+                key={i}
+                className="w-14 h-14 rounded-xl flex items-center justify-center bg-white/10 backdrop-blur-sm border border-white/15 shadow-lg"
+              >
+                <Icon className="w-6 h-6 text-white/80" />
+              </div>
+            ))}
+          </div>
         </div>
-        <h1 className="text-4xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-          Welcome to ZenseAI.QI
-        </h1>
-        <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-          Your intelligent testing platform powered by specialized QI Foundary capabilities for
-          every phase of the Software Testing Life Cycle
-        </p>
+        {/* Highlights bar */}
+        <div className="relative z-10 border-t border-white/10 bg-black/30 backdrop-blur-sm px-8 py-3 flex flex-wrap gap-x-6 gap-y-1">
+          {hero.highlights.map((h) => (
+            <span key={h} className="text-xs text-white/70 flex items-center gap-1.5">
+              <span className={cn("w-1.5 h-1.5 rounded-full bg-gradient-to-r", hero.gradient)} />
+              {h}
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* Agents Section */}
