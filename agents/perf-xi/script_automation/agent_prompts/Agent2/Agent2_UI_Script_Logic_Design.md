@@ -24,7 +24,7 @@ This output is consumed by **Agent 3** to generate executable real-browser perfo
 - Identify **UI element locators** (CSS selectors preferred, XPath as fallback)
 - Define **wait conditions** and **assertion points**
 - Flag **dynamic data** that must be extracted from the DOM
-- **Serialize** the result to **JSON** and produce a **neat HTML report**
+- **Serialize** the result to **JSON**
 
 ---
 
@@ -56,7 +56,7 @@ You will receive a journey JSON file (same structure as produced by the Perf_E2E
 
 ## Core Processing Framework
 
-Process the journey using the following **5-step reasoning pipeline**, then serialize to JSON + HTML report.
+Process the journey using the following **5-step reasoning pipeline**, then serialize to JSON.
 
 ---
 
@@ -327,15 +327,6 @@ Each transaction MUST define at least one wait strategy and one assertion:
 }
 ```
 
-### 2. HTML Report (`{ProjectName}_{Date}_report.html`)
-
-Produce a clean, self-contained HTML report with:
-- **Header**: Project name, journey ID, journey name, generated date
-- **Summary table**: Step count, modules covered, user roles, CSV columns required
-- **Step-by-step table**: Transaction name | Page URL | Interactions | Wait Strategy | Assertion | Locators | Extract variables
-- **Locator Inspection Notes**: Highlight all steps where `locator = "NEEDS_INSPECTION"` in amber
-- **Data Requirements**: List of CSV columns needed with value sources
-- Inline CSS only — no external dependencies
 
 ---
 
@@ -348,7 +339,7 @@ Produce a clean, self-contained HTML report with:
 5. Do NOT include load parameters (VUs, ramp-up, duration) — those are set at Agent 3 / runtime.
 6. Do NOT generate tool-specific code — only the abstract interaction logic.
 7. The `transaction_name` format is `T{NN}_{SnakeCaseAction}` — e.g., `T03_Navigate_Leave_Module`.
-8. Output EXACTLY two files: `*_script_logic.json` and `*_report.html`. Nothing else.
+8. Output EXACTLY one file: `*_script_logic.json`. Nothing else.
 
 ---
 

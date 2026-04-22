@@ -121,6 +121,36 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
 // ─── Script Automation ───────────────────────────────────────────────────────
 
 /**
+ * Normalise string-list fields that some LLMs (e.g. Claude) return as arrays
+ * of objects instead of arrays of strings.  Converts each item to a compact
+ * string so StringListEditor can render and edit them without crashing.
+ */
+function normaliseStringArray(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => {
+    if (typeof item === "string") return item;
+    if (item === null || item === undefined) return "";
+    // Object → compact JSON so the user can see and edit the value
+    return JSON.stringify(item);
+  });
+}
+
+function normaliseLogic(preview: ScriptLogicPreview): ScriptLogicPreview {
+  const logic = preview.logic;
+  if (!logic) return preview;
+  return {
+    ...preview,
+    logic: {
+      ...logic,
+      correlation_points: normaliseStringArray(logic.correlation_points),
+      dynamic_data:        normaliseStringArray(logic.dynamic_data),
+      edge_cases:          normaliseStringArray(logic.edge_cases),
+      assumptions:         normaliseStringArray(logic.assumptions),
+    },
+  };
+}
+
+/**
  * Step 1: upload the journey input + generate the script logic preview
  * (Agent 2 in the backend prompt orchestrator).
  */
@@ -146,7 +176,8 @@ export async function generateScriptLogic(
     throw new Error(await parseError(res, `Script logic generation failed: ${res.status}`));
   }
 
-  return res.json() as Promise<ScriptLogicPreview>;
+  const data = await res.json() as ScriptLogicPreview;
+  return normaliseLogic(data);
 }
 
 /**
@@ -181,11 +212,22 @@ export async function generateScriptBundle(
       : {}),
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 660_000); // 11 min — slightly beyond backend 600s timeout
+
   const res = await fetch(`${BASE_URL}/script-automation/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: controller.signal,
+  }).catch((err: unknown) => {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Script generation timed out (>10 min). Try reducing the number of endpoints or use a faster model.");
+    }
+    throw err;
   });
+  clearTimeout(timer);
 
   if (!res.ok) {
     throw new Error(await parseError(res, `Script bundle generation failed: ${res.status}`));

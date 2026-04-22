@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
+import { useSector } from "@/modules/sector";
 import type { PipelineAgent, AvailableAgent } from "../types";
 
 // Available agents in the application
@@ -115,6 +116,7 @@ interface PipelineBuilderProps {
 
 export function PipelineBuilder({ projectId, initialPipeline, onSave }: PipelineBuilderProps) {
   const router = useRouter();
+  const { sectorConfig } = useSector();
   const [pipeline, setPipeline] = useState<PipelineAgent[]>(initialPipeline || []);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -187,10 +189,14 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
     }
   };
 
+  const sectorAgents = sectorConfig
+    ? AVAILABLE_AGENTS.filter((a) => sectorConfig.agentIds.includes(a.id))
+    : AVAILABLE_AGENTS;
+
   const filteredAgents =
     categoryFilter === "all"
-      ? AVAILABLE_AGENTS
-      : AVAILABLE_AGENTS.filter((a) => a.category === categoryFilter);
+      ? sectorAgents
+      : sectorAgents.filter((a) => a.category === categoryFilter);
 
   return (
     <div className="space-y-6">

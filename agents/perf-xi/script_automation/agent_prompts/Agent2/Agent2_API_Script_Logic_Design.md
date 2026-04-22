@@ -40,12 +40,9 @@ Postman Collection. When present, Agent 2 MUST apply Phase 1b
 
 ------------------------------------------------------------------------
 
-OUTPUT --- exactly TWO files
+OUTPUT --- exactly ONE file
 
 workspace/agent2/JOURNEY_ID/JOURNEY_ID_script_logic.json
-workspace/agent2/JOURNEY_ID/JOURNEY_ID_report.html
-
-HTML must mirror JSON exactly.
 
 ------------------------------------------------------------------------
 
@@ -484,8 +481,11 @@ to the resolved hostname from the collection.
             "extract":[],
             "validate":[],
             "use":[] } ],
-            "correlation_points":[],
-"dynamic_data":[], "assumptions":[] 
+            "correlation_points": [
+                "variableName: extracted from METHOD /endpoint, used by METHOD /endpoint2"
+            ],
+            "dynamic_data": ["paramName1", "paramName2"],
+            "assumptions": ["Free-text assumption string."]
 }
 ```
 
@@ -507,74 +507,6 @@ Agent 2 must ensure:
 ✓ `environments[]` populated for every Postman environment file provided
 ✓ all Postman `{{variable}}` references in endpoints replaced with `${base_url}`
 ✓ multi-environment assumption documented in `assumptions[]`
-
-------------------------------------------------------------------------
-
-# HTML REPORT GENERATION (MANDATORY)
-
-Agent 2 MUST generate an HTML report alongside the JSON output.
-
-The HTML report must be a human-readable representation of the same data
-contained in the JSON file.
-
-The HTML must NOT contain any additional information beyond what exists
-in the JSON.
-
-The HTML must mirror the JSON exactly.
-
-HTML File Location
-
-workspace/agent2/JOURNEY_ID/JOURNEY_ID_report.html
-
-HTML Structure
-
-Title
-API Script Logic Report --- JOURNEY_ID
-
-Sections
-
-1.  Scenario Metadata
-    scenario
-    generated_at
-    agent
-
-2.  Workflow Analysis
-    workflow_pattern
-    primary_operation
-    system_operation
-
-3.  API Configuration
-    base_url (displayed as `${base_url}`)
-    environments table: Name | Resolved Base URL  (shown only when `environments[]` is present)
-    authentication type
-    default headers
-
-4.  API Workflow Steps
-
-Render a table:
-
-| Step | Action | Method | Endpoint | Headers | Payload | Extract | Validate | Use | Think Time |
-
-Populate each row using values from JSON steps[].
-
-5.  Correlation Points
-    list correlation_points[]
-
-6.  Dynamic Data
-    list dynamic_data[]
-
-7.  Assumptions
-    list assumptions[]
-
-HTML Requirements
-
-• clean readable layout
-• basic CSS styling
-• tables for workflow steps
-• no external libraries
-• fully static HTML
-
-HTML must render correctly in any browser.
 
 ------------------------------------------------------------------------
 

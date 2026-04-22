@@ -31,9 +31,11 @@ MODEL_CONTEXT_LIMITS = {
     "gpt-4o": 128_000, "gpt-4o-mini": 128_000, "gpt-4-turbo": 128_000, "gpt-4": 8_192,
     "claude-sonnet-4": 200_000, "claude-opus-4": 200_000, "claude-haiku-4": 200_000,
     "claude-3.5-sonnet": 200_000, "claude-3-opus": 200_000,
-    "llama-3.3-70b": 128_000, "llama3.2": 128_000, "llama3.1": 128_000,
+    "llama-3.3-70b": 128_000, "llama3.3": 128_000,  # covers llama3.3:70b (Ollama format)
+    "llama3.2": 128_000, "llama3.1": 128_000, "llama3": 128_000,
+    "mistral": 32_000, "mixtral": 32_000, "qwen2.5": 128_000,
     "gemini-2.5": 1_000_000, "gemini-2.0": 1_000_000,
-    "default": 8_192,
+    "default": 32_000,
 }
 
 
@@ -230,6 +232,12 @@ class LLMClient:
 
         # Build client
         self._init_client()
+
+    # ── Public properties ──────────────────────────────────────────────────────
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     # ── Client initialisation ─────────────────────────────────────────────────
 
@@ -447,16 +455,31 @@ class LLMClient:
                 return resp.choices[0].message.content.strip()
             else:
                 # Generic OpenAI-compatible (openai, github_copilot, ollama, azure_openai)
+                # Newer models (gpt-5+, o-series) prefer max_completion_tokens over max_tokens.
+                extra_kwargs: dict = {}
+                model_lower = self._model.lower()
+                is_new_model = any(x in model_lower for x in ("gpt-5", "o1", "o3", "o4"))
+                if is_new_model:
+                    extra_kwargs["max_completion_tokens"] = mt
+                else:
+                    extra_kwargs["max_tokens"] = mt
+                # gpt-5+ / o-series models may reject temperature — omit it for those
+                if not is_new_model:
+                    extra_kwargs["temperature"] = self._temperature
                 resp = self._client.chat.completions.create(
                     model=self._model,
-                    max_tokens=mt,
-                    temperature=self._temperature,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user",   "content": user_prompt},
                     ],
+                    **extra_kwargs,
                 )
-                return resp.choices[0].message.content.strip()
+                content = resp.choices[0].message.content
+                if content is None:
+                    # Newer models may return None content (reasoning refusal / content filter)
+                    print(f"   [LLM WARNING] {self._model} returned None content — finish_reason={resp.choices[0].finish_reason}")
+                    return ""
+                return content.strip()
         except Exception as e:
             msg = str(e)
             if self._provider == "azure_openai" and "404" in msg:
@@ -511,7 +534,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -546,7 +569,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -577,7 +600,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]

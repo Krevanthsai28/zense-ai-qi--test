@@ -3,11 +3,29 @@
 import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { SlidersHorizontal } from "lucide-react";
+import {
+  ChevronDown,
+  Users,
+  Briefcase,
+  ClipboardList,
+  FlaskConical,
+  Bot,
+  ShieldCheck,
+  Gauge,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { agents, PERSONA_OPTIONS, type Persona } from "../types";
 import { AgentCard } from "./AgentCard";
+import { useSector } from "@/modules/sector";
 import zensarLogo from "@/assets/loading-zensar-ai.gif";
 
 const CORE_AGENT_IDS = [
@@ -27,9 +45,55 @@ export const COMING_SOON_IDS = [
 
 type PersonaFilter = Persona | "all";
 
+interface PersonaCardInfo {
+  icon: LucideIcon;
+  gradient: string;
+  description: string;
+}
+
+const PERSONA_CARD_INFO: Record<string, PersonaCardInfo> = {
+  all: {
+    icon: Users,
+    gradient: "from-slate-500 to-slate-600",
+    description: "Show capabilities for all roles",
+  },
+  "product-owner": {
+    icon: Briefcase,
+    gradient: "from-blue-500 to-indigo-600",
+    description: "Requirements, planning & quality strategy",
+  },
+  "business-analyst": {
+    icon: ClipboardList,
+    gradient: "from-emerald-500 to-teal-600",
+    description: "Story refinement, test design & traceability",
+  },
+  "test-analyst": {
+    icon: FlaskConical,
+    gradient: "from-amber-500 to-orange-600",
+    description: "Test case design, execution & defect analysis",
+  },
+  "automation-engineer": {
+    icon: Bot,
+    gradient: "from-violet-500 to-purple-600",
+    description: "Script generation, framework setup & CI/CD",
+  },
+  "security-engineer": {
+    icon: ShieldCheck,
+    gradient: "from-rose-500 to-red-600",
+    description: "Threat modeling, vulnerability scanning & compliance",
+  },
+  "performance-engineer": {
+    icon: Gauge,
+    gradient: "from-cyan-500 to-blue-600",
+    description: "Load testing, profiling & bottleneck analysis",
+  },
+};
+
 export function OnboardingHome() {
   const router = useRouter();
   const [selectedPersona, setSelectedPersona] = useState<PersonaFilter>("all");
+  const [personaOpen, setPersonaOpen] = useState(false);
+  const { sectorConfig } = useSector();
 
   const handleAgentClick = (agentId: string) => {
     // Clear any stale pipeline context so the agent opens in standalone mode
@@ -40,10 +104,14 @@ export function OnboardingHome() {
   const personaMatches = (agentPersonas: Persona[]) =>
     selectedPersona === "all" || agentPersonas.includes(selectedPersona);
 
-  const coreAgents = agents.filter(
+  const sectorAgents = sectorConfig
+    ? agents.filter((a) => sectorConfig.agentIds.includes(a.id))
+    : agents;
+
+  const coreAgents = sectorAgents.filter(
     (a) => CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
   );
-  const otherAgents = agents.filter(
+  const otherAgents = sectorAgents.filter(
     (a) => !CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
   );
 
@@ -72,43 +140,68 @@ export function OnboardingHome() {
 
       {/* Agents Section */}
       <div>
-        <h2 className="text-2xl font-bold mb-6">Select a QI foundry capability</h2>
-        {/* <p className="text-muted-foreground mb-6">
-          Select a capability to begin your Quality Intelligence journey. Each capability is designed to support different phases of the Software Testing Life Cycle (STLC).
-        </p> */}
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-2xl font-bold">Select a QI foundry capability</h2>
 
-        {/* Persona Filter */}
-        <div className="flex flex-col items-center gap-3 mb-8">
-          <div className="flex items-center gap-3 w-full">
-            <div className="flex-1 h-px bg-border" />
-            <div className="flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3 h-3 text-muted-foreground/60" />
-              <span className="text-[11px] font-semibold tracking-widest uppercase text-muted-foreground/60">
-                Filter by persona
-              </span>
-            </div>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            {PERSONA_OPTIONS.map((persona) => {
-              const isActive = selectedPersona === persona.id;
-              return (
-                <button
-                  key={persona.id}
-                  type="button"
-                  onClick={() => setSelectedPersona(persona.id)}
-                  className={cn(
-                    "px-4 py-1.5 text-sm font-medium rounded-full border transition-colors",
-                    isActive
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background text-muted-foreground border-border hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  {persona.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Persona Picker */}
+          <button
+            type="button"
+            onClick={() => setPersonaOpen(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-card text-sm font-medium hover:bg-muted transition-colors"
+          >
+            <span className="text-muted-foreground">Persona:</span>
+            <span className="text-foreground">
+              {PERSONA_OPTIONS.find((p) => p.id === selectedPersona)?.label ?? "All"}
+            </span>
+            <ChevronDown className="w-4 h-4 text-muted-foreground" />
+          </button>
+
+          <Dialog open={personaOpen} onOpenChange={setPersonaOpen}>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Select Persona</DialogTitle>
+                <DialogDescription>
+                  Filter capabilities by your role to see the most relevant tools.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
+                {PERSONA_OPTIONS.map((persona) => {
+                  const info = PERSONA_CARD_INFO[persona.id];
+                  const Icon = info.icon;
+                  const isActive = selectedPersona === persona.id;
+                  return (
+                    <button
+                      key={persona.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPersona(persona.id);
+                        setPersonaOpen(false);
+                      }}
+                      className={cn(
+                        "group flex flex-col items-start gap-3 rounded-xl border p-4 text-left transition-all",
+                        isActive
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/30"
+                          : "border-border bg-card hover:border-primary/50 hover:shadow-md",
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          "w-11 h-11 rounded-xl bg-gradient-to-br flex items-center justify-center shadow-sm transition-transform group-hover:scale-105",
+                          info.gradient,
+                        )}
+                      >
+                        <Icon className="w-5 h-5 text-white" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-foreground">{persona.label}</p>
+                        <p className="text-xs text-muted-foreground">{info.description}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
 
         {coreAgents.length === 0 && otherAgents.length === 0 ? (

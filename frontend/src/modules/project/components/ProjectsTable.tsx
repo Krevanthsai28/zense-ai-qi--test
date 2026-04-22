@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import type { Project } from "../types";
 import { getProjects, deleteProject, saveProject } from "../services/project.service";
 import { logActivity } from "../services/activity.service";
+import { useSector } from "@/modules/sector";
 
 const STATUS_COLORS = {
   active: {
@@ -69,6 +70,7 @@ function formatRelativeTime(dateStr: string) {
 
 export function ProjectsTable() {
   const router = useRouter();
+  const { sector } = useSector();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<Project["status"] | "all">("all");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -119,6 +121,7 @@ export function ProjectsTable() {
         pipelineCount: 0,
         pipelines: [],
         humanInLoop: true,
+        sectorId: sector ?? undefined,
       });
       logActivity(projectId, { type: "project_created", description: `Project "${newProjectName.trim()}" created` });
       setCreateSuccess(true);
@@ -141,7 +144,12 @@ export function ProjectsTable() {
     setNewProjectDescription("");
   };
 
-  const filteredProjects = projects.filter((project) => {
+  // Filter projects belonging to the current sector
+  const sectorProjects = sector
+    ? projects.filter((p) => p.sectorId === sector)
+    : projects;
+
+  const filteredProjects = sectorProjects.filter((project) => {
     const matchesSearch =
       !search ||
       project.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -151,10 +159,10 @@ export function ProjectsTable() {
   });
 
   const statusCounts = {
-    all: projects.length,
-    active: projects.filter((p) => p.status === "active").length,
-    draft: projects.filter((p) => p.status === "draft").length,
-    archived: projects.filter((p) => p.status === "archived").length,
+    all: sectorProjects.length,
+    active: sectorProjects.filter((p) => p.status === "active").length,
+    draft: sectorProjects.filter((p) => p.status === "draft").length,
+    archived: sectorProjects.filter((p) => p.status === "archived").length,
   };
 
   return (
@@ -445,9 +453,9 @@ export function ProjectsTable() {
       </Dialog>
 
       {/* Summary footer */}
-      {projects.length > 0 && (
+      {sectorProjects.length > 0 && (
         <div className="text-sm text-muted-foreground">
-          Showing {filteredProjects.length} of {projects.length} projects
+          Showing {filteredProjects.length} of {sectorProjects.length} projects
         </div>
       )}
     </div>

@@ -5,6 +5,7 @@ import {
   Plug,
   Settings,
   Brain,
+  FileCode2,
   type LucideIcon,
 } from "lucide-react";
 

@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import time
 import zipfile
@@ -41,7 +42,7 @@ def _get_llm_client(llm_cfg: Dict[str, Any]):
     logging.info("    [engine] chdir → %s", GREENFIELD_DIR)
     os.chdir(str(GREENFIELD_DIR))
     logging.info("    [engine] importing LLMClient ...")
-    from layer2.llm_client import LLMClient  # noqa: PLC0415
+    from layer2.llm_client import LLMClient  # noqa: PLC0415  # type: ignore[import]
     logging.info("    [engine] LLMClient imported OK")
     kwargs: Dict[str, Any] = {}
     for k in ("provider", "api_key", "model", "api_version"):
@@ -65,11 +66,66 @@ def _get_llm_client(llm_cfg: Dict[str, Any]):
 
 
 def _strip_fence(raw: str) -> str:
-    """Remove markdown code fences that LLMs sometimes wrap JSON in."""
+    """Remove markdown code fences that LLMs sometimes wrap content in.
+
+    Handles any language identifier: ```json, ```xml, ```javascript, ```python, etc.
+    Also handles preamble text before the opening fence (e.g. "Here is the file:\n```xml").
+    """
     raw = raw.strip()
-    raw = re.sub(r"^```(?:json)?\s*", "", raw)
-    raw = re.sub(r"\s*```$", "", raw)
+    # Prefer a fenced JSON block specifically, so multi-output responses
+    # (JSON + HTML) don't accidentally return the HTML block.
+    json_fence = re.search(
+        r"```(?:json)?\s*\n(\{.*?)\n\s*```",
+        raw,
+        re.DOTALL,
+    )
+    if json_fence:
+        return json_fence.group(1).strip()
+    # Fall back to the first code block of any language
+    fence_match = re.search(
+        r"```[a-zA-Z0-9_-]*\s*\n(.*?)\n\s*```",
+        raw,
+        re.DOTALL,
+    )
+    if fence_match:
+        return fence_match.group(1).strip()
+    # Fallback: strip simple leading/trailing fences if present
+    raw = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", raw)
+    raw = re.sub(r"\s*```\s*$", "", raw)
     return raw.strip()
+
+
+def _extract_json_object(raw: str) -> str:
+    """Extract the first complete top-level JSON object from an LLM response.
+
+    Handles models that prefix with prose or append an HTML report after the JSON.
+    Walk character-by-character tracking brace depth so nested objects are handled.
+    """
+    start = raw.find("{")
+    if start == -1:
+        return raw.strip()
+    depth = 0
+    in_string = False
+    escape_next = False
+    for i, ch in enumerate(raw[start:], start):
+        if escape_next:
+            escape_next = False
+            continue
+        if ch == "\\" and in_string:
+            escape_next = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return raw[start : i + 1].strip()
+    return raw[start:].strip()
 
 
 def _convert_file_to_text(file_content: bytes, file_name: str) -> str:
@@ -94,6 +150,77 @@ def _convert_file_to_text(file_content: bytes, file_name: str) -> str:
             pass  # fall through to raw utf-8 decode
     # All text-based formats (.json, .xml, .csv, .yaml, .yml)
     return file_content.decode("utf-8", errors="replace")
+
+
+def _extract_api_endpoints(content_str: str) -> str:
+    """Pre-parse Swagger/OpenAPI/Postman JSON to extract a manifest of all endpoints.
+
+    Returns a human-readable summary like:
+        Found 20 API operations:
+        1. POST /pet/{petId}/uploadImage  (uploadFile)
+        2. POST /pet  (addPet)
+        ...
+    Returns empty string if the format is not recognised.
+    """
+    try:
+        data = json.loads(content_str)
+    except Exception:
+        return ""
+
+    endpoints: List[str] = []
+
+    # ── Swagger 2.0 / OpenAPI 3.x (paths object) ──────────────────────────
+    paths = data.get("paths")
+    if isinstance(paths, dict):
+        http_methods = {"get", "post", "put", "patch", "delete", "head", "options"}
+        idx = 0
+        for path, methods in paths.items():
+            if not isinstance(methods, dict):
+                continue
+            for method, detail in methods.items():
+                if method.lower() not in http_methods:
+                    continue
+                idx += 1
+                op_id = ""
+                summary = ""
+                if isinstance(detail, dict):
+                    op_id = detail.get("operationId", "")
+                    summary = detail.get("summary", "")
+                label = op_id or summary or ""
+                tag = f"  ({label})" if label else ""
+                endpoints.append(f"  {idx}. {method.upper()} {path}{tag}")
+        if endpoints:
+            return (
+                f"DETECTED {len(endpoints)} API OPERATIONS IN INPUT — "
+                f"each one MUST become a step in the output:\n"
+                + "\n".join(endpoints)
+            )
+
+    # ── Postman Collection v2.1 (item[] tree) ──────────────────────────────
+    def _collect_postman(items, acc):
+        for item in items:
+            if "item" in item and isinstance(item["item"], list):
+                _collect_postman(item["item"], acc)
+            elif "request" in item:
+                req = item["request"]
+                method = req.get("method", "GET") if isinstance(req, dict) else "GET"
+                url = req.get("url", "") if isinstance(req, dict) else str(req)
+                if isinstance(url, dict):
+                    url = url.get("raw", "")
+                name = item.get("name", "")
+                acc.append(f"  {len(acc)+1}. {method} {url}  ({name})")
+
+    items = data.get("item")
+    if isinstance(items, list):
+        _collect_postman(items, endpoints)
+        if endpoints:
+            return (
+                f"DETECTED {len(endpoints)} API REQUESTS IN INPUT — "
+                f"each one MUST become a step in the output:\n"
+                + "\n".join(endpoints)
+            )
+
+    return ""
 
 
 def validate_file_extension(file_name: str, input_kind: str) -> None:
@@ -132,7 +259,7 @@ def generate_logic(
 
     logging.info("[engine] converting file to text ...")
     content_str = _convert_file_to_text(file_content, file_name)
-    logging.info("[engine] file converted: %d chars  (sending first 14000 to LLM)", len(content_str))
+    logging.info("[engine] file converted: %d chars  (sending first 60000 to LLM)", len(content_str))
 
     # Map input_kind to the appropriate Agent 2 system prompt
     prompt_map = {
@@ -148,21 +275,38 @@ def generate_logic(
         else "You are a Senior Performance Automation Architect. Produce script logic JSON."
     )
 
+    # Pre-parse to detect all endpoints and build an explicit manifest for the LLM
+    endpoint_manifest = _extract_api_endpoints(content_str)
+    if endpoint_manifest:
+        logging.info("[engine] endpoint manifest:\n%s", endpoint_manifest)
+
+    manifest_block = ""
+    if endpoint_manifest:
+        manifest_block = (
+            "\n--- ENDPOINT MANIFEST ---\n"
+            f"{endpoint_manifest}\n"
+            "--- END MANIFEST ---\n\n"
+            "CRITICAL: Your output MUST contain one step for EVERY operation listed above. "
+            "Do NOT skip, merge, or omit any endpoint. "
+            "The total number of steps MUST equal the number of operations detected.\n\n"
+        )
+
     user_prompt = (
         f"Journey ID: {journey_id}\n"
         f"Input Kind: {input_kind}\n"
         f"Input File: {file_name}\n\n"
         "--- INPUT CONTENT START ---\n"
-        f"{content_str[:14000]}\n"
+        f"{content_str[:60000]}\n"
         "--- INPUT CONTENT END ---\n\n"
+        f"{manifest_block}"
         "Process the above input exactly as specified in your instructions.\n"
         "Return ONLY the valid JSON object — no markdown fences, no commentary outside the JSON.\n"
     )
 
     client = _get_llm_client(llm_cfg)
-    logging.info("[engine] >>> LLM call START  provider=%s  model=%s  max_tokens=6000", llm_cfg.get("provider"), llm_cfg.get("model"))
+    logging.info("[engine] >>> LLM call START  provider=%s  model=%s  max_tokens=16000", llm_cfg.get("provider"), llm_cfg.get("model"))
     t0 = time.time()
-    raw = client.call(system_prompt, user_prompt, max_tokens=6000)
+    raw = client.call(system_prompt, user_prompt, max_tokens=16000)
     elapsed = time.time() - t0
     logging.info("[engine] <<< LLM call DONE  elapsed=%.1fs  raw_len=%d chars", elapsed, len(raw))
     logging.info("[engine] raw response (first 500 chars): %r", raw[:500])
@@ -175,6 +319,12 @@ def generate_logic(
             f"LLM returned an empty response (raw={raw!r}). "
             "Check that the API key, model name, and provider are correctly configured."
         )
+    # If strip_fence returned something that doesn't start with '{' (e.g. an HTML
+    # block from a multi-output Claude response), fall back to brace-scanning.
+    if not stripped.lstrip().startswith("{"):
+        logging.info("[engine] strip_fence result is not JSON — falling back to brace-scan extractor")
+        stripped = _extract_json_object(raw)
+        logging.info("[engine] brace-scan result (first 200 chars): %r", stripped[:200])
     logic: Dict[str, Any] = json.loads(stripped, strict=False)
     logging.info("[engine] JSON parsed OK  top-level keys: %s", list(logic.keys()))
 
@@ -226,7 +376,7 @@ def _get_file_manifest(
         f"Project: {project_name}\n"
         f"Base URL: {base_url}\n\n"
         "Script Logic Summary:\n"
-        f"{logic_summary[:3000]}\n\n"
+        f"{logic_summary}\n\n"
         f"List all files that should be generated for a complete {tool.upper()} "
         "performance test bundle. Do NOT include any file content.\n\n"
         "Return ONLY a JSON array (no markdown, no extra text):\n"
@@ -300,23 +450,43 @@ def _generate_single_file(
         f"Project: {project_name}\n"
         f"Base URL: {base_url}\n\n"
         "Script Logic:\n"
-        f"{logic_summary[:5000]}\n\n"
+        f"{logic_summary}\n\n"
         f"Generate ONLY the content for the file: {filename}\n"
         f"File purpose: {description}\n\n"
         "Rules:\n"
-        f"- Output raw file content only — no markdown code fences, no commentary\n"
+        "- Output raw file content only — no markdown code fences, no commentary\n"
         "- First character of your response must be the first character of the file\n"
         "- Use parameterised base URL (never hardcode the hostname)\n"
         "- Each step in the logic becomes exactly one transaction/sampler/request\n"
         "- Include correlations, assertions, and data parameterisation where applicable\n"
     )
-    logging.info("[engine] >>> file call START  filename=%s", filename)
+    logging.info("[engine] >>> file call START  filename=%s  logic_chars=%d", filename, len(logic_summary))
     t0 = time.time()
-    raw = client.call(system_prompt, user_prompt, max_tokens=8000)
+    raw = client.call(system_prompt, user_prompt, max_tokens=16000)
     elapsed = time.time() - t0
-    logging.info("[engine] <<< file call DONE  filename=%s  elapsed=%.1fs  len=%d", filename, elapsed, len(raw))
+    logging.info("[engine] <<< file call DONE  filename=%s  elapsed=%.1fs  raw_len=%d", filename, elapsed, len(raw))
+
+    # Debug: dump raw LLM output so we can diagnose empty-file issues
+    logging.info("[engine] raw output for %s (first 300 chars): %r", filename, raw[:300] if raw else "<EMPTY>")
+
+    if not raw or not raw.strip():
+        logging.error("[engine] LLM returned EMPTY content for file=%s — check model, token limits, or content filters", filename)
+        raise ValueError(
+            f"LLM returned empty content for '{filename}'. "
+            "This usually means the logic JSON was too large for the model's context, "
+            "the output was content-filtered, or max_tokens was too low. "
+            "Try a different model or reduce the number of steps."
+        )
     # Strip any accidental code fences the model adds despite instructions
-    return _strip_fence(raw)
+    stripped = _strip_fence(raw)
+    logging.info("[engine] after strip_fence for %s: len=%d (first 200 chars): %r", filename, len(stripped), stripped[:200] if stripped else "<EMPTY>")
+
+    if not stripped:
+        logging.error("[engine] _strip_fence reduced content to EMPTY for file=%s — raw_len=%d. Writing raw content instead.", filename, len(raw))
+        # Fallback: write raw content rather than an empty file
+        stripped = raw.strip()
+
+    return stripped
 
 
 def generate_bundle(
@@ -379,6 +549,9 @@ def generate_bundle(
 
     # ── Step B: generate each file in its own focused call ────────────────────
     script_dir = ws / f"{tool}_scripts"
+    # Clean stale files from any previous run so no 0-byte leftovers persist
+    if script_dir.exists():
+        shutil.rmtree(str(script_dir))
     script_dir.mkdir(parents=True, exist_ok=True)
 
     files_meta: List[Dict[str, Any]] = []
