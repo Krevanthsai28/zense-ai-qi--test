@@ -24,4 +24,5 @@ export const mainNavItems: NavItem[] = [
   { path: "/integrations", label: "Integrations", icon: Plug },
   { path: "/blueprint", label: "Blueprint", icon: FileCode2 },
   { path: "/settings", label: "Settings", icon: Settings },
+  // { path: "/blueprint", label: "Blueprint", icon: FileCode2 },
 ];
