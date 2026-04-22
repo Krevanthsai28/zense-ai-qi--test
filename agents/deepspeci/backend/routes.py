@@ -390,12 +390,18 @@ def _run_pipeline_with_progress(
     azure_endpoint: str = None,
     azure_api_key: str = None,
     azure_provider: str = "azure_foundry",
+    google_api_key: str = None,
     kb_project_ids: list = None,
     kb_enabled: bool = True,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
     from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config
+    from llm.google_client import set_google_api_key
+
+    # ── Set Google API key for this thread (frontend key → .env fallback) ──
+    if google_api_key:
+        set_google_api_key(google_api_key)
 
     # ── Set Azure config if provided (frontend or .env fallback) ──
     if azure_endpoint:
@@ -521,9 +527,10 @@ def process_document_stream(req: ProcessRequest):
     
     print(f"[DeepSpeci] Received config - gate_compliance_threshold: {req.gate_compliance_threshold}, max_refinement_attempts: {req.max_refinement_attempts}, llm_model: {req.llm_model}, llm_provider: {req.llm_provider}")
 
-    # ── Resolve Azure config: frontend values → .env fallback ──
+    # ── Resolve provider config: frontend values → .env fallback ──
     import os
     azure_kwargs = {}
+    google_kwargs = {}
     _env_provider = os.getenv("LLM_PROVIDER", "").lower()
     _effective_provider = req.llm_provider or (_env_provider if _env_provider in ("azure", "azure_foundry") else None)
     if _effective_provider in ("azure", "azure_foundry"):
@@ -531,6 +538,11 @@ def process_document_stream(req: ProcessRequest):
             "azure_endpoint": req.llm_endpoint or os.getenv("AZURE_OPENAI_ENDPOINT", ""),
             "azure_api_key": req.llm_api_key or os.getenv("AZURE_OPENAI_API_KEY", ""),
             "azure_provider": _effective_provider,
+        }
+    else:
+        # Google (or default) — pass frontend key so it takes precedence over .env
+        google_kwargs = {
+            "google_api_key": (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", ""),
         }
 
     task_id = str(uuid.uuid4())
@@ -543,11 +555,12 @@ def process_document_stream(req: ProcessRequest):
             target=_run_pipeline_with_progress,
             args=(req.text, progress_q, cancel_event, task_id, req.gate_compliance_threshold, req.max_refinement_attempts),
             kwargs={
-                "llm_model": req.llm_model, 
+                "llm_model": req.llm_model,
                 "llm_temperature": req.llm_temperature,
                 "kb_project_ids": req.kb_project_ids,
                 "kb_enabled": req.kb_enabled,
-                **azure_kwargs
+                **azure_kwargs,
+                **google_kwargs,
             },
             daemon=True,
         )
@@ -596,9 +609,10 @@ def process_document(req: ProcessRequest):
         raise HTTPException(status_code=400, detail="Input text is empty")
 
     from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config
+    from llm.google_client import set_google_api_key
     import os as _os
 
-    # ── Azure config for non-streaming endpoint ──
+    # ── Provider config for non-streaming endpoint ──
     _env_provider_sync = _os.getenv("LLM_PROVIDER", "").lower()
     _eff_provider_sync = req.llm_provider or (_env_provider_sync if _env_provider_sync in ("azure", "azure_foundry") else None)
     if _eff_provider_sync in ("azure", "azure_foundry"):
@@ -607,6 +621,10 @@ def process_document(req: ProcessRequest):
             api_key=req.llm_api_key or _os.getenv("AZURE_OPENAI_API_KEY", ""),
             provider=_eff_provider_sync,
         )
+    else:
+        _gkey = (req.llm_api_key or "").strip() or _os.getenv("GOOGLE_API_KEY", "")
+        if _gkey:
+            set_google_api_key(_gkey)
 
     if req.llm_model:
         set_frontend_model(req.llm_model, temperature=req.llm_temperature)

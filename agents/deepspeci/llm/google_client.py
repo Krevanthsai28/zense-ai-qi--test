@@ -9,10 +9,26 @@ can swap providers without any agent-level changes.
 
 import logging
 import os
+import threading
 import time
 from typing import Optional
 
 _logger = logging.getLogger(__name__)
+
+# ── Per-request API key override (thread-local) ───────────────────
+# Routes set this at the start of each pipeline thread so the client
+# uses the frontend-supplied key rather than the .env fallback.
+_thread_local = threading.local()
+
+
+def set_google_api_key(api_key: str) -> None:
+    """Set the Google API key for the current pipeline thread."""
+    _thread_local.api_key = (api_key or "").strip()
+
+
+def _effective_api_key() -> str:
+    """Return thread-local key if set, otherwise fall back to env var."""
+    return getattr(_thread_local, "api_key", "") or os.getenv("GOOGLE_API_KEY", "")
 
 
 class ModelOverloadedError(Exception):
@@ -55,30 +71,32 @@ _SAFETY_SETTINGS = [
     {"category": "HARM_CATEGORY_DANGEROUS_CONTENT",  "threshold": "BLOCK_NONE"},
 ]
 
-_client: Optional["genai.Client"] = None
-
+# ── Per-key client cache (thread-local) ──────────────────────────
+# Each thread caches clients by API key so we don't recreate them on
+# every call, but different keys (or different threads) get separate
+# clients — no shared mutable state across concurrent requests.
 
 def _get_client() -> "genai.Client":
-    """Return a cached google.genai Client, initialising on first call."""
-    global _client
-    if _client is not None:
-        return _client
-
+    """Return a google.genai Client for the current request's API key."""
     if not _GENAI_AVAILABLE:
         raise ImportError(
             "google-genai is not installed. "
             "Run: pip install google-genai"
         )
 
-    api_key = os.getenv("GOOGLE_API_KEY", "")
+    api_key = _effective_api_key()
     if not api_key:
         raise EnvironmentError(
-            "GOOGLE_API_KEY is not set. "
-            "Add it to your .env: GOOGLE_API_KEY=<your-key>"
+            "No Google API key configured. Set GOOGLE_API_KEY in agents/.env "
+            "or add a Gemini API key in the Integrations page."
         )
 
-    _client = genai.Client(api_key=api_key)
-    return _client
+    # Cache by key within this thread
+    cache: dict = getattr(_thread_local, "client_cache", {})
+    if api_key not in cache:
+        cache[api_key] = genai.Client(api_key=api_key)
+        _thread_local.client_cache = cache
+    return cache[api_key]
 
 
 def generate_response(
