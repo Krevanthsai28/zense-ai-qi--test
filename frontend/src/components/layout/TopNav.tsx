@@ -65,22 +65,15 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
             </p>
           </div>
 
-          {/* Sector badge */}
-          {sectorCfg && SectorIcon && (
-            <button
-              onClick={() => { router.push("/"); clearSector(); }}
-              className={cn(
-                "flex items-center gap-2 ml-3 px-4 py-1.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r shadow-sm hover:opacity-90 transition-opacity",
-                sectorCfg.gradient,
-              )}
-              title="Click to switch sector"
-            >
-              <SectorIcon className="w-4 h-4 shrink-0" />
+          {/* Sector badge — only on agent/inner pages, not homepage */}
+          {sectorCfg && SectorIcon && pathname !== "/" && (
+            <div className={cn("flex items-center gap-2 ml-2 px-3 py-1.5 rounded-full bg-gradient-to-r text-white text-sm font-medium shadow-sm", sectorCfg.gradient)}>
+              <SectorIcon className="w-4 h-4" />
               <span>{sectorCfg.label}</span>
-              <span className="opacity-60">·</span>
-              <span className="font-normal opacity-85">{sectorCfg.fullName}</span>
-            </button>
+              <span className="opacity-75 text-xs">— {sectorCfg.fullName}</span>
+            </div>
           )}
+
         </div>
 
       <div className="flex items-center gap-2">
