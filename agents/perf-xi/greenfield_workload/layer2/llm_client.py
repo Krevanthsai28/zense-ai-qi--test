@@ -79,7 +79,7 @@ def calculate_dynamic_max_tokens(
     dynamic_max = max(min_tokens, min(dynamic_max, 32_768))
     
     if dynamic_max != default_max:
-        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, default={default_max}, dynamic={dynamic_max}")
+        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, default={default_max}, dynamic={dynamic_max}")
     return dynamic_max
 
 

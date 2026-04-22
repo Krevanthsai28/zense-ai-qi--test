@@ -122,7 +122,7 @@ def calculate_dynamic_max_tokens(
     
     # Log significant adjustments
     if dynamic_max != default_max:
-        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, "
+        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, "
               f"default={default_max}, dynamic_max={dynamic_max}")
     
     return dynamic_max

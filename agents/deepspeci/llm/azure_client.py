@@ -152,7 +152,7 @@ def generate_response(
                     print(f"   [Azure] ⚠️ Unusual finish_reason: {finish_reason}")
                 
                 if content:
-                    print(f"   [Azure] ✓ Found content ({len(content)} chars, finish_reason={finish_reason})")
+                    print(f"   [Azure] [OK] Found content ({len(content)} chars, finish_reason={finish_reason})")
                     return content
                 else:
                     print(f"   [Azure] ⚠️ Content is empty!")
