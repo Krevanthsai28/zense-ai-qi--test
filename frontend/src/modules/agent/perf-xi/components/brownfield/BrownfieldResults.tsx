@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Users, Globe, CheckCircle2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Activity, Users, Globe, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 import type {
   BrownfieldEndpointStat,
   BrownfieldPersona,
@@ -79,7 +78,9 @@ export function BrownfieldResults({ result }: BrownfieldResultsProps) {
 
 function Overview({ result }: { result: BrownfieldResult }) {
   const tx = result.transaction_model;
-  const hourly = Object.entries(tx.hourly_tps).map(([h, v]) => ({ hour: h, tps: v }));
+  const hourly = Object.entries(tx.hourly_tps)
+    .map(([h, v]) => ({ hour: h, tps: Number(v) }))
+    .sort((a, b) => Number(a.hour) - Number(b.hour));
 
   return (
     <div className="space-y-4">
@@ -137,20 +138,25 @@ function Overview({ result }: { result: BrownfieldResult }) {
   );
 }
 
+// Fix 1: Use pixel-based heights so bars render correctly regardless of parent flex context
 function HourlyBar({ data }: { data: Array<{ hour: string; tps: number }> }) {
   const max = Math.max(...data.map((d) => d.tps), 1);
+  const BAR_AREA_PX = 96;
   return (
-    <div className="flex items-end gap-1 h-32">
-      {data.map((d) => (
-        <div key={d.hour} className="flex-1 flex flex-col items-center gap-1">
-          <div
-            className="w-full bg-gradient-to-t from-pink-600 to-pink-400 rounded-t"
-            style={{ height: `${(d.tps / max) * 100}%`, minHeight: 2 }}
-            title={`${d.hour}: ${d.tps.toFixed(2)} TPS`}
-          />
-          <span className="text-[9px] text-muted-foreground font-mono">{d.hour}</span>
-        </div>
-      ))}
+    <div className="flex items-end gap-0.5">
+      {data.map((d) => {
+        const barH = Math.max((d.tps / max) * BAR_AREA_PX, 2);
+        return (
+          <div key={d.hour} className="flex-1 flex flex-col items-center gap-0.5">
+            <div
+              className="w-full bg-gradient-to-t from-pink-600 to-pink-400 rounded-t"
+              style={{ height: barH }}
+              title={`${d.hour}:00 — ${d.tps.toFixed(2)} TPS`}
+            />
+            <span className="text-[9px] text-muted-foreground font-mono">{d.hour}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -164,6 +170,9 @@ function EndpointsTable({ endpoints }: { endpoints: BrownfieldEndpointStat[] }) 
     );
   }
 
+  // Fix 3: compute total count for Traffic %
+  const totalCount = endpoints.reduce((sum, e) => sum + e.count, 0);
+
   return (
     <div className="rounded-xl border bg-card overflow-hidden">
       <div className="overflow-x-auto">
@@ -172,6 +181,7 @@ function EndpointsTable({ endpoints }: { endpoints: BrownfieldEndpointStat[] }) 
             <tr className="text-left">
               <th className="py-2 px-4">Endpoint</th>
               <th className="py-2 px-4 text-right">Count</th>
+              <th className="py-2 px-4 text-right">Traffic %</th>
               <th className="py-2 px-4 text-right">Errors</th>
               <th className="py-2 px-4 text-right">Mean ms</th>
               <th className="py-2 px-4 text-right">p50</th>
@@ -186,17 +196,22 @@ function EndpointsTable({ endpoints }: { endpoints: BrownfieldEndpointStat[] }) 
               <tr key={e.endpoint} className="border-t">
                 <td className="py-2 px-4 font-mono truncate max-w-xs">{e.endpoint}</td>
                 <td className="py-2 px-4 text-right">{fmt(e.count)}</td>
+                {/* Fix 3: Traffic % */}
+                <td className="py-2 px-4 text-right">
+                  {totalCount > 0 ? ((e.count / totalCount) * 100).toFixed(1) : "0.0"}%
+                </td>
+                {/* Fix 2: error_rate already comes as a percentage from backend — display as-is */}
                 <td className="py-2 px-4 text-right">
                   <span
                     className={
-                      e.error_rate > 0.05
+                      e.error_rate > 5
                         ? "text-rose-600"
-                        : e.error_rate > 0.01
+                        : e.error_rate > 1
                           ? "text-amber-600"
                           : "text-muted-foreground"
                     }
                   >
-                    {e.error_count} ({(e.error_rate * 100).toFixed(1)}%)
+                    {e.error_count} ({e.error_rate.toFixed(1)}%)
                   </span>
                 </td>
                 <td className="py-2 px-4 text-right">{e.mean_ms.toFixed(0)}</td>
@@ -233,9 +248,10 @@ function PersonasView({ result }: { result: BrownfieldResult }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KeyCard label="Total sessions" primary={fmt(pm.total_sessions ?? 0)} secondary="" />
         <KeyCard label="Detected k" primary={String(pm.detected_k ?? 0)} secondary={`max ${pm.max_k_searched ?? 0}`} />
+        {/* Fix 4: coverage already comes as a percentage (e.g. 100) — display as-is */}
         <KeyCard
           label="Coverage"
-          primary={`${((pm.coverage ?? 0) * 100).toFixed(0)}%`}
+          primary={`${(pm.coverage ?? 0).toFixed(0)}%`}
           secondary=""
         />
         <KeyCard label="Signal" primary={pm.signal ?? "—"} secondary="" />
@@ -250,7 +266,11 @@ function PersonasView({ result }: { result: BrownfieldResult }) {
   );
 }
 
+// Fix 5: Replace dominant_path with collapsible think_times table
 function PersonaCard({ persona }: { persona: BrownfieldPersona }) {
+  const [expanded, setExpanded] = useState(false);
+  const thinkEntries = Object.entries(persona.think_times ?? {});
+
   return (
     <div className="rounded-xl border bg-card p-5 space-y-3">
       <div className="flex items-center justify-between">
@@ -271,23 +291,42 @@ function PersonaCard({ persona }: { persona: BrownfieldPersona }) {
         </div>
       </div>
 
-      {persona.dominant_path.length > 0 && (
+      {thinkEntries.length > 0 && (
         <div>
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">
-            Dominant path
-          </p>
-          <div className="flex flex-wrap gap-1 items-center">
-            {persona.dominant_path.map((step, i) => (
-              <span key={`${step}-${i}`} className="flex items-center gap-1">
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {step}
-                </Badge>
-                {i < persona.dominant_path.length - 1 && (
-                  <span className="text-muted-foreground text-xs">→</span>
-                )}
-              </span>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="flex items-center gap-1 text-[10px] text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+          >
+            {expanded ? (
+              <ChevronUp className="w-3 h-3" />
+            ) : (
+              <ChevronDown className="w-3 h-3" />
+            )}
+            Think Times ({thinkEntries.length})
+          </button>
+          {expanded && (
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-muted-foreground border-b">
+                    <th className="py-1.5 pr-4">Transition</th>
+                    <th className="py-1.5 pr-4 text-right">Mean (ms)</th>
+                    <th className="py-1.5 text-right">Std Dev (ms)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {thinkEntries.map(([key, val]) => (
+                    <tr key={key} className="border-b last:border-0">
+                      <td className="py-1.5 pr-4 font-mono text-[10px]">{key}</td>
+                      <td className="py-1.5 pr-4 text-right">{val.mean_ms.toFixed(0)}</td>
+                      <td className="py-1.5 text-right">{val.std_ms.toFixed(0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>
