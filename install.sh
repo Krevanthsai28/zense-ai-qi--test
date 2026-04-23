@@ -4,14 +4,15 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
-# Cross-platform: on Windows use bare commands (venv is on PATH after activation);
-# on Mac/Linux use the venv-relative paths directly.
+# Windows: use plain commands — user ensures python/pip/uvicorn are on PATH.
+# Mac/Linux: use venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+  IS_WINDOWS=true
   SYS_PY="python"
   PY="python"
   PIP="pip"
 else
-  # SYS_PY is the system Python used only for creating the venv
+  IS_WINDOWS=false
   SYS_PY="$(command -v python3 || command -v python)"
   PY=".venv/bin/python3"
   PIP=".venv/bin/pip"
@@ -27,15 +28,53 @@ echo ""
 check_prereqs() {
   local missing=0
 
-  if ! command -v python3 &>/dev/null && ! command -v python &>/dev/null; then
-    echo "✗ python not found. Install Python 3.10+ first."
-    missing=1
-  elif command -v python3 &>/dev/null; then
-    echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+  # ── Python ──
+  if $IS_WINDOWS; then
+    # Windows: python must be on PATH (user-managed)
+    if ! command -v python &>/dev/null; then
+      echo "✗ python not found on PATH."
+      echo "  Install Python 3.10+ from https://python.org and check"
+      echo "  'Add Python to PATH' during installation."
+      missing=1
+    else
+      echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
+    fi
   else
-    echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
+    if ! command -v python3 &>/dev/null && ! command -v python &>/dev/null; then
+      echo "✗ python not found. Install Python 3.10+ first."
+      missing=1
+    elif command -v python3 &>/dev/null; then
+      echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+    else
+      echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
+    fi
   fi
 
+  # ── pip ── (Windows only — Mac/Linux uses venv pip after venv creation)
+  if $IS_WINDOWS; then
+    if ! command -v pip &>/dev/null; then
+      echo "✗ pip not found on PATH."
+      echo "  Ensure Python's Scripts directory is added to PATH."
+      echo "  Typical location: C:\\Users\\<you>\\AppData\\Local\\Programs\\Python\\Python3xx\\Scripts"
+      missing=1
+    else
+      echo "  ✓ pip $(pip --version 2>&1 | awk '{print $2}')"
+    fi
+  fi
+
+  # ── uvicorn ── (Windows only — Mac/Linux uses venv uvicorn)
+  if $IS_WINDOWS; then
+    if ! command -v uvicorn &>/dev/null; then
+      echo "✗ uvicorn not found on PATH."
+      echo "  Run:  pip install uvicorn"
+      echo "  Then ensure Python's Scripts directory is in PATH."
+      missing=1
+    else
+      echo "  ✓ uvicorn $(uvicorn --version 2>&1 | awk '{print $2}')"
+    fi
+  fi
+
+  # ── Node / npm ──
   if ! command -v node &>/dev/null; then
     echo "✗ node not found. Install Node.js 18+ first."
     missing=1
@@ -50,6 +89,7 @@ check_prereqs() {
     echo "  ✓ npm $(npm --version)"
   fi
 
+  # ── Docker (optional) ──
   if ! command -v docker &>/dev/null; then
     echo "⚠ docker not found (optional — required only for Knowledge Base agent)."
     echo "  Install with: brew install --cask docker  (macOS)"
@@ -64,12 +104,13 @@ check_prereqs() {
     exit 1
   fi
 
-  # Optional: tesseract (needed by DeepSpeci's pytesseract)
+  # ── Tesseract (optional — DeepSpeci OCR) ──
   if ! command -v tesseract &>/dev/null; then
     echo ""
     echo "⚠ tesseract not found (optional — needed by DeepSpeci OCR)."
     echo "  Install with: brew install tesseract  (macOS)"
     echo "             or: sudo apt install tesseract-ocr  (Linux)"
+    echo "             or: https://github.com/UB-Mannheim/tesseract/wiki  (Windows)"
   else
     echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1)"
   fi
@@ -80,18 +121,25 @@ check_prereqs() {
 echo "Checking prerequisites..."
 check_prereqs
 
-# ── Helper: Python venv + pip install ────────────────────────────────────────
+# ── Helper: Python package install ───────────────────────────────────────────
 install_python() {
   local name="$1"
   local dir="$2"
   echo "▶ [$name] Installing Python dependencies..."
   cd "$dir"
-  if [ ! -d ".venv" ]; then
-    $SYS_PY -m venv .venv
-    echo "  Created .venv"
+  if $IS_WINDOWS; then
+    # Windows: install into the global Python environment.
+    # python/pip/uvicorn must already be on PATH (checked in check_prereqs).
+    $PIP install --quiet -r requirements.txt
+  else
+    # Mac/Linux: create a per-agent venv and install into it.
+    if [ ! -d ".venv" ]; then
+      $SYS_PY -m venv .venv
+      echo "  Created .venv"
+    fi
+    $PIP install --quiet --upgrade pip
+    $PIP install --quiet -r requirements.txt
   fi
-  $PIP install --quiet --upgrade pip
-  $PIP install --quiet -r requirements.txt
   echo "  ✓ [$name] Python packages installed"
   cd "$ROOT"
 }
