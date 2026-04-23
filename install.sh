@@ -24,11 +24,13 @@ echo ""
 check_prereqs() {
   local missing=0
 
-  if ! command -v python3 &>/dev/null; then
-    echo "✗ python3 not found. Install Python 3.10+ first."
+  if ! command -v python3 &>/dev/null && ! command -v python &>/dev/null; then
+    echo "✗ python not found. Install Python 3.10+ first."
     missing=1
-  else
+  elif command -v python3 &>/dev/null; then
     echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+  else
+    echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
   fi
 
   if ! command -v node &>/dev/null; then
@@ -82,7 +84,7 @@ install_python() {
   echo "▶ [$name] Installing Python dependencies..."
   cd "$dir"
   if [ ! -d ".venv" ]; then
-    python3 -m venv .venv
+    $PY -m venv .venv
     echo "  Created .venv"
   fi
   $PIP install --quiet --upgrade pip

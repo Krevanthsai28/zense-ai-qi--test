@@ -61,13 +61,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize database
     try:
         await init_db()
-        logger.info("✓ Database initialized successfully")
+        logger.info("[OK] Database initialized successfully")
     except Exception as e:
-        logger.error(f"✗ Database initialization failed: {e}")
+        logger.error(f"[FAIL] Database initialization failed: {e}")
         raise
     
-    logger.info(f"✓ Embedding provider: {settings.EMBEDDING_PROVIDER}")
-    logger.info(f"✓ Server running on port {settings.PORT}")
+    logger.info(f"[OK] Embedding provider: {settings.EMBEDDING_PROVIDER}")
+    logger.info(f"[OK] Server running on port {settings.PORT}")
     logger.info("=" * 60)
     
     yield

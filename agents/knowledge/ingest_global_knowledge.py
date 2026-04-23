@@ -757,7 +757,7 @@ async def ingest_global_knowledge():
             if health.status_code != 200:
                 print("❌ Knowledge Service is not healthy")
                 return
-            print("✓ Knowledge Service is healthy")
+            print("[OK] Knowledge Service is healthy")
         except Exception as e:
             print(f"❌ Cannot connect to Knowledge Service: {e}")
             return
@@ -792,7 +792,7 @@ async def ingest_global_knowledge():
             data = projects.json()
             for proj in data.get('projects', []):
                 if proj['external_id'] == 'global':
-                    print(f"\n✓ Global Knowledge: {proj['items_count']} items")
+                    print(f"\n[OK] Global Knowledge: {proj['items_count']} items")
                     break
 
 

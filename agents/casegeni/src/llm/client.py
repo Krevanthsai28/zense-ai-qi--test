@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+import os
 import random
 import re
 import ssl
@@ -7,6 +8,16 @@ import time
 import certifi
 from urllib import request, error
 from typing import Any
+
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
+
+def _make_ssl_context() -> ssl.SSLContext:
+    """Return a verified SSL context normally; unverified when AZURE_SSL_VERIFY=false."""
+    if not _SSL_VERIFY:
+        return ssl._create_unverified_context()  # noqa: SLF001
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 class ContentFilterError(ValueError):
@@ -122,7 +133,7 @@ def calculate_dynamic_max_tokens(
     
     # Log significant adjustments
     if dynamic_max != default_max:
-        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, "
+        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, "
               f"default={default_max}, dynamic_max={dynamic_max}")
     
     return dynamic_max
@@ -411,7 +422,7 @@ class LLMClient:
                 raw_base = raw_base[: -len(suffix)].rstrip("/")
         base = raw_base
 
-        ssl_ctx = _ssl.create_default_context(cafile=certifi.where())
+        ssl_ctx = _ssl.create_default_context(cafile=certifi.where()) if _SSL_VERIFY else _ssl._create_unverified_context()  # noqa: SLF001
 
         def _post(url: str, hdrs: dict, body: dict) -> dict:
             req = _ur.Request(url, data=json.dumps(body).encode(), headers=hdrs, method="POST")
@@ -577,7 +588,7 @@ class LLMClient:
             payload["response_format"] = {"type": "json_object"}
 
         payload_bytes = json.dumps(payload).encode("utf-8")
-        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+        ssl_ctx = _make_ssl_context()
         last_exc: Exception | None = None
 
         # Build URL — append api-version for standard (non-serverless) Azure

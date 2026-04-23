@@ -2052,7 +2052,7 @@ def check_threshold_node(state: DeepSpecState):
     print(f"   - Gate Status: {gate_status}")
     
     if blended_threshold_met:
-        _emit_progress(f"✓ Quality threshold met! Blended: {overall_score:.0f}% >= {threshold}% | Gate Compliance: {gate_compliance_score_val:.0f}%", 100)
+        _emit_progress(f"[OK] Quality threshold met! Blended: {overall_score:.0f}% >= {threshold}% | Gate Compliance: {gate_compliance_score_val:.0f}%", 100)
         print(f"   => STOPPING: Blended threshold {threshold}% achieved with score {overall_score:.1f}%")
     elif max_reached:
         _emit_progress(f"⚠ Max attempts reached ({current_attempt}/{max_attempts}). Gate Compliance: {gate_compliance_score_val:.0f}% vs {threshold}%", 100)

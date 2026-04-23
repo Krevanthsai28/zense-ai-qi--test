@@ -826,13 +826,13 @@ async def ingest_data():
         
         if response.status_code == 200:
             result = response.json()
-            print(f"✓ Successfully ingested data!")
+            print(f"[OK] Successfully ingested data!")
             print(f"  - Items ingested: {result.get('items_ingested', 0)}")
             print(f"  - Items updated: {result.get('items_updated', 0)}")
             print(f"  - Items skipped: {result.get('items_skipped', 0)}")
             print(f"  - Project ID: {result.get('project_id')}")
         else:
-            print(f"✗ Failed to ingest: {response.status_code}")
+            print(f"[FAIL] Failed to ingest: {response.status_code}")
             print(response.text)
 
 

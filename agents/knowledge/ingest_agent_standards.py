@@ -1304,7 +1304,7 @@ async def ingest_agent_standards():
             if health.status_code != 200:
                 print("❌ Knowledge Service is not healthy")
                 return
-            print("✓ Knowledge Service is healthy")
+            print("[OK] Knowledge Service is healthy")
         except Exception as e:
             print(f"❌ Cannot connect to Knowledge Service: {e}")
             return
@@ -1348,7 +1348,7 @@ async def ingest_agent_standards():
             data = projects.json()
             for proj in data.get('projects', []):
                 if proj['external_id'] == 'global':
-                    print(f"\n✓ Global Knowledge Total: {proj['items_count']} items")
+                    print(f"\n[OK] Global Knowledge Total: {proj['items_count']} items")
                     break
 
 
