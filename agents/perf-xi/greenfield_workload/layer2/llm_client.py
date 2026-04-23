@@ -17,7 +17,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 from typing import Optional
+
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
 
 
 class LLMNotConfiguredError(RuntimeError):
@@ -501,6 +506,12 @@ class LLMClient:
         import urllib.request
         import urllib.error
 
+        if _SSL_VERIFY:
+            import certifi
+            _ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+        else:
+            _ssl_ctx = ssl._create_unverified_context()
+
         endpoint = self._azure_foundry_endpoint
         # Clean base URL
         base = endpoint.split("?")[0].rstrip("/")
@@ -534,7 +545,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600) as resp:
+                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -569,7 +580,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600) as resp:
+                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -600,7 +611,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600) as resp:
+                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]

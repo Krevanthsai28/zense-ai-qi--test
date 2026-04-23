@@ -21,6 +21,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 logging.basicConfig(
     level=logging.DEBUG,
     format="[perf-xi] %(asctime)s %(levelname)s %(message)s",

@@ -22,6 +22,8 @@ AZURE_OPENAI_API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-pre
 # Used when the frontend sends a model name that differs from the deployment ID.
 AZURE_MODEL_TO_DEPLOYMENT = {
     "Llama-3.3-70B-Instruct": "Llama-3.3-70B-Instruct",
+    "gpt-5.4":     "gpt-5.4",
+    "gpt-5.4-pro": "gpt-5.4-pro",
     "gpt-5.4-mini": "gpt-5.4-mini",
     "gpt-5.4-nano": "gpt-5.4-nano",
     "claude-sonnet-4-5": "claude-sonnet-4-5",
@@ -111,9 +113,11 @@ TASK_MODEL_ROUTING = {
 # Maximum context tokens for each model family (input + output combined).
 # These are conservative estimates; actual limits may vary by deployment.
 MODEL_CONTEXT_LIMITS = {
-    # GPT-5 series (Azure AI Foundry)
-    "gpt-5.4-mini":     128_000,
-    "gpt-5.4-nano":     64_000,
+    # GPT-5.4 series (OpenAI + Azure AI Foundry)
+    "gpt-5.4":          1_050_000,
+    "gpt-5.4-pro":      1_050_000,
+    "gpt-5.4-mini":     400_000,
+    "gpt-5.4-nano":     128_000,
     "gpt-5":            128_000,
     # GPT-4 series
     "gpt-4o":           128_000,

@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+import sys
+
+# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 from pathlib import Path
 from dotenv import load_dotenv
 
