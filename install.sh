@@ -7,9 +7,12 @@ AGENTS="$ROOT/agents"
 # Cross-platform: on Windows use bare commands (venv is on PATH after activation);
 # on Mac/Linux use the venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+  SYS_PY="python"
   PY="python"
   PIP="pip"
 else
+  # SYS_PY is the system Python used only for creating the venv
+  SYS_PY="$(command -v python3 || command -v python)"
   PY=".venv/bin/python3"
   PIP=".venv/bin/pip"
 fi
@@ -84,7 +87,7 @@ install_python() {
   echo "▶ [$name] Installing Python dependencies..."
   cd "$dir"
   if [ ! -d ".venv" ]; then
-    $PY -m venv .venv
+    $SYS_PY -m venv .venv
     echo "  Created .venv"
   fi
   $PIP install --quiet --upgrade pip
