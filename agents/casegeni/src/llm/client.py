@@ -32,9 +32,11 @@ class ContentFilterError(ValueError):
 # ── Model context window limits ──────────────────────────────────
 # Maximum context tokens for each model family (input + output combined).
 MODEL_CONTEXT_LIMITS = {
-    # GPT-5 series (Azure AI Foundry)
-    "gpt-5.4-mini":     128_000,
-    "gpt-5.4-nano":     64_000,
+    # GPT-5.4 series (OpenAI + Azure AI Foundry)
+    "gpt-5.4":          1_050_000,
+    "gpt-5.4-pro":      1_050_000,
+    "gpt-5.4-mini":     400_000,
+    "gpt-5.4-nano":     128_000,
     "gpt-5":            128_000,
     # GPT-4 series
     "gpt-4o":           128_000,
@@ -159,6 +161,12 @@ class LLMClient:
         self.auth_header = kwargs.get("auth_header", "Authorization")
         self.auth_value = kwargs.get("auth_value", f"Bearer {api_key}")
         self.token_key = kwargs.get("token_key", "max_tokens")
+        # Auto-detect max_completion_tokens for OpenAI reasoning/frontier models
+        # (gpt-5.x, o1, o3, o4-mini) when not explicitly set by the caller.
+        if self.token_key == "max_tokens" and self.provider == "openai":
+            _ml = self.model.lower()
+            if "gpt-5." in _ml or any(x in _ml for x in ("o1", "o3", "o4-mini", "o1-mini", "o3-mini")):
+                self.token_key = "max_completion_tokens"
         self.api_version = kwargs.get("api_version", "")
         # Enable dynamic token calculation (can be disabled via kwarg)
         self.enable_dynamic_tokens = kwargs.get("enable_dynamic_tokens", True)
