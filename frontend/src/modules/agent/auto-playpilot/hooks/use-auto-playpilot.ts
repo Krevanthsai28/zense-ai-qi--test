@@ -95,6 +95,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
       setError(null);
       setResult(null);
       cancelledRef.current = false;
+      const runStartTime = Date.now();
 
       try {
         setStatus("saving");
@@ -121,6 +122,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
           filesCreated: generated.filesCreated,
           config: generated.config,
           validation: generated.validation,
+          _elapsedMs: Date.now() - runStartTime,
         });
         setStatus("complete");
       } catch (err: unknown) {

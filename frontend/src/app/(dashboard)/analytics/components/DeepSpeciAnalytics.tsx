@@ -32,11 +32,17 @@ export function DeepSpeciAnalytics({ projectId }: Props) {
   if (loading) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-violet-500" /></div>;
   if (!metrics) return <EmptyState />;
 
-  const gateData = metrics.gateResults.map(g => ({
-    name: g.name.replace(/_/g, ' ').replace(/gate/i, '').trim(),
-    score: Math.round((g.score / g.maxScore) * 100),
-    fill: g.passed ? '#10b981' : '#ef4444',
-  }));
+  const gateData = metrics.gateResults.map(g => {
+    // If score > maxScore, the backend already sent a percentage or 0-100 value
+    const pct = g.score > g.maxScore
+      ? Math.min(100, Math.round(g.score))
+      : Math.round((g.score / g.maxScore) * 100);
+    return {
+      name: g.name.replace(/_/g, ' ').replace(/gate/i, '').trim(),
+      score: pct,
+      fill: g.passed ? '#10b981' : '#ef4444',
+    };
+  });
 
   const storyScores = metrics.storyQualities.slice(0, 15).map(s => ({
     name: s.title || s.id,

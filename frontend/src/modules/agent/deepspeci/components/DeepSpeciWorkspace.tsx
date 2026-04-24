@@ -39,6 +39,7 @@ export function DeepSpeciWorkspace() {
   const hasLoadedViewResults = useRef(false);
   const hasSavedResult = useRef(false);
   const isViewingPreviousResults = useRef(false);
+  const runStartTime = useRef<number>(0);
   // Knowledge Base - show panel for multi-select
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
 
@@ -95,7 +96,9 @@ export function DeepSpeciWorkspace() {
     if (status === "complete" && result && pipelineContext && !hasSavedResult.current && !isViewingPreviousResults.current) {
       hasSavedResult.current = true;
       // Save the FULL result to pipeline data (not validated yet - user needs to validate)
+      const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
       const runId = saveOutput("deepspeci", {
+        _elapsedMs,
         user_stories: result.user_stories,
         original_stories: result.original_stories,
         domain: result.domain,
@@ -130,6 +133,7 @@ export function DeepSpeciWorkspace() {
   // Reset flags when starting a new analysis
   useEffect(() => {
     if (status === "running") {
+      runStartTime.current = Date.now();
       hasSavedResult.current = false;
       isViewingPreviousResults.current = false;
     }

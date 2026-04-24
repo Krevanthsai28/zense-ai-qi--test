@@ -248,14 +248,21 @@ export function ExecutiveSummary({ projectId }: Props) {
   const totalCost = useMemo(() => agentSummaries.reduce((s, a) => s + a.tokens.estimatedCost, 0), [agentSummaries]);
   const totalRuns = useMemo(() => agentSummaries.reduce((s, a) => s + a.runCount, 0), [agentSummaries]);
 
-  const pipelineRuns = pd?.pipelineRuns ?? [];
-  const avgDuration = (() => {
-    const durations = pipelineRuns
-      .filter((r) => r.completedAt && r.startedAt)
-      .map((r) => new Date(r.completedAt!).getTime() - new Date(r.startedAt).getTime())
-      .filter((d) => d > 0);
-    return durations.length > 0 ? durations.reduce((a, b) => a + b, 0) / durations.length : 0;
-  })();
+  // Compute total agent processing time from saved _elapsedMs (frontend-measured)
+  // or backend-reported total_time_seconds.
+  const totalProcessingMs = useMemo(() => {
+    let total = 0;
+    for (const [, output] of Object.entries(pd?.outputs ?? {})) {
+      const d = output?.data as Record<string, unknown> | undefined;
+      if (!d) continue;
+      // Prefer frontend-measured _elapsedMs, fall back to backend total_time_seconds
+      const elapsed = d._elapsedMs as number | undefined;
+      if (elapsed && elapsed > 0) { total += elapsed; continue; }
+      const backendSec = (d.total_time_seconds ?? d.totalTimeSeconds) as number | undefined;
+      if (backendSec && backendSec > 0) total += backendSec * 1000;
+    }
+    return total;
+  }, [pd]);
 
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-violet-500" /></div>;
@@ -297,7 +304,7 @@ export function ExecutiveSummary({ projectId }: Props) {
         <StatCard label="Total Runs" value={totalRuns} icon={<Play className="h-5 w-5" />} />
         <StatCard label="Est. Tokens" value={formatTokens(totalTokens)} icon={<Zap className="h-5 w-5" />} />
         <StatCard label="Est. Cost" value={formatCost(totalCost)} icon={<Coins className="h-5 w-5" />} />
-        <StatCard label="Avg Pipeline Time" value={avgDuration > 0 ? formatDuration(avgDuration) : '—'} icon={<Clock className="h-5 w-5" />} />
+        <StatCard label="Processing Time" value={totalProcessingMs > 0 ? formatDuration(totalProcessingMs) : '—'} icon={<Clock className="h-5 w-5" />} />
       </div>
 
       {/* ── Quality Intelligence Score ────────────────────────────── */}

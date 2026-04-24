@@ -166,4 +166,5 @@ export interface GenerationResult {
   filesCreated: string[];
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
+  _elapsedMs?: number;
 }

@@ -139,6 +139,7 @@ export function CaseGeniWorkspace() {
   const hasLoadedViewResults = useRef(false);
   const hasLoadedPipelineInput = useRef(false);
   const hasSavedResult = useRef(false);
+  const runStartTime = useRef<number>(0);
   // Knowledge Base context
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
@@ -195,7 +196,8 @@ export function CaseGeniWorkspace() {
     if (status === "complete" && result && pipelineContext && !hasSavedResult.current) {
       hasSavedResult.current = true;
       // Save the result to pipeline data (not validated yet - user needs to validate)
-      const runId = saveOutput("casegeni", result, false);
+      const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
+      const runId = saveOutput("casegeni", { ...result, _elapsedMs }, false);
       if (runId) {
         setSelectedRunId(runId);
         // Update run history
@@ -209,6 +211,7 @@ export function CaseGeniWorkspace() {
   useEffect(() => {
     if (status === "running") {
       hasSavedResult.current = false;
+      runStartTime.current = Date.now();
     }
   }, [status]);
 
