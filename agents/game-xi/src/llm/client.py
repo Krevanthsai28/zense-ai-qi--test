@@ -143,7 +143,8 @@ class LLMClient:
 
     def _post_with_retry(self, url: str, headers: dict, body: dict) -> dict:
         """POST with exponential backoff retry for transient errors."""
-        ctx = ssl.create_default_context(cafile=certifi.where())
+        ctx = ssl.create_default_context()
+        ctx.load_verify_locations(cafile=certifi.where())
         data = json.dumps(body).encode("utf-8")
         req = request.Request(url, data=data, headers=headers, method="POST")
         

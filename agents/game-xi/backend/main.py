@@ -1,7 +1,13 @@
 """Game-Xi FastAPI application factory."""
 import logging
+import os
 from pathlib import Path
+
+import certifi
 from dotenv import load_dotenv
+
+# Ensure Python's SSL uses certifi's CA bundle (fixes macOS cert issues)
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 # Load shared agents/.env
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
