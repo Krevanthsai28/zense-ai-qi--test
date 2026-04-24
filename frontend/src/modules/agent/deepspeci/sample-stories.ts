@@ -114,6 +114,17 @@ AC3: Sharing functionality should work seamlessly
 AC4: System performance should be responsive
 AC5: Errors should be minimal and infrequent`,
 
+  mcs: `User Story
+As a user with accessibility needs,
+I want the cargo management website to be accessible,
+So that I can navigate and understand the content without barriers.
+
+Acceptance Criteria
+AC1: The website can be navigated using a keyboard.
+AC2: Images have alternative text where required.
+AC3: Content is readable by screen readers.
+AC4: Text has sufficient color contrast.`,
+
   "food-delivery": `User Story 1
 User orders food from the app.
 As a hungry user I want to order food online so that i dont need to cook or go out.

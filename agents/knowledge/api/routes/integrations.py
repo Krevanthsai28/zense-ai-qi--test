@@ -269,7 +269,7 @@ async def discover_azure_models(body: AzureDiscoverRequest):
     verify_ssl = os.getenv("AZURE_SSL_VERIFY", "true").lower() != "false"
 
     async with httpx.AsyncClient(
-        timeout=15.0,
+        timeout=30.0,
         verify=verify_ssl,
         headers={"api-key": api_key},
     ) as client:
@@ -299,14 +299,14 @@ async def discover_azure_models(body: AzureDiscoverRequest):
                     ))
             return parsed
 
-        # ── 1. Try /openai/models  (Azure OpenAI) ─────────────────────
+        # ── 1. Try /openai/deployments FIRST (returns only deployed) ──
         for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
             try:
                 resp = await client.get(
-                    f"{base}/openai/models",
+                    f"{base}/openai/deployments",
                     params={"api-version": api_version},
                 )
-                logger.debug(f"GET {base}/openai/models?v={api_version} → {resp.status_code}")
+                logger.debug(f"GET {base}/openai/deployments?v={api_version} → {resp.status_code}")
                 if resp.status_code == 200:
                     parsed = _parse_openai_models(resp.json())
                     if parsed:
@@ -314,10 +314,29 @@ async def discover_azure_models(body: AzureDiscoverRequest):
                         endpoint_type = "openai"
                         break
             except Exception as e:
-                logger.debug(f"/openai/models v{api_version}: {e}")
+                logger.debug(f"/openai/deployments v={api_version}: {e}")
                 continue
 
-        # ── 2. Try /openai/v1/models  (OpenAI-compat) ─────────────────
+        # ── 2. Try /openai/models (fallback — may include non-deployed) 
+        if not models:
+            for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
+                try:
+                    resp = await client.get(
+                        f"{base}/openai/models",
+                        params={"api-version": api_version},
+                    )
+                    logger.debug(f"GET {base}/openai/models?v={api_version} → {resp.status_code}")
+                    if resp.status_code == 200:
+                        parsed = _parse_openai_models(resp.json())
+                        if parsed:
+                            models.extend(parsed)
+                            endpoint_type = "openai"
+                            break
+                except Exception as e:
+                    logger.debug(f"/openai/models v{api_version}: {e}")
+                    continue
+
+        # ── 3. Try /openai/v1/models  (OpenAI-compat) ─────────────────
         if not models:
             try:
                 resp = await client.get(f"{base}/openai/v1/models")
@@ -329,25 +348,6 @@ async def discover_azure_models(body: AzureDiscoverRequest):
                         endpoint_type = "openai"
             except Exception as e:
                 logger.debug(f"/openai/v1/models: {e}")
-
-        # ── 3. Try /openai/deployments ─────────────────────────────────
-        if not models:
-            for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
-                try:
-                    resp = await client.get(
-                        f"{base}/openai/deployments",
-                        params={"api-version": api_version},
-                    )
-                    logger.debug(f"GET {base}/openai/deployments?v={api_version} → {resp.status_code}")
-                    if resp.status_code == 200:
-                        parsed = _parse_openai_models(resp.json())
-                        if parsed:
-                            models.extend(parsed)
-                            endpoint_type = "openai"
-                            break
-                except Exception as e:
-                    logger.debug(f"/openai/deployments v{api_version}: {e}")
-                    continue
 
         # ── 4. Try /models  (AI Foundry serverless / MaaS) ────────────
         if not models:
@@ -401,6 +401,48 @@ async def discover_azure_models(body: AzureDiscoverRequest):
             except Exception as e:
                 logger.debug(f"/models/info: {e}")
 
+    # ── 6. Probe Anthropic Claude models via /anthropic/v1/messages ─────
+    # Claude models use a different path & auth header on the same base URL
+    CLAUDE_CANDIDATES = [
+        "claude-opus-4-6", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5",
+    ]
+    claude_to_probe = [c for c in CLAUDE_CANDIDATES if c not in seen_ids]
+    if claude_to_probe:
+        import asyncio as _aio
+
+        async def _probe_claude(cid: str) -> Optional[AzureDeployedModel]:
+            try:
+                async with httpx.AsyncClient(
+                    timeout=10.0,
+                    verify=verify_ssl,
+                ) as c2:
+                    resp = await c2.post(
+                        f"{base}/anthropic/v1/messages",
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "model": cid,
+                            "max_tokens": 1,
+                            "messages": [{"role": "user", "content": "hi"}],
+                        },
+                    )
+                    logger.debug(f"Claude probe {cid} → {resp.status_code}")
+                    if resp.status_code != 404:
+                        return AzureDeployedModel(
+                            id=cid, model=cid, model_type="chat-completion", provider="Anthropic",
+                        )
+            except Exception as e:
+                logger.debug(f"Claude probe {cid}: {e}")
+            return None
+
+        claude_results = await _aio.gather(*[_probe_claude(c) for c in claude_to_probe])
+        for cr in claude_results:
+            if cr and cr.id not in seen_ids:
+                seen_ids.add(cr.id)
+                models.append(cr)
+
     if not models:
         raise HTTPException(
             status_code=404,
@@ -413,6 +455,96 @@ async def discover_azure_models(body: AzureDiscoverRequest):
         endpoint_type=endpoint_type,
         total=len(models),
     )
+
+
+class AzureValidateRequest(BaseModel):
+    """Request to validate which model IDs are actually deployed."""
+    endpoint: str = Field(..., description="Azure endpoint URL")
+    api_key: str = Field(..., description="Azure API key")
+    model_ids: List[str] = Field(..., description="Model IDs to check")
+
+
+class AzureValidateResponse(BaseModel):
+    """Response with validated (deployed) model IDs."""
+    deployed: List[str]
+    not_deployed: List[str]
+
+
+@router.post("/azure/validate-deployments", response_model=AzureValidateResponse)
+async def validate_azure_deployments(body: AzureValidateRequest):
+    """
+    Validate which model IDs are actually deployed on an Azure resource.
+
+    Routes probes by model family:
+      - Claude models  → POST {base}/anthropic/v1/messages  (Authorization: Bearer)
+      - GPT/other      → POST {base}/openai/deployments/{id}/chat/completions  (api-key header)
+
+    Returns 404 → not deployed, anything else → deployed.
+    Runs probes concurrently for speed.
+    """
+    import asyncio
+    import re
+
+    raw_endpoint = body.endpoint.rstrip("/")
+    base = re.sub(r"/openai(/v\d+)?/?$", "", raw_endpoint, flags=re.IGNORECASE).rstrip("/")
+
+    verify_ssl = os.getenv("AZURE_SSL_VERIFY", "true").lower() != "false"
+    deployed: list[str] = []
+    not_deployed: list[str] = []
+
+    def _is_claude(model_id: str) -> bool:
+        return "claude" in model_id.lower()
+
+    async with httpx.AsyncClient(
+        timeout=15.0,
+        verify=verify_ssl,
+    ) as client:
+
+        sem = asyncio.Semaphore(10)  # max 10 concurrent probes
+
+        async def probe(model_id: str) -> tuple[str, bool]:
+            async with sem:
+                try:
+                    if _is_claude(model_id):
+                        # Claude models: /anthropic/v1/messages with Bearer auth
+                        resp = await client.post(
+                            f"{base}/anthropic/v1/messages",
+                            headers={
+                                "Authorization": f"Bearer {body.api_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "model": model_id,
+                                "max_tokens": 1,
+                                "messages": [{"role": "user", "content": "hi"}],
+                            },
+                        )
+                        # 200 or 400 (bad request but model exists) = deployed, 404 = not
+                        is_deployed = resp.status_code != 404
+                    else:
+                        # GPT / other models: /openai/deployments/{id}/chat/completions
+                        resp = await client.post(
+                            f"{base}/openai/deployments/{model_id}/chat/completions",
+                            headers={"api-key": body.api_key},
+                            params={"api-version": "2024-10-01-preview"},
+                            json={"messages": []},
+                        )
+                        is_deployed = resp.status_code != 404
+
+                    logger.debug(f"Probe {model_id} → {resp.status_code} ({'deployed' if is_deployed else 'NOT deployed'})")
+                    return (model_id, is_deployed)
+                except Exception as e:
+                    logger.debug(f"Probe {model_id} error: {e}")
+                    return (model_id, True)  # benefit of doubt
+
+        results = await asyncio.gather(*[probe(mid) for mid in body.model_ids])
+        for mid, is_dep in results:
+            if is_dep:
+                deployed.append(mid)
+            else:
+                not_deployed.append(mid)
+
+    return AzureValidateResponse(deployed=deployed, not_deployed=not_deployed)
 
 
 def _infer_provider(model_name: str) -> str:

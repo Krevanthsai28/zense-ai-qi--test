@@ -2,6 +2,7 @@
 
 import {
   GraduationCap,
+  Globe,
   Landmark,
   Plane,
   ShoppingBag,
@@ -26,7 +27,8 @@ export type ProductDomainId =
   | "travel"
   | "edtech"
   | "food-delivery"
-  | "telecom";
+  | "telecom"
+  | "mcs";
 
 interface ProductDomain {
   id: ProductDomainId;
@@ -85,6 +87,13 @@ export const PRODUCT_DOMAINS: ProductDomain[] = [
     description: "Quotes, billing & network services",
     Icon: Radio,
     gradient: "from-violet-500 to-purple-600",
+  },
+  {
+    id: "mcs",
+    label: "Cargo & Logistics",
+    description: "Freight, cargo tracking & logistics platforms",
+    Icon: Globe,
+    gradient: "from-sky-500 to-indigo-600",
   },
 ];
 

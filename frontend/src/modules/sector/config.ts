@@ -50,7 +50,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "secure-xi",
       "accessibility-intelligence",
     ],
-    domains: ["ecommerce", "food-delivery", "travel"],
+    domains: ["ecommerce", "food-delivery", "travel", "mcs"],
     kbDomains: ["retail", "manufacturing", "global"],
   },
   hls: {
