@@ -167,7 +167,8 @@ class A3Requirements(AgentBase):
         # Strategy 4: Multiple "As a ..." blocks (split on "As a" at start of line)
         as_a_blocks = re.split(r"(?=^As\s+an?\s+)", text, flags=re.I | re.MULTILINE)
         as_a_blocks = [b.strip() for b in as_a_blocks if b.strip()]
-        if len(as_a_blocks) > 1:
+        as_a_story_count = sum(1 for b in as_a_blocks if re.match(r"^As\s+an?\s+", b, flags=re.I))
+        if as_a_story_count > 1:
             return as_a_blocks
 
         # Strategy 5: Double blank line separation
