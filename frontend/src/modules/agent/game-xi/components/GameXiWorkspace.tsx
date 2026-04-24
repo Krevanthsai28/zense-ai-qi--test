@@ -22,7 +22,6 @@ import { ResultsDashboard } from "./ResultsDashboard";
 import { getAgentIcon } from "../../agent-icons";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/game-xi.service";
-import { fetchKBProjects } from "../services/game-xi.service";
 import { cn } from "@/lib/utils";
 import type { GameXiInput } from "../types";
 
