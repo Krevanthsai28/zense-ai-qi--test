@@ -335,7 +335,8 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
 
     let availableModels: string[];
     if (llm.id === "azure-foundry") {
-      availableModels = extra?.selectedModels ?? [];
+      const EMBEDDING_IDS = new Set(["text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002", "cohere-embed-v3-english", "cohere-embed-v3-multilingual"]);
+      availableModels = (extra?.selectedModels ?? []).filter(m => !EMBEDDING_IDS.has(m));
       if (availableModels.length === 0) continue; // skip unconfigured Foundry
     } else {
       availableModels = savedModel ? [savedModel, ...llm.models.filter(m => m !== savedModel)] : llm.models;
@@ -464,11 +465,83 @@ export async function discoverAzureModels(
   return res.json();
 }
 
+/**
+ * Validate which model IDs are actually deployed on Azure.
+ * Probes each deployment to distinguish deployed (exists) from merely available.
+ */
+export async function validateAzureDeployments(
+  endpoint: string,
+  apiKey: string,
+  modelIds: string[],
+): Promise<{ deployed: string[]; not_deployed: string[] }> {
+  const res = await fetch(`${KB_API_URL}/api/integrations/azure/validate-deployments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint, api_key: apiKey, model_ids: modelIds }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!res.ok) {
+    // If validation fails, return all as deployed (benefit of doubt)
+    return { deployed: modelIds, not_deployed: [] };
+  }
+
+  return res.json();
+}
+
+// ─── Azure Model Routing ─────────────────────────────────────────────────────
+
+export interface AzureModelRoute {
+  /** Full chat completions URL */
+  url: string;
+  /** Auth headers to use */
+  headers: Record<string, string>;
+  /** "anthropic" or "openai" */
+  family: "anthropic" | "openai";
+}
+
+/**
+ * Given an Azure base URL, API key, and model ID, returns the correct
+ * request URL and auth headers.
+ *
+ * - Claude models  → {base}/anthropic/v1/messages  + Authorization: Bearer
+ * - GPT/other      → {base}/openai/v1/chat/completions  + api-key header
+ */
+export function getAzureModelRoute(
+  baseUrl: string,
+  apiKey: string,
+  modelId: string,
+): AzureModelRoute {
+  const base = baseUrl.replace(/\/+$/, "");
+  const isClaude = modelId.toLowerCase().includes("claude");
+
+  if (isClaude) {
+    return {
+      url: `${base}/anthropic/v1/messages`,
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      family: "anthropic",
+    };
+  }
+
+  return {
+    url: `${base}/openai/v1/chat/completions`,
+    headers: {
+      "api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    family: "openai",
+  };
+}
+
 // ─── External Sources ───────────────────────────────────────────────────────
 
 /**
  * Get all connected external sources
  */
+
 export function getConnectedSources(): ConnectedSource[] {
   if (typeof window === "undefined") return [];
   

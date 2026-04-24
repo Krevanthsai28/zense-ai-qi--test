@@ -614,16 +614,16 @@ export function CaseGeniWorkspace() {
       {/* Save to KB Panel */}
       {showSaveToKB && status === "complete" && result && (
         <SharedSaveToKBPanel
-          items={result.test_cases?.map((tc: Record<string, unknown>) => ({
-            title: (tc.test_case_name as string) || (tc.tc_id as string) || "Test Case",
+          items={result.test_cases?.map((tc) => ({
+            title: tc.title || tc.test_case_id || "Test Case",
             content: JSON.stringify(tc, null, 2),
             content_type: "test_case",
-            external_id: tc.tc_id as string,
-            metadata: { domain: result.domain },
+            external_id: tc.test_case_id,
+            metadata: { domain: tc.domain ?? "" },
           })) ?? []}
           agentSource="casegeni"
           providerId={config.providerId}
-          domain={result.domain}
+          domain={result.manifest?.domain_analysis?.primary_domain ?? ""}
           itemLabel="test cases"
           fetchProjects={fetchKBProjects}
           createProject={createKBProject}

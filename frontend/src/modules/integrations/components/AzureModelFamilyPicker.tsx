@@ -123,11 +123,23 @@ export const AZURE_FAMILIES: FamilyDef[] = [
 interface AzureModelFamilyPickerProps {
   selected: string[];
   onChange: (selected: string[]) => void;
+  /** When set, only show families/models whose IDs are in this list */
+  deployedOnly?: string[];
 }
 
-export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyPickerProps) {
+export function AzureModelFamilyPicker({ selected, onChange, deployedOnly }: AzureModelFamilyPickerProps) {
+  // Filter families to only those with at least one deployed model
+  const families = deployedOnly
+    ? AZURE_FAMILIES
+        .map((f) => ({
+          ...f,
+          models: f.models.filter((m) => deployedOnly.includes(m.id)),
+        }))
+        .filter((f) => f.models.length > 0)
+    : AZURE_FAMILIES;
+
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(AZURE_FAMILIES.map((f) => [f.id, true]))
+    () => Object.fromEntries(families.map((f) => [f.id, !!deployedOnly]))
   );
 
   const toggleModel = (modelId: string) => {
@@ -153,7 +165,7 @@ export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyP
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {AZURE_FAMILIES.map((family) => {
+      {families.map((family) => {
         const ids = family.models.map((m) => m.id);
         const count = ids.filter((id) => selected.includes(id)).length;
         const allOn = count === ids.length;
