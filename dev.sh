@@ -3,8 +3,8 @@
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
-# Cross-platform: on Windows use bare commands (venv is on PATH after activation);
-# on Mac/Linux use the venv-relative paths directly.
+# Windows: use plain commands — user ensures python/pip/uvicorn are on PATH.
+# Mac/Linux: use venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
   PY="python"
   UVICORN="uvicorn"

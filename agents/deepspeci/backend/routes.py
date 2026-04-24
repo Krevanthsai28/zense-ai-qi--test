@@ -393,17 +393,23 @@ def _run_pipeline_with_progress(
     azure_api_key: str = None,
     azure_provider: str = "azure_foundry",
     google_api_key: str = None,
+    openai_api_key: str = None,
     kb_project_ids: list = None,
     kb_enabled: bool = True,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
-    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config
+    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_openai_config
     from llm.google_client import set_google_api_key
 
     # ── Set Google API key for this thread (frontend key → .env fallback) ──
     if google_api_key:
         set_google_api_key(google_api_key)
+
+    # ── Set OpenAI API key for this thread ──
+    if openai_api_key:
+        set_openai_config(openai_api_key)
+        print(f"[DeepSpeci] Pipeline using OpenAI: model={llm_model}")
 
     # ── Set Azure config if provided (frontend or .env fallback) ──
     if azure_endpoint:
@@ -533,13 +539,20 @@ def process_document_stream(req: ProcessRequest):
     import os
     azure_kwargs = {}
     google_kwargs = {}
+    openai_kwargs = {}
     _env_provider = os.getenv("LLM_PROVIDER", "").lower()
-    _effective_provider = req.llm_provider or (_env_provider if _env_provider in ("azure", "azure_foundry") else None)
+    _effective_provider = req.llm_provider or (
+        _env_provider if _env_provider in ("azure", "azure_foundry", "openai") else None
+    )
     if _effective_provider in ("azure", "azure_foundry"):
         azure_kwargs = {
             "azure_endpoint": req.llm_endpoint or os.getenv("AZURE_OPENAI_ENDPOINT", ""),
             "azure_api_key": req.llm_api_key or os.getenv("AZURE_OPENAI_API_KEY", ""),
             "azure_provider": _effective_provider,
+        }
+    elif _effective_provider == "openai":
+        openai_kwargs = {
+            "openai_api_key": (req.llm_api_key or "").strip() or os.getenv("OPENAI_API_KEY", ""),
         }
     else:
         # Google (or default) — pass frontend key so it takes precedence over .env
@@ -563,6 +576,7 @@ def process_document_stream(req: ProcessRequest):
                 "kb_enabled": req.kb_enabled,
                 **azure_kwargs,
                 **google_kwargs,
+                **openai_kwargs,
             },
             daemon=True,
         )

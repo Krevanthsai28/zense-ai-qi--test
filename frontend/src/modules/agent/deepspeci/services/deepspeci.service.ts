@@ -19,7 +19,7 @@ const PROVIDER_MAP: Record<string, string> = {
   "gemini": "google",
   "google-gemini": "google",
   "openai": "openai",
-  "claude": "openai",  // Claude via OpenAI-compatible API
+  "claude": "claude",
   "llama": "ollama",
   "mistral": "ollama",
 };

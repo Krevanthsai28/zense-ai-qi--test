@@ -1,7 +1,14 @@
 """Game-Xi FastAPI application factory."""
+import sys
 import logging
 from pathlib import Path
 from dotenv import load_dotenv
+
+# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # Load shared agents/.env
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")

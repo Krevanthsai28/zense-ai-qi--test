@@ -18,6 +18,11 @@ from llm.foundry_client import (
     FoundryOverloadedError,
     ModelNotDeployedError,
 )
+from llm.openai_client import (
+    generate_response as openai_generate,
+    OpenAIOverloadedError,
+    set_openai_api_key,
+)
 from config.model_config import (
     LLM_PROVIDER,
     OLLAMA_MODEL,
@@ -78,11 +83,24 @@ def get_frontend_temperature() -> float:
     return getattr(_thread_local, 'frontend_temperature', None)
 
 
+def set_openai_config(api_key: str) -> None:
+    """Set per-thread OpenAI API key (called from routes.py for each request)."""
+    set_openai_api_key(api_key or "")
+    _thread_local.use_openai = True
+
+
+def clear_openai_config() -> None:
+    """Clear the thread-local OpenAI config."""
+    set_openai_api_key("")
+    _thread_local.use_openai = False
+
+
 def clear_frontend_model():
-    """Clear the thread-local model, temperature, and Azure config (for cleanup after pipeline)."""
+    """Clear the thread-local model, temperature, and provider config (for cleanup after pipeline)."""
     _thread_local.frontend_model = None
     _thread_local.frontend_temperature = None
     clear_azure_config()
+    clear_openai_config()
 
 
 def set_azure_config(endpoint: str = None, api_key: str = None, provider: str = "azure_foundry"):
@@ -160,9 +178,11 @@ def is_valid_response(response: str) -> bool:
 
 
 def get_active_provider() -> str:
-    """Return the active LLM provider: 'azure_foundry', 'azure', 'google', or 'ollama'."""
+    """Return the active LLM provider: 'azure_foundry', 'azure', 'openai', 'google', or 'ollama'."""
     if getattr(_thread_local, 'use_azure', False):
         return getattr(_thread_local, 'azure_provider', 'azure_foundry')
+    if getattr(_thread_local, 'use_openai', False):
+        return 'openai'
     return LLM_PROVIDER
 
 # ── Safe prompt preparation ──────────────────────────────────────
@@ -269,7 +289,7 @@ def calculate_dynamic_max_tokens(
     
     # Log significant adjustments
     if dynamic_max != TASK_TOKEN_LIMITS.get(task, 4096):
-        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, "
+        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, "
               f"task_default={TASK_TOKEN_LIMITS.get(task, 4096)}, dynamic_max={dynamic_max}")
     
     return dynamic_max
@@ -1056,7 +1076,7 @@ def parse_json_response(response_text: str) -> dict:
         try:
             parsed = json.loads(json_str)
             if attempt > 0:
-                print(f"   [parse_json] ✓ Fixed after {attempt} repair(s)")
+                print(f"   [parse_json] [OK] Fixed after {attempt} repair(s)")
             return parsed
         except json.JSONDecodeError as parse_err:
             last_error = parse_err
@@ -1077,7 +1097,7 @@ def parse_json_response(response_text: str) -> dict:
         truncated += ']' * open_brackets + '}' * open_braces
         try:
             parsed = json.loads(truncated)
-            print(f"   [parse_json] ✓ Recovered by truncating at error position")
+            print(f"   [parse_json] [OK] Recovered by truncating at error position")
             return parsed
         except json.JSONDecodeError:
             pass
@@ -1145,7 +1165,7 @@ def generate_response_with_json_retry(
             if not parsed:
                 raise ValueError("Parsed JSON is empty", response_text)
             if attempt > 0:
-                print(f"   [json_parse] ✓ Fixed after {attempt} repair(s)")
+                print(f"   [json_parse] [OK] Fixed after {attempt} repair(s)")
             return parsed
         except json.JSONDecodeError as parse_err:
             last_error = parse_err
@@ -1171,7 +1191,7 @@ def generate_response_with_json_retry(
         try:
             parsed = json.loads(truncated)
             if parsed:
-                print(f"   [json_parse] ✓ Recovered by truncating at error position")
+                print(f"   [json_parse] [OK] Recovered by truncating at error position")
                 return parsed
         except json.JSONDecodeError:
             pass  # Truncation didn't help
@@ -1414,6 +1434,37 @@ def generate_response(prompt: str, model_config: dict = None) -> str:
         except Exception as e:
             print(f"   [FAILURE] Task={task or '-'} Azure error: {e}")
             return f"Error: Azure request failed — {e}"
+
+    # ── OpenAI dispatch ──────────────────────────────────────────────────
+    if active_provider == "openai":
+        effective_predict = num_predict or calculate_dynamic_max_tokens(
+            prompt=prompt,
+            model=primary_model,
+            task=task,
+        )
+        prompt = safe_prepare_prompt(
+            prompt,
+            max_context_tokens=get_model_context_limit(primary_model),
+            reserved_output_tokens=effective_predict,
+        )
+        try:
+            response = openai_generate(
+                prompt,
+                model=primary_model,
+                temperature=temperature,
+                num_predict=effective_predict,
+            )
+            if is_valid_response(response):
+                print(f"   [SUCCESS] Task={task or '-'} completed with OpenAI ({primary_model})")
+                return response
+            err_preview = response[:120] if response else "(empty)"
+            return f"Error: Invalid OpenAI response — {err_preview}"
+        except OpenAIOverloadedError as e:
+            print(f"   [OVERLOAD] Task={task or '-'} OpenAI rate-limited: {e}")
+            return f"Error: OpenAI rate-limited — {e}"
+        except Exception as e:
+            print(f"   [FAILURE] Task={task or '-'} OpenAI error: {e}")
+            return f"Error: OpenAI request failed — {e}"
 
     # ── Google / Ollama dispatch with fallback chain ──────────────
 

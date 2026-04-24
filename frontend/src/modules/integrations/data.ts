@@ -4,9 +4,9 @@ export const llmProviders: LLMProvider[] = [
   {
     id: "openai",
     name: "OpenAI",
-    description: "GPT-4 and GPT-3.5 models for advanced language understanding",
+    description: "GPT-5.4 and GPT-4 models from OpenAI via api.openai.com",
     logo: "https://static.vecteezy.com/system/resources/previews/022/841/109/non_2x/chatgpt-logo-transparent-background-free-png.png",
-    models: ["gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"],
+    models: ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"],
   },
   {
     id: "gemini",
@@ -225,7 +225,11 @@ export const sourceCategories = ["Project Planners", "Testing Tools", "Deploymen
 
 export const MODEL_MAX_TEMPERATURES: Record<string, number> = {
   // OpenAI — max 2.0
+  "gpt-5.4":            2.0,
+  "gpt-5.4-mini":       2.0,
+  "gpt-5.4-nano":       2.0,
   "gpt-4o":             2.0,
+  "gpt-4o-mini":        2.0,
   "gpt-4-turbo":        2.0,
   "gpt-3.5-turbo":      2.0,
 
@@ -324,7 +328,11 @@ export function getMaxTemperature(model: string, providerId?: string): number {
 
 export const MODEL_DEFAULT_TEMPERATURES: Record<string, number> = {
   // OpenAI
+  "gpt-5.4":            1.0,
+  "gpt-5.4-mini":       1.0,
+  "gpt-5.4-nano":       1.0,
   "gpt-4o":             1.0,
+  "gpt-4o-mini":        1.0,
   "gpt-4-turbo":        1.0,
   "gpt-3.5-turbo":      1.0,
 
