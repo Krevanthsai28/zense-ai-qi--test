@@ -1,9 +1,14 @@
 """Game-Xi FastAPI application factory."""
 import sys
 import logging
+import os
 from pathlib import Path
+
+import certifi
 from dotenv import load_dotenv
 
+# Ensure Python's SSL uses certifi's CA bundle (fixes macOS cert issues)
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 # Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
