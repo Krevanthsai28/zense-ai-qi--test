@@ -33,13 +33,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import type { UserStory, KnowledgeBase, StoryApprovalStatus } from "../types";
+import type { UserStory, KnowledgeBase, StoryApprovalStatus, ACApprovals } from "../types";
 import {
   fetchKBProjects,
   createKBProject,
   bulkSaveToKB,
   type KBBulkSaveItem,
 } from "../services/deepspeci.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
 
 // Domain options matching Knowledge Service
 const DOMAIN_OPTIONS = [
@@ -57,15 +58,23 @@ const DOMAIN_OPTIONS = [
 interface SaveToKBPanelProps {
   stories: UserStory[];
   domain?: string;
+  providerId?: string;
   onStoryApprovalChange?: (storyId: string, status: StoryApprovalStatus) => void;
   onClose?: () => void;
+  /** Only show KBs whose domain is in this list (sector filtering) */
+  filterDomains?: string[];
+  /** AC-level thumbs up/down approvals */
+  acApprovals?: ACApprovals;
 }
 
 export function SaveToKBPanel({
   stories,
   domain = "other",
+  providerId,
   onStoryApprovalChange,
   onClose,
+  filterDomains,
+  acApprovals,
 }: SaveToKBPanelProps) {
   const [projects, setProjects] = useState<KnowledgeBase[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
@@ -75,6 +84,7 @@ export function SaveToKBPanel({
     success: boolean;
     message: string;
     created?: number;
+    updated?: number;
     skipped?: number;
   } | null>(null);
 
@@ -100,7 +110,14 @@ export function SaveToKBPanel({
   const loadProjects = async () => {
     setLoadingProjects(true);
     try {
-      const kbs = await fetchKBProjects();
+      let kbs = await fetchKBProjects();
+      // Filter by sector domains if specified
+      if (filterDomains && filterDomains.length > 0) {
+        kbs = kbs.filter(kb => {
+          const d = (kb.domain || 'other').toLowerCase();
+          return filterDomains.some(fd => fd.toLowerCase() === d);
+        });
+      }
       setProjects(kbs);
       // Auto-select first project if available
       if (kbs.length > 0 && !selectedProjectId) {
@@ -196,24 +213,53 @@ export function SaveToKBPanel({
 
     try {
       // Format stories as KB items
-      const items: KBBulkSaveItem[] = storiesToSave.map((story) => ({
-        title: story.title,
-        content: formatStoryContent(story),
-        content_type: "user_story",
-        external_id: story.story_id,
-        metadata: {
-          story_id: story.story_id,
-          description: story.description,
-          acceptance_criteria_count: story.acceptance_criteria?.length || 0,
-          domain: domain,
-        },
-      }));
+      const items: KBBulkSaveItem[] = storiesToSave.map((story) => {
+        const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
+        const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
+        const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
+                             (rejectedIndices && rejectedIndices.length > 0);
+        const effectiveACCount = hasAnyReview
+          ? (approvedIndices?.length || 0)
+          : (story.acceptance_criteria?.length || 0);
+
+        return {
+          title: story.title,
+          content: formatStoryContent(story),
+          content_type: "user_story" as const,
+          external_id: story.story_id,
+          metadata: {
+            story_id: story.story_id,
+            description: story.description,
+            acceptance_criteria_count: effectiveACCount,
+            total_acceptance_criteria: story.acceptance_criteria?.length || 0,
+            approved_ac_indices: approvedIndices || [],
+            domain: domain,
+          },
+        };
+      });
+
+      // Build integration config from frontend settings for embedding provider
+      const llmConfig = providerId ? getLLMConfigForProvider(providerId) : getDefaultLLMConfig();
+      const integration = llmConfig?.providerId === "azure-ai-foundry"
+        ? {
+            embedding_provider: "azure",
+            azure_endpoint: llmConfig.endpoint,
+            azure_api_key: llmConfig.apiKey,
+            azure_model: "text-embedding-3-small",
+          }
+        : llmConfig?.providerId === "google-gemini"
+        ? {
+            embedding_provider: "google",
+            google_api_key: llmConfig.apiKey,
+          }
+        : undefined;
 
       const result = await bulkSaveToKB({
         project_id: selectedProjectId,
         agent_source: "deepspeci",
         items,
         skip_duplicates: true,
+        integration,
       });
 
       if (result.success) {
@@ -221,6 +267,7 @@ export function SaveToKBPanel({
           success: true,
           message: `Successfully saved to Knowledge Base`,
           created: result.items_created,
+          updated: result.items_updated,
           skipped: result.items_skipped,
         });
       } else {
@@ -240,6 +287,7 @@ export function SaveToKBPanel({
   };
 
   // Format story as readable content for KB
+  // Only include thumbs-up ACs when AC approvals exist; include all if no review done
   const formatStoryContent = (story: UserStory): string => {
     const lines: string[] = [];
     lines.push(`# ${story.title}`);
@@ -248,10 +296,23 @@ export function SaveToKBPanel({
     lines.push(story.description);
     lines.push("");
     if (story.acceptance_criteria?.length > 0) {
-      lines.push("## Acceptance Criteria");
-      story.acceptance_criteria.forEach((ac, i) => {
-        lines.push(`${i + 1}. ${ac}`);
-      });
+      const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
+      const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
+      const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
+                           (rejectedIndices && rejectedIndices.length > 0);
+
+      // Filter ACs: if user reviewed, only include approved ones;
+      // if no review at all, include everything
+      const filteredACs = hasAnyReview
+        ? story.acceptance_criteria.filter((_, i) => approvedIndices?.includes(i))
+        : story.acceptance_criteria;
+
+      if (filteredACs.length > 0) {
+        lines.push("## Acceptance Criteria");
+        filteredACs.forEach((ac, i) => {
+          lines.push(`${i + 1}. ${ac}`);
+        });
+      }
     }
     return lines.join("\n");
   };
@@ -323,7 +384,7 @@ export function SaveToKBPanel({
             onValueChange={setSelectedProjectId}
             disabled={loadingProjects}
           >
-            <SelectTrigger className="flex-1">
+            <SelectTrigger className="flex-1 [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:text-left">
               <SelectValue placeholder={loadingProjects ? "Loading..." : "Select a Knowledge Base"} />
             </SelectTrigger>
             <SelectContent>
@@ -369,7 +430,7 @@ export function SaveToKBPanel({
             <p>{saveResult.message}</p>
             {saveResult.created !== undefined && (
               <p className="text-xs mt-1">
-                Created: {saveResult.created} | Skipped (duplicates): {saveResult.skipped}
+                Created: {saveResult.created}{saveResult.updated ? ` | Updated: ${saveResult.updated}` : ""} | Unchanged: {saveResult.skipped}
               </p>
             )}
           </div>

@@ -73,6 +73,11 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   form.append("reset_vector_store", String(config.resetVectorStore));
   appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
 
+  // KB retrieval fields
+  const kbIds = config.kbProjectIds ?? [];
+  form.append("kb_enabled", String(kbIds.length > 0));
+  form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
+
   const res = await fetch(`${BASE_URL}/greenfield/run`, {
     method: "POST",
     body: form,
@@ -105,6 +110,11 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
   }
 
   appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
+
+  // KB retrieval fields
+  const bfKbIds = config.kbProjectIds ?? [];
+  form.append("kb_enabled", String(bfKbIds.length > 0));
+  form.append("kb_project_ids", bfKbIds.length > 0 ? bfKbIds.join(",") : "global");
 
   const res = await fetch(`${BASE_URL}/brownfield/analyze`, {
     method: "POST",
@@ -285,6 +295,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -329,7 +347,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save performance findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
       method: 'POST',
@@ -340,7 +358,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

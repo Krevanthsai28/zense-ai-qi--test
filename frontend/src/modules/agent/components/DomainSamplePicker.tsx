@@ -7,6 +7,7 @@ import {
   ShoppingBag,
   Stethoscope,
   UtensilsCrossed,
+  Radio,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -24,7 +25,8 @@ export type ProductDomainId =
   | "healthcare"
   | "travel"
   | "edtech"
-  | "food-delivery";
+  | "food-delivery"
+  | "telecom";
 
 interface ProductDomain {
   id: ProductDomainId;
@@ -76,6 +78,13 @@ export const PRODUCT_DOMAINS: ProductDomain[] = [
     description: "Restaurants & orders",
     Icon: UtensilsCrossed,
     gradient: "from-red-500 to-orange-600",
+  },
+  {
+    id: "telecom",
+    label: "Telecom",
+    description: "Quotes, billing & network services",
+    Icon: Radio,
+    gradient: "from-violet-500 to-purple-600",
   },
 ];
 

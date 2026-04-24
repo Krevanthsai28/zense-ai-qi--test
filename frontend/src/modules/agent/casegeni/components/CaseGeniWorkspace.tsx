@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, CheckCircle2, History, Clock, ChevronRight, ChevronLeft, Brain } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, CheckCircle2, History, Clock, ChevronRight, ChevronLeft, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useCaseGeni } from "../hooks/use-casegeni";
@@ -17,7 +17,10 @@ import type { AgentOutput } from "@/modules/project/services/pipeline-data.servi
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
-import { fetchKBProjects } from "../services/casegeni.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { useSector } from "@/modules/sector";
+import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/casegeni.service";
 
 interface DeepSpeciUserStory {
   title?: string;
@@ -107,6 +110,7 @@ function normalizeUserStories(stories: DeepSpeciUserStory[]): NormalizedUserStor
 }
 
 export function CaseGeniWorkspace() {
+  const { sectorConfig } = useSector();
   const router = useRouter();
   const {
     status,
@@ -137,6 +141,7 @@ export function CaseGeniWorkspace() {
   const hasSavedResult = useRef(false);
   // Knowledge Base context
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
 
   // Seed LLM config from first configured provider on mount
   useEffect(() => {
@@ -325,7 +330,7 @@ export function CaseGeniWorkspace() {
 
             {/* Knowledge Settings Popover */}
             {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-border">
                   <Brain className="w-4 h-4 text-purple-500" />
                   <span className="text-sm font-medium">Knowledge Settings</span>
@@ -339,8 +344,9 @@ export function CaseGeniWorkspace() {
                       kb_enabled: ids.length > 0,
                     });
                   }}
-                  disabled={status === "running"}
                   fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
+                  disabled={status === "running"}
                 />
                 <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                   Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
@@ -390,6 +396,17 @@ export function CaseGeniWorkspace() {
             </div>
           )}
 
+          {status === "complete" && result && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error" || status === "cancelled") && (
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -590,6 +607,28 @@ export function CaseGeniWorkspace() {
 
         return <ResultsDashboard result={result} selectedRunId={selectedRunId} />;
       })()}
+
+      {/* Save to KB Panel */}
+      {showSaveToKB && status === "complete" && result && (
+        <SharedSaveToKBPanel
+          items={result.test_cases?.map((tc: Record<string, unknown>) => ({
+            title: (tc.test_case_name as string) || (tc.tc_id as string) || "Test Case",
+            content: JSON.stringify(tc, null, 2),
+            content_type: "test_case",
+            external_id: tc.tc_id as string,
+            metadata: { domain: result.domain },
+          })) ?? []}
+          agentSource="casegeni"
+          providerId={config.providerId}
+          domain={result.domain}
+          itemLabel="test cases"
+          fetchProjects={fetchKBProjects}
+          createProject={createKBProject}
+          bulkSave={bulkSaveKBItems}
+          onClose={() => setShowSaveToKB(false)}
+          filterDomains={sectorConfig?.kbDomains}
+        />
+      )}
 
       {status === "error" && (
         <div className="flex flex-col items-center justify-center py-16 space-y-6 max-w-lg mx-auto">

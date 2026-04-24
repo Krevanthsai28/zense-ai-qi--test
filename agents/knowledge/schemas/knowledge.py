@@ -294,6 +294,32 @@ class SearchResponse(BaseModel):
     total_count: int
 
 
+# ── Feedback Schemas ───────────────────────────────────────────────
+
+class FeedbackRequest(BaseModel):
+    """Submit feedback on a retrieved KB item."""
+    item_id: str
+    project_id: str
+    query: str
+    is_positive: bool
+    agent_source: Optional[AgentSourceEnum] = None
+
+
+class FeedbackStatsItem(BaseModel):
+    """Aggregated feedback stats for a single KB item."""
+    item_id: str
+    thumbs_up: int = 0
+    thumbs_down: int = 0
+    net_score: int = 0  # thumbs_up - thumbs_down
+
+
+class FeedbackStatsResponse(BaseModel):
+    """Aggregated feedback stats for multiple items."""
+    project_id: str
+    items: List[FeedbackStatsItem]
+    total_feedback: int
+
+
 # ── Project Schemas ────────────────────────────────────────────────
 
 class ProjectCreate(BaseModel):

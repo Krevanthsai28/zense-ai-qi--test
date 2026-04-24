@@ -77,12 +77,32 @@ async def greenfield_run(
     llm_api_key: Optional[str] = Form(None),
     llm_temperature: Optional[str] = Form(None),
     llm_endpoint: Optional[str] = Form(None),
+    kb_enabled: str = Form("true"),
+    kb_project_ids: str = Form("global"),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
 
     # Log received config similar to DeepSpeci
     print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd.filename}")
+
+    # ── KB Retrieval (RAG) ──
+    kb_context = ""
+    kb_on = kb_enabled.lower() in ("true", "1", "yes")
+    kb_pids = [p.strip() for p in kb_project_ids.split(",") if p.strip()] if kb_project_ids else ["global"]
+    if kb_on and kb_pids:
+        try:
+            from knowledge_client import retrieve_knowledge_context
+            kb_context = retrieve_knowledge_context(
+                domain="other",
+                project_ids=kb_pids,
+                query=brd.filename or "performance testing BRD",
+                enabled=True,
+            )
+            if kb_context:
+                print(f"[Perf-Xi] KB context retrieved: {len(kb_context)} chars")
+        except Exception as e:
+            print(f"[Perf-Xi] KB retrieval failed (non-fatal): {e}")
 
     llm_cfg: Dict[str, Any] = _build_llm_cfg(
         llm_provider, llm_model, llm_api_key, llm_temperature, llm_endpoint,
@@ -112,7 +132,7 @@ async def greenfield_run(
         os.chdir(str(GREENFIELD_DIR))
 
         try:
-            result = _run_greenfield_pipeline(tmp_path, reset, llm_cfg)
+            result = _run_greenfield_pipeline(tmp_path, reset, llm_cfg, kb_context=kb_context)
         finally:
             os.chdir(prev_cwd)
 
@@ -130,8 +150,13 @@ async def greenfield_run(
             pass
 
 
-def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
+def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_context: str = "") -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
+    # Store KB context for layer access
+    if kb_context:
+        os.environ["_PERFXI_KB_CONTEXT"] = kb_context
+    else:
+        os.environ.pop("_PERFXI_KB_CONTEXT", None)
     # These imports only work after _setup_greenfield_imports() and chdir
     from layer1.document_reader import read_document  # type: ignore[import]
     from layer1.chunker import chunk_sections  # type: ignore[import]

@@ -20,7 +20,7 @@ export const mainNavItems: NavItem[] = [
   // { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { path: "/projects", label: "QI Projects", icon: FolderKanban },
   { path: "/knowledge", label: "Knowledge Base", icon: Brain },
-  { path: "/analytics", label: "Analytics", icon: BarChart3 },
+  { path: "/analytics", label: "Insights360", icon: BarChart3 },
   { path: "/integrations", label: "Integrations", icon: Plug },
   { path: "/blueprint", label: "Blueprint", icon: FileCode2 },
   { path: "/settings", label: "Settings", icon: Settings },

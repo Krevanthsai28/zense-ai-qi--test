@@ -54,6 +54,7 @@ export function IntegrationsWorkspace() {
   const [azureEndpoint, setAzureEndpoint] = useState("");
   const [azureEndpointError, setAzureEndpointError] = useState("");
   const [azureSelectedModels, setAzureSelectedModels] = useState<string[]>([]);
+  const [azureEmbeddingEndpoint, setAzureEmbeddingEndpoint] = useState("");
   const [azureModelsDialogOpen, setAzureModelsDialogOpen] = useState(false);
   const [azureModelsDialogData, setAzureModelsDialogData] = useState<{ modelId: string; model: { id: string; label: string } | undefined; family: typeof AZURE_FAMILIES[number] | undefined }[]>([]);
   const [azureDefaultModel, setAzureDefaultModel] = useState<string>("");
@@ -95,6 +96,7 @@ export function IntegrationsWorkspace() {
     setAzureEndpoint("");
     setAzureEndpointError("");
     setAzureSelectedModels([]);
+    setAzureEmbeddingEndpoint("");
   };
 
   const validateAzureEndpoint = (url: string): string => {
@@ -136,6 +138,7 @@ export function IntegrationsWorkspace() {
       setAzureEndpoint(extra?.endpoint || "");
       setAzureEndpointError("");
       setAzureSelectedModels(extra?.selectedModels || []);
+      setAzureEmbeddingEndpoint(extra?.embeddingEndpoint || "");
     } else {
       resetAzureFields();
     }
@@ -151,7 +154,17 @@ export function IntegrationsWorkspace() {
     }
 
     const extraConfig: LLMProviderExtraConfig | undefined = isAzure
-      ? { endpoint: azureEndpoint, selectedModels: azureSelectedModels }
+      ? {
+          endpoint: azureEndpoint,
+          selectedModels: azureSelectedModels,
+          // Extract the first selected embedding model (from the "embedding" family)
+          embeddingModel: (() => {
+            const embeddingFamily = AZURE_FAMILIES.find((f) => f.id === "embedding");
+            const embeddingIds = embeddingFamily?.models.map((m) => m.id) ?? [];
+            return azureSelectedModels.find((m) => embeddingIds.includes(m));
+          })(),
+          embeddingEndpoint: azureEmbeddingEndpoint || undefined,
+        }
       : undefined;
 
     const entry: ConnectedLLM = { ...selectedLLM, apiKeyMasked: maskKey(llmApiKey), extraConfig };
@@ -707,6 +720,21 @@ export function IntegrationsWorkspace() {
                       </Select>
                     </div>
                   )}
+
+                  {/* Embedding Endpoint — optional, for when embeddings are on a different Azure resource */}
+                  <div className="space-y-2">
+                    <Label htmlFor="azure-embedding-endpoint">Embedding Endpoint <span className="text-xs text-muted-foreground font-normal">(optional)</span></Label>
+                    <p className="text-xs text-muted-foreground">
+                      If your embedding model is on a separate Azure OpenAI resource (e.g. <code>cognitiveservices.azure.com</code>), enter its endpoint here. Leave blank to use the main endpoint above.
+                    </p>
+                    <Input
+                      id="azure-embedding-endpoint"
+                      type="url"
+                      placeholder="https://<resource>.cognitiveservices.azure.com"
+                      value={azureEmbeddingEndpoint}
+                      onChange={(e) => setAzureEmbeddingEndpoint(e.target.value)}
+                    />
+                  </div>
                 </>
               )}
 

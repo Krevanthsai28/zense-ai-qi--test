@@ -161,6 +161,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "deepspeci"
     items: list[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[dict] = None
 
 
 @router.post("/kb/projects")
@@ -239,6 +240,7 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
+                **(({"integration": request.integration}) if request.integration else {}),
             },
             timeout=30  # Longer timeout for bulk operations
         )

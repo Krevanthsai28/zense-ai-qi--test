@@ -387,6 +387,44 @@ export async function listItems(
   };
 }
 
+// ── Delete Item ───────────────────────────────────────────────────
+
+export async function deleteItem(
+  projectId: string,
+  itemId: string,
+): Promise<{ status: string; item_id: string; project_id: string }> {
+  return fetchApi(`/api/items/${projectId}/${itemId}`, { method: 'DELETE' });
+}
+
+// ── RAG Feedback ───────────────────────────────────────────────────
+
+export async function submitFeedback(data: {
+  itemId: string;
+  projectId: string;
+  query: string;
+  isPositive: boolean;
+  agentSource?: string;
+}): Promise<{ status: string; feedbackId: string }> {
+  return fetchApi('/api/feedback', {
+    method: 'POST',
+    body: JSON.stringify({
+      item_id: data.itemId,
+      project_id: data.projectId,
+      query: data.query,
+      is_positive: data.isPositive,
+      agent_source: data.agentSource,
+    }),
+  });
+}
+
+export async function getFeedbackStats(
+  projectId: string,
+  itemIds?: string[],
+): Promise<import('./types').FeedbackStatsResponse> {
+  const params = itemIds?.length ? `?item_ids=${itemIds.join(',')}` : '';
+  return fetchApi(`/api/feedback/stats/${projectId}${params}`);
+}
+
 // ── Traceability ──────────────────────────────────────────────────
 
 export async function getTraceLinks(
@@ -456,4 +494,7 @@ export const knowledgeApi = {
   getCoverageMetrics,
   getCoverageGaps,
   getImpactAnalysis,
+  // Feedback
+  submitFeedback,
+  getFeedbackStats,
 };

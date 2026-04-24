@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AuthProvider } from "@/modules/auth/store/auth-context";
 import { SectorProvider } from "@/modules/sector";
+import { LLMConfigSync } from "@/modules/integrations/components/LLMConfigSync";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,7 +33,10 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <AuthProvider>
-          <SectorProvider>{children}</SectorProvider>
+          <SectorProvider>
+            <LLMConfigSync />
+            {children}
+          </SectorProvider>
         </AuthProvider>
       </body>
     </html>

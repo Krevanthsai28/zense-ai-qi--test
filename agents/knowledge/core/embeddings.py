@@ -49,8 +49,14 @@ def set_embedding_config(
 
 
 def get_embedding_config() -> Dict[str, Any]:
-    """Get current embedding configuration (thread-local overrides + defaults)."""
-    return {
+    """Get current embedding configuration.
+    
+    Priority: thread-local overrides → DB (primary) → .env (fallback).
+    The DB is the primary source since users configure LLM providers
+    via the frontend Integrations page, which syncs to the DB.
+    """
+    # 1. Start with .env defaults
+    config = {
         "provider": getattr(_thread_local, 'override_provider', None) or settings.EMBEDDING_PROVIDER,
         "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
         "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
@@ -60,6 +66,98 @@ def get_embedding_config() -> Dict[str, Any]:
         "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
         "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
     }
+
+    # 2. Always try DB as primary source (overrides .env placeholders)
+    has_override = getattr(_thread_local, 'override_provider', None)
+    if not has_override:
+        db_config = _get_db_llm_config_sync()
+        if db_config:
+            config.update(db_config)
+
+    return config
+
+
+# ── DB Fallback for LLM Config ─────────────────────────────────────
+
+_db_config_cache: Dict[str, Any] = {}
+_db_config_loaded = False
+
+
+def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
+    """
+    Read LLM config directly from PostgreSQL (cached).
+    
+    Uses a synchronous DB query instead of HTTP to avoid deadlock
+    when the KB service would otherwise call its own API mid-request.
+    """
+    global _db_config_cache, _db_config_loaded
+
+    if _db_config_loaded:
+        return _db_config_cache.get("resolved")
+
+    try:
+        from sqlalchemy import create_engine, text as sa_text
+
+        # Convert async URL to sync (asyncpg → psycopg2)
+        sync_url = settings.DATABASE_URL.replace("+asyncpg", "")
+        eng = create_engine(sync_url, pool_pre_ping=True)
+
+        with eng.connect() as conn:
+            rows = conn.execute(
+                sa_text("SELECT provider_id, api_key, endpoint, default_model, extra_config, is_default FROM llm_configurations")
+            ).fetchall()
+        eng.dispose()
+
+        _db_config_loaded = True
+        azure_cfg = None
+        google_cfg = None
+        default_cfg = None
+
+        for row in rows:
+            pid, api_key, endpoint, default_model, extra, is_default = row
+            extra = extra or {}
+
+            if "azure" in pid:
+                embedding_model = extra.get("embeddingModel") or settings.AZURE_EMBEDDING_MODEL or "text-embedding-3-small"
+                embedding_endpoint = extra.get("embeddingEndpoint") or endpoint or ""
+                azure_cfg = {
+                    "provider": "azure",
+                    "azure_endpoint": embedding_endpoint,
+                    "azure_api_key": api_key or "",
+                    "azure_model": embedding_model,
+                }
+                if is_default:
+                    default_cfg = azure_cfg
+            elif "google" in pid:
+                embedding_model = extra.get("embeddingModel") or settings.GOOGLE_EMBEDDING_MODEL or "models/gemini-embedding-001"
+                google_cfg = {
+                    "provider": "google",
+                    "google_api_key": api_key or "",
+                    "google_model": embedding_model,
+                }
+                if is_default:
+                    default_cfg = google_cfg
+
+        resolved = default_cfg or azure_cfg or google_cfg
+        if resolved:
+            print(f"[Embedding Config] Using DB config: provider={resolved['provider']}, "
+                  f"endpoint={resolved.get('azure_endpoint', resolved.get('google_api_key', ''))[:40]}...")
+            _db_config_cache["resolved"] = resolved
+            return resolved
+    except Exception as e:
+        print(f"[Embedding Config] DB lookup failed, falling back to .env: {e}")
+
+    return None
+
+
+def invalidate_db_config_cache():
+    """Call this when LLM configs are updated via API."""
+    global _db_config_cache, _db_config_loaded
+    _db_config_cache = {}
+    _db_config_loaded = False
+    # Also reset the default provider so it gets re-created with fresh config
+    EmbeddingService._default_provider = None
+    EmbeddingService._default_provider_name = None
 
 
 def clear_embedding_config():
@@ -75,9 +173,13 @@ def clear_embedding_config():
 
 
 def get_active_provider() -> str:
-    """Get the active embedding provider name."""
+    """Get the active embedding provider name (DB-aware)."""
     override = getattr(_thread_local, 'override_provider', None)
-    return (override or settings.EMBEDDING_PROVIDER).lower()
+    if override:
+        return override.lower()
+    # Check DB config (may override .env provider)
+    config = get_embedding_config()
+    return config["provider"].lower()
 
 
 class EmbeddingProvider(ABC):
@@ -95,10 +197,10 @@ class EmbeddingProvider(ABC):
 
 
 class AzureEmbeddingProvider(EmbeddingProvider):
-    """Azure OpenAI embedding provider."""
+    """Azure OpenAI / Azure AI Foundry embedding provider."""
     
     def __init__(self, endpoint: str = None, api_key: str = None, model: str = None):
-        from openai import AsyncAzureOpenAI
+        from openai import AsyncAzureOpenAI, AsyncOpenAI
         
         # Use provided config or fall back to settings
         config = get_embedding_config()
@@ -106,11 +208,34 @@ class AzureEmbeddingProvider(EmbeddingProvider):
         self.api_key = api_key or config["azure_api_key"]
         self.model = model or config["azure_model"]
         
-        self.client = AsyncAzureOpenAI(
-            api_key=self.api_key,
-            api_version="2024-02-01",
-            azure_endpoint=self.endpoint,
+        # Detect Azure AI Foundry serverless endpoint
+        # Foundry uses /models/ paths, not /openai/deployments/
+        is_foundry = (
+            ".services.ai.azure.com" in self.endpoint
+            or "/openai/v1" in self.endpoint
+            or "/models" in self.endpoint
         )
+        
+        if is_foundry:
+            # Strip trailing path segments for clean base URL
+            base = self.endpoint
+            for suffix in ("/openai/v1", "/models", "/chat/completions"):
+                base = base.replace(suffix, "")
+            base = base.rstrip("/")
+            # Use standard OpenAI client pointed at Foundry's OpenAI-compatible endpoint
+            self.client = AsyncOpenAI(
+                api_key=self.api_key,
+                base_url=f"{base}/openai/v1",
+            )
+            self._is_foundry = True
+            print(f"[Embedding] Azure AI Foundry mode: base_url={base}/openai/v1, model={self.model}")
+        else:
+            self.client = AsyncAzureOpenAI(
+                api_key=self.api_key,
+                api_version="2024-02-01",
+                azure_endpoint=self.endpoint,
+            )
+            self._is_foundry = False
     
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
@@ -221,10 +346,9 @@ class EmbeddingService:
     _default_provider_name: Optional[str] = None
     
     def __init__(self):
-        # Initialize default provider on first use
-        if EmbeddingService._default_provider is None:
-            EmbeddingService._default_provider_name = settings.EMBEDDING_PROVIDER.lower()
-            EmbeddingService._default_provider = self._create_provider(EmbeddingService._default_provider_name)
+        # Default provider is created lazily in _get_active_provider
+        # to allow DB config to be loaded first
+        pass
     
     def _create_provider(self, provider_name: str, **kwargs) -> EmbeddingProvider:
         """Create embedding provider based on configuration."""
@@ -242,19 +366,40 @@ class EmbeddingService:
             return GoogleEmbeddingProvider(**kwargs)
     
     def _get_active_provider(self) -> EmbeddingProvider:
-        """Get the active provider (thread-local override or default)."""
+        """Get the active provider (thread-local override or DB-configured default)."""
         override_provider = getattr(_thread_local, 'override_provider', None)
         
         if override_provider:
-            # Create a new provider with thread-local config
+            # Create a new provider with thread-local config — pass only relevant kwargs
             config = get_embedding_config()
-            return self._create_provider(
-                override_provider,
-                endpoint=config.get("azure_endpoint"),
-                api_key=config.get("azure_api_key") or config.get("google_api_key"),
-                model=config.get("azure_model") or config.get("google_model") or config.get("ollama_model"),
-                host=config.get("ollama_host"),
-            )
+            provider_name = override_provider.lower()
+            
+            if provider_name == "azure":
+                return AzureEmbeddingProvider(
+                    endpoint=config.get("azure_endpoint"),
+                    api_key=config.get("azure_api_key"),
+                    model=config.get("azure_model"),
+                )
+            elif provider_name == "google":
+                return GoogleEmbeddingProvider(
+                    api_key=config.get("google_api_key"),
+                    model=config.get("google_model"),
+                )
+            elif provider_name == "ollama":
+                return OllamaEmbeddingProvider(
+                    host=config.get("ollama_host"),
+                    model=config.get("ollama_model"),
+                )
+            else:
+                return self._create_provider(provider_name)
+        
+        # Lazy-init default provider using DB-aware config
+        config = get_embedding_config()
+        current_provider = config["provider"].lower()
+        if (EmbeddingService._default_provider is None 
+                or EmbeddingService._default_provider_name != current_provider):
+            EmbeddingService._default_provider_name = current_provider
+            EmbeddingService._default_provider = self._create_provider(current_provider)
         
         return EmbeddingService._default_provider
     

@@ -79,13 +79,6 @@ const AVAILABLE_AGENTS: AvailableAgent[] = [
     category: "analysis",
   },
   {
-    id: "insights360",
-    name: "Insights360",
-    description: "Comprehensive analytics and insights dashboard",
-    route: "/agents/insights360",
-    category: "analysis",
-  },
-  {
     id: "perf-xi",
     name: "PerfXI",
     description: "Performance testing and optimization",

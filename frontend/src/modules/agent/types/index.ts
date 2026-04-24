@@ -58,13 +58,6 @@ export const agents: Agent[] = [
     personas: ["test-analyst", "automation-engineer"],
   },
   {
-    id: "insights360",
-    name: "Insights360",
-    description:
-      "Delivers deep, actionable quality insights, trends, and observability across the entire engineering lifecycle",
-    personas: ["product-owner", "business-analyst", "test-analyst"],
-  },
-  {
     id: "defect-intelligence",
     name: "Defect Intelligence",
     description:

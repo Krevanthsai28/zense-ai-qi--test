@@ -11,6 +11,7 @@ export interface GreenfieldConfig {
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
+  kbProjectIds?: string[];
 }
 
 export interface GreenfieldGapEntry {
@@ -186,6 +187,7 @@ export interface BrownfieldConfig {
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
+  kbProjectIds?: string[];
 }
 
 export interface BrownfieldEndpointStat {

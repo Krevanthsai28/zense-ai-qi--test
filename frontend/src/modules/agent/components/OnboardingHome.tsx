@@ -49,14 +49,12 @@ const CORE_AGENT_IDS = [
   "casegeni",
   "auto-playpilot",
   "datageni",
-  "insights360",
   "perf-xi",
   "secure-xi",
 ];
 
 export const COMING_SOON_IDS = [
   "datageni",
-  "insights360",
 ];
 
 /* ── Sector-specific hero content ── */

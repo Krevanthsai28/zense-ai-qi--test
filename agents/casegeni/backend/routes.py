@@ -729,6 +729,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "casegeni"
     items: List[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[dict] = None
 
 
 @router.post("/kb/projects")
@@ -795,14 +796,17 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
             for item in request.items
         ]
         
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
+        payload = {
                 "project_id": request.project_id,
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
-            },
+            }
+        if request.integration:
+            payload["integration"] = request.integration
+        response = httpx.post(
+            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
             timeout=30
         )
         

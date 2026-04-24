@@ -36,6 +36,8 @@ class RunRequest(BaseModel):
     payload: Dict[str, Any] = Field(default_factory=dict)
     llm: Optional[LlmSettings] = None
     selected_agents: Optional[List[str]] = None
+    kb_enabled: bool = True
+    kb_project_ids: List[str] = Field(default_factory=lambda: ["global"])
 
 
 class JiraRunRequest(BaseModel):
@@ -139,8 +141,35 @@ def run_pipeline(body: RunRequest) -> Dict[str, Any]:
     llm_info = body.llm
     print(f"[Secure-Xi] Received config - llm_provider: {llm_info.provider if llm_info else 'default'}, llm_model: {llm_info.model if llm_info else 'default'}, tenant_id: {body.tenant_id}")
     
+    # ── KB Retrieval (RAG) ──
+    kb_context = ""
+    if body.kb_enabled and body.kb_project_ids:
+        try:
+            from security_framework.knowledge_client import retrieve_knowledge_context
+            # Extract domain from payload if available
+            domain = body.payload.get("domain", "other")
+            # Build query from payload text (user stories, acceptance criteria)
+            query_parts = []
+            for story in body.payload.get("user_stories", []):
+                if isinstance(story, dict):
+                    query_parts.append(story.get("title", ""))
+                    query_parts.append(story.get("description", ""))
+                elif isinstance(story, str):
+                    query_parts.append(story)
+            query_text = " ".join(query_parts)[:500] if query_parts else None
+            kb_context = retrieve_knowledge_context(
+                domain=domain,
+                project_ids=body.kb_project_ids,
+                query=query_text,
+                enabled=True,
+            )
+            if kb_context:
+                print(f"[Secure-Xi] KB context retrieved: {len(kb_context)} chars")
+        except Exception as e:
+            print(f"[Secure-Xi] KB retrieval failed (non-fatal): {e}")
+    
     orchestrator = _build_orchestrator(body.llm)
-    report = orchestrator.run(body.payload, tenant_id=body.tenant_id, selected_agents=body.selected_agents)
+    report = orchestrator.run(body.payload, tenant_id=body.tenant_id, selected_agents=body.selected_agents, kb_context=kb_context)
     result = report.model_dump(mode="json")
     log_event(
         LOGGER,
@@ -238,6 +267,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "secure-xi"
     items: List[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[Dict[str, Any]] = None
 
 
 @app.get("/kb/projects")
@@ -333,14 +363,17 @@ def bulk_save_kb_items(request: KBBulkSaveRequest) -> Dict[str, Any]:
             for item in request.items
         ]
         
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
+        payload = {
                 "project_id": request.project_id,
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
-            },
+            }
+        if request.integration:
+            payload["integration"] = request.integration
+        response = httpx.post(
+            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
             timeout=30
         )
         

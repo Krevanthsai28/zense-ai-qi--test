@@ -35,6 +35,12 @@ const AZURE_OPENAI_API_VERSION = process.env.AZURE_OPENAI_API_VERSION || '2024-1
 // Runtime config storage (set from frontend)
 let runtimeConfig = null;
 
+// Knowledge Base context (set per-request from generator)
+let kbContext = '';
+
+function setKBContext(context) { kbContext = context || ''; }
+function clearKBContext() { kbContext = ''; }
+
 /**
  * Configure LLM at runtime (called from server with frontend settings)
  */
@@ -125,6 +131,11 @@ async function generate(systemPrompt, userPrompt, options = {}) {
     throw new Error('LLM is not configured. Check your provider settings in Integrations or agents/.env');
   }
 
+  // Inject KB context into system prompt if available
+  const effectiveSystemPrompt = kbContext
+    ? `${systemPrompt}\n\nUse the following Knowledge Base context to enhance your response where relevant:\n${kbContext}`
+    : systemPrompt;
+
   const { maxTokens = 8192, temperature = 1.0 } = options;
   const info = getProviderInfo();
   console.log('[LLM] Using ' + info.provider + ' with model: ' + info.model + ', temperature: ' + temperature);
@@ -133,13 +144,13 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   if (runtimeConfig) {
     const provider = runtimeConfig.provider;
     if (provider === 'azure_foundry' || provider === 'azure-foundry' || provider === 'azure') {
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
     } else if (provider === 'google' || provider === 'gemini') {
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'ollama') {
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else {
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     }
   }
 
@@ -148,16 +159,16 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   switch (provider) {
     case 'google':
     case 'gemini':
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'ollama':
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'azure_foundry':
     case 'azure-foundry':
     case 'azure':
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'openai':
     case 'lmstudio':
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     default:
       return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
   }
@@ -1376,4 +1387,6 @@ module.exports = {
   // Runtime configuration for frontend integration
   configure,
   clearConfig,
+  setKBContext,
+  clearKBContext,
 };

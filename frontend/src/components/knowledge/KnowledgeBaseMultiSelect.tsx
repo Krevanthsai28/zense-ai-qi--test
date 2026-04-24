@@ -51,6 +51,8 @@ interface KnowledgeBaseMultiSelectProps {
   fetchProjects: () => Promise<KnowledgeBase[]>;
   /** Whether to show the "Global Standards" pseudo-KB */
   showGlobal?: boolean;
+  /** Only show KBs whose domain is in this list (e.g. sector kbDomains). Empty/undefined = show all */
+  filterDomains?: string[];
 }
 
 export function KnowledgeBaseMultiSelect({
@@ -60,6 +62,7 @@ export function KnowledgeBaseMultiSelect({
   className,
   fetchProjects,
   showGlobal = true,
+  filterDomains,
 }: KnowledgeBaseMultiSelectProps) {
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +74,13 @@ export function KnowledgeBaseMultiSelect({
     fetchProjects()
       .then((kbs) => {
         console.log('[KB] Fetched projects:', kbs?.length || 0, kbs);
+        // Filter by sector domains if specified
+        if (filterDomains && filterDomains.length > 0) {
+          kbs = kbs.filter(kb => {
+            const d = (kb.domain || 'other').toLowerCase();
+            return filterDomains.some(fd => fd.toLowerCase() === d);
+          });
+        }
         // Add "Global" as a pseudo-KB if not already in the list
         if (showGlobal) {
           const hasGlobal = kbs.some(kb => kb.id === 'global');
@@ -100,7 +110,7 @@ export function KnowledgeBaseMultiSelect({
         }
       })
       .finally(() => setLoading(false));
-  }, [fetchProjects, showGlobal]);
+  }, [fetchProjects, showGlobal, filterDomains]);
 
   const toggleSelection = (kbId: string) => {
     if (disabled) return;
@@ -200,7 +210,7 @@ export function KnowledgeBaseMultiSelect({
                     {/* Name & Description */}
                     <div className="flex-1 min-w-0">
                       <div className={cn(
-                        "text-sm font-medium truncate transition-colors",
+                        "text-sm font-medium leading-snug transition-colors",
                         isSelected 
                           ? isGlobal ? "text-purple-300" : "text-foreground"
                           : "text-muted-foreground group-hover:text-foreground"
@@ -208,7 +218,7 @@ export function KnowledgeBaseMultiSelect({
                         {kb.name}
                       </div>
                       {kb.description && (
-                        <div className="text-[10px] text-muted-foreground/70 truncate">
+                        <div className="text-[10px] text-muted-foreground/70 line-clamp-2">
                           {kb.description}
                         </div>
                       )}

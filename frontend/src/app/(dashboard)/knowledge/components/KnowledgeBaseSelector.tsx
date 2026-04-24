@@ -193,17 +193,17 @@ export function KnowledgeBaseSelector({
           variant="outline"
           role="combobox"
           aria-expanded={dropdownOpen}
-          className="w-[280px] justify-between"
+          className="w-[420px] justify-between"
           onClick={() => setDropdownOpen(!dropdownOpen)}
           disabled={loading}
         >
-          <div className="flex items-center gap-2 truncate">
+          <div className="flex items-center gap-2 min-w-0">
             {selectedKB?.externalId === 'global' ? (
               <Globe className="h-4 w-4 text-purple-400 shrink-0" />
             ) : (
               <Database className="h-4 w-4 text-foreground shrink-0" />
             )}
-            <span className="truncate">
+            <span className="whitespace-nowrap">
               {selectedKB?.name || 'Select knowledge base...'}
             </span>
             {selectedKB && selectedKB.externalId !== 'global' && (
@@ -216,7 +216,7 @@ export function KnowledgeBaseSelector({
         </Button>
 
         {dropdownOpen && (
-          <div className="absolute z-50 mt-1 w-[350px] rounded-md border bg-popover shadow-lg animate-in fade-in-0 zoom-in-95">
+          <div className="absolute z-50 mt-1 w-[420px] rounded-md border bg-popover shadow-lg animate-in fade-in-0 zoom-in-95">
             <div className="max-h-[400px] overflow-y-auto p-1">
               {sortedDomains.map((domain) => (
                 <div key={domain}>
@@ -250,7 +250,7 @@ export function KnowledgeBaseSelector({
                           )}
                         </div>
                         <div className="flex flex-col min-w-0">
-                          <span className="font-medium truncate">{kb.name}</span>
+                          <span className="font-medium">{kb.name}</span>
                           <span className="text-xs text-muted-foreground">
                             {kb.itemsCount} items • {kb.connectorsCount} connectors
                           </span>

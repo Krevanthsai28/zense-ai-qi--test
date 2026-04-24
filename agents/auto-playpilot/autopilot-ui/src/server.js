@@ -168,12 +168,14 @@ app.post('/api/kb/projects', async (req, res) => {
 
 app.post('/api/kb/items/bulk', async (req, res) => {
   try {
-    const { project_id, agent_source = 'auto-playpilot', items, skip_duplicates = true } = req.body;
+    const { project_id, agent_source = 'auto-playpilot', items, skip_duplicates = true, integration } = req.body;
+    const payload = { project_id, agent_source, items, skip_duplicates };
+    if (integration) payload.integration = integration;
     
     const kbRes = await fetch(`${KB_SERVICE_URL}/api/projects/${project_id}/items/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project_id, agent_source, items, skip_duplicates }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30000),
     });
     
@@ -306,6 +308,8 @@ app.post('/api/save-config', upload.fields([
       llmEndpoint: req.body.llmEndpoint || null,
       llmDeploymentName: req.body.llmDeploymentName || null,
       llmApiVersion: req.body.llmApiVersion || null,
+      kb_enabled: req.body.kb_enabled === 'true' || req.body.kb_enabled === true,
+      kb_project_ids: req.body.kb_project_ids ? String(req.body.kb_project_ids).split(',').filter(Boolean) : [],
       reports: reports ? (Array.isArray(reports) ? reports : [reports]) : [],
       testCaseFiles: testCaseFiles,
       testDataFiles: testDataFiles,

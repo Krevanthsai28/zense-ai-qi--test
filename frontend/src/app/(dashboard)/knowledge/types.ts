@@ -85,6 +85,27 @@ export interface KnowledgeItem {
   updatedAt: string;
 }
 
+export interface FeedbackRequest {
+  itemId: string;
+  projectId: string;
+  query: string;
+  isPositive: boolean;
+  agentSource?: AgentSource;
+}
+
+export interface FeedbackStatsItem {
+  itemId: string;
+  thumbsUp: number;
+  thumbsDown: number;
+  netScore: number;
+}
+
+export interface FeedbackStatsResponse {
+  projectId: string;
+  items: FeedbackStatsItem[];
+  totalFeedback: number;
+}
+
 export interface IngestItem {
   title: string;
   content: string;

@@ -187,6 +187,22 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
         )
         print(f"[Game-Xi] Received config - game: {req.game_title}, llm_provider: {llm_client.provider if llm_client else 'NONE'}, llm_model: {llm_client.model if llm_client else 'NONE'}, platforms: {req.platforms}")
 
+        # ── KB Retrieval (RAG) ──
+        kb_context = ""
+        if req.kb_enabled and req.kb_project_ids:
+            try:
+                from src.knowledge_client import retrieve_knowledge_context
+                kb_context = retrieve_knowledge_context(
+                    game_type=req.game_genre or req.game_title,
+                    project_ids=req.kb_project_ids,
+                    query=req.game_title[:200],
+                    enabled=True,
+                )
+                if kb_context:
+                    log.info("KB context retrieved: %d chars", len(kb_context))
+            except Exception as e:
+                log.warning("KB retrieval failed (non-fatal): %s", e)
+
         def emit(stage: str, percent: int, detail: str = "") -> None:
             if not cancel_event.is_set():
                 evt: dict = {"event": "progress", "stage": stage, "percent": percent}
@@ -205,6 +221,8 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
             "request": req.model_dump(),
             "session_id": str(uuid.uuid4()),
         }
+        if kb_context:
+            state["kb_context"] = kb_context
 
         # A0 — Intake
         t0 = time.time()
@@ -445,6 +463,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "game-xi"
     items: List[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[Dict[str, Any]] = None
 
 
 @router.get("/kb/projects")
@@ -540,14 +559,17 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
             for item in request.items
         ]
         
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
+        payload = {
                 "project_id": request.project_id,
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
-            },
+            }
+        if request.integration:
+            payload["integration"] = request.integration
+        response = httpx.post(
+            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
             timeout=30
         )
         

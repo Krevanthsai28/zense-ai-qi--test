@@ -9,6 +9,7 @@ const path = require('path');
 const XLSX = require('xlsx');
 const { execSync } = require('child_process');
 const llm = require('./llm');
+const { retrieveKnowledgeContext } = require('./knowledge_client');
 
 /**
  * Read and parse test case files to extract test case content
@@ -221,9 +222,31 @@ async function generateProject(opts) {
 
   // Read and parse test case files to extract content
   const testCases = readTestCaseFiles(testCaseFiles || []);
+
+  // Fetch Knowledge Base context if configured
+  let kbContext = '';
+  const kbProjectIds = opts.kb_project_ids || [];
+  if (kbProjectIds.length > 0) {
+    try {
+      const kbQuery = `Test automation framework ${framework} ${language} for ${appName}`;
+      kbContext = await retrieveKnowledgeContext(kbQuery, kbProjectIds);
+      if (kbContext) {
+        console.log(`[generateProject] KB context loaded (${kbContext.length} chars) from ${kbProjectIds.length} projects`);
+      }
+    } catch (err) {
+      console.warn('[generateProject] KB context fetch failed:', err.message);
+    }
+  }
   
-  // Add testCases to opts for scaffold functions
-  const optsWithTestCases = { ...opts, testCases };
+  // Add testCases and kbContext to opts for scaffold functions
+  const optsWithTestCases = { ...opts, testCases, kbContext };
+
+  // Set KB context on LLM module so all generate() calls include it
+  if (kbContext) {
+    llm.setKBContext(kbContext);
+  } else {
+    llm.clearKBContext();
+  }
 
   const projectPath = path.resolve(outputFolder, projectName);
 
