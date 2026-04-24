@@ -242,18 +242,28 @@ async def discover_azure_models(body: AzureDiscoverRequest):
     """
     Discover deployed models from an Azure AI Foundry or Azure OpenAI endpoint.
 
-    Tries multiple Azure REST APIs to find all deployed models:
-    1. GET {endpoint}/openai/deployments — OpenAI-style deployments
-    2. GET {endpoint}/models — Serverless / Model-as-a-Service models
+    Normalises the user-supplied endpoint (strips trailing /openai/v1, /openai,
+    etc.) and probes multiple Azure REST APIs:
+      1. GET {base}/openai/models           — Azure OpenAI models list
+      2. GET {base}/openai/v1/models        — OpenAI-compat models list
+      3. GET {base}/openai/deployments      — Azure OpenAI deployments
+      4. GET {base}/models                  — AI Foundry serverless / MaaS
+      5. GET {base}/models/info             — Single-model Foundry endpoints
 
-    This acts as a CORS proxy so the browser can discover models without
-    being blocked by Azure's CORS policy.
+    Acts as a CORS proxy so the browser can discover models.
     """
-    endpoint = body.endpoint.rstrip("/")
+    raw_endpoint = body.endpoint.rstrip("/")
     api_key = body.api_key
     models: list[AzureDeployedModel] = []
     seen_ids: set[str] = set()
     endpoint_type = "unknown"
+
+    # Normalise: strip common path suffixes so we always have the bare resource URL
+    import re
+    base = re.sub(r"/openai(/v\d+)?/?$", "", raw_endpoint, flags=re.IGNORECASE)
+    base = base.rstrip("/")
+
+    logger.info(f"Azure discover: raw={raw_endpoint}  base={base}")
 
     # Allow skipping SSL verification for corporate proxies
     verify_ssl = os.getenv("AZURE_SSL_VERIFY", "true").lower() != "false"
@@ -264,75 +274,119 @@ async def discover_azure_models(body: AzureDiscoverRequest):
         headers={"api-key": api_key},
     ) as client:
 
-        # ── 1. Try OpenAI deployments API ──────────────────────────────
+        # Helper to parse model list responses
+        def _parse_openai_models(data: dict) -> list[AzureDeployedModel]:
+            """Parse OpenAI-style /models or /deployments response."""
+            parsed: list[AzureDeployedModel] = []
+            items = data.get("data") or data.get("value") or []
+            for d in items:
+                dep_id = d.get("id") or d.get("name") or ""
+                model_name = d.get("model") or dep_id
+                # Detect model type from capabilities or id
+                capabilities = d.get("capabilities") or d.get("properties", {}).get("capabilities", {})
+                is_embedding = (
+                    "embed" in (model_name or "").lower()
+                    or "embed" in dep_id.lower()
+                    or capabilities.get("embeddings") is True
+                )
+                if dep_id and dep_id not in seen_ids:
+                    seen_ids.add(dep_id)
+                    parsed.append(AzureDeployedModel(
+                        id=dep_id,
+                        model=model_name,
+                        model_type="embeddings" if is_embedding else "chat-completion",
+                        provider=_infer_provider(model_name),
+                    ))
+            return parsed
+
+        # ── 1. Try /openai/models  (Azure OpenAI) ─────────────────────
         for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
             try:
                 resp = await client.get(
-                    f"{endpoint}/openai/deployments",
+                    f"{base}/openai/models",
                     params={"api-version": api_version},
                 )
+                logger.debug(f"GET {base}/openai/models?v={api_version} → {resp.status_code}")
                 if resp.status_code == 200:
-                    data = resp.json()
-                    items = data.get("data") or data.get("value") or []
-                    for d in items:
-                        dep_id = d.get("id") or d.get("name") or ""
-                        model_name = d.get("model") or dep_id
-                        # Detect model type from properties
-                        capabilities = d.get("capabilities") or d.get("properties", {}).get("capabilities", {})
-                        is_embedding = (
-                            "embed" in model_name.lower()
-                            or capabilities.get("embeddings") is True
-                        )
-                        if dep_id and dep_id not in seen_ids:
-                            seen_ids.add(dep_id)
-                            models.append(AzureDeployedModel(
-                                id=dep_id,
-                                model=model_name,
-                                model_type="embeddings" if is_embedding else "chat-completion",
-                                provider=_infer_provider(model_name),
-                            ))
-                    if models:
-                        endpoint_type = "foundry" if "services.ai.azure.com" in endpoint else "openai"
-                    break  # Success, no need to try other API versions
+                    parsed = _parse_openai_models(resp.json())
+                    if parsed:
+                        models.extend(parsed)
+                        endpoint_type = "openai"
+                        break
             except Exception as e:
-                logger.debug(f"OpenAI deployments API v{api_version} failed: {e}")
+                logger.debug(f"/openai/models v{api_version}: {e}")
                 continue
 
-        # ── 2. Try Azure AI Services models list (serverless / MaaS) ───
-        try:
-            resp = await client.get(
-                f"{endpoint}/models",
-                params={"api-version": "2024-10-01-preview"},
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                items = data.get("data") or data.get("value") or (
-                    [data] if data.get("model_name") else []
-                )
-                for m in items:
-                    model_name = m.get("model_name") or m.get("id") or m.get("name") or ""
-                    model_type = m.get("model_type") or "chat-completion"
-                    provider_name = m.get("model_provider_name") or ""
-                    if model_name and model_name not in seen_ids:
-                        seen_ids.add(model_name)
-                        models.append(AzureDeployedModel(
-                            id=model_name,
-                            model=model_name,
-                            model_type=model_type,
-                            provider=provider_name or _infer_provider(model_name),
-                        ))
-                if not endpoint_type or endpoint_type == "unknown":
-                    endpoint_type = "foundry"
-        except Exception as e:
-            logger.debug(f"Azure models list API failed: {e}")
+        # ── 2. Try /openai/v1/models  (OpenAI-compat) ─────────────────
+        if not models:
+            try:
+                resp = await client.get(f"{base}/openai/v1/models")
+                logger.debug(f"GET {base}/openai/v1/models → {resp.status_code}")
+                if resp.status_code == 200:
+                    parsed = _parse_openai_models(resp.json())
+                    if parsed:
+                        models.extend(parsed)
+                        endpoint_type = "openai"
+            except Exception as e:
+                logger.debug(f"/openai/v1/models: {e}")
 
-        # ── 3. Try models/info for single-model endpoints ──────────────
+        # ── 3. Try /openai/deployments ─────────────────────────────────
+        if not models:
+            for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
+                try:
+                    resp = await client.get(
+                        f"{base}/openai/deployments",
+                        params={"api-version": api_version},
+                    )
+                    logger.debug(f"GET {base}/openai/deployments?v={api_version} → {resp.status_code}")
+                    if resp.status_code == 200:
+                        parsed = _parse_openai_models(resp.json())
+                        if parsed:
+                            models.extend(parsed)
+                            endpoint_type = "openai"
+                            break
+                except Exception as e:
+                    logger.debug(f"/openai/deployments v{api_version}: {e}")
+                    continue
+
+        # ── 4. Try /models  (AI Foundry serverless / MaaS) ────────────
         if not models:
             try:
                 resp = await client.get(
-                    f"{endpoint}/models/info",
+                    f"{base}/models",
+                    params={"api-version": "2024-10-01-preview"},
+                )
+                logger.debug(f"GET {base}/models → {resp.status_code}")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    items = data.get("data") or data.get("value") or (
+                        [data] if data.get("model_name") else []
+                    )
+                    for m in items:
+                        model_name = m.get("model_name") or m.get("id") or m.get("name") or ""
+                        model_type = m.get("model_type") or "chat-completion"
+                        provider_name = m.get("model_provider_name") or ""
+                        if model_name and model_name not in seen_ids:
+                            seen_ids.add(model_name)
+                            models.append(AzureDeployedModel(
+                                id=model_name,
+                                model=model_name,
+                                model_type=model_type,
+                                provider=provider_name or _infer_provider(model_name),
+                            ))
+                    if models:
+                        endpoint_type = "foundry"
+            except Exception as e:
+                logger.debug(f"/models: {e}")
+
+        # ── 5. Try /models/info for single-model endpoints ─────────────
+        if not models:
+            try:
+                resp = await client.get(
+                    f"{base}/models/info",
                     params={"api-version": "2024-05-01-preview"},
                 )
+                logger.debug(f"GET {base}/models/info → {resp.status_code}")
                 if resp.status_code == 200:
                     data = resp.json()
                     model_name = data.get("model_name") or ""
@@ -345,7 +399,7 @@ async def discover_azure_models(body: AzureDiscoverRequest):
                         ))
                         endpoint_type = "foundry"
             except Exception as e:
-                logger.debug(f"Models info API failed: {e}")
+                logger.debug(f"/models/info: {e}")
 
     if not models:
         raise HTTPException(
