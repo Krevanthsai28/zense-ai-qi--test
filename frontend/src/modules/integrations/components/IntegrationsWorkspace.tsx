@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star } from "lucide-react";
+import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star, RefreshCw, Loader2, Sparkles } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +35,7 @@ import {
   updateLLMDefaultModel,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
+import { discoverAzureModels, type AzureDiscoveredModel } from "../services/integration.service";
 
 function maskKey(key: string) {
   if (!key || key.length < 6) return "••••••••••••••••";
@@ -60,6 +61,10 @@ export function IntegrationsWorkspace() {
   const [azureDefaultModel, setAzureDefaultModel] = useState<string>("");
   // Track the current default model for card display (separate from dialog selection)
   const [currentAzureDefaultModel, setCurrentAzureDefaultModel] = useState<string>("");
+  // Azure model auto-discovery
+  const [azureDiscovering, setAzureDiscovering] = useState(false);
+  const [azureDiscoverError, setAzureDiscoverError] = useState("");
+  const [azureDiscoveredModels, setAzureDiscoveredModels] = useState<AzureDiscoveredModel[]>([]);
 
   // ── External sources state ─────────────────────────────────────────────────
   const [connectedSources, setConnectedSources] = useState<ConnectedSource[]>([]);
@@ -97,6 +102,48 @@ export function IntegrationsWorkspace() {
     setAzureEndpointError("");
     setAzureSelectedModels([]);
     setAzureEmbeddingEndpoint("");
+    setAzureDiscoveredModels([]);
+    setAzureDiscoverError("");
+  };
+
+  /** Discover deployed models from the Azure AI Foundry endpoint */
+  const handleDiscoverModels = async () => {
+    if (!azureEndpoint || !llmApiKey) return;
+    const endpointErr = validateAzureEndpoint(azureEndpoint);
+    if (endpointErr) { setAzureEndpointError(endpointErr); return; }
+
+    setAzureDiscovering(true);
+    setAzureDiscoverError("");
+    setAzureDiscoveredModels([]);
+    try {
+      const result = await discoverAzureModels(azureEndpoint, llmApiKey);
+      setAzureDiscoveredModels(result.models);
+
+      // Auto-select discovered models that match AZURE_FAMILIES entries
+      const allKnownIds = AZURE_FAMILIES.flatMap(f => f.models.map(m => m.id));
+      const matched: string[] = [];
+      const unmatched: AzureDiscoveredModel[] = [];
+      for (const dm of result.models) {
+        // Match by deployment id or model name against family model ids
+        const matchId = allKnownIds.find(
+          kid => kid.toLowerCase() === dm.id.toLowerCase() || kid.toLowerCase() === dm.model.toLowerCase()
+        );
+        if (matchId) {
+          matched.push(matchId);
+        } else {
+          unmatched.push(dm);
+        }
+      }
+      // Merge with existing selections (don't remove user's manual picks)
+      setAzureSelectedModels(prev => {
+        const merged = new Set([...prev, ...matched]);
+        return Array.from(merged);
+      });
+    } catch (err: unknown) {
+      setAzureDiscoverError(err instanceof Error ? err.message : "Failed to discover models");
+    } finally {
+      setAzureDiscovering(false);
+    }
   };
 
   const validateAzureEndpoint = (url: string): string => {
@@ -674,19 +721,73 @@ export function IntegrationsWorkspace() {
                     )}
                   </div>
 
+                  {/* ── Auto-Discover Models ─────────────────────── */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <Label>
                         Deployed Models <span className="text-destructive">*</span>
                       </Label>
-                      {azureSelectedModels.length > 0 && (
-                        <span className="text-xs text-primary font-medium">
-                          {azureSelectedModels.length} selected
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {azureSelectedModels.length > 0 && (
+                          <span className="text-xs text-primary font-medium">
+                            {azureSelectedModels.length} selected
+                          </span>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleDiscoverModels}
+                          disabled={azureDiscovering || !azureEndpoint || !llmApiKey}
+                          className="gap-1.5 h-7 text-xs"
+                        >
+                          {azureDiscovering ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          {azureDiscovering ? "Discovering..." : "Fetch Models"}
+                        </Button>
+                      </div>
                     </div>
+
+                    {/* Discovery results banner */}
+                    {azureDiscoveredModels.length > 0 && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-lg border border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20 text-xs text-green-700 dark:text-green-300">
+                        <Sparkles className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                        <div>
+                          <span className="font-medium">Discovered {azureDiscoveredModels.length} deployed model{azureDiscoveredModels.length !== 1 ? "s" : ""}.</span>
+                          {" "}Matched models have been auto-selected below.
+                          {(() => {
+                            const allKnownIds = AZURE_FAMILIES.flatMap(f => f.models.map(m => m.id.toLowerCase()));
+                            const unmatchedModels = azureDiscoveredModels.filter(
+                              dm => !allKnownIds.includes(dm.id.toLowerCase()) && !allKnownIds.includes(dm.model.toLowerCase())
+                            );
+                            if (unmatchedModels.length === 0) return null;
+                            return (
+                              <div className="mt-1.5 space-y-0.5">
+                                <span className="text-amber-600 dark:text-amber-400 font-medium">Unmatched models</span> (not in catalog — add manually if needed):
+                                {unmatchedModels.map(m => (
+                                  <div key={m.id} className="flex items-center gap-1.5 ml-2">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                    <code className="text-[11px]">{m.id}</code>
+                                    {m.model !== m.id && <span className="text-muted-foreground">({m.model})</span>}
+                                    <Badge variant="secondary" className="text-[9px] px-1 py-0">{m.provider || m.model_type}</Badge>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    )}
+                    {azureDiscoverError && (
+                      <p className="text-xs text-destructive flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> {azureDiscoverError}
+                      </p>
+                    )}
+
                     <p className="text-xs text-muted-foreground">
-                      Toggle the models you have deployed in your Foundry resource — they will appear in all agent model pickers.
+                      Toggle the models you have deployed in your Foundry resource, or use <strong>Fetch Models</strong> to auto-detect them.
                     </p>
                     <AzureModelFamilyPicker
                       selected={azureSelectedModels}

@@ -425,6 +425,47 @@ export function hasLLMConfigured(): boolean {
 
 // ─── External Sources ───────────────────────────────────────────────────────
 
+// ─── Azure AI Foundry — Model Discovery ─────────────────────────────────────
+
+export interface AzureDiscoveredModel {
+  id: string;          // deployment name or model ID
+  model: string;       // underlying model name (e.g. gpt-4o)
+  model_type: string;  // chat-completion | embeddings
+  provider: string;    // OpenAI, Anthropic, Meta, etc.
+}
+
+export interface AzureDiscoverResult {
+  models: AzureDiscoveredModel[];
+  endpoint_type: string;
+  total: number;
+}
+
+/**
+ * Discover deployed models from an Azure AI Foundry endpoint.
+ * Calls the KB backend proxy which queries Azure REST APIs
+ * (avoids browser CORS restrictions).
+ */
+export async function discoverAzureModels(
+  endpoint: string,
+  apiKey: string,
+): Promise<AzureDiscoverResult> {
+  const res = await fetch(`${KB_API_URL}/api/integrations/azure/discover-models`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint, api_key: apiKey }),
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to discover models" }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+
+  return res.json();
+}
+
+// ─── External Sources ───────────────────────────────────────────────────────
+
 /**
  * Get all connected external sources
  */

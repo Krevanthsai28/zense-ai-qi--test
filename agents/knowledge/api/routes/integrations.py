@@ -6,10 +6,14 @@ Frontend Integrations page saves/loads from here instead of localStorage only.
 """
 
 import uuid
+import ssl
+import os
+import logging
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_db
 from db.models import LLMConfiguration
 from core.embeddings import invalidate_db_config_cache
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/integrations", tags=["Integrations"])
@@ -206,3 +212,174 @@ async def sync_llm_configs(
         providers=[_model_to_response(c) for c in configs],
         total=len(configs),
     )
+
+
+# ── Azure AI Foundry — Model Discovery ─────────────────────────────
+
+class AzureDeployedModel(BaseModel):
+    """A model deployed in Azure AI Foundry / Azure OpenAI."""
+    id: str = Field(..., description="Deployment name or model ID")
+    model: str = Field(..., description="Underlying model name (e.g. gpt-4o)")
+    model_type: str = Field("chat-completion", description="chat-completion or embeddings")
+    provider: str = Field("", description="Model provider (e.g. OpenAI, Meta, Anthropic)")
+
+
+class AzureDiscoverRequest(BaseModel):
+    """Request to discover deployed models from an Azure AI Foundry endpoint."""
+    endpoint: str = Field(..., description="Azure AI Foundry base URL")
+    api_key: str = Field(..., description="Azure API key")
+
+
+class AzureDiscoverResponse(BaseModel):
+    """Response with discovered models."""
+    models: List[AzureDeployedModel]
+    endpoint_type: str = Field("", description="Detected endpoint type: foundry | openai | unknown")
+    total: int
+
+
+@router.post("/azure/discover-models", response_model=AzureDiscoverResponse)
+async def discover_azure_models(body: AzureDiscoverRequest):
+    """
+    Discover deployed models from an Azure AI Foundry or Azure OpenAI endpoint.
+
+    Tries multiple Azure REST APIs to find all deployed models:
+    1. GET {endpoint}/openai/deployments — OpenAI-style deployments
+    2. GET {endpoint}/models — Serverless / Model-as-a-Service models
+
+    This acts as a CORS proxy so the browser can discover models without
+    being blocked by Azure's CORS policy.
+    """
+    endpoint = body.endpoint.rstrip("/")
+    api_key = body.api_key
+    models: list[AzureDeployedModel] = []
+    seen_ids: set[str] = set()
+    endpoint_type = "unknown"
+
+    # Allow skipping SSL verification for corporate proxies
+    verify_ssl = os.getenv("AZURE_SSL_VERIFY", "true").lower() != "false"
+
+    async with httpx.AsyncClient(
+        timeout=15.0,
+        verify=verify_ssl,
+        headers={"api-key": api_key},
+    ) as client:
+
+        # ── 1. Try OpenAI deployments API ──────────────────────────────
+        for api_version in ["2024-10-01-preview", "2024-06-01", "2023-05-15"]:
+            try:
+                resp = await client.get(
+                    f"{endpoint}/openai/deployments",
+                    params={"api-version": api_version},
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    items = data.get("data") or data.get("value") or []
+                    for d in items:
+                        dep_id = d.get("id") or d.get("name") or ""
+                        model_name = d.get("model") or dep_id
+                        # Detect model type from properties
+                        capabilities = d.get("capabilities") or d.get("properties", {}).get("capabilities", {})
+                        is_embedding = (
+                            "embed" in model_name.lower()
+                            or capabilities.get("embeddings") is True
+                        )
+                        if dep_id and dep_id not in seen_ids:
+                            seen_ids.add(dep_id)
+                            models.append(AzureDeployedModel(
+                                id=dep_id,
+                                model=model_name,
+                                model_type="embeddings" if is_embedding else "chat-completion",
+                                provider=_infer_provider(model_name),
+                            ))
+                    if models:
+                        endpoint_type = "foundry" if "services.ai.azure.com" in endpoint else "openai"
+                    break  # Success, no need to try other API versions
+            except Exception as e:
+                logger.debug(f"OpenAI deployments API v{api_version} failed: {e}")
+                continue
+
+        # ── 2. Try Azure AI Services models list (serverless / MaaS) ───
+        try:
+            resp = await client.get(
+                f"{endpoint}/models",
+                params={"api-version": "2024-10-01-preview"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                items = data.get("data") or data.get("value") or (
+                    [data] if data.get("model_name") else []
+                )
+                for m in items:
+                    model_name = m.get("model_name") or m.get("id") or m.get("name") or ""
+                    model_type = m.get("model_type") or "chat-completion"
+                    provider_name = m.get("model_provider_name") or ""
+                    if model_name and model_name not in seen_ids:
+                        seen_ids.add(model_name)
+                        models.append(AzureDeployedModel(
+                            id=model_name,
+                            model=model_name,
+                            model_type=model_type,
+                            provider=provider_name or _infer_provider(model_name),
+                        ))
+                if not endpoint_type or endpoint_type == "unknown":
+                    endpoint_type = "foundry"
+        except Exception as e:
+            logger.debug(f"Azure models list API failed: {e}")
+
+        # ── 3. Try models/info for single-model endpoints ──────────────
+        if not models:
+            try:
+                resp = await client.get(
+                    f"{endpoint}/models/info",
+                    params={"api-version": "2024-05-01-preview"},
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    model_name = data.get("model_name") or ""
+                    if model_name:
+                        models.append(AzureDeployedModel(
+                            id=model_name,
+                            model=model_name,
+                            model_type=data.get("model_type", "chat-completion"),
+                            provider=data.get("model_provider_name", _infer_provider(model_name)),
+                        ))
+                        endpoint_type = "foundry"
+            except Exception as e:
+                logger.debug(f"Models info API failed: {e}")
+
+    if not models:
+        raise HTTPException(
+            status_code=404,
+            detail="No deployed models found. Verify the endpoint URL and API key are correct, "
+                   "and that models are deployed in the Azure AI Foundry resource."
+        )
+
+    return AzureDiscoverResponse(
+        models=models,
+        endpoint_type=endpoint_type,
+        total=len(models),
+    )
+
+
+def _infer_provider(model_name: str) -> str:
+    """Infer the model provider from the model name."""
+    name = model_name.lower()
+    if any(x in name for x in ["gpt", "o1", "o3", "dall-e", "whisper", "tts"]):
+        return "OpenAI"
+    if "claude" in name:
+        return "Anthropic"
+    if "llama" in name:
+        return "Meta"
+    if "mistral" in name or "codestral" in name or "ministral" in name:
+        return "Mistral"
+    if "grok" in name:
+        return "xAI"
+    if "deepseek" in name:
+        return "DeepSeek"
+    if "command" in name or "cohere" in name:
+        return "Cohere"
+    if "phi" in name:
+        return "Microsoft"
+    if "embed" in name:
+        return "Embeddings"
+    return ""
