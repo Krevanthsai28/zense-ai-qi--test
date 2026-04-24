@@ -347,6 +347,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -391,7 +399,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save accessibility findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${API_BASE}/api/kb/items/bulk`, {
       method: 'POST',
@@ -402,7 +410,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

@@ -39,3 +39,6 @@ class ValidateRequest(BaseModel):
     llm_endpoint: Optional[str] = None
     llm_deployment_name: Optional[str] = None
     llm_api_version: Optional[str] = None
+    # Knowledge Base config
+    kb_enabled: bool = True
+    kb_project_ids: list[str] = Field(default_factory=lambda: ["global"])

@@ -18,7 +18,7 @@ const PROVIDER_MAP: Record<string, string> = {
 export async function runAnalysis(
   input: SecureXiInput,
   selectedAgents?: string[],
-  options?: { providerId?: string; model?: string; temperature?: number },
+  options?: { providerId?: string; model?: string; temperature?: number; kbProjectIds?: string[] },
 ): Promise<PipelineReport> {
   // Get LLM config — prefer the user's selected provider, fall back to default
   const llmConfig = (options?.providerId ? getLLMConfigForProvider(options.providerId) : null)
@@ -43,6 +43,8 @@ export async function runAnalysis(
       payload: input,
       ...(llmOverride ? { llm: llmOverride } : {}),
       ...(selectedAgents ? { selected_agents: selectedAgents } : {}),
+      kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
+      kb_project_ids: options?.kbProjectIds ?? [],
     }),
   });
 
@@ -93,6 +95,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -137,7 +147,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save security findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
       method: 'POST',
@@ -148,7 +158,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

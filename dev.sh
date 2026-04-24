@@ -3,11 +3,14 @@
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
-# Cross-platform: Windows venv uses Scripts/, Unix uses bin/
+# Windows: use plain commands — user ensures python/pip/uvicorn are on PATH.
+# Mac/Linux: use venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
-  VENV_BIN="Scripts"
+  PY="python"
+  UVICORN="uvicorn"
 else
-  VENV_BIN="bin"
+  PY=".venv/bin/python3"
+  UVICORN=".venv/bin/uvicorn"
 fi
 
 echo ""
@@ -24,7 +27,7 @@ echo "  Secure-Xi                 → http://localhost:8004"
 echo "  Accessibility             → http://localhost:8005"
 echo "  Game-Xi                   → http://localhost:8006"
 echo "  Perf-Xi API               → http://localhost:8008"
-echo "  Knowledge Base            → http://localhost:8009"
+echo "  Knowledge Base            → http://localhost:8009  (requires Docker)"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -45,15 +48,15 @@ npm run dev 2>&1 | sed 's/^/[frontend]      /' &
 
 # ── 2. DeepSpeci (Python FastAPI — port 8000) ─────────────────────────────
 cd "$AGENTS/deepspeci"
-.venv/$VENV_BIN/python backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
+$PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
 
 # ── 3. CaseGeni (Python FastAPI — port 8001) ──────────────────────────────
 cd "$AGENTS/casegeni"
-PYTHONUNBUFFERED=1 .venv/$VENV_BIN/uvicorn backend.main:app --host 0.0.0.0 --port 8001 --reload 2>&1 | sed 's/^/[casegeni]      /' &
+PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8001 --reload 2>&1 | sed 's/^/[casegeni]      /' &
 
 # ── 4. Auto-PlayPilot (Node/Express — port 8002) ──────────────────────────
 cd "$AGENTS/auto-playpilot/autopilot-ui"
-npm run dev 2>&1 | sed 's/^/[autoplaypilot] /' &
+PORT=8002 npm run dev 2>&1 | sed 's/^/[autoplaypilot] /' &
 
 # ── 5. Other Agents (Next.js — port 8003) ─────────────────────────────────
 cd "$AGENTS/other-agents"
@@ -61,7 +64,7 @@ npm run dev 2>&1 | sed 's/^/[other-agents]  /' &
 
 # ── 6. Secure-Xi (Python FastAPI — port 8004) ─────────────────────────────
 cd "$AGENTS/secure-xi"
-.venv/$VENV_BIN/uvicorn api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
+$UVICORN api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
 
 # ── 7. Accessibility Intelligence (Node/Express — port 8005) ──────────────
 cd "$AGENTS/Accessibility"
@@ -69,15 +72,18 @@ npm start 2>&1 | sed 's/^/[accessibility] /' &
 
 # ── 8. Game-Xi (Python FastAPI — port 8006) ───────────────────────────────
 cd "$AGENTS/game-xi"
-.venv/$VENV_BIN/uvicorn backend.main:app --host 0.0.0.0 --port 8006 --reload 2>&1 | sed 's/^/[game-xi]       /' &
+$UVICORN backend.main:app --host 0.0.0.0 --port 8006 --reload 2>&1 | sed 's/^/[game-xi]       /' &
 
 # ── 9. Perf-Xi — Unified REST API (FastAPI — port 8008) ───────────────────
 cd "$AGENTS/perf-xi"
-.venv/$VENV_BIN/uvicorn api_server:app --host 0.0.0.0 --port 8008 --reload 2>&1 | sed 's/^/[perfxi-api]    /' &
+$UVICORN api_server:app --host 0.0.0.0 --port 8008 --reload 2>&1 | sed 's/^/[perfxi-api]    /' &
 
 # ── 10. Knowledge Base — RAG Service (FastAPI — port 8009) ─────────────────
-# Ensure PostgreSQL with pgvector is running (required for Knowledge Base)
-if command -v docker &> /dev/null; then
+# Requires Docker (PostgreSQL with pgvector). Skipped with a warning if Docker is absent.
+if ! command -v docker &>/dev/null; then
+  echo "[knowledge]     ⚠ Docker not found — Knowledge Base agent skipped."
+  echo "[knowledge]       Install Docker and re-run to enable this service."
+else
   if ! docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
     echo "[knowledge]     Starting PostgreSQL container..."
     if docker ps -a --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
@@ -90,14 +96,13 @@ if command -v docker &> /dev/null; then
         -p 5432:5432 \
         pgvector/pgvector:pg16 > /dev/null 2>&1
     fi
-    # Wait for PostgreSQL to be ready
     echo "[knowledge]     Waiting for PostgreSQL to be ready..."
     sleep 3
   fi
-fi
 
-cd "$AGENTS/knowledge"
-.venv/$VENV_BIN/uvicorn main:app --host 0.0.0.0 --port 8009 --reload 2>&1 | sed 's/^/[knowledge]     /' &
+  cd "$AGENTS/knowledge"
+  $UVICORN main:app --host 0.0.0.0 --port 8009 --reload 2>&1 | sed 's/^/[knowledge]     /' &
+fi
 
 # ── 11. Perf-Xi — Script Automation ────────────────────────────────────────
 # Served by the same api_server.py on port 8008 (endpoints /script-automation/*).

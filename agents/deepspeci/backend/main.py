@@ -3,6 +3,12 @@ import os
 import logging
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 # Set root logger to INFO so application loggers (llm.*, agents.*, etc.) are visible
 # in the terminal. Must be set before uvicorn.run() which configures uvicorn-specific
 # loggers but leaves the root logger level alone.

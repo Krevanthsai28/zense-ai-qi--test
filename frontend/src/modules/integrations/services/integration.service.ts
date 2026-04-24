@@ -1,7 +1,8 @@
 /**
  * Integration Service
  * Manages LLM API keys and external source connections
- * Stores data in localStorage for persistence
+ * Stores data in localStorage AND syncs to Knowledge Base PostgreSQL DB
+ * so all backend agents can access the same LLM configuration.
  */
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
@@ -13,6 +14,9 @@ const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
 // Store actual API keys separately (not exposed in the UI)
 const LLM_KEYS_STORAGE_KEY = "zenseai_llm_api_keys";
 
+// Knowledge Base API base URL (same as KB service)
+const KB_API_URL = process.env.NEXT_PUBLIC_KNOWLEDGE_URL || "http://localhost:8009";
+
 export interface LLMApiKeyEntry {
   providerId: string;
   apiKey: string;
@@ -20,6 +24,8 @@ export interface LLMApiKeyEntry {
   // Azure AI Foundry extra fields
   endpoint?: string;
   selectedModels?: string[];
+  embeddingModel?: string;
+  embeddingEndpoint?: string;
 }
 
 /**
@@ -98,7 +104,7 @@ export function saveLLMApiKey(
   providerId: string,
   apiKey: string,
   model?: string,
-  extraConfig?: { endpoint?: string; selectedModels?: string[] },
+  extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string },
 ): void {
   if (typeof window === "undefined") return;
 
@@ -114,6 +120,11 @@ export function saveLLMApiKey(
     };
 
     localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+
+    // Sync to Knowledge Base DB (fire-and-forget)
+    syncLLMConfigsToDB().catch((err) =>
+      console.warn("[Integration] Failed to sync LLM config to DB:", err)
+    );
   } catch (error) {
     console.error("Error saving LLM API key:", error);
   }
@@ -142,7 +153,7 @@ export function updateLLMDefaultModel(providerId: string, model: string): void {
 /**
  * Get extra config for a provider (Azure endpoint and selectedModels)
  */
-export function getLLMExtraConfig(providerId: string): { endpoint?: string; selectedModels?: string[] } | null {
+export function getLLMExtraConfig(providerId: string): { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string } | null {
   if (typeof window === "undefined") return null;
 
   try {
@@ -154,6 +165,8 @@ export function getLLMExtraConfig(providerId: string): { endpoint?: string; sele
         return {
           endpoint: entry.endpoint,
           selectedModels: entry.selectedModels,
+          embeddingModel: entry.embeddingModel,
+          embeddingEndpoint: entry.embeddingEndpoint,
         };
       }
     }
@@ -177,8 +190,119 @@ export function deleteLLMApiKey(providerId: string): void {
       delete keys[providerId];
       localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
     }
+    // Sync deletion to DB
+    syncLLMConfigsToDB().catch(() => {});
   } catch (error) {
     console.error("Error deleting LLM API key:", error);
+  }
+}
+
+
+// ─── DB Sync Functions ────────────────────────────────────────────────────────
+
+/**
+ * Sync all LLM configurations from localStorage to the Knowledge Base PostgreSQL DB.
+ * Called automatically when saving/deleting API keys.
+ */
+export async function syncLLMConfigsToDB(): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  try {
+    const llms = getConnectedLLMs();
+    const keysStored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    const keys: Record<string, LLMApiKeyEntry> = keysStored ? JSON.parse(keysStored) : {};
+
+    const configs = llms
+      .filter((llm) => keys[llm.id]?.apiKey)
+      .map((llm, index) => {
+        const entry = keys[llm.id];
+        return {
+          provider_id: llm.id,
+          provider_name: llm.name,
+          api_key: entry.apiKey,
+          endpoint: entry.endpoint || null,
+          default_model: entry.model || llm.models?.[0] || null,
+          available_models: entry.selectedModels || llm.models || [],
+          extra_config: {
+            ...(entry.selectedModels ? { selectedModels: entry.selectedModels } : {}),
+            ...(entry.embeddingModel ? { embeddingModel: entry.embeddingModel } : {}),
+            ...(entry.embeddingEndpoint ? { embeddingEndpoint: entry.embeddingEndpoint } : {}),
+          },
+          is_default: index === 0,
+        };
+      });
+
+    await fetch(`${KB_API_URL}/api/integrations/llm/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(configs),
+    });
+
+    console.log("[Integration] Synced LLM configs to DB:", configs.length, "providers");
+  } catch (error) {
+    console.warn("[Integration] DB sync failed (KB may be offline):", error);
+  }
+}
+
+/**
+ * Load LLM configurations from the Knowledge Base DB and merge into localStorage.
+ * Call this on app startup to restore configs from DB.
+ */
+export async function loadLLMConfigsFromDB(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  try {
+    const res = await fetch(`${KB_API_URL}/api/integrations/llm`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return false;
+
+    const data = await res.json();
+    const providers = data.providers || [];
+    if (providers.length === 0) return false;
+
+    // Merge into localStorage
+    const existingKeys = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    const keys: Record<string, LLMApiKeyEntry> = existingKeys ? JSON.parse(existingKeys) : {};
+    const existingLLMs = getConnectedLLMs();
+
+    for (const p of providers) {
+      // Update keys
+      keys[p.provider_id] = {
+        providerId: p.provider_id,
+        apiKey: p.api_key,
+        model: p.default_model || undefined,
+        endpoint: p.endpoint || undefined,
+        selectedModels: p.extra_config?.selectedModels || p.available_models || [],
+        embeddingModel: p.extra_config?.embeddingModel || undefined,
+        embeddingEndpoint: p.extra_config?.embeddingEndpoint || undefined,
+      };
+
+      // Ensure provider is in connected LLMs list
+      if (!existingLLMs.find((l: ConnectedLLM) => l.id === p.provider_id)) {
+        // Find from provider catalog
+        const catalogProvider = llmProviders.find((lp) => lp.id === p.provider_id);
+        if (catalogProvider) {
+          existingLLMs.push({
+            ...catalogProvider,
+            apiKeyMasked: p.api_key_masked || (p.api_key.slice(0, 4) + "..." + p.api_key.slice(-4)),
+            extraConfig: {
+              endpoint: p.endpoint || undefined,
+              selectedModels: p.extra_config?.selectedModels || p.available_models || [],
+            },
+          });
+        }
+      }
+    }
+
+    localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+    saveConnectedLLMs(existingLLMs);
+
+    console.log("[Integration] Loaded LLM configs from DB:", providers.length, "providers");
+    return true;
+  } catch {
+    // KB offline — use localStorage only
+    return false;
   }
 }
 

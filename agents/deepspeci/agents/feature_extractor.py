@@ -143,6 +143,19 @@ def extract_features(text: str, domain: str) -> list:
     # Chunk the BRD and extract from each chunk in parallel
     from tools.document_processing import chunk_text
     import concurrent.futures
+    from llm.model_adapter import (
+        get_azure_config, set_azure_config, get_active_provider,
+        get_frontend_model, get_frontend_temperature, set_frontend_model,
+        set_openai_config,
+    )
+    from llm.openai_client import _effective_api_key as _get_openai_key
+
+    # Capture thread-local LLM config from the calling thread
+    _azure_cfg = get_azure_config()
+    _active_provider = get_active_provider()
+    _openai_key = _get_openai_key() if _active_provider == "openai" else ""
+    _fe_model = get_frontend_model()
+    _fe_temp = get_frontend_temperature()
 
     chunks = chunk_text(text, chunk_size=_CHUNK_SIZE, chunk_overlap=_CHUNK_OVERLAP)
     # Cap to avoid excessive LLM calls on very large docs
@@ -161,10 +174,19 @@ def extract_features(text: str, domain: str) -> list:
                 relevant.append(h)
         return relevant
 
+    def _with_llm_config(fn, *args):
+        if _azure_cfg.get("endpoint"):
+            set_azure_config(endpoint=_azure_cfg["endpoint"], api_key=_azure_cfg.get("api_key"), provider="azure_foundry")
+        elif _active_provider == "openai" and _openai_key:
+            set_openai_config(_openai_key)
+        if _fe_model:
+            set_frontend_model(_fe_model, temperature=_fe_temp)
+        return fn(*args)
+
     all_features = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(chunks), 3)) as executor:
         futures = {
-            executor.submit(_extract_features_from_chunk, c, domain, _hints_for_chunk(c)): i
+            executor.submit(_with_llm_config, _extract_features_from_chunk, c, domain, _hints_for_chunk(c)): i
             for i, c in enumerate(chunks)
         }
         for future in concurrent.futures.as_completed(futures):

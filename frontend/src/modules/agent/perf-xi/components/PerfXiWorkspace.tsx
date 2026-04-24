@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, RotateCcw, Settings2, Sparkles, Brain } from "lucide-react";
+import { AlertTriangle, ChevronDown, RotateCcw, Settings2, Sparkles, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { useSector } from "@/modules/sector";
 import { getAgentIcon } from "../../agent-icons";
 import { usePerfXi } from "../hooks/use-perf-xi";
-import { fetchKBProjects } from "../services/perf-xi.service";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/perf-xi.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
 import type { PerfXiMode, ScriptLogicJSON, ScriptTool, WorkloadFlow } from "../types";
 import { ModePicker } from "./ModePicker";
@@ -24,6 +26,7 @@ import { ScriptLogicReview } from "./script-automation/ScriptLogicReview";
 import { ScriptResults } from "./script-automation/ScriptResults";
 
 export function PerfXiWorkspace() {
+  const { sectorConfig } = useSector();
   const { Icon, gradient } = getAgentIcon("perf-xi");
   const {
     status,
@@ -56,6 +59,7 @@ export function PerfXiWorkspace() {
   // ── Knowledge Base state ────────────────────────────────────────────────
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!llmPicker.providerId) {
@@ -140,6 +144,7 @@ export function PerfXiWorkspace() {
       llmProviderId: llmPicker.providerId,
       llmModel: llmPicker.model,
       llmTemperature: llmPicker.temperature,
+      kbProjectIds: selectedKBIds,
     });
   };
 
@@ -150,6 +155,7 @@ export function PerfXiWorkspace() {
       llmProviderId: llmPicker.providerId,
       llmModel: llmPicker.model,
       llmTemperature: llmPicker.temperature,
+      kbProjectIds: selectedKBIds,
     });
   };
 
@@ -252,7 +258,7 @@ export function PerfXiWorkspace() {
     // Review step — Agent 2 running OR awaiting-approval (script automation only)
     if (stepperStep === "review" && mode === "script-automation") {
       if (status === "running") {
-        return <ProgressDisplay progress={progress} />;
+        return <ProgressDisplay progress={progress} mode={mode} />;
       }
       if (status === "awaiting-approval" && scriptLogic) {
         return (
@@ -269,7 +275,7 @@ export function PerfXiWorkspace() {
     // Results / Output step (includes Agent 3 running phase)
     if (stepperStep === "results") {
       if (status === "running") {
-        return <ProgressDisplay progress={progress} />;
+        return <ProgressDisplay progress={progress} mode={mode} />;
       }
 
       if (status === "error") {
@@ -369,7 +375,7 @@ export function PerfXiWorkspace() {
 
             {/* Knowledge Settings Popover */}
             {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-border">
                   <Brain className="w-4 h-4 text-purple-500" />
                   <span className="text-sm font-medium">Knowledge Settings</span>
@@ -378,6 +384,7 @@ export function PerfXiWorkspace() {
                   selectedIds={selectedKBIds}
                   onChange={setSelectedKBIds}
                   fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
                   disabled={status === "running"}
                 />
                 <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
@@ -424,6 +431,17 @@ export function PerfXiWorkspace() {
             </div>
           )}
 
+          {status === "complete" && (greenfieldResult || brownfieldResult || scriptResult) && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error" || status === "awaiting-approval") && (
             <Button variant="outline" size="sm" onClick={resetAll}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -443,6 +461,30 @@ export function PerfXiWorkspace() {
       )}
 
       {renderFlowBody()}
+
+      {/* Save to KB Panel */}
+      {showSaveToKB && status === "complete" && (() => {
+        const items = greenfieldResult
+          ? [{ title: "Greenfield Workload Profile", content: JSON.stringify(greenfieldResult, null, 2), content_type: "performance_baseline" as const }]
+          : brownfieldResult
+          ? [{ title: "Brownfield Workload Profile", content: JSON.stringify(brownfieldResult, null, 2), content_type: "load_profile" as const }]
+          : scriptResult
+          ? [{ title: "Script Automation Result", content: JSON.stringify(scriptResult, null, 2), content_type: "performance_baseline" as const }]
+          : [];
+        return items.length > 0 ? (
+          <SharedSaveToKBPanel
+            items={items}
+            agentSource="perf-xi"
+            providerId={llmPicker.providerId}
+            itemLabel="performance results"
+            fetchProjects={fetchKBProjects}
+            createProject={createKBProject}
+            bulkSave={bulkSaveKBItems}
+            onClose={() => setShowSaveToKB(false)}
+            filterDomains={sectorConfig?.kbDomains}
+          />
+        ) : null;
+      })()}
     </div>
   );
 }

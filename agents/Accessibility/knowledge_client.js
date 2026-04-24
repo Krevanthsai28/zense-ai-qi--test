@@ -1,0 +1,67 @@
+/**
+ * Knowledge Base Client for Accessibility Intelligence
+ * Queries the KB service (POST /api/search) to retrieve RAG context.
+ */
+
+const KB_SERVICE_URL = process.env.KNOWLEDGE_SERVICE_URL || 'http://localhost:8009';
+
+/**
+ * Search the Knowledge Base for relevant context across one or more projects.
+ *
+ * @param {string} query - The search query
+ * @param {string[]} projectIds - KB project IDs to search in
+ * @param {object} [options] - Optional search parameters
+ * @param {number} [options.limit=5] - Max results per project
+ * @param {number} [options.minScore=0.3] - Minimum relevance score
+ * @param {string} [options.searchMode='hybrid'] - Search mode
+ * @returns {Promise<string>} Formatted KB context string (empty string if unavailable)
+ */
+async function retrieveKnowledgeContext(query, projectIds, options = {}) {
+  if (!projectIds || projectIds.length === 0) {
+    return '';
+  }
+
+  const { limit = 5, minScore = 0.3, searchMode = 'hybrid' } = options;
+  const allItems = [];
+
+  for (const projectId of projectIds) {
+    try {
+      const res = await fetch(`${KB_SERVICE_URL}/api/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          project_id: projectId,
+          search_mode: searchMode,
+          limit,
+          min_score: minScore,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const items = data.items || data.results || [];
+        allItems.push(...items);
+      }
+    } catch (err) {
+      console.warn(`[knowledge_client] Failed to search project ${projectId}:`, err.message);
+    }
+  }
+
+  if (allItems.length === 0) {
+    return '';
+  }
+
+  // Format into a context string
+  const lines = allItems.map((item, i) => {
+    const title = item.title || 'Untitled';
+    const content = item.content || item.text || '';
+    const score = item.score != null ? ` (relevance: ${item.score.toFixed(2)})` : '';
+    return `[${i + 1}] ${title}${score}\n${content}`;
+  });
+
+  return `\n--- Knowledge Base Context ---\n${lines.join('\n\n')}\n--- End Knowledge Base Context ---\n`;
+}
+
+module.exports = { retrieveKnowledgeContext };

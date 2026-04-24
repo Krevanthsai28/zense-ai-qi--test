@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp, Binary } from "lucide-react";
 
 type ModelDef = { id: string; label: string };
 
@@ -102,6 +102,20 @@ export const AZURE_FAMILIES: FamilyDef[] = [
     models: [
       { id: "command-r-plus", label: "Command R+" },
       { id: "command-r",      label: "Command R" },
+    ],
+  },
+  {
+    id: "embedding",
+    label: "Embedding Models",
+    shortLabel: "Embeddings",
+    colorClass: "bg-teal-600",
+    Icon: Binary,
+    models: [
+      { id: "text-embedding-3-small",  label: "Text Embedding 3 Small" },
+      { id: "text-embedding-3-large",  label: "Text Embedding 3 Large" },
+      { id: "text-embedding-ada-002",  label: "Text Embedding Ada 002" },
+      { id: "cohere-embed-v3-english", label: "Cohere Embed V3 English" },
+      { id: "cohere-embed-v3-multilingual", label: "Cohere Embed V3 Multilingual" },
     ],
   },
 ];

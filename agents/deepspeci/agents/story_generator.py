@@ -1,3 +1,5 @@
+import json
+
 from llm.model_adapter import generate_response, parse_json_response
 
 def generate_stories(items: list, domain: str, source_type: str) -> list:

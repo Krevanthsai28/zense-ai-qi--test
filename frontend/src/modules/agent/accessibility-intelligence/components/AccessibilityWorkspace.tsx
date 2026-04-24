@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain } from "lucide-react";
+import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { useSector } from "@/modules/sector";
 import { useAccessibilityAudit } from "../hooks/use-accessibility-audit";
 import { StepperBar } from "./StepperBar";
 import { ConfigPanel } from "./ConfigPanel";
@@ -14,7 +15,8 @@ import { ReviewPanel } from "./ReviewPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { AuditDashboard } from "./AuditDashboard";
 import { getAgentIcon } from "../../agent-icons";
-import { fetchKBProjects } from "../services/accessibility.service";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/accessibility.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
 import type { AccessibilityInput, WizardStep } from "../types";
 import { DEFAULT_INPUT } from "../types";
@@ -35,6 +37,7 @@ const SAMPLE_INPUT: AccessibilityInput = {
 };
 
 export function AccessibilityWorkspace() {
+  const { sectorConfig } = useSector();
   const { status, progress, report, error, run, cancel, reset: resetAudit } = useAccessibilityAudit();
   const { Icon, gradient } = getAgentIcon("accessibility-intelligence");
 
@@ -52,6 +55,7 @@ export function AccessibilityWorkspace() {
   // Knowledge Base state
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
 
   // Close popovers when clicking outside
@@ -86,8 +90,9 @@ export function AccessibilityWorkspace() {
       llm_provider: llmPicker.providerId,
       llm_model: llmPicker.model,
       llm_temperature: llmPicker.temperature,
+      kb_project_ids: selectedKBIds,
     });
-  }, [form, llmPicker, run]);
+  }, [form, llmPicker, run, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(
     (target: WizardStep) => {
@@ -152,7 +157,7 @@ export function AccessibilityWorkspace() {
 
             {/* Knowledge Settings Popover */}
             {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-border">
                   <Brain className="w-4 h-4 text-purple-500" />
                   <span className="text-sm font-medium">Knowledge Settings</span>
@@ -161,6 +166,7 @@ export function AccessibilityWorkspace() {
                   selectedIds={selectedKBIds}
                   onChange={setSelectedKBIds}
                   fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
                   disabled={status === "running"}
                 />
                 <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
@@ -228,6 +234,17 @@ export function AccessibilityWorkspace() {
           )}
 
           {/* Start Over - when not in idle config state */}
+          {status === "complete" && report && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error" || step !== "config") && (
             <Button
               variant="outline"
@@ -288,7 +305,27 @@ export function AccessibilityWorkspace() {
               <ProgressDisplay status={status} progress={progress} error={error} onCancel={resetAll} />
             )}
             {status === "complete" && report && (
-              <AuditDashboard report={report} onReset={resetAll} />
+              <>
+                <AuditDashboard report={report} onReset={resetAll} />
+                {showSaveToKB && (
+                  <SharedSaveToKBPanel
+                    items={[{
+                      title: "Accessibility Audit Report",
+                      content: JSON.stringify(report, null, 2),
+                      content_type: "accessibility_issue",
+                      external_id: `audit-${Date.now()}`,
+                    }]}
+                    agentSource="accessibility"
+                    providerId={llmPicker.providerId}
+                    itemLabel="audit findings"
+                    fetchProjects={fetchKBProjects}
+                    createProject={createKBProject}
+                    bulkSave={bulkSaveKBItems}
+                    onClose={() => setShowSaveToKB(false)}
+                    filterDomains={sectorConfig?.kbDomains}
+                  />
+                )}
+              </>
             )}
           </>
         )}

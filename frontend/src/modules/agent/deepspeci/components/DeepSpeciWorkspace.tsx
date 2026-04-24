@@ -9,9 +9,11 @@ import { useDeepSpeci } from "../hooks/use-deepspeci";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
-import { KnowledgeBaseMultiSelect } from "./KnowledgeBaseMultiSelect";
+import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import { useSector } from "@/modules/sector";
+import { fetchKBProjects } from "../services/deepspeci.service";
 import type { GenerationConfig, DeepSpecResult } from "../types";
 import { DEFAULT_GENERATION_CONFIG } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
@@ -20,6 +22,7 @@ import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/u
 
 export function DeepSpeciWorkspace() {
   const router = useRouter();
+  const { sectorConfig } = useSector();
   const { status, progress, result, error, analyze, cancel, reset, setResult } =
     useDeepSpeci();
   const { Icon, gradient, iconColor } = getAgentIcon("deepspeci");
@@ -36,6 +39,7 @@ export function DeepSpeciWorkspace() {
   const hasLoadedViewResults = useRef(false);
   const hasSavedResult = useRef(false);
   const isViewingPreviousResults = useRef(false);
+  const runStartTime = useRef<number>(0);
   // Knowledge Base - show panel for multi-select
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
 
@@ -92,7 +96,9 @@ export function DeepSpeciWorkspace() {
     if (status === "complete" && result && pipelineContext && !hasSavedResult.current && !isViewingPreviousResults.current) {
       hasSavedResult.current = true;
       // Save the FULL result to pipeline data (not validated yet - user needs to validate)
+      const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
       const runId = saveOutput("deepspeci", {
+        _elapsedMs,
         user_stories: result.user_stories,
         original_stories: result.original_stories,
         domain: result.domain,
@@ -127,6 +133,7 @@ export function DeepSpeciWorkspace() {
   // Reset flags when starting a new analysis
   useEffect(() => {
     if (status === "running") {
+      runStartTime.current = Date.now();
       hasSavedResult.current = false;
       isViewingPreviousResults.current = false;
     }
@@ -289,7 +296,7 @@ export function DeepSpeciWorkspace() {
 
             {/* Knowledge Settings Popover */}
             {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-border">
                   <Brain className="w-4 h-4 text-purple-500" />
                   <span className="text-sm font-medium">Knowledge Settings</span>
@@ -304,6 +311,8 @@ export function DeepSpeciWorkspace() {
                     }));
                   }}
                   disabled={status === "running"}
+                  fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
                 />
                 <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                   Select knowledge bases to augment AI analysis with domain-specific standards.
@@ -553,6 +562,7 @@ export function DeepSpeciWorkspace() {
         return (
           <ResultsDashboard 
             result={result}
+            providerId={config.providerId}
             onResultChange={(updated) => {
               setResult(updated);
               // Persist edited stories to localStorage so CaseGeni sees the changes

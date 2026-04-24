@@ -102,6 +102,18 @@ Notes:
 - Certificate at end
 - Refund if not satisfied`,
 
+  telecom: `User Story
+As a user,
+I want to create and share quotes,
+So that processes move faster and all stakeholders have visibility.
+
+Acceptance Criteria
+AC1: User should be able to create quotes without issues
+AC2: Quotes should reflect accurate pricing
+AC3: Sharing functionality should work seamlessly
+AC4: System performance should be responsive
+AC5: Errors should be minimal and infrequent`,
+
   "food-delivery": `User Story 1
 User orders food from the app.
 As a hungry user I want to order food online so that i dont need to cook or go out.

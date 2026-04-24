@@ -8,6 +8,7 @@ import { fetchJiraIssue, getJiraStatus } from "../services/deepspeci.service";
 import type { JiraStatus, GenerationConfig } from "../types";
 import { DomainSamplePicker } from "@/modules/agent/components/DomainSamplePicker";
 import { DEEPSPECI_DOMAIN_SAMPLES } from "../sample-stories";
+import { useSector } from "@/modules/sector";
 
 interface InputPanelProps {
   onAnalyze: (text: string) => void;
@@ -20,6 +21,7 @@ type Tab = "text" | "file" | "jira";
 
 export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: InputPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("text");
+  const { sectorConfig } = useSector();
   const [textInput, setTextInput] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
@@ -142,6 +144,7 @@ export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: Inpu
         open={showSamplePicker}
         onOpenChange={setShowSamplePicker}
         samples={DEEPSPECI_DOMAIN_SAMPLES}
+        domainFilter={sectorConfig?.domains}
         onSelect={(story) => {
           setTextInput(story);
           setActiveTab("text");

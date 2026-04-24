@@ -35,6 +35,12 @@ const AZURE_OPENAI_API_VERSION = process.env.AZURE_OPENAI_API_VERSION || '2024-1
 // Runtime config storage (set from frontend)
 let runtimeConfig = null;
 
+// Knowledge Base context (set per-request from generator)
+let kbContext = '';
+
+function setKBContext(context) { kbContext = context || ''; }
+function clearKBContext() { kbContext = ''; }
+
 /**
  * Configure LLM at runtime (called from server with frontend settings)
  */
@@ -125,6 +131,11 @@ async function generate(systemPrompt, userPrompt, options = {}) {
     throw new Error('LLM is not configured. Check your provider settings in Integrations or agents/.env');
   }
 
+  // Inject KB context into system prompt if available
+  const effectiveSystemPrompt = kbContext
+    ? `${systemPrompt}\n\nUse the following Knowledge Base context to enhance your response where relevant:\n${kbContext}`
+    : systemPrompt;
+
   const { maxTokens = 8192, temperature = 1.0 } = options;
   const info = getProviderInfo();
   console.log('[LLM] Using ' + info.provider + ' with model: ' + info.model + ', temperature: ' + temperature);
@@ -133,13 +144,13 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   if (runtimeConfig) {
     const provider = runtimeConfig.provider;
     if (provider === 'azure_foundry' || provider === 'azure-foundry' || provider === 'azure') {
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
     } else if (provider === 'google' || provider === 'gemini') {
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'ollama') {
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else {
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     }
   }
 
@@ -148,16 +159,16 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   switch (provider) {
     case 'google':
     case 'gemini':
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'ollama':
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'azure_foundry':
     case 'azure-foundry':
     case 'azure':
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'openai':
     case 'lmstudio':
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     default:
       return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
   }
@@ -261,6 +272,8 @@ async function generateWithOllama(systemPrompt, userPrompt, options, config = nu
 
 /**
  * Generate with OpenAI-compatible API (OpenAI, LM Studio, etc.)
+ * GPT-5.4+ requires max_completion_tokens; o-series also rejects temperature.
+ * Retries up to 3 times on 429 with exponential backoff (respects Retry-After).
  */
 async function generateWithOpenAI(systemPrompt, userPrompt, options, config = null) {
   const { maxTokens, temperature } = options;
@@ -269,44 +282,90 @@ async function generateWithOpenAI(systemPrompt, userPrompt, options, config = nu
   const model = config?.model || OPENAI_MODEL;
   const url = baseUrl + '/chat/completions';
 
-  const headers = {
-    'Content-Type': 'application/json',
-  };
-  
-  // Add API key if provided (not needed for local providers like LM Studio)
+  const headers = { 'Content-Type': 'application/json' };
   if (apiKey) {
     headers['Authorization'] = 'Bearer ' + apiKey;
   }
 
+  const modelLower = (model || '').toLowerCase();
+  const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
+  const usesCompletionTokens = isReasoning || modelLower.includes('gpt-5.');
+  const tokenKey = usesCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
+
   const payload = {
-    model: model,
+    model,
     messages: [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
+      { role: 'user', content: userPrompt },
     ],
-    temperature,
-    max_tokens: maxTokens,
+    [tokenKey]: maxTokens,
   };
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error('OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
+  if (!isReasoning) {
+    payload.temperature = temperature;
   }
 
-  const data = await response.json();
-  const content = data.choices && data.choices[0] && data.choices[0].message && 
-                  data.choices[0].message.content;
-  
-  if (!content) {
-    throw new Error('No content in OpenAI response');
+  const RETRY_BACKOFF = [10000, 20000, 40000]; // ms
+  const MAX_RETRIES = 3;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 120000);
+
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') throw new Error('OpenAI API request timed out after 120 seconds');
+      if (attempt < MAX_RETRIES) {
+        await new Promise(r => setTimeout(r, RETRY_BACKOFF[attempt]));
+        continue;
+      }
+      throw err;
+    }
+    clearTimeout(timeoutId);
+
+    if (response.status === 429) {
+      console.warn('[LLM] OpenAI rate-limited (429), attempt ' + (attempt + 1) + '/' + (MAX_RETRIES + 1));
+      if (attempt < MAX_RETRIES) {
+        // Only use Retry-After if it's a plain integer/float seconds value (< 120s).
+        // x-ratelimit-reset-requests can be a duration string like "4381s" which
+        // parseFloat() silently converts to 4381, causing multi-hour waits.
+        let wait = RETRY_BACKOFF[attempt];
+        const retryAfterRaw = response.headers.get('Retry-After');
+        if (retryAfterRaw) {
+          const parsed = parseFloat(retryAfterRaw);
+          if (!isNaN(parsed) && parsed > 0 && parsed <= 120) {
+            wait = parsed * 1000;
+          }
+        }
+        console.warn('[LLM] Waiting ' + Math.round(wait / 1000) + 's before retry ' + (attempt + 2));
+        await new Promise(r => setTimeout(r, wait));
+        continue;
+      }
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error('OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
+    }
+
+    const data = await response.json();
+    const content = data.choices && data.choices[0] && data.choices[0].message &&
+                    data.choices[0].message.content;
+
+    if (!content) {
+      throw new Error('No content in OpenAI response');
+    }
+    return content;
   }
-  return content;
+
+  throw new Error('OpenAI: all ' + (MAX_RETRIES + 1) + ' attempts failed');
 }
 
 /**
@@ -1376,4 +1435,6 @@ module.exports = {
   // Runtime configuration for frontend integration
   configure,
   clearConfig,
+  setKBContext,
+  clearKBContext,
 };

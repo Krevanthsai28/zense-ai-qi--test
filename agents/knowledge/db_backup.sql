@@ -353,6 +353,26 @@ CREATE TABLE public.specialized_insights (
 ALTER TABLE public.specialized_insights OWNER TO zenseai;
 
 --
+-- Name: rag_feedback; Type: TABLE; Schema: public; Owner: zenseai
+--
+
+CREATE TABLE public.rag_feedback (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    item_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    query text NOT NULL,
+    is_positive boolean NOT NULL,
+    agent_source public.agent_source,
+    created_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT rag_feedback_pkey PRIMARY KEY (id),
+    CONSTRAINT rag_feedback_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.knowledge_items(id) ON DELETE CASCADE,
+    CONSTRAINT rag_feedback_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_rag_feedback_item_id ON public.rag_feedback USING btree (item_id);
+CREATE INDEX idx_rag_feedback_project_id ON public.rag_feedback USING btree (project_id);
+
+--
 -- Name: sync_history; Type: TABLE; Schema: public; Owner: zenseai
 --
 

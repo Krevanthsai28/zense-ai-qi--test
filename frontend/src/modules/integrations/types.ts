@@ -9,6 +9,8 @@ export interface LLMProvider {
 export interface LLMProviderExtraConfig {
   endpoint?: string;         // Azure AI Foundry /openai/v1/ endpoint URL
   selectedModels?: string[]; // Models the user has deployed in their Foundry resource
+  embeddingModel?: string;   // Selected embedding model for KB/RAG (e.g. text-embedding-3-large)
+  embeddingEndpoint?: string; // Separate Azure OpenAI endpoint for embeddings (if different from chat)
 }
 
 export interface ExternalSource {

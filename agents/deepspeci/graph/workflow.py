@@ -76,9 +76,13 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
     domain = state.get("domain", "General software")
 
     # Capture thread-local config from main thread to pass to workers
+    from llm.model_adapter import get_active_provider, set_openai_config
+    from llm.openai_client import _effective_api_key as _get_openai_key
     azure_cfg = get_azure_config()
     frontend_model = get_frontend_model()
     frontend_temp = get_frontend_temperature()
+    active_provider = get_active_provider()
+    openai_api_key = _get_openai_key() if active_provider == "openai" else ""
 
     def _with_config(fn, *args):
         """Wrapper that sets thread-local config before running the function."""
@@ -89,6 +93,9 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
                 api_key=azure_cfg.get("api_key"),
                 provider="azure_foundry",
             )
+        # Re-apply OpenAI config in worker thread
+        elif active_provider == "openai" and openai_api_key:
+            set_openai_config(openai_api_key)
         if frontend_model:
             set_frontend_model(frontend_model, temperature=frontend_temp)
         return fn(*args)
