@@ -131,5 +131,6 @@ const FALLBACK: AgentIconConfig = {
 };
 
 export function getAgentIcon(agentId: string): AgentIconConfig {
-  return AGENT_ICONS[agentId] ?? FALLBACK;
+  // Direct match first, then try base ID (strips :mode suffix for pipeline sub-cards)
+  return AGENT_ICONS[agentId] ?? AGENT_ICONS[agentId.split(":")[0]] ?? FALLBACK;
 }

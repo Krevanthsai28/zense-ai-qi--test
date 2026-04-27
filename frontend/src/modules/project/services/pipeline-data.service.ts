@@ -601,6 +601,9 @@ export function getPreviousAgentId(currentAgentId: string): string | null {
   const agentFlow: Record<string, string> = {
     "casegeni": "deepspeci",
     "auto-playpilot": "casegeni",
+    "auto-playpilot:framework-scripts": "casegeni",
+    "auto-playpilot:test-script": "casegeni",
+    "auto-playpilot:execution": "auto-playpilot:framework-scripts",
     "defect-intelligence": "auto-playpilot",
   };
   return agentFlow[currentAgentId] || null;

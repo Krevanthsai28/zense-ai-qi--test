@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -74,32 +74,55 @@ const FRAMEWORK_LANGUAGES: Partial<Record<Framework, Language[]>> = {
 };
 
 // Reports allowed per framework+language (undefined key = use default REPORTS list)
+// Cucumber is injected dynamically when BDD is enabled — do NOT include it here
 const FRAMEWORK_LANGUAGE_REPORTS: Record<string, { value: ReportType; disabled: boolean }[]> = {
   "Selenium:Java": [
     { value: "Extent", disabled: false },
     { value: "Allure", disabled: false },
-    { value: "Cucumber", disabled: false },
   ],
   "Selenium:C#": [
     { value: "SpecFlow", disabled: false },
+    { value: "Allure", disabled: false },
   ],
   "Selenium:Python": [
     { value: "HTML", disabled: false },
     { value: "Allure", disabled: false },
-    { value: "Cucumber", disabled: false },
+  ],
+  "Playwright:JavaScript": [
+    { value: "HTML", disabled: false },
+    { value: "Allure", disabled: false },
+  ],
+  "Playwright:TypeScript": [
+    { value: "HTML", disabled: false },
+    { value: "Allure", disabled: false },
+  ],
+  "Cypress:JavaScript": [
+    { value: "HTML", disabled: false },
+    { value: "Mochawesome", disabled: false },
+    { value: "Allure", disabled: false },
+  ],
+  "Cypress:TypeScript": [
+    { value: "HTML", disabled: false },
+    { value: "Mochawesome", disabled: false },
+    { value: "Allure", disabled: false },
+  ],
+  "WebdriverIO:JavaScript": [
+    { value: "HTML", disabled: false },
+    { value: "Allure", disabled: false },
+  ],
+  "WebdriverIO:TypeScript": [
+    { value: "HTML", disabled: false },
+    { value: "Allure", disabled: false },
   ],
 };
 
 const TEST_TYPES: TestType[] = ["Web UI", "API"];
 
-// Selectable reports first, disabled ones last
+// Default fallback reports (used when no framework:language key matches)
 const REPORTS: { value: ReportType; disabled: boolean }[] = [
   { value: "HTML", disabled: false },
-  { value: "JUnit", disabled: false },
+  { value: "Allure", disabled: false },
   { value: "Extent", disabled: false },
-  { value: "Cucumber", disabled: false },
-  { value: "Allure", disabled: true },
-  { value: "Mochawesome", disabled: true },
 ];
 
 const PIPELINES: { value: string; label: string; disabled: boolean }[] = [
@@ -121,6 +144,8 @@ interface ConfigFormProps {
   disabled?: boolean;
   pipelineAvailable?: boolean;
   onUsePipelineInput?: () => void;
+  /** When set, hides the mode picker and locks config.mode */
+  forcedMode?: Mode;
 }
 
 // --- File Upload Zone ---------------------------------------------------------
@@ -237,6 +262,7 @@ export function ConfigForm({
   disabled,
   pipelineAvailable,
   onUsePipelineInput,
+  forcedMode,
 }: ConfigFormProps) {
   const [testCaseFiles, setTestCaseFiles] = useState<File[]>([]);
   const [testDataFiles, setTestDataFiles] = useState<File[]>([]);
@@ -262,6 +288,13 @@ export function ConfigForm({
   const [detectingFramework, setDetectingFramework] = useState(false);
 
   const set = (patch: Partial<ProjectConfig>) => onConfigChange({ ...config, ...patch });
+
+  // Sync forcedMode into config so mode-dependent sections render correctly
+  useEffect(() => {
+    if (forcedMode && config.mode !== forcedMode) {
+      set({ mode: forcedMode });
+    }
+  }, [forcedMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isTestScript = config.mode === "test-script";
   const isFramework = config.mode === "framework";
@@ -338,6 +371,7 @@ export function ConfigForm({
       )}
 
       {/* -- 1. Mode Picker ------------------------------------------- */}
+      {!forcedMode && (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {MODES.map((m) => (
           <button
@@ -388,8 +422,7 @@ export function ConfigForm({
           </button>
         ))}
       </div>
-
-      {/* -- Code Conversion placeholder ----------------------------- */}
+      )}      {/* -- Code Conversion placeholder ----------------------------- */}
       {isCodeConversion && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-800/40 dark:bg-amber-950/20 p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -1256,7 +1289,11 @@ export function ConfigForm({
       {/* -- 5. Report Formats (Test Script + Framework modes) -------- */}
       {!isCodeConversion && (() => {
         const reportKey = `${config.framework}:${config.language}`;
-        const activeReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        const baseReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        // Show Cucumber report option only when BDD is enabled
+        const activeReports = config.bddEnabled
+          ? [...baseReports, { value: "Cucumber" as ReportType, disabled: false }]
+          : baseReports.filter(r => r.value !== "Cucumber");
         return (
           <div className="rounded-xl border border-border bg-card p-5 space-y-3">
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">

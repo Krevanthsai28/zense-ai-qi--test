@@ -1421,6 +1421,108 @@ function getDefaultValidation(filesCreated, framework) {
   };
 }
 
+/**
+ * Generate a Gherkin .feature file from a parsed test case using LLM
+ */
+async function generateFeatureFile(testCase, config) {
+  const { framework, appUrl } = config;
+
+  const stepsText = (testCase.steps && testCase.steps.length > 0)
+    ? testCase.steps.map(function(step, i) { return (i + 1) + '. ' + step; }).join('\n')
+    : '1. Navigate to the application\n2. Verify the page loads correctly';
+
+  const systemPrompt = 'You are an expert BDD/Gherkin author and test automation engineer.\n\n' +
+    'REQUIREMENTS:\n' +
+    '- Write valid Gherkin syntax (.feature file)\n' +
+    '- Generate ONLY scenarios that directly correspond to the provided test case steps — do NOT invent additional scenarios\n' +
+    '- Do NOT add data-driven Scenario Outline/Examples unless the test case explicitly contains parameterized data\n' +
+    '- Do NOT add API verification scenarios unless the test case explicitly mentions API calls\n' +
+    '- Use Given/When/Then/And/But steps with clear, reusable phrasing\n' +
+    '- Add tags that match the test case context (e.g. @smoke, @regression)\n' +
+    '- Steps should be concrete and map to real UI actions (clicks, fills, navigations)\n' +
+    '- Use the provided Application URL in Background steps\n' +
+    '- Each step should be atomic and independently testable\n' +
+    '- Stick strictly to the test case content — do not add extra scenarios or embellish\n\n' +
+    'OUTPUT FORMAT:\n' +
+    'Return ONLY valid Gherkin feature file content. No markdown fences, no explanations.';
+
+  const userPrompt = 'Convert this test case into a Gherkin .feature file:\n\n' +
+    'TEST CASE:\n' +
+    'ID: ' + (testCase.id || 'TC-001') + '\n' +
+    'Title: ' + testCase.title + '\n' +
+    'Description: ' + (testCase.description || testCase.title) + '\n' +
+    'Application URL: ' + (appUrl || 'https://example.com') + '\n\n' +
+    'TEST STEPS:\n' + stepsText + '\n\n' +
+    'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully') + '\n\n' +
+    'Framework: ' + (framework || 'playwright') + '\n\n' +
+    'IMPORTANT: The Feature name MUST be derived from the test case Title above — do NOT use generic names like "Sample Application Tests". ' +
+    'For example, if the title is "Login with valid credentials", the feature should be "Feature: Login with valid credentials".\n' +
+    'Generate a complete, production-ready .feature file with proper Gherkin syntax.';
+
+  try {
+    const content = await generate(systemPrompt, userPrompt, { maxTokens: 2048, temperature: config.temperature });
+    let clean = content.trim();
+    if (clean.startsWith('```')) {
+      clean = clean.replace(/^```(?:gherkin|feature)?\s*\n?/, '');
+      clean = clean.replace(/\n?```\s*$/, '');
+    }
+    return clean;
+  } catch (error) {
+    console.error('[LLM] Failed to generate feature file:', error.message);
+    throw error;
+  }
+}
+
+/**
+ * Generate step definition code from a feature file using LLM
+ */
+async function generateStepDefinitions(featureContent, config) {
+  const { framework, language } = config;
+  const isTs = language && language.toLowerCase() === 'typescript';
+  const fw = (framework || 'playwright').toLowerCase();
+
+  const frameworkGuide = getFrameworkGuide(fw, language);
+  const langLabel = isTs ? 'TypeScript' : 'JavaScript';
+
+  const appUrl = config.appUrl || 'https://example.com';
+
+  const systemPrompt = 'You are an expert test automation engineer specializing in BDD/Cucumber.\n\n' +
+    'FRAMEWORK: ' + framework + ' with Cucumber\n' +
+    'LANGUAGE: ' + langLabel + '\n' +
+    'APPLICATION URL: ' + appUrl + '\n\n' +
+    'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
+    'REQUIREMENTS:\n' +
+    '- Generate step definitions that match ALL Given/When/Then steps in the feature file\n' +
+    '- Use @cucumber/cucumber imports (Given, When, Then, Before, After)\n' +
+    '- Use ' + framework + ' for browser automation inside steps\n' +
+    '- Include Before/After hooks for browser setup/teardown\n' +
+    '- Use the APPLICATION URL (' + appUrl + ') as the base URL — do NOT use example.com or placeholders\n' +
+    '- Use Cucumber expressions with {string}, {int}, {float} parameters\n' +
+    '- Add proper assertions using expect()\n' +
+    '- Use robust locator strategies (data-testid, role, text)\n' +
+    '- Add appropriate waits for elements\n' +
+    '- Make code production-ready and immediately executable\n\n' +
+    'OUTPUT FORMAT:\n' +
+    'Return ONLY the complete step definition file code. No markdown fences, no explanations.';
+
+  const userPrompt = 'Generate step definitions in ' + langLabel + ' for this feature file:\n\n' +
+    featureContent + '\n\n' +
+    'Generate complete, working step definition code using ' + framework + ' + Cucumber.';
+
+  try {
+    const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: config.temperature });
+    let clean = code.trim();
+    if (clean.startsWith('```')) {
+      clean = clean.replace(/^```(?:typescript|javascript)?\s*\n?/, '');
+      clean = clean.replace(/\n?```\s*$/, '');
+    }
+    return clean;
+  } catch (error) {
+    console.error('[LLM] Failed to generate step definitions:', error.message);
+    throw error;
+  }
+}
+
 module.exports = {
   isConfigured,
   getProviderInfo,
@@ -1432,6 +1534,8 @@ module.exports = {
   generatePageObject,
   generateCapabilityUtils,
   validateFramework,
+  generateFeatureFile,
+  generateStepDefinitions,
   // Runtime configuration for frontend integration
   configure,
   clearConfig,

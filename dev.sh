@@ -28,6 +28,7 @@ echo "  Accessibility             → http://localhost:8005"
 echo "  Game-Xi                   → http://localhost:8006"
 echo "  Perf-Xi API               → http://localhost:8008"
 echo "  Knowledge Base            → http://localhost:8009  (requires Docker)"
+echo "  RIA Assistant             → http://localhost:8010"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -107,6 +108,10 @@ fi
 # ── 11. Perf-Xi — Script Automation ────────────────────────────────────────
 # Served by the same api_server.py on port 8008 (endpoints /script-automation/*).
 # Agent 2 (logic) and Agent 3 (bundle generation) are LLM-backed at runtime.
+
+# ── 12. RIA — In-App AI Assistant (FastAPI — port 8010) ────────────────────
+cd "$AGENTS/ria"
+$UVICORN main:app --host 0.0.0.0 --port 8010 --reload 2>&1 | sed 's/^/[ria]           /' &
 
 # Wait for all background processes
 wait

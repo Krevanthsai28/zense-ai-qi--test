@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
+import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, Pipeline, PipelineAgent } from "../types";
 import { getProject, saveProject, updatePipeline } from "../services/project.service";
 import { logActivity } from "../services/activity.service";
@@ -112,7 +113,7 @@ function AgentSnapshotFlow({
               <div className={cn("w-4 h-4 rounded flex items-center justify-center bg-gradient-to-br shrink-0", ic.gradient)}>
                 <ic.Icon className="w-2.5 h-2.5 text-white" />
               </div>
-              <span className="text-xs font-medium text-foreground/80">{agent.name}</span>
+              <span className="text-xs font-medium text-foreground/80 whitespace-pre-line leading-tight">{agent.name}</span>
               {isValidated && <CheckCircle2 className="w-3 h-3 text-green-500" />}
               {hasRun && !isValidated && <AlertCircle className="w-3 h-3 text-amber-500" />}
             </div>
@@ -241,7 +242,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
       pipelineRunId: pipRunId,
       pipelineAgentIds: pipeline?.agents?.map(a => a.agentId) ?? [],
     }));
-    router.push(`/agents/${agentId}`);
+    router.push(resolveAgentRoute(agentId));
   }, [currentPipelineRunId, pipelineId, projectId, project, pipeline, markProjectActive, router]);
 
   /** Open existing agent results — optionally a specific historical run. 
@@ -264,7 +265,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
       isLatestRun,  // Indicates if this is the latest run (for showing continue buttons)
       pipelineAgentIds: pipeline?.agents?.map(a => a.agentId) ?? [],
     }));
-    router.push(`/agents/${agentId}`);
+    router.push(resolveAgentRoute(agentId));
   }, [projectId, project, pipelineId, pipeline, currentPipelineRunId, router]);
 
   const togglePipelineRunExpand = (id: string) => {
@@ -449,7 +450,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                           </div>
                         )}
                       </div>
-                      <span className="font-medium text-sm text-center">{agent.name}</span>
+                      <span className="font-medium text-xs text-center whitespace-pre-line leading-tight max-w-[120px]">{agent.name}</span>
                       <span className={cn("text-xs px-2 py-0.5 rounded-full",
                         isValidated ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
                           : hasResults ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
@@ -497,10 +498,19 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                 {(() => {
                   const nextIdx = pipelineAgents.findIndex(a => !agentOutputs[a.agentId]?.validated);
                   const next = nextIdx >= 0 ? pipelineAgents[nextIdx] : null;
-                  if (!next || agentOutputs[next.agentId]) return null;
+                  if (!next) return null;
+                  // Show "Continue" if next agent has no output yet (needs to be started)
+                  if (!agentOutputs[next.agentId]) {
+                    return (
+                      <Button size="sm" className="gap-2" onClick={() => startAgent(next.agentId)}>
+                        <Send className="w-4 h-4" />Continue to {next.name}
+                      </Button>
+                    );
+                  }
+                  // Next agent has output but not validated — show Re-run option
                   return (
-                    <Button size="sm" className="gap-2" onClick={() => startAgent(next.agentId)}>
-                      <Send className="w-4 h-4" />Continue to {next.name}
+                    <Button size="sm" variant="outline" className="gap-2" onClick={() => startAgent(next.agentId)}>
+                      <Send className="w-4 h-4" />Go to {next.name}
                     </Button>
                   );
                 })()}
@@ -668,7 +678,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                       <div className={cn("w-7 h-7 rounded-lg flex items-center justify-center bg-gradient-to-br shrink-0", ic.gradient)}>
                                         <ic.Icon className="w-3.5 h-3.5 text-white" />
                                       </div>
-                                      <span className="text-sm font-medium">{agent.name}</span>
+                                      <span className="text-sm font-medium whitespace-pre-line leading-tight">{agent.name}</span>
                                       <span className="text-xs text-muted-foreground">{runIds.length} run{runIds.length !== 1 ? "s" : ""}</span>
                                     </div>
                                     <div className="space-y-1.5 ml-10">
@@ -813,7 +823,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-medium text-sm">{agent.name}</p>
+                          <p className="font-medium text-sm whitespace-pre-line leading-tight">{agent.name}</p>
                           {pipRunId && <PipelineRunBadge pipelineRunId={pipRunId} />}
                           {isLatest && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">Latest</span>}
                           {isV

@@ -115,15 +115,16 @@ AC4: System performance should be responsive
 AC5: Errors should be minimal and infrequent`,
 
   mcs: `User Story
-As a user with accessibility needs,
-I want the cargo management website to be accessible,
-So that I can navigate and understand the content without barriers.
+As a website visitor, I want to navigate the SITA website, search for solutions, and view service details, so that I can discover relevant products, understand their value, and contact SITA if needed.
 
 Acceptance Criteria
-AC1: The website can be navigated using a keyboard.
-AC2: Images have alternative text where required.
-AC3: Content is readable by screen readers.
-AC4: Text has sufficient color contrast.`,
+AC1: The homepage loads successfully.
+AC2: The main navigation is visible and usable.
+AC3: Users can browse solution categories.
+AC4: Users can search for a solution or topic.
+AC5: Solution pages display clear descriptions, benefits, and related resources.
+AC6: Users can access contact or inquiry options from solution pages.
+AC7: The website is responsive across desktop and mobile devices.`,
 
   "food-delivery": `User Story 1
 User orders food from the app.

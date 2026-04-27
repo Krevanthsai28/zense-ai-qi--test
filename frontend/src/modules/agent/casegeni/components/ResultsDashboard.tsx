@@ -11,6 +11,7 @@ import { TraceabilityPanel } from "./TraceabilityPanel";
 import { DashboardPanel } from "./DashboardPanel";
 import { ExportPanel } from "./ExportPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import { resolveAgentRoute } from "@/modules/project/utils/agent-routes";
 
 interface ResultsDashboardProps {
   result: CaseGeniResult;
@@ -132,79 +133,87 @@ export function ResultsDashboard({ result, selectedRunId }: ResultsDashboardProp
                   Back to Pipeline
                 </Button>
               </>
-            ) : pipelineContext.pipelineAgentIds?.includes("auto-playpilot") ? (
-              // Next agent (auto-playpilot) IS in pipeline - show continue option
-              <>
-                <div>
-                  <h3 className="font-medium text-primary">
-                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Script Generation?"}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    {pipelineContext.humanInLoop
-                      ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to Auto-PlayPilot when ready.`
-                      : `Validate these ${result.test_cases.length} test cases and send them to Auto-PlayPilot to generate automated test scripts.`
-                    }
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {pipelineContext.humanInLoop && (
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        validateOutput("casegeni", selectedRunId ?? undefined);
-                        router.push(backUrl);
-                      }}
-                      className="gap-2"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      Save & Return to Project
-                    </Button>
-                  )}
+            ) : (() => {
+              // Find any auto-playpilot variant in the pipeline
+              const nextId = pipelineContext.pipelineAgentIds?.find(
+                id => id === "auto-playpilot" || id.startsWith("auto-playpilot:")
+              );
+              if (nextId) {
+                return (
+                  <>
+                    <div>
+                      <h3 className="font-medium text-primary">
+                        {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Script Generation?"}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mt-0.5">
+                        {pipelineContext.humanInLoop
+                          ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to Auto-PlayPilot when ready.`
+                          : `Validate these ${result.test_cases.length} test cases and send them to Auto-PlayPilot to generate automated test scripts.`
+                        }
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {pipelineContext.humanInLoop && (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            validateOutput("casegeni", selectedRunId ?? undefined);
+                            router.push(backUrl);
+                          }}
+                          className="gap-2"
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          Save & Return to Project
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => {
+                          validateOutput("casegeni", selectedRunId ?? undefined);
+                          sessionStorage.setItem("pipelineContext", JSON.stringify({
+                            projectId: pipelineContext.projectId,
+                            projectName: pipelineContext.projectName,
+                            pipelineId: pipelineContext.pipelineId,
+                            pipelineName: pipelineContext.pipelineName,
+                            humanInLoop: pipelineContext.humanInLoop,
+                            pipelineRunId: pipelineContext.pipelineRunId,
+                            previousRunId: selectedRunId ?? undefined,
+                            pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                          }));
+                          router.push(resolveAgentRoute(nextId));
+                        }}
+                        className="gap-2"
+                      >
+                        <Send className="w-4 h-4" />
+                        Validate & Continue to Auto-PlayPilot
+                        <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </>
+                );
+              }
+              // auto-playpilot is NOT in pipeline — this is the last agent
+              return (
+                <>
+                  <div>
+                    <h3 className="font-medium text-primary">Pipeline Complete!</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      You&apos;ve reviewed {result.test_cases.length} test cases. Mark as complete and return to your project.
+                    </p>
+                  </div>
                   <Button
                     onClick={() => {
                       validateOutput("casegeni", selectedRunId ?? undefined);
-                      sessionStorage.setItem("pipelineContext", JSON.stringify({
-                        projectId: pipelineContext.projectId,
-                        projectName: pipelineContext.projectName,
-                        pipelineId: pipelineContext.pipelineId,
-                        pipelineName: pipelineContext.pipelineName,
-                        humanInLoop: pipelineContext.humanInLoop,
-                        pipelineRunId: pipelineContext.pipelineRunId,
-                        previousRunId: selectedRunId ?? undefined,
-                        pipelineAgentIds: pipelineContext.pipelineAgentIds,
-                      }));
-                      router.push("/agents/auto-playpilot");
+                      router.push(backUrl);
                     }}
-                    className="gap-2"
+                    className="gap-2 shrink-0"
                   >
-                    <Send className="w-4 h-4" />
-                    Validate & Continue to Auto-PlayPilot
+                    <CheckCircle2 className="w-4 h-4" />
+                    Mark Complete
                     <ArrowRight className="w-4 h-4" />
                   </Button>
-                </div>
-              </>
-            ) : (
-              // auto-playpilot is NOT in pipeline - this is the last agent, show Mark Complete
-              <>
-                <div>
-                  <h3 className="font-medium text-primary">Pipeline Complete!</h3>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    You&apos;ve reviewed {result.test_cases.length} test cases. Mark as complete and return to your project.
-                  </p>
-                </div>
-                <Button
-                  onClick={() => {
-                    validateOutput("casegeni", selectedRunId ?? undefined);
-                    router.push(backUrl);
-                  }}
-                  className="gap-2 shrink-0"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Mark Complete
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              </>
-            )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

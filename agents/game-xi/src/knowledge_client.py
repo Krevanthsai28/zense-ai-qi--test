@@ -54,7 +54,13 @@ class KnowledgeBaseClient:
         search_mode: str = "hybrid",
         min_score: float = 0.3,
     ) -> List[dict]:
-        """Search the Knowledge Base for relevant content."""
+        """Search the Knowledge Base. Tries smart-retrieve first, falls back to /api/search."""
+        # Try dynamic RAG first
+        smart = self.smart_search(query=query, project_id=project_id, limit=limit, page_context="game-xi")
+        if smart:
+            return smart
+
+        # Fallback to legacy /api/search
         try:
             payload = {
                 "query": query,
@@ -73,6 +79,42 @@ class KnowledgeBaseClient:
             return []
         except Exception as e:
             print(f"[KB] Search failed: {e}")
+            return []
+
+    def smart_search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 10,
+        page_context: str = "game-xi",
+        rag_mode: str = "balanced",
+    ) -> List[dict]:
+        """Dynamic RAG search via /api/smart-retrieve with backward-compatible output."""
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "page_context": page_context,
+                "rag_mode": rag_mode,
+                "include_global": True,
+            }
+            resp = self._client.post(f"{self.base_url}/api/smart-retrieve", json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                return [
+                    {
+                        "title": s.get("title", ""),
+                        "content": s.get("content", ""),
+                        "agent_source": s.get("agent_source", ""),
+                        "content_type": s.get("content_type", ""),
+                        "similarity_score": s.get("relevance_score", s.get("similarity_score", 0)),
+                        "metadata": s.get("metadata", {}),
+                    }
+                    for s in data.get("sources", [])
+                ]
+            return []
+        except Exception:
             return []
 
     def search_multi_project(

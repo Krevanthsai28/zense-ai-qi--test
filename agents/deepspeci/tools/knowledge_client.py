@@ -45,18 +45,17 @@ class KnowledgeBaseClient:
     ) -> Dict[str, Any]:
         """
         Search the Knowledge Base for relevant content.
-
-        Args:
-            query: Search query text
-            project_id: Project to search in (default: "global" for shared knowledge)
-            limit: Maximum number of results to return
-            search_mode: "hybrid", "vector", or "keyword"
-            content_types: Filter by content types (e.g., ["standard", "template", "best_practice"])
-            min_score: Minimum relevance score threshold
-
-        Returns:
-            Dict with 'items' list containing matched knowledge items
+        Tries dynamic RAG (/api/smart-retrieve) first, falls back to /api/search.
         """
+        # Try smart-retrieve first (dynamic RAG)
+        smart_result = self.smart_search(
+            query=query, project_id=project_id, limit=limit,
+            page_context="deepspeci",
+        )
+        if smart_result.get("items"):
+            return smart_result
+
+        # Fallback to legacy /api/search
         try:
             payload = {
                 "query": query,
@@ -77,6 +76,57 @@ class KnowledgeBaseClient:
         except Exception as e:
             print(f"[KnowledgeBaseClient] Search failed: {e}")
             return {"items": [], "error": str(e)}
+
+    def smart_search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 5,
+        page_context: str = "deepspeci",
+        rag_mode: str = "balanced",
+    ) -> Dict[str, Any]:
+        """
+        Dynamic RAG search via /api/smart-retrieve.
+        Returns result with 'items' key mapped from 'sources' for backward compatibility.
+        """
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "page_context": page_context,
+                "rag_mode": rag_mode,
+                "include_global": True,
+            }
+            response = self._get_client().post(
+                f"{self.base_url}/api/smart-retrieve",
+                json=payload,
+            )
+            if response.status_code == 200:
+                data = response.json()
+                # Map 'sources' to 'items' for backward compatibility
+                items = [
+                    {
+                        "title": s.get("title", ""),
+                        "content": s.get("content", ""),
+                        "agent_source": s.get("agent_source", ""),
+                        "content_type": s.get("content_type", ""),
+                        "similarity_score": s.get("relevance_score", s.get("similarity_score", 0)),
+                        "external_id": s.get("external_id", ""),
+                        "external_url": s.get("external_url", ""),
+                        "metadata": s.get("metadata", {}),
+                    }
+                    for s in data.get("sources", [])
+                ]
+                return {
+                    "items": items,
+                    "intent": data.get("intent", ""),
+                    "rewritten_query": data.get("rewritten_query"),
+                    "pipeline_ms": data.get("pipeline_ms", 0),
+                }
+            return {"items": []}
+        except Exception:
+            return {"items": []}
 
     def get_standards_for_domain(
         self,

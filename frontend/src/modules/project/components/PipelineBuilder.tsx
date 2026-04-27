@@ -44,9 +44,23 @@ const AVAILABLE_AGENTS: AvailableAgent[] = [
     category: "generation",
   },
   {
-    id: "auto-playpilot",
-    name: "Auto-PlayPilot",
-    description: "Generate and execute Playwright automation scripts",
+    id: "auto-playpilot:framework-scripts",
+    name: "Auto-PlayPilot\nFramework & Scripts",
+    description: "Generate a complete test automation framework with scripts from test cases",
+    route: "/agents/auto-playpilot/framework",
+    category: "generation",
+  },
+  {
+    id: "auto-playpilot:test-script",
+    name: "Auto-PlayPilot\nScripts (Existing Framework)",
+    description: "Generate test scripts into an existing framework via upload or Git repo connect",
+    route: "/agents/auto-playpilot/test-script",
+    category: "generation",
+  },
+  {
+    id: "auto-playpilot:execution",
+    name: "Auto-PlayPilot\nTest Execution",
+    description: "Execute generated tests and produce execution reports for analysis",
     route: "/agents/auto-playpilot",
     category: "execution",
   },
@@ -183,7 +197,10 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   };
 
   const sectorAgents = sectorConfig
-    ? AVAILABLE_AGENTS.filter((a) => sectorConfig.agentIds.includes(a.id))
+    ? AVAILABLE_AGENTS.filter((a) => {
+        const baseId = a.id.split(":")[0];
+        return sectorConfig.agentIds.includes(a.id) || sectorConfig.agentIds.includes(baseId);
+      })
     : AVAILABLE_AGENTS;
 
   const filteredAgents =
@@ -264,8 +281,8 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
 
                     {/* Agent Info */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm truncate">{agent.name}</span>
+                      <div className="flex items-start gap-2">
+                        <span className="font-medium text-xs whitespace-pre-line leading-tight">{agent.name}</span>
                         {agent.configured ? (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
                             <Check className="w-3 h-3 mr-0.5" />
@@ -284,13 +301,6 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
 
                     {/* Actions */}
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => navigateToAgent(agent.agentId)}
-                        className="p-1.5 rounded-lg hover:bg-muted transition-colors"
-                        title="Configure"
-                      >
-                        <Settings className="w-4 h-4 text-muted-foreground" />
-                      </button>
                       <button
                         onClick={() => removeFromPipeline(index)}
                         className="p-1.5 rounded-lg hover:bg-destructive/10 text-destructive transition-colors"
@@ -381,9 +391,18 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                   const iconConfig = getAgentIcon(agent.id);
                   const IconComponent = iconConfig.Icon;
                   const categoryInfo = CATEGORY_INFO[agent.category];
+                  // Check if this exact agent is already added
                   const isAlreadyAdded = pipeline.some((p) => p.agentId === agent.id);
+                  // Framework-scripts and test-script are mutually exclusive (both generate scripts)
+                  const MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS = [
+                    "auto-playpilot:framework-scripts",
+                    "auto-playpilot:test-script",
+                  ];
+                  const isMutuallyExcluded =
+                    MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(agent.id) &&
+                    pipeline.some((p) => MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(p.agentId) && p.agentId !== agent.id);
                   const isComingSoon = COMING_SOON_IDS.includes(agent.id);
-                  const isDisabled = isAlreadyAdded || isComingSoon;
+                  const isDisabled = isAlreadyAdded || isMutuallyExcluded || isComingSoon;
 
                   return (
                     <button
@@ -406,8 +425,8 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                         <IconComponent className="w-5 h-5 text-white" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{agent.name}</span>
+                        <div className="flex items-start gap-2 flex-wrap">
+                          <span className="font-medium whitespace-pre-line leading-tight">{agent.name}</span>
                           <span
                             className={cn(
                               "text-[10px] font-medium uppercase tracking-wider",
@@ -427,6 +446,11 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                           <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
                             <Check className="w-3 h-3 mr-1" />
                             Already in pipeline
+                          </span>
+                        )}
+                        {isMutuallyExcluded && !isAlreadyAdded && (
+                          <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
+                            Alternate script mode already in pipeline
                           </span>
                         )}
                       </div>

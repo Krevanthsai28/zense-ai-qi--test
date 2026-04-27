@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileCode2, Download, Loader2, Award, TrendingUp, Shield, ChevronDown, ChevronUp, ArrowRight, FolderOpen, Eye, X, Copy, Check } from "lucide-react";
+import { CheckCircle2, FileCode2, Download, Loader2, Award, TrendingUp, Shield, ChevronDown, ChevronUp, ArrowRight, FolderOpen, Eye, X, Copy, Check, GitBranch, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { GenerationResult as GenerationResultType } from "../types";
 import { Highlight, themes, type Language } from "prism-react-renderer";
@@ -54,6 +55,7 @@ function getLanguageFromFilename(filename: string): Language {
   // Special filenames
   if (lowerFilename === 'dockerfile' || lowerFilename.includes('dockerfile')) return 'docker';
   if (lowerFilename === 'makefile') return 'makefile';
+  if (lowerFilename.endsWith('.feature')) return 'yaml' as Language; // Gherkin renders well with yaml highlighting
   if (lowerFilename.endsWith('.gitignore') || lowerFilename.endsWith('.env') || lowerFilename.endsWith('.env.example')) return 'bash';
   if (lowerFilename.endsWith('tsconfig.json') || lowerFilename.endsWith('package.json')) return 'json';
   if (lowerFilename.endsWith('.prettierrc') || lowerFilename.endsWith('.eslintrc')) return 'json';
@@ -67,6 +69,7 @@ function getLanguageFromFilename(filename: string): Language {
 const VIEWABLE_EXTENSIONS = [
   '.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.rb',
   '.json', '.yaml', '.yml', '.md', '.txt', '.html', '.css', '.scss',
+  '.feature',
   '.spec.ts', '.spec.js', '.test.ts', '.test.js', '.config.ts', '.config.js',
   '.env', '.env.example', '.gitignore', '.prettierrc', '.eslintrc',
   'Dockerfile', 'docker-compose.yml', 'package.json', 'tsconfig.json',
@@ -95,9 +98,10 @@ interface GenerationResultProps {
   onReset: () => void;
   isViewingResults?: boolean;
   selectedRunId?: string | null;  // Current run being viewed (for historical run support)
+  pipelineAgentId?: string;  // e.g. "auto-playpilot:framework-scripts"
 }
 
-export function GenerationResult({ result, onReset, isViewingResults = false, selectedRunId }: GenerationResultProps) {
+export function GenerationResult({ result, onReset, isViewingResults = false, selectedRunId, pipelineAgentId = "auto-playpilot" }: GenerationResultProps) {
   const router = useRouter();
   const { projectPath, filesCreated, config, validation } = result;
   const [downloading, setDownloading] = useState(false);
@@ -105,6 +109,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   const [showAllCategories, setShowAllCategories] = useState(false);
   const { context: pipelineContext, saveOutput, validateOutput, backUrl } = usePipelineContext();
   const [savedToProject, setSavedToProject] = useState(false);
+  const [filesTab, setFilesTab] = useState<"files" | "traceability">("files");
   
   // File preview state
   const [previewFile, setPreviewFile] = useState<string | null>(null);
@@ -143,10 +148,10 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   useEffect(() => {
     if (pipelineContext && result && !savedToProject && !isViewingResults) {
       // Save the result to the pipeline (not validated yet)
-      saveOutput("auto-playpilot", result, false);
+      saveOutput(pipelineAgentId, result, false);
       setSavedToProject(true);
     }
-  }, [pipelineContext, result, savedToProject, saveOutput, isViewingResults]);
+  }, [pipelineContext, result, savedToProject, saveOutput, isViewingResults, pipelineAgentId]);
 
   // Fetch file content for preview
   const handleViewFile = async (filePath: string) => {
@@ -341,51 +346,184 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
         </div>
       )}
 
-      {/* Generated files */}
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-            Generated Files
-          </h3>
-          <span className="text-xs text-muted-foreground">
-            {filesCreated.length} file{filesCreated.length !== 1 ? "s" : ""}
-          </span>
-        </div>
+      {/* Generated Files & Traceability — Tabbed View */}
+      {(() => {
+        // Build traceability mapping from filesCreated
+        const testScriptPatterns = [
+          /(?:^|\/)tests\/(.+?)\.spec\.\w+$/,
+          /(?:^|\/)tests\/(.+?)\.test\.\w+$/,
+          /(?:^|\/)cypress\/e2e\/(.+?)\.cy\.\w+$/,
+          /(?:^|\/)features\/(.+?)\.feature$/,
+        ];
+        const stepDefPattern = /(?:^|\/)features\/step-definitions\/(.+?)\.steps\.\w+$/;
+        const slugMap = new Map<string, { scriptFile?: string; featureFile?: string; stepDefFile?: string }>();
 
-        <div className="divide-y divide-border rounded-lg border border-border overflow-hidden">
-          {filesCreated.slice(0, 30).map((filePath, i) => {
-            const relative = filePath.replace(projectPath, "").replace(/^[\\/]/, "");
-            const canView = isViewableFile(filePath);
-            return (
-              <div
-                key={i}
-                className="flex items-center gap-2 px-3 py-2 bg-background hover:bg-muted/50 transition-colors group"
-              >
-                <FileCode2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                <code className="text-xs font-mono text-foreground truncate flex-1">
-                  {relative || filePath}
-                </code>
-                {canView && (
-                  <button
-                    onClick={() => handleViewFile(filePath)}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary"
-                    title="View file content"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                  </button>
+        for (const fp of filesCreated) {
+          const relative = fp.replace(projectPath, "").replace(/^[\\/]/, "");
+          for (const pat of testScriptPatterns) {
+            const m = relative.match(pat);
+            if (m) {
+              const slug = m[1];
+              const entry = slugMap.get(slug) || {};
+              if (relative.endsWith(".feature")) { entry.featureFile = relative; } else { entry.scriptFile = relative; }
+              slugMap.set(slug, entry);
+              break;
+            }
+          }
+          const stepM = relative.match(stepDefPattern);
+          if (stepM) {
+            const slug = stepM[1];
+            const entry = slugMap.get(slug) || {};
+            entry.stepDefFile = relative;
+            slugMap.set(slug, entry);
+          }
+        }
+
+        function slugToTitle(slug: string): string {
+          const tcMatch = slug.match(/^(tc)-?(\d+)$/i);
+          if (tcMatch) return `TC-${tcMatch[2].padStart(3, "0")}`;
+          return slug.split(/[-_]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+        }
+
+        const filteredMappings = Array.from(slugMap.entries())
+          .filter(([slug]) => !slug.includes("sample"))
+          .map(([slug, entry]) => ({ slug, ...entry }));
+
+        const hasTraceability = filteredMappings.length > 0;
+
+        return (
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            {/* Tab Headers */}
+            <div className="flex border-b border-border bg-muted/30">
+              <button
+                onClick={() => setFilesTab("files")}
+                className={cn(
+                  "flex items-center gap-2 px-5 py-3 text-sm font-medium transition-colors relative",
+                  filesTab === "files"
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 )}
-              </div>
-            );
-          })}
-          {filesCreated.length > 30 && (
-            <div className="px-3 py-2 bg-background text-center">
-              <span className="text-xs text-muted-foreground">
-                +{filesCreated.length - 30} more files
-              </span>
+              >
+                <FolderOpen className="w-4 h-4" />
+                Generated Files
+                <span className="text-xs text-muted-foreground">({filesCreated.length})</span>
+                {filesTab === "files" && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
+              </button>
+              {hasTraceability && (
+                <button
+                  onClick={() => setFilesTab("traceability")}
+                  className={cn(
+                    "flex items-center gap-2 px-5 py-3 text-sm font-medium transition-colors relative",
+                    filesTab === "traceability"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <GitBranch className="w-4 h-4" />
+                  Test Case → Script Traceability
+                  <span className="text-xs text-muted-foreground">({filteredMappings.length})</span>
+                  {filesTab === "traceability" && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
+                </button>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+
+            {/* Tab Content */}
+            <div className="p-5">
+              {filesTab === "files" && (
+                <div className="divide-y divide-border rounded-lg border border-border overflow-hidden max-h-[480px] overflow-y-auto">
+                  {filesCreated.map((filePath, i) => {
+                    const relative = filePath.replace(projectPath, "").replace(/^[\\/]/, "");
+                    const canView = isViewableFile(filePath);
+                    return (
+                      <div
+                        key={i}
+                        className="flex items-center gap-2 px-3 py-2 bg-background hover:bg-muted/50 transition-colors group"
+                      >
+                        <FileCode2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <code className="text-xs font-mono text-foreground truncate flex-1">
+                          {relative || filePath}
+                        </code>
+                        {canView && (
+                          <button
+                            onClick={() => handleViewFile(filePath)}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary"
+                            title="View file content"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {filesTab === "traceability" && hasTraceability && (
+                <div className="overflow-x-auto max-h-[480px] overflow-y-auto rounded-lg border border-border">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-muted/50 backdrop-blur-sm z-10">
+                      <tr className="border-b border-border">
+                        <th className="text-left py-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Test Case</th>
+                        <th className="text-left py-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                          {config.bddEnabled ? "Feature File" : "Test Script"}
+                        </th>
+                        {config.bddEnabled && (
+                          <th className="text-left py-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Step Definitions</th>
+                        )}
+                        <th className="text-center py-2 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-16">View</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredMappings.map((mapping, i) => {
+                        const primaryFile = config.bddEnabled
+                          ? (mapping.featureFile || mapping.scriptFile)
+                          : (mapping.scriptFile || mapping.featureFile);
+                        return (
+                          <tr key={i} className="hover:bg-muted/30 transition-colors">
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2">
+                                <FileText className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                <span className="font-medium text-foreground">{slugToTitle(mapping.slug)}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {primaryFile ? (
+                                <code className="text-xs font-mono text-muted-foreground">{primaryFile}</code>
+                              ) : (
+                                <span className="text-xs text-muted-foreground italic">—</span>
+                              )}
+                            </td>
+                            {config.bddEnabled && (
+                              <td className="py-2.5 px-3">
+                                {mapping.stepDefFile ? (
+                                  <code className="text-xs font-mono text-muted-foreground">{mapping.stepDefFile}</code>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground italic">—</span>
+                                )}
+                              </td>
+                            )}
+                            <td className="py-2.5 px-3 text-center">
+                              {primaryFile && isViewableFile(primaryFile) && (
+                                <button
+                                  onClick={() => handleViewFile(primaryFile)}
+                                  className="p-1 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors inline-flex"
+                                  title="View file content"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* File Preview Modal */}
       {previewFile && (
@@ -539,7 +677,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                 <Button
                   onClick={() => {
                     // Mark as validated (pass runId for historical runs)
-                    validateOutput("auto-playpilot", selectedRunId ?? undefined);
+                    validateOutput(pipelineAgentId, selectedRunId ?? undefined);
                     // Navigate back to pipeline/project
                     router.push(backUrl);
                   }}
