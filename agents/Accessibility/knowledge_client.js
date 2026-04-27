@@ -1,9 +1,46 @@
 /**
  * Knowledge Base Client for Accessibility Intelligence
- * Queries the KB service (POST /api/search) to retrieve RAG context.
+ * Queries the KB service — tries /api/smart-retrieve (dynamic RAG) first,
+ * falls back to /api/search for backward compatibility.
  */
 
 const KB_SERVICE_URL = process.env.KNOWLEDGE_SERVICE_URL || 'http://localhost:8009';
+
+/**
+ * Try dynamic RAG via /api/smart-retrieve (single call, merges all projects).
+ * Returns items array or null on failure.
+ */
+async function smartRetrieve(query, projectIds, options = {}) {
+  const { limit = 5 } = options;
+  try {
+    const res = await fetch(`${KB_SERVICE_URL}/api/smart-retrieve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query,
+        project_id: projectIds[0] || 'global',
+        limit,
+        page_context: 'accessibility',
+        rag_mode: 'balanced',
+        include_global: true,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return (data.sources || []).map(s => ({
+        title: s.title || '',
+        content: s.content || '',
+        score: s.relevance_score ?? s.similarity_score ?? 0,
+        agent_source: s.agent_source || '',
+        content_type: s.content_type || '',
+      }));
+    }
+  } catch (err) {
+    console.warn('[knowledge_client] smart-retrieve failed, falling back:', err.message);
+  }
+  return null;
+}
 
 /**
  * Search the Knowledge Base for relevant context across one or more projects.
@@ -21,31 +58,35 @@ async function retrieveKnowledgeContext(query, projectIds, options = {}) {
     return '';
   }
 
-  const { limit = 5, minScore = 0.3, searchMode = 'hybrid' } = options;
-  const allItems = [];
+  // Try dynamic RAG first
+  let allItems = await smartRetrieve(query, projectIds, options);
 
-  for (const projectId of projectIds) {
-    try {
-      const res = await fetch(`${KB_SERVICE_URL}/api/search`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query,
-          project_id: projectId,
-          search_mode: searchMode,
-          limit,
-          min_score: minScore,
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const items = data.items || data.results || [];
-        allItems.push(...items);
+  // Fallback to legacy per-project /api/search
+  if (!allItems || allItems.length === 0) {
+    const { limit = 5, minScore = 0.3, searchMode = 'hybrid' } = options;
+    allItems = [];
+    for (const projectId of projectIds) {
+      try {
+        const res = await fetch(`${KB_SERVICE_URL}/api/search`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query,
+            project_id: projectId,
+            search_mode: searchMode,
+            limit,
+            min_score: minScore,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const items = data.items || data.results || [];
+          allItems.push(...items);
+        }
+      } catch (err) {
+        console.warn(`[knowledge_client] Failed to search project ${projectId}:`, err.message);
       }
-    } catch (err) {
-      console.warn(`[knowledge_client] Failed to search project ${projectId}:`, err.message);
     }
   }
 

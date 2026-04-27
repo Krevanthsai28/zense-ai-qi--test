@@ -81,29 +81,53 @@ const FRAMEWORK_LANGUAGES: Partial<Record<Framework, Language[]>> = {
 };
 
 // Reports allowed per framework+language (undefined key = use default REPORTS list)
+// Cucumber is injected dynamically when BDD is enabled — do NOT include it here
 const FRAMEWORK_LANGUAGE_REPORTS: Record<string, { value: ReportType; disabled: boolean }[]> = {
   "Selenium:Java": [
     { value: "Extent",    disabled: false },
     { value: "Allure",    disabled: false },
-    { value: "Cucumber",  disabled: false },
   ],
   "Selenium:C#": [
     { value: "SpecFlow",  disabled: false },
+    { value: "Allure",    disabled: false },
   ],
   "Selenium:Python": [
     { value: "HTML",      disabled: false },
     { value: "Allure",    disabled: false },
-    { value: "Cucumber",  disabled: false },
+  ],
+  "Playwright:JavaScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "Playwright:TypeScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "Cypress:JavaScript": [
+    { value: "HTML",         disabled: false },
+    { value: "Mochawesome",  disabled: false },
+    { value: "Allure",       disabled: false },
+  ],
+  "Cypress:TypeScript": [
+    { value: "HTML",         disabled: false },
+    { value: "Mochawesome",  disabled: false },
+    { value: "Allure",       disabled: false },
+  ],
+  "WebdriverIO:JavaScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "WebdriverIO:TypeScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
   ],
 };
 
+// Default fallback reports
 const REPORTS: { value: ReportType; disabled: boolean }[] = [
-  { value: "HTML", disabled: false },
-  { value: "JUnit", disabled: false },
-  { value: "Extent", disabled: false },
-  { value: "Cucumber", disabled: false },
-  { value: "Allure", disabled: true },
-  { value: "Mochawesome", disabled: true },
+  { value: "HTML",    disabled: false },
+  { value: "Allure",  disabled: false },
+  { value: "Extent",  disabled: false },
 ];
 
 const PIPELINES: { value: string; label: string; disabled: boolean }[] = [
@@ -320,7 +344,12 @@ export function PipelineConfigForm({
 
   // Helper to get test case name
   const getTestCaseName = (tc: TestCase): string => {
-    return tc.title || tc.test_case_name || tc.description || "Untitled Test Case";
+    const name = tc.title || tc.test_case_name || "";
+    // If the name is just an ID (e.g., "ST1", "TC001"), prefer description
+    if (name && /^[A-Z]{1,4}[\-_]?\d+$/i.test(name.trim()) && tc.description) {
+      return tc.description;
+    }
+    return name || tc.description || "Untitled Test Case";
   };
 
   // Helper to get test case ID
@@ -372,19 +401,26 @@ export function PipelineConfigForm({
 
     // Create a JSON file — the backend's JSON parser extracts structured test cases
     // (title, steps, expected result) far more reliably than plain text
-    const jsonPayload = selectedTCs.map((tc) => ({
-      title: getTestCaseName(tc),
-      test_case_id: tc.tc_id || tc.test_case_id,
-      description: tc.description || "",
-      steps: tc.test_steps?.map((s) => `${s.action}${s.expected_result ? ' → ' + s.expected_result : ''}`)
+    const jsonPayload = selectedTCs.map((tc) => {
+      const steps = tc.test_steps
+        ?.filter((s) => s.action)
+        .map((s) => `${s.action}${s.expected_result ? ' → Expected: ' + s.expected_result : ''}${s.test_data ? ' [Data: ' + s.test_data + ']' : ''}`)
         ?? tc.steps
-        ?? [],
-      expected_result: tc.expected_result || "",
-      preconditions: tc.preconditions || [],
-      layer: tc.test_case_layer || tc.layer || "",
-      priority: tc.priority || "",
-      tags: tc.tags || [],
-    }));
+        ?? [];
+      return {
+        title: getTestCaseName(tc),
+        test_case_id: tc.tc_id || tc.test_case_id,
+        description: tc.description || getTestCaseName(tc),
+        steps,
+        expected_result: tc.expected_result
+          || tc.test_steps?.map((s) => s.expected_result).filter(Boolean).join("; ")
+          || "",
+        preconditions: tc.preconditions || [],
+        layer: tc.test_case_layer || tc.layer || "",
+        priority: tc.priority || "",
+        tags: tc.tags || [],
+      };
+    });
 
     const blob = new Blob([JSON.stringify(jsonPayload, null, 2)], { type: "application/json" });
     const file = new File([blob], "pipeline-test-cases.json", { type: "application/json" });
@@ -1225,7 +1261,11 @@ export function PipelineConfigForm({
       {/* Report Format */}
       {(() => {
         const reportKey = `${config.framework}:${config.language}`;
-        const activeReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        const baseReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        // Show Cucumber report option only when BDD is enabled
+        const activeReports = bddEnabled
+          ? [...baseReports, { value: "Cucumber" as ReportType, disabled: false }]
+          : baseReports.filter(r => r.value !== "Cucumber");
         return (
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">

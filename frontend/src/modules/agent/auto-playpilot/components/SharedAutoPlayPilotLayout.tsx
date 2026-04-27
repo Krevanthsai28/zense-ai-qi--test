@@ -1,0 +1,509 @@
+"use client";
+
+import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  RotateCcw,
+  Sparkles,
+  ChevronDown,
+  ChevronRight,
+  ChevronLeft,
+  ArrowLeft,
+  FolderOpen,
+  History,
+  Clock,
+  CheckCircle2,
+  Brain,
+  Database,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
+import {
+  LLMProviderModelPicker,
+  getDefaultLLMPickerValue,
+} from "@/components/ui/llm-provider-model-picker";
+import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
+import { GenerationResult } from "./GenerationResult";
+import { GenerationProgress } from "./GenerationProgress";
+import { getAgentIcon } from "../../agent-icons";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import type { GenerationResult as GenerationResultType } from "../types";
+import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
+import { cn } from "@/lib/utils";
+import { useSector } from "@/modules/sector";
+import {
+  fetchKBProjects,
+  createKBProject,
+  bulkSaveKBItems,
+} from "../services/auto-playpilot.service";
+import type { Mode } from "../types";
+
+/* ── Badge counter helpers ────────────────────────────────────────────────── */
+const BADGE_STORAGE_KEY = "zenseai_autoplaypilot_mode_counts";
+
+export function incrementModeCount(mode: Mode) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(BADGE_STORAGE_KEY);
+    const counts: Record<string, number> = raw ? JSON.parse(raw) : {};
+    counts[mode] = (counts[mode] || 0) + 1;
+    localStorage.setItem(BADGE_STORAGE_KEY, JSON.stringify(counts));
+  } catch { /* ignore */ }
+}
+
+/* ── Breadcrumb labels ────────────────────────────────────────────────────── */
+/** Maps the sub-page mode to the pipeline agent ID stored in localStorage */
+const MODE_PIPELINE_ID: Record<Mode, string> = {
+  framework: "auto-playpilot:framework-scripts",
+  "test-script": "auto-playpilot:test-script",
+  "code-conversion": "auto-playpilot",
+};
+
+const MODE_LABELS: Record<Mode, string> = {
+  framework: "Framework Generation",
+  "test-script": "Test Script Generation",
+  "code-conversion": "Code Conversion",
+};
+
+/* ── CaseGeni types ───────────────────────────────────────────────────────── */
+export interface CaseGeniTestCase {
+  tc_id?: string;
+  test_case_name?: string;
+  description?: string;
+  test_type?: string;
+  layer?: string;
+  preconditions?: string[];
+  test_steps?: Array<{
+    step_number?: number;
+    action?: string;
+    expected_result?: string;
+    test_data?: string;
+  }>;
+}
+
+export interface CaseGeniOutput {
+  test_cases: CaseGeniTestCase[];
+  manifest?: unknown;
+  traceability?: unknown;
+}
+
+/* ── Props ────────────────────────────────────────────────────────────────── */
+interface SharedLayoutProps {
+  /** Which mode this sub-page represents */
+  mode: Mode;
+  /** The config form to render when idle */
+  children: (ctx: SharedLayoutContext) => ReactNode;
+}
+
+export interface SharedLayoutContext {
+  config: ReturnType<typeof useAutoPlayPilot>["config"];
+  setConfig: ReturnType<typeof useAutoPlayPilot>["setConfig"];
+  run: ReturnType<typeof useAutoPlayPilot>["run"];
+  llmPicker: LLMPickerValue;
+  pipelineInput: CaseGeniOutput | null;
+  usePipelineInput: boolean;
+  setUsePipelineInput: (v: boolean) => void;
+  pipelineContext: ReturnType<typeof usePipelineContext>["context"];
+}
+
+/* ── Component ────────────────────────────────────────────────────────────── */
+export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps) {
+  const { sectorConfig } = useSector();
+  const router = useRouter();
+  const {
+    status,
+    config,
+    result,
+    error,
+    progress,
+    setConfig,
+    run,
+    reset,
+    cancel,
+    setResult,
+  } = useAutoPlayPilot();
+  const { Icon, gradient } = getAgentIcon("auto-playpilot");
+  const {
+    context: pipelineContext,
+    backUrl,
+    clearContext,
+    getInputFromPreviousAgent,
+    getOwnOutput,
+    getRunHistory,
+    selectRun,
+  } = usePipelineContext();
+
+  // ── Shared state ────────────────────────────────────────────────────────
+  const [showSettings, setShowSettings] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+  const knowledgePanelRef = useRef<HTMLDivElement>(null);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const [showRunHistory, setShowRunHistory] = useState(false);
+  const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const HISTORY_PAGE_SIZE = 5;
+  const hasLoadedViewResults = useRef(false);
+  const hasLoadedPipelineInput = useRef(false);
+  const isViewingPreviousResults = useRef(false);
+
+  // Pipeline input from CaseGeni
+  const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
+  const [usePipelineInput, setUsePipelineInput] = useState(true);
+
+  const isRunning = status === "saving" || status === "generating";
+
+  // ── LLM picker ──────────────────────────────────────────────────────────
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
+    const defaults = getDefaultLLMPickerValue();
+    return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
+  });
+
+  // Force mode into config
+  useEffect(() => {
+    const defaults = getDefaultLLMPickerValue();
+    if (defaults) {
+      if (!llmPicker.providerId) setLlmPicker(defaults);
+    }
+    setConfig({
+      ...config,
+      mode,
+      llmProviderId: config.llmProviderId ?? defaults?.providerId ?? "",
+      llmModel: config.llmProviderId ? config.llmModel : (defaults?.model ?? ""),
+      llmTemperature: config.llmProviderId ? config.llmTemperature : (defaults?.temperature ?? 1.0),
+      kb_project_ids: config.kb_project_ids ?? [],
+      kb_enabled: config.kb_enabled ?? false,
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Resolve the pipeline agent ID for this mode
+  const pipelineAgentId = MODE_PIPELINE_ID[mode] ?? "auto-playpilot";
+
+  // ── Pipeline input loading ──────────────────────────────────────────────
+  useEffect(() => {
+    if (pipelineContext?.projectId && !pipelineContext.viewResults && !hasLoadedPipelineInput.current) {
+      hasLoadedPipelineInput.current = true;
+      // Try exact variant first, then fallback to base "auto-playpilot"
+      const input = getInputFromPreviousAgent(pipelineAgentId)
+        ?? getInputFromPreviousAgent("auto-playpilot");
+      if (input?.data) {
+        setPipelineInput(input.data as CaseGeniOutput);
+      }
+    }
+  }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, pipelineAgentId]);
+
+  // ── View previous results ───────────────────────────────────────────────
+  useEffect(() => {
+    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+      hasLoadedViewResults.current = true;
+      isViewingPreviousResults.current = true;
+      const history = getRunHistory(pipelineAgentId);
+      setRunHistory(history);
+      const targetRunId = pipelineContext.selectedRunId;
+      const target = targetRunId
+        ? history.find((r) => r.runId === targetRunId) ?? null
+        : getOwnOutput(pipelineAgentId);
+      if (target?.data) {
+        setResult(target.data as GenerationResultType);
+        setSelectedRunId(target.runId || null);
+      }
+    }
+  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
+
+  // ── Close popovers on outside click ─────────────────────────────────────
+  useEffect(() => {
+    if (!showSettings && !showKnowledgePanel) return;
+    const handler = (e: MouseEvent) => {
+      const target = e.target as Element;
+      if (showSettings && settingsRef.current && !settingsRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
+        setShowSettings(false);
+      }
+      if (showKnowledgePanel && knowledgePanelRef.current && !knowledgePanelRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
+        setShowKnowledgePanel(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showSettings, showKnowledgePanel]);
+
+  // ── Increment badge count on completion ─────────────────────────────────
+  useEffect(() => {
+    if (status === "complete") incrementModeCount(mode);
+  }, [status, mode]);
+
+  // ── Handlers ────────────────────────────────────────────────────────────
+  const handleBackToProject = () => {
+    if (pipelineContext) {
+      clearContext();
+      router.push(backUrl);
+    }
+  };
+
+  const handleSelectRun = (run: AgentOutput) => {
+    if (run.runId) {
+      selectRun(pipelineAgentId, run.runId);
+      setResult(run.data as GenerationResultType);
+      setSelectedRunId(run.runId);
+      setShowRunHistory(false);
+    }
+  };
+
+  const formatTimestamp = (timestamp: string) => {
+    const date = new Date(timestamp);
+    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Pipeline Context Banner */}
+      {pipelineContext && (
+        <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+          <Button variant="ghost" size="sm" onClick={handleBackToProject} className="gap-2 text-primary hover:text-primary/80 hover:bg-primary/10">
+            <ArrowLeft className="w-4 h-4" />
+            Back to Project
+          </Button>
+          <div className="h-4 w-px bg-border" />
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <FolderOpen className="w-4 h-4" />
+            <span>{pipelineContext.projectName}</span>
+          </div>
+        </div>
+      )}
+
+      <LLMConfigWarning />
+
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          {/* Breadcrumb */}
+          <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
+            <button
+              onClick={() => router.push("/agents/auto-playpilot")}
+              className="hover:text-foreground transition-colors"
+            >
+              Auto-PlayPilot
+            </button>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span className="text-foreground font-medium">{MODE_LABELS[mode]}</span>
+          </div>
+
+          <div className="flex items-center gap-3 mb-1">
+            <div className={cn("w-10 h-10 rounded-xl bg-gradient-to-br flex items-center justify-center", gradient)}>
+              <Icon className="w-5 h-5 text-white" />
+            </div>
+            <h1 className="text-2xl font-semibold">{MODE_LABELS[mode]}</h1>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Back to modes */}
+          {!pipelineContext && (
+            <Button variant="ghost" size="sm" onClick={() => router.push("/agents/auto-playpilot")} className="gap-1.5 text-muted-foreground">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">All Modes</span>
+            </Button>
+          )}
+
+          {/* Knowledge Base */}
+          <div className="relative" ref={knowledgePanelRef}>
+            <Button
+              variant={showKnowledgePanel ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => { setShowKnowledgePanel(!showKnowledgePanel); if (showSettings) setShowSettings(false); }}
+              className={cn("gap-1.5 group/kb", config.kb_project_ids && config.kb_project_ids.length > 0 && "border-purple-500/50 hover:border-purple-400")}
+              disabled={isRunning}
+            >
+              <Brain className={cn("w-3.5 h-3.5 transition-colors", showKnowledgePanel ? "text-purple-300" : config.kb_project_ids && config.kb_project_ids.length > 0 ? "text-purple-500 group-hover/kb:text-purple-300" : "text-muted-foreground group-hover/kb:text-foreground")} />
+              <span className="hidden sm:inline">Knowledge</span>
+              {config.kb_project_ids && config.kb_project_ids.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
+                  {config.kb_project_ids.length}
+                </span>
+              )}
+              <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
+            </Button>
+            {showKnowledgePanel && (
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+                <div className="flex items-center gap-2 pb-2 border-b border-border">
+                  <Brain className="w-4 h-4 text-purple-500" />
+                  <span className="text-sm font-medium">Knowledge Settings</span>
+                </div>
+                <KnowledgeBaseMultiSelect
+                  selectedIds={config.kb_project_ids || []}
+                  onChange={(ids) => setConfig({ ...config, kb_project_ids: ids, kb_enabled: ids.length > 0 })}
+                  fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
+                  disabled={isRunning}
+                />
+                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* LLM Settings */}
+          {status === "idle" ? (
+            <div className="relative" ref={settingsRef}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => { setShowSettings(!showSettings); if (showKnowledgePanel) setShowKnowledgePanel(false); }}
+                className={cn("gap-1.5", showSettings && "border-primary text-primary")}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{llmPicker.model || "LLM Settings"}</span>
+                <ChevronDown className="w-3 h-3" />
+              </Button>
+              {showSettings && (
+                <div className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border bg-card shadow-lg p-4">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">LLM Configuration</p>
+                  <LLMProviderModelPicker
+                    value={llmPicker}
+                    onChange={(v) => { setLlmPicker(v); setConfig({ ...config, llmProviderId: v.providerId, llmModel: v.model, llmTemperature: v.temperature }); }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "gemini-2.5-flash"}</span>
+            </div>
+          )}
+
+          {/* Save to KB */}
+          {status === "complete" && result && (
+            <Button variant={showSaveToKB ? "secondary" : "outline"} size="sm" onClick={() => setShowSaveToKB(!showSaveToKB)} className="gap-1.5">
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
+
+          {/* Reset */}
+          {(status === "complete" || status === "error") && (
+            <Button variant="outline" size="sm" onClick={reset}>
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              New Project
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Run History Selector */}
+      {pipelineContext && runHistory.length > 1 && (
+        <div className="relative">
+          <Button variant="outline" size="sm" onClick={() => setShowRunHistory(!showRunHistory)} className="gap-2">
+            <History className="w-4 h-4" />
+            Previous Runs ({runHistory.length})
+            <ChevronDown className={cn("w-4 h-4 transition-transform", showRunHistory && "rotate-180")} />
+          </Button>
+          {showRunHistory && (() => {
+            const totalPages = Math.ceil(runHistory.length / HISTORY_PAGE_SIZE);
+            const startIndex = (historyPage - 1) * HISTORY_PAGE_SIZE;
+            const paginatedHistory = runHistory.slice(startIndex, startIndex + HISTORY_PAGE_SIZE);
+            return (
+              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 overflow-hidden">
+                <div className="p-3 border-b border-border">
+                  <p className="text-sm font-medium">Select a previous run</p>
+                  <p className="text-xs text-muted-foreground">Choose which generated project to view</p>
+                </div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-border">
+                  {paginatedHistory.map((run) => (
+                    <button key={run.runId} onClick={() => handleSelectRun(run)} className={cn("w-full p-3 text-left hover:bg-muted/50 flex items-center gap-3 transition-colors", selectedRunId === run.runId && "bg-primary/5")}>
+                      <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0", run.validated ? "bg-green-100 dark:bg-green-900/30" : "bg-muted")}>
+                        {run.validated ? <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" /> : <Clock className="w-4 h-4 text-muted-foreground" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium truncate">{formatTimestamp(run.timestamp)}</span>
+                          {run.validated && <span className="text-[10px] bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 px-1.5 py-0.5 rounded">Validated</span>}
+                          {selectedRunId === run.runId && <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded">Selected</span>}
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                          {(run.data as any)?.filesCreated?.length || 0} files generated
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                    </button>
+                  ))}
+                </div>
+                {totalPages > 1 && (
+                  <div className="p-2 border-t border-border flex items-center justify-between">
+                    <button onClick={() => setHistoryPage((p) => Math.max(1, p - 1))} disabled={historyPage === 1} className="p-1.5 rounded-md hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed">
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs text-muted-foreground">Page {historyPage} of {totalPages}</span>
+                    <button onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))} disabled={historyPage === totalPages} className="p-1.5 rounded-md hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed">
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ── State machine ── */}
+
+      {status === "idle" && children({
+        config,
+        setConfig,
+        run,
+        llmPicker,
+        pipelineInput,
+        usePipelineInput,
+        setUsePipelineInput,
+        pipelineContext,
+      })}
+
+      {isRunning && (
+        <GenerationProgress stage={progress.stage} percent={progress.percent} onCancel={cancel} config={config} />
+      )}
+
+      {status === "complete" && result && (
+        <>
+          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
+          {showSaveToKB && (
+            <SharedSaveToKBPanel
+              items={((result as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []).map((f: Record<string, unknown>) => ({
+                title: (f.path as string) || "Generated Script",
+                content: (f.content as string) || JSON.stringify(f, null, 2),
+                content_type: "test_case",
+                external_id: f.path as string,
+              }))}
+              agentSource="auto-playpilot"
+              providerId={llmPicker.providerId}
+              itemLabel="test scripts"
+              fetchProjects={fetchKBProjects}
+              createProject={createKBProject}
+              bulkSave={bulkSaveKBItems}
+              onClose={() => setShowSaveToKB(false)}
+              filterDomains={sectorConfig?.kbDomains}
+            />
+          )}
+        </>
+      )}
+
+      {status === "error" && (
+        <div className="flex flex-col items-center justify-center py-16 space-y-4">
+          <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6 text-destructive" />
+          </div>
+          <div className="text-center space-y-1">
+            <p className="font-medium">Generation failed</p>
+            <p className="text-sm text-muted-foreground max-w-sm">{error}</p>
+          </div>
+          <Button variant="outline" onClick={reset}>Try Again</Button>
+        </div>
+      )}
+    </div>
+  );
+}
