@@ -324,13 +324,22 @@ async def search_content(
         if request.search_mode == SearchModeEnum.KEYWORD:
             items = await _keyword_search(db, request)
             items = _filter_by_relevance(items, min_score)
-        
+
         elif request.search_mode == SearchModeEnum.VECTOR:
-            items = await _vector_search(db, request, embedding_service)
-            items = _filter_by_relevance(items, min_score)
-        
+            try:
+                items = await _vector_search(db, request, embedding_service)
+                items = _filter_by_relevance(items, min_score)
+            except Exception as e:
+                print(f"[Search] Vector search failed, falling back to keyword: {e}")
+                items = await _keyword_search(db, request)
+                items = _filter_by_relevance(items, min_score)
+
         else:  # HYBRID
-            vector_items = await _vector_search(db, request, embedding_service)
+            try:
+                vector_items = await _vector_search(db, request, embedding_service)
+            except Exception as e:
+                print(f"[Search] Vector search failed in hybrid mode, using keyword only: {e}")
+                vector_items = []
             keyword_items = await _keyword_search(db, request)
             items = _merge_search_results(
                 vector_items, keyword_items,

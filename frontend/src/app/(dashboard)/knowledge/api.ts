@@ -22,8 +22,46 @@ import type {
   ImpactAnalysis,
   ContentType,
 } from './types';
+import { getConfiguredLLMProviders, getLLMExtraConfig } from '@/modules/integrations/services/integration.service';
 
 const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
+
+// ── Embedding Integration Config ──────────────────────────────────
+// Reads the user's LLM config from localStorage and converts it into
+// the KB backend's IntegrationConfig format so embeddings use the
+// same provider/key configured in the Integrations page.
+
+function buildEmbeddingIntegration(): Record<string, string> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const providers = getConfiguredLLMProviders();
+
+    // Prefer Google Gemini — native embedding support
+    const google = providers.find(p => p.providerId === 'google');
+    if (google?.apiKey) {
+      return {
+        embedding_provider: 'google',
+        google_api_key: google.apiKey,
+        google_model: 'models/gemini-embedding-001',
+      };
+    }
+
+    // Fallback: Azure (has text-embedding-* models)
+    const azure = providers.find(p => p.providerId.includes('azure'));
+    if (azure?.apiKey) {
+      const extra = getLLMExtraConfig(azure.providerId);
+      return {
+        embedding_provider: 'azure',
+        azure_api_key: azure.apiKey,
+        azure_endpoint: extra?.embeddingEndpoint || azure.endpoint || '',
+        azure_model: extra?.embeddingModel || 'text-embedding-3-small',
+      };
+    }
+  } catch {
+    // Integration service unavailable (e.g. SSR context)
+  }
+  return null;
+}
 
 // ── Helper Functions ──────────────────────────────────────────────
 
@@ -168,6 +206,15 @@ export async function uploadFile(
   const formData = new FormData();
   formData.append('file', file);
 
+  // Pass the embedding provider config so the backend uses the same key
+  // that the user configured in the Integrations page
+  const embeddingConfig = buildEmbeddingIntegration();
+  if (embeddingConfig) {
+    Object.entries(embeddingConfig).forEach(([key, value]) => {
+      formData.append(key, value);
+    });
+  }
+
   const response = await fetch(`${KB_BASE_URL}/api/connectors/upload/${projectId}`, {
     method: 'POST',
     body: formData,
@@ -221,6 +268,7 @@ export async function ingestContent(request: IngestRequest): Promise<IngestRespo
         confidence_score: rel.confidenceScore,
       })),
       create_project_if_missing: request.createProjectIfMissing ?? true,
+      integration: buildEmbeddingIntegration(),
     }),
   });
 }
@@ -308,6 +356,7 @@ export async function searchContent(request: SearchRequest): Promise<SearchRespo
         content_type: request.filters.contentType,
         min_score: request.filters.minScore,
       } : {},
+      integration: buildEmbeddingIntegration(),
     }),
   });
 

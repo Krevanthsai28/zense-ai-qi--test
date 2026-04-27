@@ -50,13 +50,12 @@ def set_embedding_config(
 
 def get_embedding_config() -> Dict[str, Any]:
     """Get current embedding configuration.
-    
-    Priority: thread-local overrides → DB (primary) → .env (fallback).
-    The DB is the primary source since users configure LLM providers
-    via the frontend Integrations page, which syncs to the DB.
+
+    Priority: thread-local per-request overrides (from frontend) → .env fallback.
+    The frontend passes the API key directly in each request via the IntegrationConfig
+    field, so no DB lookup is needed.
     """
-    # 1. Start with .env defaults
-    config = {
+    return {
         "provider": getattr(_thread_local, 'override_provider', None) or settings.EMBEDDING_PROVIDER,
         "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
         "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
@@ -67,95 +66,11 @@ def get_embedding_config() -> Dict[str, Any]:
         "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
     }
 
-    # 2. Always try DB as primary source (overrides .env placeholders)
-    has_override = getattr(_thread_local, 'override_provider', None)
-    if not has_override:
-        db_config = _get_db_llm_config_sync()
-        if db_config:
-            config.update(db_config)
-
-    return config
-
 
 # ── DB Fallback for LLM Config ─────────────────────────────────────
 
-_db_config_cache: Dict[str, Any] = {}
-_db_config_loaded = False
-
-
-def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
-    """
-    Read LLM config directly from PostgreSQL (cached).
-    
-    Uses a synchronous DB query instead of HTTP to avoid deadlock
-    when the KB service would otherwise call its own API mid-request.
-    """
-    global _db_config_cache, _db_config_loaded
-
-    if _db_config_loaded:
-        return _db_config_cache.get("resolved")
-
-    try:
-        from sqlalchemy import create_engine, text as sa_text
-
-        # Convert async URL to sync (asyncpg → psycopg2)
-        sync_url = settings.DATABASE_URL.replace("+asyncpg", "")
-        eng = create_engine(sync_url, pool_pre_ping=True)
-
-        with eng.connect() as conn:
-            rows = conn.execute(
-                sa_text("SELECT provider_id, api_key, endpoint, default_model, extra_config, is_default FROM llm_configurations")
-            ).fetchall()
-        eng.dispose()
-
-        _db_config_loaded = True
-        azure_cfg = None
-        google_cfg = None
-        default_cfg = None
-
-        for row in rows:
-            pid, api_key, endpoint, default_model, extra, is_default = row
-            extra = extra or {}
-
-            if "azure" in pid:
-                embedding_model = extra.get("embeddingModel") or settings.AZURE_EMBEDDING_MODEL or "text-embedding-3-small"
-                embedding_endpoint = extra.get("embeddingEndpoint") or endpoint or ""
-                azure_cfg = {
-                    "provider": "azure",
-                    "azure_endpoint": embedding_endpoint,
-                    "azure_api_key": api_key or "",
-                    "azure_model": embedding_model,
-                }
-                if is_default:
-                    default_cfg = azure_cfg
-            elif "google" in pid:
-                embedding_model = extra.get("embeddingModel") or settings.GOOGLE_EMBEDDING_MODEL or "models/gemini-embedding-001"
-                google_cfg = {
-                    "provider": "google",
-                    "google_api_key": api_key or "",
-                    "google_model": embedding_model,
-                }
-                if is_default:
-                    default_cfg = google_cfg
-
-        resolved = default_cfg or azure_cfg or google_cfg
-        if resolved:
-            print(f"[Embedding Config] Using DB config: provider={resolved['provider']}, "
-                  f"endpoint={resolved.get('azure_endpoint', resolved.get('google_api_key', ''))[:40]}...")
-            _db_config_cache["resolved"] = resolved
-            return resolved
-    except Exception as e:
-        print(f"[Embedding Config] DB lookup failed, falling back to .env: {e}")
-
-    return None
-
-
 def invalidate_db_config_cache():
-    """Call this when LLM configs are updated via API."""
-    global _db_config_cache, _db_config_loaded
-    _db_config_cache = {}
-    _db_config_loaded = False
-    # Also reset the default provider so it gets re-created with fresh config
+    """Reset cached default provider so it picks up new thread-local config."""
     EmbeddingService._default_provider = None
     EmbeddingService._default_provider_name = None
 
