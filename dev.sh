@@ -92,9 +92,9 @@ else
     else
       docker run -d --name zenseai-knowledge-db \
         -e POSTGRES_USER=zenseai \
-        -e POSTGRES_PASSWORD=zenseai_dev \
-        -e POSTGRES_DB=knowledge_base \
-        -p 5432:5432 \
+        -e POSTGRES_PASSWORD=zenseai_secure_password \
+        -e POSTGRES_DB=zenseai_knowledge \
+        -p 5433:5432 \
         pgvector/pgvector:pg16 > /dev/null 2>&1
     fi
     echo "[knowledge]     Waiting for PostgreSQL to be ready..."
