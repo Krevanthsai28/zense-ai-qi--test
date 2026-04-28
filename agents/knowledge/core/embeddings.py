@@ -50,13 +50,12 @@ def set_embedding_config(
 
 def get_embedding_config() -> Dict[str, Any]:
     """Get current embedding configuration.
-    
-    Priority: thread-local overrides → DB (primary) → .env (fallback).
-    The DB is the primary source since users configure LLM providers
-    via the frontend Integrations page, which syncs to the DB.
+
+    Priority: thread-local per-request overrides (from frontend) → .env fallback.
+    The frontend passes the API key directly in each request via the IntegrationConfig
+    field, so no DB lookup is needed.
     """
-    # 1. Start with .env defaults
-    config = {
+    return {
         "provider": getattr(_thread_local, 'override_provider', None) or settings.EMBEDDING_PROVIDER,
         "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
         "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
@@ -66,15 +65,6 @@ def get_embedding_config() -> Dict[str, Any]:
         "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
         "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
     }
-
-    # 2. Always try DB as primary source (overrides .env placeholders)
-    has_override = getattr(_thread_local, 'override_provider', None)
-    if not has_override:
-        db_config = _get_db_llm_config_sync()
-        if db_config:
-            config.update(db_config)
-
-    return config
 
 
 # ── DB Fallback for LLM Config ─────────────────────────────────────
@@ -117,7 +107,6 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
         azure_cfg = None
         google_cfg = None
         default_cfg = None
-        # Track which provider has an explicit embedding model configured
         embedding_cfg = None
 
         for row in rows:
@@ -135,7 +124,6 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
                 }
                 if is_default:
                     default_cfg = azure_cfg
-                # If this provider has an explicit embedding model in extra_config, prefer it for embeddings
                 if extra.get("embeddingModel"):
                     embedding_cfg = azure_cfg
             elif "google" in pid:
@@ -150,7 +138,6 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
                 if extra.get("embeddingModel"):
                     embedding_cfg = google_cfg
 
-        # Priority: explicit embedding config → default provider → any azure → any google
         resolved = embedding_cfg or default_cfg or azure_cfg or google_cfg
         if resolved:
             print(f"[Embedding Config] Using DB config: provider={resolved['provider']}"
@@ -163,12 +150,9 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
     return None
 
 
+
 def invalidate_db_config_cache():
-    """Call this when LLM configs are updated via API."""
-    global _db_config_cache, _db_config_loaded
-    _db_config_cache = {}
-    _db_config_loaded = False
-    # Also reset the default provider so it gets re-created with fresh config
+    """Reset cached default provider so it picks up new thread-local config."""
     EmbeddingService._default_provider = None
     EmbeddingService._default_provider_name = None
 

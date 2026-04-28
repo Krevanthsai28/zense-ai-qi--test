@@ -195,6 +195,9 @@ install_python "knowledge" "$AGENTS/knowledge"
 # 12. Defect Intelligence (Python FastAPI)
 install_python "defect-intelligence" "$AGENTS/defect-intelligence"
 
+# 13. ZenRia — New AI QA Companion Agent (Python FastAPI — port 8010)
+install_python "zenria" "$AGENTS/ria"
+
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."

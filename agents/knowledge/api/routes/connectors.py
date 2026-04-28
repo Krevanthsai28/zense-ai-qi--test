@@ -8,13 +8,15 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db import get_db, DataSource, ConnectorType as DBConnectorType, Project
-from core.embeddings import get_embedding_service, EmbeddingService
+import hashlib
+
+from db import get_db, DataSource, ConnectorType as DBConnectorType, Project, KnowledgeItem, AgentSource, ContentType as DBContentType
+from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
 from connectors import (
     JiraConnector,
     ConfluenceConnector,
@@ -314,6 +316,15 @@ async def delete_connector(
 async def upload_file(
     project_id: str,
     file: UploadFile = File(...),
+    # Embedding provider config forwarded from the frontend's Integrations page
+    embedding_provider: Optional[str] = Form(None),
+    google_api_key: Optional[str] = Form(None),
+    google_model: Optional[str] = Form(None),
+    azure_endpoint: Optional[str] = Form(None),
+    azure_api_key: Optional[str] = Form(None),
+    azure_model: Optional[str] = Form(None),
+    ollama_host: Optional[str] = Form(None),
+    ollama_model: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
@@ -338,15 +349,71 @@ async def upload_file(
     )
     handler = FileUploadHandler(config)
 
+    # Apply per-request embedding config from the frontend's Integrations page
+    if embedding_provider:
+        set_embedding_config(
+            provider=embedding_provider,
+            google_api_key=google_api_key,
+            google_model=google_model,
+            azure_endpoint=azure_endpoint,
+            azure_api_key=azure_api_key,
+            azure_model=azure_model,
+            ollama_host=ollama_host,
+            ollama_model=ollama_model,
+        )
+
     try:
         await handler.connect()
-        
-        # Process file
+
+        # Process file — extract text content
         content_item = await handler.process_file_stream(
             file.file,
             file.filename or "uploaded_file",
             file.content_type,
         )
+
+        # Persist to the knowledge DB so Explorer and keyword search can see it
+        content_hash = hashlib.sha256(content_item.content.encode("utf-8")).hexdigest()
+
+        # Skip if already ingested (same content hash in same project)
+        existing = await db.execute(
+            select(KnowledgeItem).where(
+                KnowledgeItem.project_id == project.id,
+                KnowledgeItem.content_hash == content_hash,
+            )
+        )
+        existing_item = existing.scalar_one_or_none()
+
+        if not existing_item:
+            content_type_map = {
+                "requirement": DBContentType.REQUIREMENT,
+                "test_case": DBContentType.TEST_CASE,
+                "user_story": DBContentType.USER_STORY,
+                "documentation": DBContentType.DOCUMENTATION,
+            }
+            db_content_type = content_type_map.get(content_item.content_type, DBContentType.DOCUMENTATION)
+
+            # Attempt to generate an embedding; save without one if it fails
+            embedding = None
+            try:
+                embeddings = await embedding_service.embed_texts([content_item.content])
+                embedding = embeddings[0]
+            except Exception as embed_err:
+                print(f"[Upload] Embedding failed (saving without): {embed_err}")
+
+            knowledge_item = KnowledgeItem(
+                project_id=project.id,
+                agent_source=AgentSource.MANUAL,
+                content_type=db_content_type,
+                title=content_item.title,
+                content=content_item.content,
+                content_hash=content_hash,
+                embedding=embedding,
+                external_id=content_item.external_id,
+                metadata_=content_item.metadata,
+            )
+            db.add(knowledge_item)
+            await db.commit()
 
         return {
             "success": True,
@@ -364,6 +431,7 @@ async def upload_file(
 
     finally:
         await handler.disconnect()
+        clear_embedding_config()
 
 
 @router.post("/crawl/{project_id}")

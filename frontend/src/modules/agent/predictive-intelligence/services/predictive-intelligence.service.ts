@@ -3,7 +3,9 @@ import type {
   PredictiveFileRole,
   PredictiveRequest,
   PredictiveResponse,
+  LLMConfig,
 } from "../types";
+import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
@@ -30,11 +32,30 @@ export async function readAsPredictiveFile(
 
 // ─── Analyse ──────────────────────────────────────────────────────────────────
 
-export async function analyse(req: PredictiveRequest): Promise<PredictiveResponse> {
+export async function analyse(req: PredictiveRequest, config?: LLMConfig): Promise<PredictiveResponse> {
+  const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
+    ?? getDefaultLLMConfig();
+  const isAzure = llmConfig?.providerId === "azure-foundry";
+
+  const body: Record<string, unknown> = {
+    ...req,
+    modelName: config?.llm_model ?? llmConfig?.model,
+    temperature: config?.llm_temperature ?? 0.3,
+    ...(isAzure && {
+      llm_provider: "azure_foundry",
+      llm_api_key: llmConfig?.apiKey,
+      llm_endpoint: llmConfig?.endpoint,
+    }),
+    ...(!isAzure && llmConfig?.providerId && {
+      llm_provider: llmConfig.providerId,
+      llm_api_key: llmConfig?.apiKey,
+    }),
+  };
+
   const res = await fetch(`${BASE_URL}/api/predictive-intelligence`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
+    body: JSON.stringify(body),
   });
 
   const data = await res.json();
