@@ -1,4 +1,4 @@
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
 import type {
   BrownfieldConfig,
   BrownfieldResult,
@@ -49,6 +49,18 @@ function appendLLMFields(
 
   if (isAzure && cfg.endpoint) {
     form.append("llm_endpoint", cfg.endpoint);
+  }
+
+  // Evaluation model (LLM-as-a-Judge for confidence scoring)
+  const evalCfg = getEvaluationLLMConfig();
+  if (evalCfg) {
+    const PROV_MAP: Record<string, string> = { claude: "anthropic", openai: "openai", gemini: "google", "azure-foundry": "azure_foundry", llama: "ollama", mistral: "ollama" };
+    form.append("eval_llm_provider", PROV_MAP[evalCfg.providerId] ?? "openai");
+    form.append("eval_llm_model", evalCfg.model);
+    form.append("eval_llm_api_key", evalCfg.apiKey);
+    if (evalCfg.providerId === "azure-foundry" && evalCfg.endpoint) {
+      form.append("eval_llm_endpoint", evalCfg.endpoint);
+    }
   }
 }
 

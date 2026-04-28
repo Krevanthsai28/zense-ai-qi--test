@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
@@ -155,7 +156,7 @@ export function GameXiWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

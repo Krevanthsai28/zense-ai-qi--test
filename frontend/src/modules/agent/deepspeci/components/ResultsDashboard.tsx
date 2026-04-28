@@ -260,6 +260,18 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           <span className="text-muted-foreground">Time: </span>
           <span className="font-medium">{result.total_time_seconds?.toFixed(1) ?? "—"}s</span>
         </div>
+        {result.ai_metadata?.model && (
+          <div>
+            <span className="text-muted-foreground">Model: </span>
+            <span className="font-medium">{result.ai_metadata.model}</span>
+          </div>
+        )}
+        {result.ai_metadata?.eval_model && (
+          <div>
+            <span className="text-muted-foreground">🔬 Eval: </span>
+            <span className="font-medium text-violet-600 dark:text-violet-400">{result.ai_metadata.eval_model}</span>
+          </div>
+        )}
       </div>
 
       {/* LLM Warning Banner (for partial issues when results are shown) */}

@@ -1,4 +1,5 @@
 import threading
+from typing import Optional
 from llm.ollama_client import (
     generate_response as ollama_generate,
     list_available_models,
@@ -99,8 +100,33 @@ def clear_frontend_model():
     """Clear the thread-local model, temperature, and provider config (for cleanup after pipeline)."""
     _thread_local.frontend_model = None
     _thread_local.frontend_temperature = None
+    _thread_local.eval_model = None
+    _thread_local.eval_temperature = None
     clear_azure_config()
     clear_openai_config()
+
+
+# ── Evaluation model (LLM-as-a-Judge for scoring agents) ─────────
+
+def set_eval_model(model: str, temperature: float = None):
+    """Set a separate eval model for quality-assessment agents (ambiguity, conflict, testability).
+
+    If not set, those agents fall back to the regular frontend model.
+    """
+    _thread_local.eval_model = _normalize_model_name(model)
+    if temperature is not None:
+        _thread_local.eval_temperature = temperature
+    print(f"   [EVAL LLM CONFIG] model={_thread_local.eval_model}, temperature={temperature}")
+
+
+def get_eval_model() -> Optional[str]:
+    """Return the eval model for the current thread, or None (falls back to frontend model)."""
+    return getattr(_thread_local, 'eval_model', None)
+
+
+def get_eval_temperature() -> Optional[float]:
+    """Return the eval temperature for the current thread, or None."""
+    return getattr(_thread_local, 'eval_temperature', None)
 
 
 def set_azure_config(endpoint: str = None, api_key: str = None, provider: str = "azure_foundry"):
@@ -1317,6 +1343,35 @@ def get_llm_wrapper(model_name: str = None):
     if LLM_PROVIDER == "google":
         return GoogleLLMWrapper(model_name=model_name or GOOGLE_MODEL)
     return OllamaLLMWrapper(model_name=model_name or OLLAMA_MODEL)
+
+def generate_eval_response(prompt: str, model_config: dict = None) -> str:
+    """LLM call using the evaluation model (for quality-assessment agents).
+
+    If an eval model is configured (via set_eval_model), temporarily swaps
+    the thread-local model, makes the call, then restores the original.
+    Falls back to the regular generate_response if no eval model is set.
+    """
+    eval_model = get_eval_model()
+    if not eval_model:
+        return generate_response(prompt, model_config)
+
+    # Save current thread-local state
+    saved_model = getattr(_thread_local, 'frontend_model', None)
+    saved_temp = getattr(_thread_local, 'frontend_temperature', None)
+
+    try:
+        # Swap to eval model
+        _thread_local.frontend_model = eval_model
+        eval_temp = get_eval_temperature()
+        if eval_temp is not None:
+            _thread_local.frontend_temperature = eval_temp
+        print(f"   [EVAL LLM] Switching to eval model: {eval_model}")
+        return generate_response(prompt, model_config)
+    finally:
+        # Restore original model
+        _thread_local.frontend_model = saved_model
+        _thread_local.frontend_temperature = saved_temp
+
 
 def generate_response(prompt: str, model_config: dict = None) -> str:
     """Unified LLM interface used by all DeepSpeci agents.

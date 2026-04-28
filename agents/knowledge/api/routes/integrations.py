@@ -762,3 +762,165 @@ async def list_gemini_models(body: GeminiListRequest):
 
     logger.info(f"Google Gemini: found {len(chat_models)} chat-capable models")
     return GeminiListResponse(models=chat_models, total=len(chat_models))
+
+
+# ── LLM Provider Health Validation ────────────────────────────────────────────
+
+class LLMValidateRequest(BaseModel):
+    """Request to validate an LLM provider connection."""
+    provider_id: str = Field(..., description="Provider ID (openai, gemini, claude, azure-foundry, etc.)")
+    model: str = Field(..., description="Model name to test")
+    api_key: str = Field(..., description="API key")
+    endpoint: Optional[str] = Field(None, description="Endpoint URL (for Azure)")
+
+
+class LLMValidateResponse(BaseModel):
+    """Result of LLM provider validation."""
+    status: str = Field(..., description="'ok' or 'error'")
+    message: str = Field(..., description="Human-readable status message")
+    latency_ms: Optional[int] = Field(None, description="Round-trip latency in ms")
+
+
+def _build_openai_body(model: str) -> dict:
+    """Build minimal OpenAI-compatible request body for a probe."""
+    return {
+        "model": model,
+        "messages": [{"role": "user", "content": "Say OK"}],
+        "max_completion_tokens": 5,
+        "stream": False,
+    }
+
+
+@router.post("/llm/validate", response_model=LLMValidateResponse)
+async def validate_llm_provider(body: LLMValidateRequest):
+    """
+    Validate an LLM provider connection server-side.
+
+    Strategy (no tokens consumed where possible):
+      - OpenAI:        GET /v1/models/{model}  (free metadata check)
+      - Gemini:        GET /v1beta/models/{model}?key=...  (free)
+      - Claude:        GET /v1/models/{model}  (free, with API key)
+      - Azure Foundry: GET /openai/deployments/{model} or POST probe
+    Falls back to a minimal completion call only when a metadata endpoint
+    is unavailable.
+    """
+    import time
+
+    provider = body.provider_id
+    model = body.model
+    api_key = body.api_key
+    endpoint = body.endpoint
+
+    start = time.monotonic()
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
+
+            if provider == "openai":
+                # Try free metadata check first
+                resp = await client.get(
+                    f"https://api.openai.com/v1/models/{model}",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
+                # If 404, the model may still work — fall back to a completion probe
+                if resp.status_code == 404:
+                    resp = await client.post(
+                        "https://api.openai.com/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                        json=_build_openai_body(model),
+                    )
+
+            elif provider == "gemini":
+                # Free metadata check — no tokens consumed
+                resp = await client.get(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}?key={api_key}",
+                )
+
+            elif provider == "claude":
+                # Anthropic model metadata endpoint (free)
+                resp = await client.get(
+                    f"https://api.anthropic.com/v1/models/{model}",
+                    headers={
+                        "x-api-key": api_key,
+                        "anthropic-version": "2023-06-01",
+                    },
+                )
+
+            elif provider == "azure-foundry":
+                if not endpoint:
+                    return LLMValidateResponse(status="error", message="Azure endpoint not configured")
+                base = endpoint.rstrip("/")
+                is_claude = "claude" in model.lower()
+                if is_claude:
+                    # Azure Claude: lightweight POST with max_tokens=1
+                    resp = await client.post(
+                        f"{base}/anthropic/v1/messages",
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "x-api-key": api_key,
+                            "anthropic-version": "2023-06-01",
+                            "Content-Type": "application/json",
+                        },
+                        json={"model": model, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1},
+                    )
+                else:
+                    # Try free deployment metadata check first
+                    resp = await client.get(
+                        f"{base}/openai/deployments/{model}",
+                        headers={"api-key": api_key},
+                        params={"api-version": "2024-10-01-preview"},
+                    )
+                    # If 404/405, fall back to completion probe
+                    if resp.status_code in (404, 405):
+                        resp = await client.post(
+                            f"{base}/openai/v1/chat/completions",
+                            headers={"api-key": api_key, "Content-Type": "application/json"},
+                            json=_build_openai_body(model),
+                        )
+
+            else:
+                return LLMValidateResponse(status="ok", message="Connected (unverified)")
+
+        latency_ms = int((time.monotonic() - start) * 1000)
+
+        if resp.status_code in (200, 201):
+            return LLMValidateResponse(status="ok", message=f"Connected · {latency_ms}ms", latency_ms=latency_ms)
+
+        # Parse error body
+        try:
+            err = resp.json()
+        except Exception:
+            err = {}
+        detail = (
+            err.get("error", {}).get("message")
+            or err.get("detail")
+            or err.get("message")
+            or f"HTTP {resp.status_code}"
+        )
+        short = str(detail)[:120]
+
+        if resp.status_code in (401, 403):
+            return LLMValidateResponse(status="error", message=f"Invalid API key — {short}", latency_ms=latency_ms)
+        if resp.status_code == 404:
+            return LLMValidateResponse(status="error", message=f'Model "{model}" not found', latency_ms=latency_ms)
+        if resp.status_code == 429:
+            return LLMValidateResponse(status="ok", message=f"Connected (rate limited) · {latency_ms}ms", latency_ms=latency_ms)
+
+        # 400 with token/parameter complaints still proves the model is reachable
+        if resp.status_code == 400:
+            low = short.lower()
+            if any(s in low for s in ("max_tokens", "max_completion_tokens", "output limit", "could not finish", "unsupported parameter")):
+                return LLMValidateResponse(status="ok", message=f"Connected · {latency_ms}ms", latency_ms=latency_ms)
+
+        return LLMValidateResponse(status="error", message=short, latency_ms=latency_ms)
+
+    except httpx.TimeoutException:
+        latency_ms = int((time.monotonic() - start) * 1000)
+        return LLMValidateResponse(status="error", message="Connection timed out (15s)", latency_ms=latency_ms)
+    except httpx.ConnectError:
+        latency_ms = int((time.monotonic() - start) * 1000)
+        return LLMValidateResponse(status="error", message="Cannot reach provider — network error", latency_ms=latency_ms)
+    except Exception as e:
+        latency_ms = int((time.monotonic() - start) * 1000)
+        logger.error(f"LLM validation error ({provider}/{model}): {e}")
+        return LLMValidateResponse(status="error", message=str(e)[:120], latency_ms=latency_ms)

@@ -5,6 +5,7 @@
 import {
   getDefaultLLMConfig,
   getLLMConfigForProvider,
+  getEvaluationLLMConfig,
   hasLLMConfigured,
 } from "@/modules/integrations/services/integration.service";
 import type { GameXiInput, GameXiReport, ProgressState, Violation } from "../types";
@@ -171,6 +172,18 @@ export function streamValidation(
     llm_api_version: llm?.apiVersion ?? "",
     kb_enabled: (override?.kbProjectIds?.length ?? 0) > 0,
     kb_project_ids: override?.kbProjectIds ?? [],
+    // Evaluation model (LLM-as-a-Judge for risk scoring)
+    ...(() => {
+      const evalCfg = getEvaluationLLMConfig();
+      if (!evalCfg) return {};
+      const ep = PROVIDER_MAP[evalCfg.providerId] ?? evalCfg.providerId;
+      return {
+        eval_llm_provider: ep,
+        eval_llm_model: evalCfg.model,
+        eval_llm_api_key: evalCfg.apiKey,
+        eval_llm_endpoint: evalCfg.providerId === "azure-foundry" ? (evalCfg.endpoint ?? "") : "",
+      };
+    })(),
   };
 
   console.log("[Game-Xi] Validation config:", {

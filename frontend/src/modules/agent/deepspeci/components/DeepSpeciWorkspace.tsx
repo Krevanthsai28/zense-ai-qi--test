@@ -19,6 +19,7 @@ import { DEFAULT_GENERATION_CONFIG } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 
 export function DeepSpeciWorkspace() {
   const router = useRouter();
@@ -333,7 +334,7 @@ export function DeepSpeciWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={config.providerId} model={config.llm_model} />
                 <span className="hidden sm:inline">{config.llm_model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

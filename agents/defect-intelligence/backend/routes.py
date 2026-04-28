@@ -51,6 +51,11 @@ class AnalyzeRequest(BaseModel):
     llm_temperature: Optional[float] = None
     llm_provider: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Evaluation model (LLM-as-a-Judge for severity scoring)
+    eval_llm_model: Optional[str] = None
+    eval_llm_api_key: Optional[str] = None
+    eval_llm_provider: Optional[str] = None
+    eval_llm_endpoint: Optional[str] = None
 
 
 # ── LLM config builder (matches CaseGeni pattern) ─────────────────
@@ -337,6 +342,22 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
     """Run the 6-agent pipeline, pushing SSE events to q."""
     try:
         llm_config = _build_llm_config(req)
+        # Build eval LLM config for scoring/grading (falls back to main config)
+        eval_llm_config = llm_config
+        if req.eval_llm_provider and req.eval_llm_api_key:
+            try:
+                eval_req = AnalyzeRequest(
+                    files=[],
+                    llm_model=req.eval_llm_model,
+                    llm_api_key=req.eval_llm_api_key,
+                    llm_provider=req.eval_llm_provider,
+                    llm_endpoint=req.eval_llm_endpoint,
+                    llm_temperature=0.1,  # low temp for scoring
+                )
+                eval_llm_config = _build_llm_config(eval_req)
+                print(f"[Pipeline] Using separate eval LLM: provider={req.eval_llm_provider}, model={req.eval_llm_model}")
+            except Exception as e:
+                print(f"[Pipeline] Eval LLM config failed ({e}), using main LLM for scoring")
         files = [f.model_dump() for f in req.files]
 
         stages = [
@@ -367,18 +388,18 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
         emit(*stages[0], detail=f"{len(parsed['parsed_files'])} files, {parsed['total_rows']} rows")
         if check_cancel(): return
 
-        # A2 — Failure clustering (LLM)
+        # A2 — Failure clustering (LLM — uses eval model for scoring)
         a2 = A2FailureClusterer()
         def _a2_progress(detail: str):
             emit("Clustering failures…", 25, detail=detail)
         try:
             clustered = a2.execute(
                 parsed["parsed_files"], parsed["file_summary"],
-                parsed["total_rows"], llm_config,
+                parsed["total_rows"], eval_llm_config,
                 on_progress=_a2_progress,
             )
         except RuntimeError:
-            fallback = _build_fallback_llm_config(llm_config)
+            fallback = _build_fallback_llm_config(eval_llm_config)
             if fallback:
                 clustered = a2.execute(
                     parsed["parsed_files"], parsed["file_summary"],
@@ -392,7 +413,7 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
 
         # A3 — Root cause analysis (regex + optional LLM)
         a3 = A3RootCauseAnalyzer()
-        structured = a3.execute(clustered["raw_analysis"], llm_config)
+        structured = a3.execute(clustered["raw_analysis"], eval_llm_config)
 
         # Override LLM-derived summary with A1's authoritative counts
         # Only override when A1 found meaningful data (pass OR fail > 0),
@@ -419,7 +440,7 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
             print(f"[Pipeline] Cluster gap: {clustered_total} clustered vs {known_failed} failed "
                   f"({gap} unclustered) — asking LLM to reconcile")
             _reconcile_gap_via_llm(
-                structured, parsed, gap, known_failed, llm_config,
+                structured, parsed, gap, known_failed, eval_llm_config,
             )
         elif gap < 0 and known_failed > 0:
             # LLM over-counted — adjust proportionally (math, not understanding)
@@ -540,6 +561,8 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
             "ai_metadata": {
                 "model": llm_config.get("model", "unknown"),
                 "provider": llm_config.get("provider", "unknown"),
+                "eval_model": eval_llm_config.get("model", "unknown") if eval_llm_config is not llm_config else None,
+                "eval_provider": eval_llm_config.get("provider", "unknown") if eval_llm_config is not llm_config else None,
                 "agents_used": [
                     "A1 — File Parser",
                     "A2 — Failure Clusterer (LLM)",

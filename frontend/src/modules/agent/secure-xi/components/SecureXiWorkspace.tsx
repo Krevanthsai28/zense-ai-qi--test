@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { AlertTriangle, RotateCcw, Settings2, Brain, ChevronDown, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
@@ -243,8 +244,8 @@ export function SecureXiWorkspace() {
                 }}
                 className={showSettings ? "border-red-500 text-red-600" : ""}
               >
-                <Settings2 className="w-3.5 h-3.5 mr-1.5" />
-                {llmPicker.model || "LLM Settings"}
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} icon="settings" />
+                <span className="ml-1.5">{llmPicker.model || "LLM Settings"}</span>
               </Button>
               {showSettings && (
                 <div className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border bg-card shadow-lg p-4">

@@ -1,5 +1,5 @@
 import json
-from llm.model_adapter import generate_response, parse_json_response
+from llm.model_adapter import generate_eval_response, parse_json_response
 
 
 def _compact_stories(stories: list) -> str:
@@ -40,7 +40,7 @@ If no ambiguities are found, return: {{"ambiguities": []}}
 Stories:
 {stories_text}
 """
-    response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "ambiguity_detection", "json_mode": True})
+    response_text = generate_eval_response(prompt, model_config={"temperature": 0.1, "task": "ambiguity_detection", "json_mode": True})
     try:
         data = parse_json_response(response_text)
         return data.get("ambiguities", [])

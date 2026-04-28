@@ -109,6 +109,8 @@ export interface PatternAnalysis {
 export interface AIMetadata {
   model: string;
   provider: string;
+  eval_model?: string | null;
+  eval_provider?: string | null;
   agents_used: string[];
 }
 

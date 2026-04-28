@@ -1,5 +1,5 @@
 import type { PipelineReport, SecureXiInput } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
@@ -35,6 +35,17 @@ export async function runAnalysis(
       }
     : undefined;
 
+  // Evaluation model (LLM-as-a-Judge for severity/confidence scoring)
+  const evalConfig = getEvaluationLLMConfig();
+  const evalLlmOverride = evalConfig
+    ? {
+        provider: PROVIDER_MAP[evalConfig.providerId] ?? "openai",
+        model: evalConfig.model,
+        api_key: evalConfig.apiKey,
+        ...(evalConfig.endpoint ? { base_url: evalConfig.endpoint } : {}),
+      }
+    : undefined;
+
   const res = await fetch(`${BASE_URL}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -42,6 +53,7 @@ export async function runAnalysis(
       tenant_id: "TENANT_DEFAULT",
       payload: input,
       ...(llmOverride ? { llm: llmOverride } : {}),
+      ...(evalLlmOverride ? { eval_llm: evalLlmOverride } : {}),
       ...(selectedAgents ? { selected_agents: selectedAgents } : {}),
       kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
       kb_project_ids: options?.kbProjectIds ?? [],

@@ -8,7 +8,7 @@ import type {
   KBProject,
   SSEEvent,
 } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
@@ -71,6 +71,19 @@ export function streamAnalysis(
         ...(isAzure && llmConfig?.endpoint && {
           llm_endpoint: llmConfig.endpoint,
         }),
+        // Evaluation model (LLM-as-a-Judge for quality scoring)
+        ...(() => {
+          const evalCfg = getEvaluationLLMConfig();
+          if (!evalCfg) return {};
+          const ep = PROVIDER_MAP[evalCfg.providerId] ?? evalCfg.providerId;
+          const isEvalAzure = evalCfg.providerId === "azure-foundry";
+          return {
+            eval_llm_provider: ep,
+            eval_llm_model: evalCfg.model,
+            eval_llm_api_key: evalCfg.apiKey,
+            ...(isEvalAzure && evalCfg.endpoint && { eval_llm_endpoint: evalCfg.endpoint }),
+          };
+        })(),
       };
       
       console.log("[DeepSpeci] Sending config:", {

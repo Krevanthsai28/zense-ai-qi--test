@@ -6,6 +6,7 @@ import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, 
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { ConfigForm } from "./ConfigForm";
@@ -329,7 +330,7 @@ export function AutoPlayPilotWorkspace() {
                 }}
                 className={`gap-1.5 ${showSettings ? "border-primary text-primary" : ""}`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "LLM Settings"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

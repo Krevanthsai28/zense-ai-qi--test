@@ -125,6 +125,8 @@ export interface GameXiReport {
   input_quality?: string;
   llm_provider_used?: string;
   llm_model_used?: string;
+  eval_llm_provider?: string;
+  eval_llm_model?: string;
   ai_required?: boolean;
   ai_only_mode?: boolean;
 }

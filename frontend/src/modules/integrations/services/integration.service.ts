@@ -26,6 +26,7 @@ export interface LLMApiKeyEntry {
   selectedModels?: string[];
   embeddingModel?: string;
   embeddingEndpoint?: string;
+  evaluationModel?: string;  // Separate model for scoring/evaluation (LLM-as-a-Judge)
 }
 
 /**
@@ -156,9 +157,67 @@ export function updateLLMDefaultModel(providerId: string, model: string): void {
 }
 
 /**
+ * Update the evaluation model for a provider (for LLM-as-a-Judge scoring)
+ */
+export function updateLLMEvaluationModel(providerId: string, model: string | undefined): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      if (keys[providerId]) {
+        keys[providerId].evaluationModel = model;
+        localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+      }
+    }
+  } catch (error) {
+    console.error("Error updating LLM evaluation model:", error);
+  }
+}
+
+/**
+ * Get the evaluation/scoring LLM configuration across all providers.
+ * Looks for any provider that has an evaluationModel set.
+ * Returns null if none configured (agents should fall back to generation model).
+ */
+export function getEvaluationLLMConfig(): {
+  providerId: string;
+  apiKey: string;
+  model: string;
+  endpoint?: string;
+} | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const llms = getConnectedLLMs();
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (!stored) return null;
+    const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+
+    // Find the first provider with an evaluationModel configured
+    for (const llm of llms) {
+      const entry = keys[llm.id];
+      if (entry?.evaluationModel && entry.apiKey) {
+        return {
+          providerId: llm.id,
+          apiKey: entry.apiKey,
+          model: entry.evaluationModel,
+          endpoint: entry.endpoint,
+        };
+      }
+    }
+  } catch (error) {
+    console.error("Error reading evaluation LLM config:", error);
+  }
+
+  return null;
+}
+
+/**
  * Get extra config for a provider (Azure endpoint and selectedModels)
  */
-export function getLLMExtraConfig(providerId: string): { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string } | null {
+export function getLLMExtraConfig(providerId: string): { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string; evaluationModel?: string } | null {
   if (typeof window === "undefined") return null;
 
   try {
@@ -172,6 +231,7 @@ export function getLLMExtraConfig(providerId: string): { endpoint?: string; sele
           selectedModels: entry.selectedModels,
           embeddingModel: entry.embeddingModel,
           embeddingEndpoint: entry.embeddingEndpoint,
+          evaluationModel: entry.evaluationModel,
         };
       }
     }
@@ -232,6 +292,7 @@ export async function syncLLMConfigsToDB(): Promise<void> {
             ...(entry.selectedModels ? { selectedModels: entry.selectedModels } : {}),
             ...(entry.embeddingModel ? { embeddingModel: entry.embeddingModel } : {}),
             ...(entry.embeddingEndpoint ? { embeddingEndpoint: entry.embeddingEndpoint } : {}),
+            ...(entry.evaluationModel ? { evaluationModel: entry.evaluationModel } : {}),
           },
           is_default: index === 0,
         };
@@ -281,6 +342,7 @@ export async function loadLLMConfigsFromDB(): Promise<boolean> {
         selectedModels: p.extra_config?.selectedModels || p.available_models || [],
         embeddingModel: p.extra_config?.embeddingModel || undefined,
         embeddingEndpoint: p.extra_config?.embeddingEndpoint || undefined,
+        evaluationModel: p.extra_config?.evaluationModel || undefined,
       };
 
       // Ensure provider is in connected LLMs list
@@ -345,6 +407,12 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
       if (availableModels.length === 0) continue; // skip unconfigured Foundry
     } else {
       availableModels = savedModel ? [savedModel, ...llm.models.filter(m => m !== savedModel)] : llm.models;
+    }
+
+    // Exclude the evaluation model — it's reserved for LLM-as-a-Judge scoring
+    const evalModel = extra?.evaluationModel;
+    if (evalModel) {
+      availableModels = availableModels.filter(m => m !== evalModel);
     }
 
     const defaultModel = savedModel ?? availableModels[0];
@@ -427,6 +495,63 @@ export function getAvailableLLMModels(): { providerId: string; providerName: str
 export function hasLLMConfigured(): boolean {
   const llms = getConnectedLLMs();
   return llms.length > 0 && llms.some(l => getLLMApiKey(l.id));
+}
+
+// ─── LLM Health Validation ───────────────────────────────────────────────────
+
+export type LLMHealthStatus = "idle" | "checking" | "ok" | "error";
+
+export interface LLMHealthResult {
+  status: LLMHealthStatus;
+  message: string;
+  latencyMs?: number;
+}
+
+/**
+ * Validate an LLM provider by calling the Knowledge Base backend,
+ * which makes a server-side 1-token completion call (no CORS issues).
+ */
+export async function validateLLMProvider(
+  providerId: string,
+  model: string,
+): Promise<LLMHealthResult> {
+  const providers = getConfiguredLLMProviders();
+  const provider = providers.find(p => p.providerId === providerId);
+  if (!provider) {
+    return { status: "error", message: "Provider not configured" };
+  }
+
+  try {
+    const res = await fetch(`${KB_API_URL}/api/integrations/llm/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_id: providerId,
+        model,
+        api_key: provider.apiKey,
+        endpoint: provider.endpoint ?? null,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+
+    if (!res.ok) {
+      return { status: "error", message: `Validation service error (HTTP ${res.status})` };
+    }
+
+    const data = await res.json();
+    return {
+      status: data.status === "ok" ? "ok" : "error",
+      message: data.message ?? "Unknown",
+      latencyMs: data.latency_ms ?? undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    if (msg.includes("timeout") || msg.includes("TimeoutError")) {
+      return { status: "error", message: "Validation timed out" };
+    }
+    // KB service is down — fall back to "unverified"
+    return { status: "error", message: "Cannot reach validation service" };
+  }
 }
 
 // ─── External Sources ───────────────────────────────────────────────────────

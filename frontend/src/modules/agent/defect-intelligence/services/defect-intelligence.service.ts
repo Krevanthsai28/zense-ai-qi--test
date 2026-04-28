@@ -1,5 +1,5 @@
 import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig, getConnectedSources } from "@/modules/integrations/services/integration.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig, getConnectedSources } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL ?? "http://localhost:8011";
@@ -73,6 +73,13 @@ export function streamAnalyze(
         ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId)
         : "google";
 
+      // Evaluation model (LLM-as-a-Judge for severity scoring)
+      const evalConfig = getEvaluationLLMConfig();
+      const evalProvider = evalConfig?.providerId
+        ? (PROVIDER_MAP[evalConfig.providerId] ?? evalConfig.providerId)
+        : undefined;
+      const isEvalAzure = evalConfig?.providerId === "azure-foundry";
+
       const response = await fetch(`${BASE_URL}/analyze/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,6 +90,13 @@ export function streamAnalyze(
           llm_temperature: config?.llm_temperature ?? 0.3,
           llm_provider: mappedProvider,
           ...(isAzure && llmConfig?.endpoint && { llm_endpoint: llmConfig.endpoint }),
+          // Evaluation model override (for severity scoring)
+          ...(evalConfig && {
+            eval_llm_provider: evalProvider,
+            eval_llm_model: evalConfig.model,
+            eval_llm_api_key: evalConfig.apiKey,
+            ...(isEvalAzure && evalConfig.endpoint && { eval_llm_endpoint: evalConfig.endpoint }),
+          }),
         }),
         signal: controller.signal,
       });

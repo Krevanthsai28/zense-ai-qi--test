@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
-import { Sparkles } from "lucide-react";
+import { Sparkles, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { LLMConfigWarning } from "./llm-config-warning";
 import {
   getConfiguredLLMProviders,
 } from "@/modules/integrations/services/integration.service";
 import { getDefaultTemperature, getMaxTemperature } from "@/modules/integrations/data";
+import { useLLMStatus } from "@/hooks/use-llm-status";
 
 export interface LLMPickerValue {
   providerId: string;
@@ -31,6 +32,7 @@ interface Props {
  */
 export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
   const providers = useMemo(() => getConfiguredLLMProviders(), []);
+  const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
 
   if (providers.length === 0) {
     return <LLMConfigWarning />;
@@ -117,6 +119,51 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
           <span>0 — deterministic</span>
           <span>{maxTemp} — max</span>
         </div>
+      </div>
+
+      {/* LLM Status Indicator */}
+      <div className="pt-2 border-t border-border">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            {llmStatus === "checking" && (
+              <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin" />
+            )}
+            {llmStatus === "ok" && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+            )}
+            {llmStatus === "error" && (
+              <XCircle className="w-3.5 h-3.5 text-red-500" />
+            )}
+            {llmStatus === "idle" && (
+              <span className="w-2 h-2 rounded-full bg-muted-foreground/40" />
+            )}
+            <span
+              className={`text-xs ${
+                llmStatus === "ok"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : llmStatus === "error"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-muted-foreground"
+              }`}
+            >
+              {llmStatus === "idle" ? "Not checked" : llmMessage}
+            </span>
+          </div>
+          {llmStatus !== "checking" && (
+            <button
+              onClick={recheck}
+              className="p-1 rounded-md hover:bg-muted transition-colors"
+              title="Re-check connection"
+            >
+              <RefreshCw className="w-3 h-3 text-muted-foreground" />
+            </button>
+          )}
+        </div>
+        {llmStatus === "error" && (
+          <p className="text-[10px] text-red-500/80 mt-1 leading-snug">
+            Check your API key and model name in Integrations settings.
+          </p>
+        )}
       </div>
     </div>
   );

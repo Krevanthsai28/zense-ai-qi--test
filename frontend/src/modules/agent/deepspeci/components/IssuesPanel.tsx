@@ -35,6 +35,14 @@ function normalizeReport(raw: unknown[]): string[] {
       } else if (Array.isArray(obj.story_ids) && typeof obj.description === "string") {
         const ids = (obj.story_ids as unknown[]).map(String).join(" & ");
         out.push(`${ids}: ${obj.description}`);
+      // {story_id_1, story_id_2, duplicate?, conflict?, notes}  — conflict/duplicate pairs
+      } else if (typeof obj.story_id_1 === "string" && typeof obj.story_id_2 === "string") {
+        const flags: string[] = [];
+        if (obj.duplicate) flags.push("duplicate");
+        if (obj.conflict) flags.push("conflict");
+        const label = flags.length ? flags.join(" & ") : "related";
+        const notes = typeof obj.notes === "string" ? ` — ${obj.notes}` : "";
+        out.push(`${obj.story_id_1} ↔ ${obj.story_id_2} (${label})${notes}`);
       // {story_id, message}
       } else if (typeof obj.story_id === "string" && typeof obj.message === "string") {
         out.push(`${obj.story_id}: ${obj.message}`);

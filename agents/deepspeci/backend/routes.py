@@ -26,6 +26,11 @@ class ProcessRequest(BaseModel):
     llm_provider: Optional[str] = None
     llm_api_key: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Evaluation LLM (LLM-as-a-Judge for scoring)
+    eval_llm_model: Optional[str] = None
+    eval_llm_api_key: Optional[str] = None
+    eval_llm_provider: Optional[str] = None
+    eval_llm_endpoint: Optional[str] = None
     # Knowledge Base integration - supports multiple KB selection
     kb_project_ids: Optional[list[str]] = ["global"]  # List of KB projects to query
     kb_enabled: bool = True  # Enable/disable KB context retrieval
@@ -396,10 +401,12 @@ def _run_pipeline_with_progress(
     openai_api_key: str = None,
     kb_project_ids: list = None,
     kb_enabled: bool = True,
+    eval_llm_model: str = None,
+    eval_llm_temperature: float = 0.1,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
-    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_openai_config
+    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_openai_config, set_eval_model
     from llm.google_client import set_google_api_key
 
     # ── Set Google API key for this thread (frontend key → .env fallback) ──
@@ -426,6 +433,13 @@ def _run_pipeline_with_progress(
         print(f"[DeepSpeci] Pipeline using frontend model: {llm_model}, temperature: {llm_temperature}")
     else:
         print(f"[DeepSpeci] No frontend model specified — using config default")
+
+    # ── Set eval model for quality-assessment agents (ambiguity, conflict, testability) ──
+    if eval_llm_model:
+        set_eval_model(eval_llm_model, temperature=eval_llm_temperature)
+        print(f"[DeepSpeci] Eval model for scoring: {eval_llm_model}, temperature: {eval_llm_temperature}")
+    else:
+        print(f"[DeepSpeci] No eval model — analysis agents will use the main model")
 
     stage_timings: dict[str, float] = {}
     _stage_start: dict[str, float] = {}
@@ -512,6 +526,13 @@ def _run_pipeline_with_progress(
         result = _format_api_response(final_state)
         result["total_time_seconds"] = round(elapsed, 1)
         result["stage_timings"] = stage_timings
+        # Add LLM metadata
+        from llm.model_adapter import get_active_model, get_active_provider, get_eval_model
+        result["ai_metadata"] = {
+            "model": get_active_model() or llm_model or "unknown",
+            "provider": get_active_provider() or "unknown",
+            "eval_model": eval_llm_model or None,
+        }
         progress_queue.put({"event": "complete", "result": result})
     except InterruptedError:
         print(f"[DeepSpeci] Pipeline cancelled (task {task_id})")
@@ -574,6 +595,7 @@ def process_document_stream(req: ProcessRequest):
                 "llm_temperature": req.llm_temperature,
                 "kb_project_ids": req.kb_project_ids,
                 "kb_enabled": req.kb_enabled,
+                "eval_llm_model": req.eval_llm_model if req.eval_llm_model else None,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

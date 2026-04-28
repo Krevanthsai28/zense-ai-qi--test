@@ -24,6 +24,7 @@ import {
   getDefaultLLMPickerValue,
 } from "@/components/ui/llm-provider-model-picker";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
@@ -356,7 +357,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
                 onClick={() => { setShowSettings(!showSettings); if (showKnowledgePanel) setShowKnowledgePanel(false); }}
                 className={cn("gap-1.5", showSettings && "border-primary text-primary")}
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "LLM Settings"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

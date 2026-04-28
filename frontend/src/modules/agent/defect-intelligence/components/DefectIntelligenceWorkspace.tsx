@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useDefectIntelligence } from "../hooks/use-defect-intelligence";
 import { InputPanel } from "./InputPanel";
@@ -70,7 +71,7 @@ export function DefectIntelligenceWorkspace() {
                 onClick={() => setShowSettings(!showSettings)}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

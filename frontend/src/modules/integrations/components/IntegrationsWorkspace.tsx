@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star, RefreshCw, Loader2, Sparkles, Eye, EyeOff } from "lucide-react";
+import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star, RefreshCw, Loader2, Sparkles, Eye, EyeOff, Microscope } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +34,7 @@ import {
   getConnectedSources,
   saveConnectedSources,
   updateLLMDefaultModel,
+  updateLLMEvaluationModel,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
 import { discoverAzureModels, validateAzureDeployments, fetchGeminiModels, type AzureDiscoveredModel, type GeminiModel } from "../services/integration.service";
@@ -82,6 +83,7 @@ export function IntegrationsWorkspace() {
 
   // Azure embedding model selection
   const [azureEmbeddingModel, setAzureEmbeddingModel] = useState("");
+  const [azureEvalModel, setAzureEvalModel] = useState("");
   // Manual model entry for Azure
   const [manualModelInput, setManualModelInput] = useState("");
   // Per-model validation status: "checking" | "valid" | "invalid"
@@ -147,6 +149,7 @@ export function IntegrationsWorkspace() {
     setAzureDiscoverError("");
     setAzureValidatedIds([]);
     setAzureEmbeddingModel("");
+    setAzureEvalModel("");
     setManualModelInput("");
     setModelValidationStatus({});
   };
@@ -268,6 +271,7 @@ export function IntegrationsWorkspace() {
       setAzureEndpointError("");
       setAzureSelectedModels(extra?.selectedModels || []);
       setAzureEmbeddingModel(extra?.embeddingModel || "");
+      setAzureEvalModel(extra?.evaluationModel || "");
       setAzureEmbeddingEndpoint(extra?.embeddingEndpoint || "");
     } else {
       resetAzureFields();
@@ -291,6 +295,7 @@ export function IntegrationsWorkspace() {
           endpoint: azureEndpoint,
           selectedModels: azureSelectedModels,
           embeddingModel: azureEmbeddingModel || undefined,
+          evaluationModel: azureEvalModel || undefined,
           embeddingEndpoint: azureEmbeddingEndpoint || undefined,
         }
       : undefined;
@@ -563,6 +568,18 @@ export function IntegrationsWorkspace() {
                         </button>
                       )}
 
+                      {/* Evaluation model — click to open picker */}
+                      <button
+                        type="button"
+                        onClick={() => openDefaultPicker(llm)}
+                        className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                      >
+                        <Microscope className="w-3 h-3 text-violet-500 flex-shrink-0" />
+                        <span className="text-muted-foreground">Evaluation:</span>
+                        <span className="font-medium truncate">{llm.extraConfig?.evaluationModel || "Same as default"}</span>
+                        <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                      </button>
+
                       {/* Deployed Models - Click to open popup */}
                       {totalSelected > 0 && (
                         <button
@@ -652,6 +669,18 @@ export function IntegrationsWorkspace() {
                           <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
                         </button>
                       )}
+
+                      {/* Evaluation model — click to open picker */}
+                      <button
+                        type="button"
+                        onClick={() => openDefaultPicker(llm)}
+                        className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                      >
+                        <Microscope className="w-3 h-3 text-violet-500 flex-shrink-0" />
+                        <span className="text-muted-foreground">Evaluation:</span>
+                        <span className="font-medium truncate">{getLLMExtraConfig(llm.id)?.evaluationModel || "Same as default"}</span>
+                        <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                      </button>
                     </CardContent>
                   </Card>
               ))}
@@ -1018,7 +1047,7 @@ export function IntegrationsWorkspace() {
                                   ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800"
                                   : status === "checking"
                                   ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800"
-                                  : "bg-primary/10 text-primary border-primary/20"
+                                  : "bg-muted text-foreground border-border"
                               }`}
                             >
                               {status === "checking" && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -1140,6 +1169,36 @@ export function IntegrationsWorkspace() {
                     </div>
                   )}
 
+                  {/* Evaluation model — for scoring & grading */}
+                  {azureSelectedModels.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-border">
+                      <Label htmlFor="azure-eval-model" className="flex items-center gap-1.5">
+                        <Microscope className="w-3.5 h-3.5 text-violet-500" />
+                        Evaluation Model <span className="text-muted-foreground font-normal">(Scoring &amp; Grading)</span>
+                      </Label>
+                      <Select value={azureEvalModel || "__same__"} onValueChange={(v) => setAzureEvalModel(v === "__same__" ? "" : v)}>
+                        <SelectTrigger id="azure-eval-model">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__same__">
+                            <span className="text-muted-foreground italic">Same as default model</span>
+                          </SelectItem>
+                          {azureSelectedModels
+                            .filter((m) => !/embed/i.test(m))
+                            .map((model) => (
+                              <SelectItem key={model} value={model}>
+                                {model}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[10px] text-muted-foreground">
+                        Separate model for quality scoring, severity grading &amp; confidence evaluation.
+                      </p>
+                    </div>
+                  )}
+
 
                 </>
               )}
@@ -1195,10 +1254,10 @@ export function IntegrationsWorkspace() {
                     // Update the card display state immediately
                     setCurrentAzureDefaultModel(modelId);
                   }}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all text-left w-full ${
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border-2 transition-all text-left w-full ${
                     isDefault 
-                      ? "border-primary bg-primary/5 ring-1 ring-primary" 
-                      : "bg-card hover:bg-muted/50 hover:border-primary/50"
+                      ? "border-primary bg-primary/5" 
+                      : "border-transparent bg-card hover:bg-muted/50 hover:border-muted-foreground/20"
                   }`}
                 >
                   {FamIcon && (
@@ -1235,129 +1294,129 @@ export function IntegrationsWorkspace() {
 
       {/* ── Default Model Picker Dialog ─────────────────────────────────── */}
       <Dialog open={defaultPickerOpen} onOpenChange={setDefaultPickerOpen}>
-        <DialogContent className="max-w-md">
-          {defaultPickerProvider && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <img src={defaultPickerProvider.logo} alt="" className="w-6 h-6" />
-                  {defaultPickerProvider.name} — Defaults
-                </DialogTitle>
-                <DialogDescription>Choose the default models for this provider.</DialogDescription>
-              </DialogHeader>
+        <DialogContent className="max-w-sm">
+          {defaultPickerProvider && (() => {
+            const textModels = getProviderTextModels(defaultPickerProvider);
+            const currentDefault = defaultPickerProvider.id === "azure-foundry"
+              ? currentAzureDefaultModel || defaultPickerProvider.extraConfig?.selectedModels?.[0] || ""
+              : getLLMModel(defaultPickerProvider.id) || defaultPickerProvider.models[0] || "";
+            const showEmbed = defaultPickerProvider.id === "gemini" || defaultPickerProvider.id === "azure-foundry";
+            const embedModels = defaultPickerProvider.id === "gemini"
+              ? ["gemini-embedding-2", "models/gemini-embedding-001"]
+              : (() => { const e = getProviderEmbeddingModels(defaultPickerProvider); return e.length > 0 ? e : getProviderModels(defaultPickerProvider); })();
+            const currentEmbed = defaultPickerProvider.extraConfig?.embeddingModel
+              || (defaultPickerProvider.id === "gemini" ? "gemini-embedding-2" : "");
+            const currentEval = defaultPickerProvider.extraConfig?.evaluationModel
+              || getLLMExtraConfig(defaultPickerProvider.id)?.evaluationModel
+              || "";
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <img src={defaultPickerProvider.logo} alt="" className="w-5 h-5" />
+                    {defaultPickerProvider.name} — Defaults
+                  </DialogTitle>
+                  <DialogDescription>Configure which models are used for each purpose.</DialogDescription>
+                </DialogHeader>
 
-              <div className="space-y-5 mt-3">
-                {/* Default Text / Chat Model */}
-                <div className="space-y-2">
-                  <Label className="flex items-center gap-1.5 text-sm">
-                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                    Default Model
-                  </Label>
-                  <p className="text-xs text-muted-foreground">Pre-selected model for all agents. You can override per agent.</p>
-                  <div className="grid gap-1.5 max-h-[40vh] overflow-y-auto">
-                    {getProviderTextModels(defaultPickerProvider).map((model) => {
-                      const currentDefault = defaultPickerProvider.id === "azure-foundry"
-                        ? currentAzureDefaultModel || defaultPickerProvider.extraConfig?.selectedModels?.[0]
-                        : getLLMModel(defaultPickerProvider.id) || defaultPickerProvider.models[0];
-                      const isDefault = model === currentDefault;
-                      return (
-                        <button
-                          key={model}
-                          type="button"
-                          onClick={() => {
-                            updateLLMDefaultModel(defaultPickerProvider.id, model);
-                            if (defaultPickerProvider.id === "azure-foundry") setCurrentAzureDefaultModel(model);
-                            else setConnectedLLMs(prev => [...prev]);
-                          }}
-                          className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
-                            isDefault
-                              ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
-                              : "bg-card hover:bg-muted/50 hover:border-primary/50"
-                          }`}
-                        >
-                          <span className="truncate flex-1">{model}</span>
-                          {isDefault && (
-                            <Badge className="bg-primary text-primary-foreground text-[10px] px-1.5 py-0 gap-0.5 flex-shrink-0">
-                              <Star className="w-2.5 h-2.5 fill-current" /> Default
-                            </Badge>
-                          )}
-                        </button>
-                      );
-                    })}
+                <div className="space-y-4 mt-2">
+                  {/* ── Default Model ── */}
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5 text-sm">
+                      <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                      Default Model
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground leading-tight">Pre-selected for all agents. Override per agent.</p>
+                    <Select
+                      value={currentDefault}
+                      onValueChange={(val) => {
+                        updateLLMDefaultModel(defaultPickerProvider.id, val);
+                        if (defaultPickerProvider.id === "azure-foundry") setCurrentAzureDefaultModel(val);
+                        else setConnectedLLMs(prev => [...prev]);
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select a model…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {textModels.map((m) => (
+                          <SelectItem key={m} value={m} disabled={!!currentEval && m === currentEval}>
+                            {m}{!!currentEval && m === currentEval ? " (used as eval)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* ── Embedding Model ── */}
+                  {showEmbed && (
+                    <div className="space-y-1.5 pt-3 border-t">
+                      <Label className="flex items-center gap-1.5 text-sm">
+                        <Lock className="w-3.5 h-3.5 text-blue-500" />
+                        Embedding Model
+                        <span className="text-muted-foreground font-normal text-xs">(Knowledge Base)</span>
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground leading-tight">Used for document embeddings &amp; RAG search.</p>
+                      <Select
+                        value={currentEmbed}
+                        onValueChange={(val) => {
+                          const extra = getLLMExtraConfig(defaultPickerProvider.id) || {};
+                          saveLLMApiKey(defaultPickerProvider.id, getLLMApiKey(defaultPickerProvider.id) || "", getLLMModel(defaultPickerProvider.id) || undefined, { ...extra, embeddingModel: val });
+                          setConnectedLLMs(prev => prev.map(l => l.id === defaultPickerProvider.id ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: val } } : l));
+                        }}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select embedding model…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {embedModels.map((m) => (
+                            <SelectItem key={m} value={m}>
+                              {m}{defaultPickerProvider.id === "gemini" && m === "gemini-embedding-2" ? " (recommended)" : ""}
+                              {defaultPickerProvider.id === "gemini" && m === "models/gemini-embedding-001" ? " (legacy)" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {/* ── Evaluation Model ── */}
+                  <div className="space-y-1.5 pt-3 border-t">
+                    <Label className="flex items-center gap-1.5 text-sm">
+                      <Microscope className="w-3.5 h-3.5 text-violet-500" />
+                      Evaluation Model
+                      <span className="text-muted-foreground font-normal text-xs">(Scoring &amp; Grading)</span>
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground leading-tight">Separate model for quality scoring &amp; confidence evaluation.</p>
+                    <Select
+                      value={currentEval || "__same_as_default__"}
+                      onValueChange={(val) => {
+                        const model = val === "__same_as_default__" ? undefined : val;
+                        updateLLMEvaluationModel(defaultPickerProvider.id, model);
+                        const updated = { ...defaultPickerProvider, extraConfig: { ...defaultPickerProvider.extraConfig, evaluationModel: model } };
+                        setDefaultPickerProvider(updated);
+                        setConnectedLLMs(prev => prev.map(l => l.id === defaultPickerProvider.id ? updated : l));
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__same_as_default__">
+                          <span className="text-muted-foreground italic">Same as default model</span>
+                        </SelectItem>
+                        {textModels.map((m) => (
+                          <SelectItem key={m} value={m} disabled={m === currentDefault}>
+                            {m}{m === currentDefault ? " (current default)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
-
-                {/* Embedding Model */}
-                {(defaultPickerProvider.id === "gemini" || defaultPickerProvider.id === "azure-foundry") && (
-                  <div className="space-y-2 pt-3 border-t">
-                    <Label className="flex items-center gap-1.5 text-sm">
-                      <Lock className="w-3.5 h-3.5 text-blue-500" />
-                      Embedding Model <span className="text-muted-foreground font-normal">(Knowledge Base)</span>
-                    </Label>
-                    <p className="text-xs text-muted-foreground">Used for document embeddings &amp; RAG search.</p>
-                    {defaultPickerProvider.id === "gemini" ? (
-                      <div className="grid gap-1.5">
-                        {["gemini-embedding-2", "models/gemini-embedding-001"].map((model) => {
-                          const currentEmbed = defaultPickerProvider.extraConfig?.embeddingModel || "gemini-embedding-2";
-                          const isSelected = model === currentEmbed;
-                          return (
-                            <button
-                              key={model}
-                              type="button"
-                              onClick={() => {
-                                // Update extraConfig in localStorage
-                                const extra = getLLMExtraConfig("gemini") || {};
-                                saveLLMApiKey("gemini", getLLMApiKey("gemini") || "", getLLMModel("gemini") || undefined, { ...extra, embeddingModel: model });
-                                setConnectedLLMs(prev => prev.map(l => l.id === "gemini" ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: model } } : l));
-                              }}
-                              className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
-                                isSelected
-                                  ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30 ring-1 ring-blue-500 font-medium"
-                                  : "bg-card hover:bg-muted/50 hover:border-blue-300"
-                              }`}
-                            >
-                              <span className="truncate flex-1">{model}{model === "gemini-embedding-2" ? " (recommended)" : " (legacy)"}</span>
-                              {isSelected && <Badge className="bg-blue-500 text-white text-[10px] px-1.5 py-0 flex-shrink-0">Selected</Badge>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="grid gap-1.5 max-h-[30vh] overflow-y-auto">
-                        {(() => {
-                          const embedModels = getProviderEmbeddingModels(defaultPickerProvider);
-                          const models = embedModels.length > 0 ? embedModels : getProviderModels(defaultPickerProvider);
-                          const currentEmbed = defaultPickerProvider.extraConfig?.embeddingModel || "";
-                          return models.map((model) => {
-                            const isSelected = model === currentEmbed;
-                            return (
-                              <button
-                                key={model}
-                                type="button"
-                                onClick={() => {
-                                  const extra = getLLMExtraConfig("azure-foundry") || {};
-                                  saveLLMApiKey("azure-foundry", getLLMApiKey("azure-foundry") || "", getLLMModel("azure-foundry") || undefined, { ...extra, embeddingModel: model });
-                                  setConnectedLLMs(prev => prev.map(l => l.id === "azure-foundry" ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: model } } : l));
-                                }}
-                                className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
-                                  isSelected
-                                    ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30 ring-1 ring-blue-500 font-medium"
-                                    : "bg-card hover:bg-muted/50 hover:border-blue-300"
-                                }`}
-                              >
-                                <span className="truncate flex-1">{model}</span>
-                                {isSelected && <Badge className="bg-blue-500 text-white text-[10px] px-1.5 py-0 flex-shrink-0">Selected</Badge>}
-                              </button>
-                            );
-                          });
-                        })()}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
