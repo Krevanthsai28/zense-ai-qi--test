@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import {
   Download,
   Code2,
@@ -22,12 +22,56 @@ import {
   Flame,
   Shield,
   Clock,
+  Database,
+  Copy,
+  ExternalLink,
+  ThumbsUp,
+  ThumbsDown,
+  FileSpreadsheet,
+  FileJson,
+  FileCode,
+  Ticket,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { AnalyseResponse } from "../types";
+import {
+  copyDefectToClipboard,
+  exportAllDefectsAsCSV,
+  exportAllDefectsAsJSON,
+  pushDefectToJira,
+  autoIngestToKB,
+  fetchKBProjects,
+  createKBProject,
+  bulkSaveToKB,
+} from "../services/defect-intelligence.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 
 type Tab = "dashboard" | "clusters" | "insights" | "markdown";
+
+const CATEGORY_OPTIONS = [
+  "Application Bug",
+  "API / Integration Issue",
+  "UI / Frontend Issue",
+  "Data / Validation Issue",
+  "Security / Auth Issue",
+  "Performance / Timeout",
+  "Environment / Config Issue",
+  "Network / Connectivity",
+  "Script Issue",
+  "Other",
+];
+
+const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"];
 
 interface ResultsDashboardProps {
   result: AnalyseResponse;
@@ -140,10 +184,41 @@ function hasArtifacts(text: string): boolean {
          text.includes('Issue Category:');
 }
 
+/** Strip common markdown artifacts from LLM-generated text for clean HTML rendering */
+function cleanMd(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\*\*/g, '')           // bold markers
+    .replace(/\*/g, '')             // italic markers
+    .replace(/^\s*[-•]\s+/gm, '')  // leading list bullets
+    .replace(/^\s*\d+\.\s+/gm, '') // leading numbered list
+    .replace(/^\s*#{1,4}\s*/gm, '') // heading markers
+    .replace(/\[\s*\]/g, '')        // empty brackets [ ]
+    .replace(/\[([^\]]+)\]/g, '$1') // [text] → text
+    .replace(/`([^`]+)`/g, '$1')    // inline code
+    .trim();
+}
+
 export function ResultsDashboard({ result, reportName = "report" }: ResultsDashboardProps) {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [expandedClusters, setExpandedClusters] = useState<Set<string>>(new Set());
+  const [showKBPanel, setShowKBPanel] = useState(false);
+  const [feedback, setFeedback] = useState<Record<string, "up" | "down">>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [jiraPushing, setJiraPushing] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+  const [kbIngested, setKbIngested] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [categoryOverrides, setCategoryOverrides] = useState<Record<string, string>>({});
+  const [severityOverrides, setSeverityOverrides] = useState<Record<string, string>>({});
+  const [editingTag, setEditingTag] = useState<{ id: string; field: "category" | "severity" } | null>(null);
   const analysis = result.analysis;
+
+  // Helper to get effective category/severity with human overrides
+  const getEffectiveCategory = (cluster: any) => categoryOverrides[cluster.id] || cluster.issueCategory || "Uncategorized";
+  const clusterNeedsReview = (cluster: any) => cluster.needsReview && !(cluster.id in categoryOverrides);
+  const getEffectiveSeverity = (cluster: any) => severityOverrides[cluster.id] || cluster.impactLevel || "Medium";
+  const isOverridden = (clusterId: string) => clusterId in categoryOverrides || clusterId in severityOverrides;
 
   const downloadFile = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -153,6 +228,70 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const showToast = useCallback((msg: string, type: "success" | "error" = "success") => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  const handleCopyDefect = (cluster: Record<string, unknown>, id: string) => {
+    copyDefectToClipboard(cluster);
+    setCopiedId(id);
+    showToast("Defect template copied to clipboard");
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handlePushToJira = async (cluster: Record<string, unknown>, id: string) => {
+    setJiraPushing(id);
+    const res = await pushDefectToJira(cluster);
+    setJiraPushing(null);
+    if (res.success) {
+      showToast(`Created Jira issue: ${res.key}`);
+    } else {
+      showToast(res.error || "Jira push failed", "error");
+    }
+  };
+
+  const handleFeedback = (itemId: string, isPositive: boolean) => {
+    setFeedback((prev) => ({ ...prev, [itemId]: isPositive ? "up" : "down" }));
+  };
+
+  const handleAutoIngest = async () => {
+    if (kbIngested) return;
+    // Build an AnalysisResult-like object from the adapter's data
+    const analysisResult = (result as Record<string, unknown>).__rawResult;
+    if (analysisResult) {
+      const res = await autoIngestToKB(analysisResult as Parameters<typeof autoIngestToKB>[0]);
+      if (res.success) {
+        setKbIngested(true);
+        showToast(`Saved ${res.created ?? 0} patterns to Knowledge Base`);
+      } else {
+        showToast(res.error || "KB ingest failed", "error");
+      }
+    } else {
+      showToast("Raw analysis data not available for KB ingest", "error");
+    }
+  };
+
+  // Build KB items from analysis for SharedSaveToKBPanel
+  const buildKBItems = () => {
+    const items: { title: string; content: string; content_type?: string; metadata?: Record<string, unknown> }[] = [];
+    for (const cluster of analysis?.failureClusters ?? []) {
+      items.push({
+        title: `Defect Pattern: ${cluster.label || "Unknown"}`,
+        content: [
+          `Root Cause: ${cluster.rootCause || "Not identified"}`,
+          `Fix: ${cluster.suggestedFix || "None"}`,
+          `Category: ${cluster.issueCategory || cluster.category}`,
+          `Severity: ${cluster.impactLevel || "Medium"}`,
+          `Affected: ${cluster.count ?? 0} tests`,
+        ].join("\n"),
+        content_type: "documentation",
+        metadata: { source: "defect-intelligence", type: "defect_pattern" },
+      });
+    }
+    return items;
   };
 
   // Generate improved HTML report for download
@@ -166,6 +305,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
     const keyTakeaways = analysis?.keyTakeaways || { primaryFailureModes: [], systemicAnalysis: '', qualityRiskHotspots: '' };
     const recommendations = analysis?.recommendations || { quickWins: [], sprintFocus: [], mediumTerm: [] };
     const priorityMatrix = analysis?.priorityMatrix || { critical: [], high: [], medium: [], ongoing: [] };
+    const aiMeta = (analysis as any)?.aiMetadata;
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -585,6 +725,90 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             background-clip: text;
         }
         
+        .ai-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 50%, #3b82f6 100%);
+            color: white;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            margin-top: 12px;
+        }
+        
+        .ai-fix-box {
+            position: relative;
+            background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 50%, #eff6ff 100%);
+            border: 1px solid #86efac;
+            border-left: 4px solid #22c55e;
+            border-radius: 8px;
+            padding: 16px 16px 16px 44px;
+        }
+        
+        .ai-fix-box::before {
+            content: '✨';
+            position: absolute;
+            left: 14px;
+            top: 16px;
+            font-size: 16px;
+        }
+        
+        .ai-fix-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #15803d;
+            margin-bottom: 8px;
+        }
+        
+        .ai-pipeline {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+        
+        .ai-pipeline-step {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px;
+            background: var(--gray-50);
+            border-radius: 10px;
+            border: 1px solid var(--gray-100);
+        }
+        
+        .ai-pipeline-step .step-num {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary) 0%, #8b5cf6 100%);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+        
+        .ai-pipeline-step .step-label {
+            font-size: 0.8rem;
+            color: var(--gray-700);
+            font-weight: 500;
+        }
+        
+        .ai-pipeline-step.llm .step-num {
+            background: linear-gradient(135deg, #f59e0b 0%, #f97316 100%);
+        }
+        
         @media print {
             body { background: white; }
             .card { box-shadow: none; border: 1px solid var(--gray-200); }
@@ -596,6 +820,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         <div class="header">
             <h1>🔍 Defect Intelligence Report</h1>
             <p class="subtitle">Generated on ${timestamp} • Powered by ZenseAI.QI</p>
+            ${aiMeta ? `<div class="ai-badge">✨ AI-Analyzed with ${aiMeta.model} (${aiMeta.provider})</div>` : ''}
         </div>
         
         <!-- Summary Dashboard -->
@@ -698,7 +923,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                 <div class="takeaway-section">
                     <h4>🔴 Primary Failure Modes</h4>
                     <ul class="takeaway-list">
-                        ${keyTakeaways.primaryFailureModes.map((mode: string) => `<li>${mode}</li>`).join('')}
+                        ${keyTakeaways.primaryFailureModes.map((mode: string) => `<li>${cleanMd(mode)}</li>`).join('')}
                     </ul>
                 </div>
                 ` : ''}
@@ -741,24 +966,46 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="cluster-content">
                         <div class="cluster-section">
                             <h4>Root Cause</h4>
-                            <div class="root-cause-box">${cluster.rootCause || 'Not identified'}</div>
+                            <div class="root-cause-box">${cleanMd(cluster.rootCause || 'Not identified')}</div>
                         </div>
                         <div class="cluster-section">
-                            <h4>Suggested Fix</h4>
-                            <div class="fix-box">${cluster.suggestedFix || 'No fix suggested'}</div>
+                            <h4>✨ AI-Suggested Fix</h4>
+                            <div class="ai-fix-box">
+                                <div class="ai-fix-label">AI Recommendation</div>
+                                ${cleanMd(cluster.suggestedFix || 'No fix suggested')}
+                            </div>
                         </div>
                         ${cluster.testCases?.length > 0 ? `
                         <div class="cluster-section">
-                            <h4>Affected Test Cases (${cluster.testCases.length})</h4>
-                            <ul style="list-style: none; max-height: 200px; overflow-y: auto;">
-                                ${cluster.testCases.slice(0, 10).map((tc: any) => `
-                                <li style="padding: 8px; background: var(--gray-50); border-radius: 6px; margin-bottom: 6px; font-size: 0.875rem;">
-                                    <strong>${tc.name || tc.scenario || 'Unknown'}</strong>
-                                    ${tc.error ? `<div style="color: var(--danger); font-size: 0.8rem; margin-top: 4px;">${tc.error.substring(0, 150)}${tc.error.length > 150 ? '...' : ''}</div>` : ''}
-                                </li>
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                              <h4 style="margin:0;">Failed Test Cases (${cluster.testCases.length})</h4>
+                              <span style="font-size:0.7rem;background:var(--gray-100);padding:2px 8px;border-radius:12px;color:var(--gray-600);">${cluster.issueCategory || 'Uncategorized'}</span>
+                            </div>
+                            <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+                              <thead><tr style="background:var(--gray-50);text-align:left;">
+                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);">Test Case</th>
+                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);width:70px;text-align:center;">Status</th>
+                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);">Error / Reason</th>
+                              </tr></thead>
+                              <tbody>
+                                ${cluster.testCases.slice(0, 15).map((tc: any) => `
+                                <tr style="border-bottom:1px solid var(--gray-100);">
+                                  <td style="padding:6px 8px;vertical-align:top;">
+                                    <strong>${tc.name || 'Unknown'}</strong>
+                                    ${tc.scenario ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}
+                                  </td>
+                                  <td style="padding:6px 8px;text-align:center;vertical-align:top;">
+                                    <span style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:0.7rem;font-weight:500;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#FEE2E2;color:#DC2626':'background:#FEF3C7;color:#D97706'}">
+                                      <span style="width:6px;height:6px;border-radius:50%;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#DC2626':'background:#D97706'}"></span>
+                                      ${tc.status || 'Failed'}
+                                    </span>
+                                  </td>
+                                  <td style="padding:6px 8px;color:var(--danger);vertical-align:top;">${tc.error ? (tc.error.length > 120 ? tc.error.substring(0,120)+'…' : tc.error) : '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
+                                </tr>
                                 `).join('')}
-                                ${cluster.testCases.length > 10 ? `<li style="color: var(--gray-500); font-style: italic;">...and ${cluster.testCases.length - 10} more</li>` : ''}
-                            </ul>
+                                ${cluster.testCases.length > 15 ? `<tr><td colspan="3" style="padding:8px;color:var(--gray-500);font-style:italic;text-align:center;">…and ${cluster.testCases.length - 15} more test cases</td></tr>` : ''}
+                              </tbody>
+                            </table>
                         </div>
                         ` : ''}
                     </div>
@@ -773,15 +1020,16 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         <div class="card">
             <div class="card-header">
                 <div class="icon" style="background: linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%); color: white;">💡</div>
-                <h2>Recommendations</h2>
+                <h2>AI-Powered Recommendations</h2>
             </div>
             <div class="card-body">
+                <p style="color: var(--gray-500); font-size: 0.8rem; margin-bottom: 16px;">✨ The following recommendations were generated by the AI Remediation Engine based on defect pattern analysis.</p>
                 <div class="rec-grid">
                     ${recommendations.quickWins?.length > 0 ? `
                     <div class="rec-card quick-wins">
                         <h4>🚀 Quick Wins</h4>
                         <ul class="rec-list">
-                            ${recommendations.quickWins.map((rec: string) => `<li>${rec}</li>`).join('')}
+                            ${recommendations.quickWins.map((rec: string) => `<li>${cleanMd(rec)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -789,7 +1037,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="rec-card sprint">
                         <h4>📋 Sprint Focus</h4>
                         <ul class="rec-list">
-                            ${recommendations.sprintFocus.map((rec: string) => `<li>${rec}</li>`).join('')}
+                            ${recommendations.sprintFocus.map((rec: string) => `<li>${cleanMd(rec)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -797,7 +1045,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="rec-card medium">
                         <h4>🏗️ Medium Term</h4>
                         <ul class="rec-list">
-                            ${recommendations.mediumTerm.map((rec: string) => `<li>${rec}</li>`).join('')}
+                            ${recommendations.mediumTerm.map((rec: string) => `<li>${cleanMd(rec)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -819,7 +1067,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="priority-card critical">
                         <h4>🔴 Critical (${priorityMatrix.critical.length})</h4>
                         <ul class="priority-list">
-                            ${priorityMatrix.critical.map((item: string) => `<li>${item}</li>`).join('')}
+                            ${priorityMatrix.critical.map((item: string) => `<li>${cleanMd(item)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -827,7 +1075,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="priority-card high">
                         <h4>🟠 High (${priorityMatrix.high.length})</h4>
                         <ul class="priority-list">
-                            ${priorityMatrix.high.map((item: string) => `<li>${item}</li>`).join('')}
+                            ${priorityMatrix.high.map((item: string) => `<li>${cleanMd(item)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -835,7 +1083,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="priority-card medium">
                         <h4>🟡 Medium (${priorityMatrix.medium.length})</h4>
                         <ul class="priority-list">
-                            ${priorityMatrix.medium.map((item: string) => `<li>${item}</li>`).join('')}
+                            ${priorityMatrix.medium.map((item: string) => `<li>${cleanMd(item)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -843,7 +1091,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     <div class="priority-card ongoing">
                         <h4>⚪ Ongoing (${priorityMatrix.ongoing.length})</h4>
                         <ul class="priority-list">
-                            ${priorityMatrix.ongoing.map((item: string) => `<li>${item}</li>`).join('')}
+                            ${priorityMatrix.ongoing.map((item: string) => `<li>${cleanMd(item)}</li>`).join('')}
                         </ul>
                     </div>
                     ` : ''}
@@ -868,7 +1116,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         <div class="pattern-item">
                             <div class="pattern-count">${i + 1}</div>
                             <div style="flex: 1;">
-                                <div style="font-weight: 500;">${p.pattern}</div>
+                                <div style="font-weight: 500;">${cleanMd(p.pattern)}</div>
                                 <div style="font-size: 0.8rem; color: var(--gray-500);">${p.count || p.occurrences || 0} occurrences</div>
                             </div>
                         </div>
@@ -891,6 +1139,27 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         </div>
         ` : ''}
         
+        <!-- AI Analysis Pipeline -->
+        <div class="card">
+            <div class="card-header">
+                <div class="icon" style="background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%); color: white;">⚙️</div>
+                <h2>AI Analysis Pipeline</h2>
+            </div>
+            <div class="card-body">
+                <p style="color: var(--gray-600); margin-bottom: 8px; font-size: 0.9rem;">This report was generated by a multi-agent AI pipeline. Each stage processes the data progressively to produce deeper insights.</p>
+                ${aiMeta ? `<p style="color: var(--gray-500); font-size: 0.8rem; margin-bottom: 16px;">Model: <strong>${aiMeta.model}</strong> via ${aiMeta.provider}</p>` : ''}
+                <div class="ai-pipeline">
+                    <div class="ai-pipeline-step"><div class="step-num">1</div><div class="step-label">File Parser</div></div>
+                    <div class="ai-pipeline-step llm"><div class="step-num">2</div><div class="step-label">Failure Clusterer ✨</div></div>
+                    <div class="ai-pipeline-step"><div class="step-num">3</div><div class="step-label">Root Cause Analyzer</div></div>
+                    <div class="ai-pipeline-step llm"><div class="step-num">4</div><div class="step-label">Pattern Detector ✨</div></div>
+                    <div class="ai-pipeline-step llm"><div class="step-num">5</div><div class="step-label">Remediation Engine ✨</div></div>
+                    <div class="ai-pipeline-step"><div class="step-num">6</div><div class="step-label">Report Generator</div></div>
+                </div>
+                <p style="color: var(--gray-400); font-size: 0.75rem; margin-top: 16px;">✨ = LLM-powered stage</p>
+            </div>
+        </div>
+
         <div class="footer">
             <p>Generated by <span class="footer-logo">ZenseAI.QI</span> • Defect Intelligence Capability</p>
             <p style="margin-top: 4px;">Report Date: ${timestamp}</p>
@@ -929,6 +1198,32 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
     }
   };
 
+  const getCategoryColor = (cat: string) => {
+    const c = (cat || "").toLowerCase();
+    if (c.includes("application") || c.includes("app bug") || c.includes("functional"))
+      return { bg: "bg-red-100 dark:bg-red-900/30", text: "text-red-700 dark:text-red-400", dot: "bg-red-500" };
+    if (c.includes("api") || c.includes("service") || c.includes("integration"))
+      return { bg: "bg-orange-100 dark:bg-orange-900/30", text: "text-orange-700 dark:text-orange-400", dot: "bg-orange-500" };
+    if (c.includes("ui") || c.includes("frontend") || c.includes("display") || c.includes("layout"))
+      return { bg: "bg-purple-100 dark:bg-purple-900/30", text: "text-purple-700 dark:text-purple-400", dot: "bg-purple-500" };
+    if (c.includes("data") || c.includes("database") || c.includes("validation"))
+      return { bg: "bg-blue-100 dark:bg-blue-900/30", text: "text-blue-700 dark:text-blue-400", dot: "bg-blue-500" };
+    if (c.includes("auth") || c.includes("security") || c.includes("permission"))
+      return { bg: "bg-pink-100 dark:bg-pink-900/30", text: "text-pink-700 dark:text-pink-400", dot: "bg-pink-500" };
+    if (c.includes("perf") || c.includes("timeout") || c.includes("slow"))
+      return { bg: "bg-amber-100 dark:bg-amber-900/30", text: "text-amber-700 dark:text-amber-400", dot: "bg-amber-500" };
+    if (c.includes("env") || c.includes("config") || c.includes("infra") || c.includes("setup"))
+      return { bg: "bg-teal-100 dark:bg-teal-900/30", text: "text-teal-700 dark:text-teal-400", dot: "bg-teal-500" };
+    if (c.includes("network") || c.includes("connect"))
+      return { bg: "bg-cyan-100 dark:bg-cyan-900/30", text: "text-cyan-700 dark:text-cyan-400", dot: "bg-cyan-500" };
+    return { bg: "bg-gray-100 dark:bg-gray-800", text: "text-gray-700 dark:text-gray-400", dot: "bg-gray-500" };
+  };
+
+  // Unique categories for filter
+  const clusterCategories = Array.from(
+    new Set((analysis?.failureClusters ?? []).map((c) => getEffectiveCategory(c)))
+  );
+
   return (
     <div className="space-y-4">
       {/* Tab bar + download actions */}
@@ -951,33 +1246,73 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           ))}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button
-            variant="outline"
+            variant={showKBPanel ? "secondary" : "outline"}
             size="sm"
-            onClick={() => downloadFile(JSON.stringify(result, null, 2), `${reportName}-analysis.json`, "application/json")}
+            onClick={() => setShowKBPanel(!showKBPanel)}
+            className="gap-2"
           >
-            <Download className="w-3.5 h-3.5 mr-1.5" />
-            JSON
+            <Database className="w-4 h-4" />
+            {showKBPanel ? "Hide KB Panel" : "Save to Knowledge Base"}
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => downloadFile(generateDownloadHTML(), `${reportName}-report.html`, "text/html")}
-          >
-            <Download className="w-3.5 h-3.5 mr-1.5" />
-            HTML
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => downloadFile(result.markdownReport, `${reportName}-report.md`, "text/markdown")}
-          >
-            <Download className="w-3.5 h-3.5 mr-1.5" />
-            Markdown
-          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                <Download className="w-4 h-4" />
+                Export
+                <ChevronDown className="w-3 h-3 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel className="text-xs text-muted-foreground">Report Formats</DropdownMenuLabel>
+              <DropdownMenuItem onClick={() => downloadFile(generateDownloadHTML(), `${reportName}-report.html`, "text/html")}>
+                <FileCode className="w-4 h-4 mr-2 text-orange-500" />
+                HTML Report
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => downloadFile(result.markdownReport, `${reportName}-report.md`, "text/markdown")}>
+                <FileText className="w-4 h-4 mr-2 text-blue-500" />
+                Markdown Report
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => downloadFile(JSON.stringify(result, null, 2), `${reportName}-analysis.json`, "application/json")}>
+                <FileJson className="w-4 h-4 mr-2 text-yellow-500" />
+                Full Analysis (JSON)
+              </DropdownMenuItem>
+              {analysis?.failureClusters && analysis.failureClusters.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Defect Data</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={() => exportAllDefectsAsCSV(analysis.failureClusters)}>
+                    <FileSpreadsheet className="w-4 h-4 mr-2 text-green-500" />
+                    Defects as CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => exportAllDefectsAsJSON(analysis.failureClusters)}>
+                    <FileJson className="w-4 h-4 mr-2 text-emerald-500" />
+                    Defects as JSON
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
+
+      {/* Save to KB Panel — inline collapsible (top placement) */}
+      {showKBPanel && (
+        <div className="rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/50 dark:bg-violet-900/10 p-1">
+          <SharedSaveToKBPanel
+            items={buildKBItems()}
+            agentSource="defect_intelligence"
+            itemLabel="defect patterns"
+            domain="global"
+            fetchProjects={fetchKBProjects}
+            createProject={createKBProject}
+            bulkSave={bulkSaveToKB}
+            onClose={() => setShowKBPanel(false)}
+          />
+        </div>
+      )}
 
       {/* Dashboard Tab */}
       {tab === "dashboard" && analysis && (
@@ -1072,24 +1407,37 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             );
           })()}
 
-          {/* Issue Categories */}
-          {analysis.issueCategories && analysis.issueCategories.length > 0 && (
+          {/* Issue Categories — recomputed from clusters with overrides */}
+          {analysis.failureClusters && analysis.failureClusters.length > 0 && (() => {
+            const catMap = new Map<string, number>();
+            let totalAffected = 0;
+            for (const c of analysis.failureClusters) {
+              const cat = getEffectiveCategory(c);
+              const count = c.count ?? c.testCases?.length ?? 0;
+              catMap.set(cat, (catMap.get(cat) ?? 0) + count);
+              totalAffected += count;
+            }
+            const cats = Array.from(catMap.entries())
+              .map(([category, count]) => ({ category, count, percentage: totalAffected > 0 ? (count / totalAffected) * 100 : 0 }))
+              .sort((a, b) => b.count - a.count);
+            return cats.length > 0 ? (
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
                 <Layers className="w-4 h-4" />
                 Issue Categories
               </h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {analysis.issueCategories.map((cat, i) => (
+                {cats.map((cat, i) => (
                   <div key={i} className="rounded-lg bg-muted/50 p-3">
                     <p className="text-xs font-medium text-muted-foreground truncate" title={cat.category}>{cat.category}</p>
                     <p className="text-lg font-bold">{cat.count}</p>
-                    <p className="text-xs text-muted-foreground">{(cat.percentage ?? 0).toFixed(1)}%</p>
+                    <p className="text-xs text-muted-foreground">{cat.percentage.toFixed(1)}%</p>
                   </div>
                 ))}
               </div>
             </div>
-          )}
+            ) : null;
+          })()}
 
           {/* Error Patterns & Module Hotspots */}
           <div className="grid md:grid-cols-2 gap-4">
@@ -1164,22 +1512,79 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
               <p className="text-muted-foreground">No failure clusters identified.</p>
             </div>
           ) : (
-            analysis.failureClusters.map((cluster, idx) => {
-              const clusterId = cluster.id || `cluster-${idx}`;
-              return (
-              <div key={clusterId} className="rounded-xl border border-border bg-card overflow-hidden">
+            <>
+            {/* Category filter bar */}
+            {clusterCategories.length > 1 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium text-muted-foreground uppercase">Filter:</span>
                 <button
+                  onClick={() => setCategoryFilter("all")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors border",
+                    categoryFilter === "all"
+                      ? "bg-foreground text-background border-foreground"
+                      : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+                  )}
+                >
+                  All ({analysis.failureClusters.length})
+                </button>
+                {clusterCategories.map((cat) => {
+                  const catColor = getCategoryColor(cat);
+                  const count = analysis.failureClusters.filter((c) => getEffectiveCategory(c) === cat).length;
+                  return (
+                    <button
+                      key={cat}
+                      onClick={() => setCategoryFilter(cat === categoryFilter ? "all" : cat)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors border",
+                        categoryFilter === cat
+                          ? cn(catColor.bg, catColor.text, "border-current")
+                          : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+                      )}
+                    >
+                      <span className={cn("w-2 h-2 rounded-full", catColor.dot)} />
+                      {cat} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {analysis.failureClusters
+              .filter((c) => categoryFilter === "all" || getEffectiveCategory(c) === categoryFilter)
+              .map((cluster, idx) => {
+              const clusterId = cluster.id || `cluster-${idx}`;
+              const effCategory = getEffectiveCategory(cluster);
+              const effSeverity = getEffectiveSeverity(cluster);
+              const catColor = getCategoryColor(effCategory);
+              const overridden = isOverridden(clusterId);
+              return (
+              <div key={clusterId} className={cn("rounded-xl border bg-card", overridden ? "border-blue-300 dark:border-blue-700" : "border-border")}>
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => toggleCluster(clusterId)}
-                  className="w-full flex items-center justify-between p-4 hover:bg-muted/50 transition-colors text-left"
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCluster(clusterId); } }}
+                  className="w-full flex items-center justify-between p-4 hover:bg-muted/50 transition-colors text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3">
-                    <div className={cn("px-2 py-1 rounded text-xs font-medium", getImpactColor(cluster.impactLevel || 'Medium'))}>
-                      {cluster.impactLevel || 'Medium'}
+                    <div className={cn("px-2 py-1 rounded text-xs font-medium", getImpactColor(effSeverity))}>
+                      {effSeverity}
                     </div>
                     <div>
-                      <p className="font-medium">{cluster.label || 'Unknown Cluster'}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium">{cluster.label || 'Unknown Cluster'}</p>
+                        <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium", catColor.bg, catColor.text)}>
+                          <span className={cn("w-1.5 h-1.5 rounded-full", catColor.dot)} />
+                          {effCategory}
+                        </span>
+                        {overridden && (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-1.5 py-0.5 rounded-full font-medium">
+                            <Pencil className="w-2 h-2" /> Reviewed
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-muted-foreground">
-                        {cluster.count ?? 0} failures · {cluster.issueCategory || 'Uncategorized'} · {(cluster.percentOfFailures ?? 0).toFixed(1)}% of failures
+                        {cluster.count ?? 0} failures · {effCategory} · {(cluster.percentOfFailures ?? 0).toFixed(1)}% of failures
                       </p>
                     </div>
                   </div>
@@ -1188,40 +1593,187 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   ) : (
                     <ChevronDown className="w-4 h-4 text-muted-foreground" />
                   )}
-                </button>
+                </div>
 
                 {expandedClusters.has(clusterId) && (
                   <div className="border-t border-border p-4 space-y-4 bg-muted/30">
                     <div>
                       <p className="text-xs font-medium text-muted-foreground uppercase mb-1">Root Cause</p>
-                      <p className="text-sm bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-3 rounded-r-lg">{cluster.rootCause || 'Not identified'}</p>
+                      <p className="text-sm bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-3 rounded-r-lg">{cleanMd(cluster.rootCause || 'Not identified')}</p>
                     </div>
                     <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase mb-1">Suggested Fix</p>
-                      <p className="text-sm bg-green-50 dark:bg-green-900/20 border-l-4 border-green-500 p-3 rounded-r-lg">{cluster.suggestedFix || 'No fix suggested'}</p>
+                      <p className="text-xs font-medium text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                        <span>✨</span> AI-Suggested Fix
+                      </p>
+                      <div className="text-sm bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border-l-4 border-green-500 p-3 rounded-r-lg">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-green-700 dark:text-green-400 mb-1">AI Recommendation</span>
+                        <p className="text-sm">{cleanMd(cluster.suggestedFix || 'No fix suggested')}</p>
+                      </div>
                     </div>
                     {cluster.testCases && cluster.testCases.length > 0 && (
                       <div>
-                        <p className="text-xs font-medium text-muted-foreground uppercase mb-2">
-                          Affected Test Cases ({cluster.testCases.length})
-                        </p>
-                        <div className="max-h-48 overflow-y-auto space-y-2">
-                          {cluster.testCases.map((tc, i) => (
-                            <div key={i} className="rounded-lg bg-card p-2 border border-border">
-                              <p className="text-xs font-medium">{tc.name || 'Unknown Test'}</p>
-                              {tc.error && (
-                                <p className="text-xs text-red-600 dark:text-red-400 mt-1 truncate">{tc.error}</p>
-                              )}
-                            </div>
-                          ))}
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-xs font-medium text-muted-foreground uppercase">
+                            Failed Test Cases ({cluster.testCases.length})
+                          </p>
+                          <span className={cn("text-[10px] px-2 py-0.5 rounded-full", catColor.bg, catColor.text)}>
+                            {effCategory}
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-border overflow-hidden">
+                          {/* Table header */}
+                          <div className="grid grid-cols-[minmax(0,1fr)_70px_minmax(0,1.5fr)] gap-2 px-3 py-2 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                            <span>Test Case</span>
+                            <span className="text-center">Status</span>
+                            <span>Error / Reason</span>
+                          </div>
+                          {/* Rows */}
+                          <div className="max-h-64 overflow-y-auto divide-y divide-border">
+                            {cluster.testCases.map((tc, i) => (
+                              <div key={i} className="grid grid-cols-[minmax(0,1fr)_70px_minmax(0,1.5fr)] gap-2 px-3 py-2 hover:bg-muted/30 transition-colors items-start">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium truncate" title={tc.name || 'Unknown Test'}>{tc.name || 'Unknown Test'}</p>
+                                  {tc.scenario && (
+                                    <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={tc.scenario}>{tc.scenario}</p>
+                                  )}
+                                </div>
+                                <div className="flex justify-center">
+                                  <span className={cn(
+                                    "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
+                                    (tc.status || 'Failed').toLowerCase() === 'failed'
+                                      ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                                      : (tc.status || '').toLowerCase() === 'blocked'
+                                        ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+                                        : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400'
+                                  )}>
+                                    <span className={cn(
+                                      "w-1.5 h-1.5 rounded-full",
+                                      (tc.status || 'Failed').toLowerCase() === 'failed' ? 'bg-red-500' :
+                                      (tc.status || '').toLowerCase() === 'blocked' ? 'bg-yellow-500' : 'bg-gray-500'
+                                    )} />
+                                    {tc.status || 'Failed'}
+                                  </span>
+                                </div>
+                                <div className="min-w-0">
+                                  {tc.error ? (
+                                    <p className="text-xs text-red-600 dark:text-red-400 line-clamp-2" title={tc.error}>{tc.error}</p>
+                                  ) : (
+                                    <p className="text-xs text-muted-foreground italic">—</p>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     )}
+
+                    {/* Human-in-the-loop: Reclassify */}
+                    <div className={cn("flex items-center gap-3 flex-wrap p-3 rounded-lg border", clusterNeedsReview(cluster) ? "bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 ring-2 ring-amber-300/50" : "bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800")}>
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
+                        <Pencil className="w-3 h-3" />
+                        <span>{clusterNeedsReview(cluster) ? "⚠️ Requires Investigation — Please reclassify:" : "Reclassify:"}</span>
+                      </div>
+                      {/* Category selector */}
+                      <div className="relative">
+                        <button
+                          onClick={() => setEditingTag(editingTag?.id === clusterId && editingTag?.field === "category" ? null : { id: clusterId, field: "category" })}
+                          className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all hover:ring-2 hover:ring-blue-400", catColor.bg, catColor.text, "border-current/20")}
+                        >
+                          <span className={cn("w-2 h-2 rounded-full", catColor.dot)} />
+                          {effCategory}
+                          <ChevronDown className="w-3 h-3 opacity-60" />
+                        </button>
+                        {editingTag?.id === clusterId && editingTag?.field === "category" && (
+                          <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[250px] overflow-y-auto">
+                            {CATEGORY_OPTIONS.map((cat) => {
+                              const cc = getCategoryColor(cat);
+                              return (
+                                <button
+                                  key={cat}
+                                  onClick={() => { setCategoryOverrides((p) => ({ ...p, [clusterId]: cat })); setEditingTag(null); showToast(`Category updated to ${cat}`); }}
+                                  className={cn("w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2", cat === effCategory && "bg-muted font-semibold")}
+                                >
+                                  <span className={cn("w-2 h-2 rounded-full", cc.dot)} />
+                                  {cat}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      {/* Severity selector */}
+                      <div className="relative">
+                        <button
+                          onClick={() => setEditingTag(editingTag?.id === clusterId && editingTag?.field === "severity" ? null : { id: clusterId, field: "severity" })}
+                          className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-all hover:ring-2 hover:ring-blue-400", getImpactColor(effSeverity), "border-current/20")}
+                        >
+                          {effSeverity}
+                          <ChevronDown className="w-3 h-3 opacity-60" />
+                        </button>
+                        {editingTag?.id === clusterId && editingTag?.field === "severity" && (
+                          <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[120px]">
+                            {SEVERITY_OPTIONS.map((s) => (
+                              <button
+                                key={s}
+                                onClick={() => { setSeverityOverrides((p) => ({ ...p, [clusterId]: s })); setEditingTag(null); showToast(`Severity updated to ${s}`); }}
+                                className={cn("w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2", s === effSeverity && "bg-muted font-semibold")}
+                              >
+                                <span className={cn("w-2 h-2 rounded-full", s === "Critical" ? "bg-red-500" : s === "High" ? "bg-orange-500" : s === "Medium" ? "bg-yellow-500" : "bg-green-500")} />
+                                {s}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {overridden && (
+                        <span className="text-[10px] text-blue-600 dark:text-blue-400 italic ml-auto">Human reviewed</span>
+                      )}
+                    </div>
+
+                    {/* Cluster Actions */}
+                    <div className="flex items-center gap-2 pt-2 border-t border-border">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => { e.stopPropagation(); handleCopyDefect(cluster, clusterId); }}
+                        className="text-xs"
+                      >
+                        {copiedId === clusterId ? <CheckCircle2 className="w-3 h-3 mr-1 text-green-500" /> : <Copy className="w-3 h-3 mr-1" />}
+                        {copiedId === clusterId ? "Copied!" : "Copy as Defect"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => { e.stopPropagation(); handlePushToJira(cluster, clusterId); }}
+                        disabled={jiraPushing === clusterId}
+                        className="text-xs"
+                      >
+                        <Ticket className="w-3 h-3 mr-1" />
+                        {jiraPushing === clusterId ? "Pushing..." : "Push to Jira"}
+                      </Button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <span className="text-[10px] text-muted-foreground mr-1">Helpful?</span>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleFeedback(clusterId, true); }}
+                          className={cn("p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors", feedback[clusterId] === "up" && "bg-green-100 dark:bg-green-900/30")}
+                        >
+                          <ThumbsUp className={cn("w-3.5 h-3.5", feedback[clusterId] === "up" ? "text-green-600" : "text-muted-foreground")} />
+                        </button>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleFeedback(clusterId, false); }}
+                          className={cn("p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors", feedback[clusterId] === "down" && "bg-red-100 dark:bg-red-900/30")}
+                        >
+                          <ThumbsDown className={cn("w-3.5 h-3.5", feedback[clusterId] === "down" ? "text-red-600" : "text-muted-foreground")} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
             );
-            })
+            })}
+            </>
           )}
         </div>
       )}
@@ -1256,7 +1808,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         .filter(mode => mode.length > 10 && mode.length < 300)
                         .slice(0, 5)
                         .map((mode, i) => (
-                          <li key={i}>{mode}</li>
+                          <li key={i}>{cleanMd(mode)}</li>
                         ))}
                     </ul>
                   </div>
@@ -1301,12 +1853,13 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             </div>
           )}
 
-          {/* Recommendations */}
+          {/* AI-Powered Recommendations */}
           {analysis.recommendations && (
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
                 <Lightbulb className="w-4 h-4" />
-                Recommendations
+                AI-Powered Recommendations
+                <span className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-violet-500 to-indigo-500 text-[10px] font-semibold text-white">✨ AI Generated</span>
               </h3>
               <div className="grid md:grid-cols-3 gap-4">
                 {analysis.recommendations.quickWins?.length > 0 && (
@@ -1319,7 +1872,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       {analysis.recommendations.quickWins.map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-green-800 dark:text-green-300">
                           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                          <span>{item}</span>
+                          <span>{cleanMd(item)}</span>
                         </li>
                       ))}
                     </ul>
@@ -1335,7 +1888,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       {analysis.recommendations.sprintFocus.map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-orange-800 dark:text-orange-300">
                           <Target className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                          <span>{item}</span>
+                          <span>{cleanMd(item)}</span>
                         </li>
                       ))}
                     </ul>
@@ -1351,7 +1904,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       {analysis.recommendations.mediumTerm.map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-blue-800 dark:text-blue-300">
                           <FileText className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                          <span>{item}</span>
+                          <span>{cleanMd(item)}</span>
                         </li>
                       ))}
                     </ul>
@@ -1376,7 +1929,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
                       {analysis.priorityMatrix.critical.map((item, i) => (
-                        <li key={i} className="text-red-800 dark:text-red-300 border-b border-red-200 dark:border-red-800 pb-1 last:border-0">{item}</li>
+                        <li key={i} className="text-red-800 dark:text-red-300 border-b border-red-200 dark:border-red-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
@@ -1388,7 +1941,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
                       {analysis.priorityMatrix.high.map((item, i) => (
-                        <li key={i} className="text-orange-800 dark:text-orange-300 border-b border-orange-200 dark:border-orange-800 pb-1 last:border-0">{item}</li>
+                        <li key={i} className="text-orange-800 dark:text-orange-300 border-b border-orange-200 dark:border-orange-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
@@ -1400,7 +1953,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
                       {analysis.priorityMatrix.medium.map((item, i) => (
-                        <li key={i} className="text-yellow-800 dark:text-yellow-300 border-b border-yellow-200 dark:border-yellow-800 pb-1 last:border-0">{item}</li>
+                        <li key={i} className="text-yellow-800 dark:text-yellow-300 border-b border-yellow-200 dark:border-yellow-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
@@ -1412,7 +1965,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
                       {analysis.priorityMatrix.ongoing.map((item, i) => (
-                        <li key={i} className="text-muted-foreground border-b border-border pb-1 last:border-0">{item}</li>
+                        <li key={i} className="text-muted-foreground border-b border-border pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
@@ -1438,6 +1991,17 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           </pre>
         </div>
       )}
+      {/* Toast notification */}
+      {toast && (
+        <div className={cn(
+          "fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 animate-in slide-in-from-bottom-4",
+          toast.type === "success" ? "bg-green-600 text-white" : "bg-red-600 text-white",
+        )}>
+          {toast.type === "success" ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+          {toast.msg}
+        </div>
+      )}
+
     </div>
   );
 }

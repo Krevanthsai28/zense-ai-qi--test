@@ -13,7 +13,7 @@ export const llmProviders: LLMProvider[] = [
     name: "Google Gemini",
     description: "Google's multimodal AI model with powerful reasoning capabilities",
     logo: "https://www.gstatic.com/lamda/images/gemini_sparkle_v002_d4735304ff6292a690345.svg",
-    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"],
   },
   {
     id: "claude",

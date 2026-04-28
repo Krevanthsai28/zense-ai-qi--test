@@ -49,6 +49,7 @@ export interface KBSaveItem {
 
 interface KBProject {
   id: string;
+  external_id?: string;
   name: string;
   description?: string;
   domain?: string;
@@ -160,7 +161,7 @@ export function SharedSaveToKBPanel({
       }
       setProjects(kbs);
       if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].id);
+        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
       }
     } catch (err) {
       console.error("[KB] Failed to load projects:", err);
@@ -322,7 +323,7 @@ export function SharedSaveToKBPanel({
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
+                <SelectItem key={project.id} value={project.external_id || project.id}>
                   <div className="flex items-center gap-2">
                     <span>{project.name}</span>
                     <span className="text-xs text-muted-foreground">

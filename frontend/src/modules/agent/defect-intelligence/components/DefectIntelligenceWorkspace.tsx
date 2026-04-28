@@ -10,7 +10,7 @@ import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
 import { getAgentIcon } from "../../agent-icons";
-import type { AnalysisConfig } from "../types";
+import type { AnalysisConfig, AnalysisResult } from "../types";
 import { DEFAULT_CONFIG } from "../types";
 
 export function DefectIntelligenceWorkspace() {
@@ -126,7 +126,76 @@ export function DefectIntelligenceWorkspace() {
       )}
 
       {status === "complete" && result && (
-        <ResultsDashboard result={result} reportName="defect-intelligence" />
+        <ResultsDashboard result={{
+          success: true,
+          htmlReport: result.reports?.html ?? "",
+          markdownReport: result.reports?.markdown ?? "",
+          analysis: {
+            summary: {
+              totalCases: result.summary?.total ?? 0,
+              passed: result.summary?.passed ?? 0,
+              failed: result.summary?.failed ?? 0,
+              blocked: result.summary?.blocked ?? 0,
+              passRate: result.summary?.pass_rate ?? 0,
+              observation: result.summary?.observation ?? "",
+            },
+            issueCategories: (result.categories ?? []).map((c) => ({
+              category: c.category,
+              count: c.count,
+              percentage: c.percentage,
+              description: c.description,
+            })),
+            failureClusters: (result.clusters ?? []).map((c, i) => {
+              // Test cases may be strings (old) or objects (new)
+              const testCases = (c.affected_test_cases ?? []).map((tc: string | { name: string; status?: string; error?: string; scenario?: string }) =>
+                typeof tc === "string"
+                  ? { name: tc, status: "Failed", scenario: "", error: "" }
+                  : { name: tc.name || "Unknown", status: tc.status || "Failed", scenario: tc.scenario || "", error: tc.error || "" }
+              );
+              return {
+                id: `cluster-${i}`,
+                label: c.name,
+                count: c.affected_count,
+                rootCause: c.root_cause,
+                category: c.category,
+                issueCategory: c.category,
+                needsReview: c.needs_review ?? false,
+                testCases,
+                suggestedFix: c.recommended_fix,
+                examples: [],
+                impactLevel: c.severity,
+                percentOfFailures: c.percent_of_failures ?? 0,
+                percentOfTotal: c.percent_of_total ?? 0,
+              };
+            }),
+            errorPatterns: (result.error_patterns ?? []).map((p) => ({
+              pattern: p.pattern,
+              count: p.occurrences,
+              affectedTests: [],
+            })),
+            moduleHotspots: (result.module_hotspots ?? []).map((h) => {
+              const totalFailed = result.summary?.failed || 1;
+              return {
+                module: h.module,
+                failureCount: h.failure_count,
+                percentage: Math.round((h.failure_count / totalFailed) * 100),
+              };
+            }),
+            keyTakeaways: {
+              primaryFailureModes: result.takeaways?.primary_failure_modes ?? [],
+              systemicAnalysis: (result.takeaways?.systemic_analysis ?? []).join("; "),
+              qualityRiskHotspots: (result.takeaways?.quality_risk_hotspots ?? []).join("; "),
+            },
+            recommendations: {
+              quickWins: result.recommendations?.quick_wins ?? [],
+              sprintFocus: result.recommendations?.sprint_focus ?? [],
+              mediumTerm: result.recommendations?.medium_term ?? [],
+            },
+            priorityMatrix: result.priority_matrix ?? { critical: [], high: [], medium: [], ongoing: [] },
+            aiMetadata: result.ai_metadata ?? undefined,
+          },
+          __rawResult: result,
+        }} reportName="defect-intelligence" />
       )}
 
       {status === "error" && (
@@ -140,6 +209,15 @@ export function DefectIntelligenceWorkspace() {
           </div>
           <Button variant="outline" onClick={reset}>
             Try Again
+          </Button>
+        </div>
+      )}
+
+      {status === "cancelled" && (
+        <div className="flex flex-col items-center justify-center py-16 space-y-4">
+          <p className="font-medium text-muted-foreground">Analysis cancelled</p>
+          <Button variant="outline" onClick={reset}>
+            Start Over
           </Button>
         </div>
       )}

@@ -27,7 +27,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "perf-xi",
       "secure-xi",
     ],
-    domains: ["banking"],
+    domains: ["banking", "wms"],
     kbDomains: ["bfsi", "global"],
   },
   mcs: {

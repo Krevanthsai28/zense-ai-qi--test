@@ -36,7 +36,7 @@ import {
   updateLLMDefaultModel,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
-import { discoverAzureModels, validateAzureDeployments, type AzureDiscoveredModel } from "../services/integration.service";
+import { discoverAzureModels, validateAzureDeployments, fetchGeminiModels, type AzureDiscoveredModel, type GeminiModel } from "../services/integration.service";
 
 function maskKey(key: string) {
   if (!key || key.length < 6) return "••••••••••••••••";
@@ -70,6 +70,40 @@ export function IntegrationsWorkspace() {
   const [azureMatchedCount, setAzureMatchedCount] = useState(0);
   const [azureValidatedIds, setAzureValidatedIds] = useState<string[]>([]);
 
+  // Save & sync status
+  const [saveSyncing, setSaveSyncing] = useState(false);
+  const [saveSyncResult, setSaveSyncResult] = useState<{ status: "success" | "saved-locally" | "error"; message: string } | null>(null);
+
+  // Gemini model fetch
+  const [geminiFetching, setGeminiFetching] = useState(false);
+  const [geminiFetchError, setGeminiFetchError] = useState("");
+  const [geminiFetchedModels, setGeminiFetchedModels] = useState<GeminiModel[]>([]);
+  const [geminiEmbeddingModel, setGeminiEmbeddingModel] = useState("gemini-embedding-2");
+
+  // Azure embedding model selection
+  const [azureEmbeddingModel, setAzureEmbeddingModel] = useState("");
+  // Manual model entry for Azure
+  const [manualModelInput, setManualModelInput] = useState("");
+  // Per-model validation status: "checking" | "valid" | "invalid"
+  const [modelValidationStatus, setModelValidationStatus] = useState<Record<string, "checking" | "valid" | "invalid">>({});
+
+  // Default model picker dialog (reused for any provider)
+  const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
+  const [defaultPickerProvider, setDefaultPickerProvider] = useState<ConnectedLLM | null>(null);
+
+  const openDefaultPicker = (llm: ConnectedLLM) => {
+    setDefaultPickerProvider(llm);
+    setDefaultPickerOpen(true);
+  };
+
+  const getProviderModels = (llm: ConnectedLLM) => {
+    if (llm.id === "azure-foundry") return llm.extraConfig?.selectedModels ?? [];
+    return llm.models ?? [];
+  };
+
+  const getProviderTextModels = (llm: ConnectedLLM) => getProviderModels(llm).filter(m => !/embed/i.test(m));
+  const getProviderEmbeddingModels = (llm: ConnectedLLM) => getProviderModels(llm).filter(m => /embed/i.test(m));
+
   // ── External sources state ─────────────────────────────────────────────────
   const [connectedSources, setConnectedSources] = useState<ConnectedSource[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
@@ -90,21 +124,8 @@ export function IntegrationsWorkspace() {
     }
   }, []);
 
-  // ── Auto-discover models when Reconfigure opens with existing endpoint ────
-  useEffect(() => {
-    if (
-      selectedLLM?.id === "azure-foundry" &&
-      llmDialogOpen &&
-      editingLLM &&
-      azureEndpoint &&
-      llmApiKey &&
-      azureValidatedIds.length === 0 &&
-      !azureDiscovering
-    ) {
-      handleDiscoverModels();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [llmDialogOpen, selectedLLM?.id, editingLLM, azureEndpoint, llmApiKey]);
+  // ── Auto-discover disabled: user adds models manually or clicks Auto-Discover
+  // useEffect for auto-discover removed — manual entry is the primary flow
 
   // ── Auto-sync Azure default model with selected models ─────────────────────
   useEffect(() => {
@@ -125,6 +146,44 @@ export function IntegrationsWorkspace() {
     setAzureDiscoveredModels([]);
     setAzureDiscoverError("");
     setAzureValidatedIds([]);
+    setAzureEmbeddingModel("");
+    setManualModelInput("");
+    setModelValidationStatus({});
+  };
+
+  /** Add manually typed models and validate them against the endpoint */
+  const addManualModels = () => {
+    const names = manualModelInput.split(",").map(s => s.trim()).filter(Boolean);
+    const newModels = names.filter(n => !azureSelectedModels.includes(n));
+    if (newModels.length === 0) { setManualModelInput(""); return; }
+
+    setAzureSelectedModels(prev => [...prev, ...newModels]);
+    setManualModelInput("");
+
+    // Validate if we have endpoint + key
+    if (azureEndpoint && llmApiKey) {
+      setModelValidationStatus(prev => {
+        const next = { ...prev };
+        for (const m of newModels) next[m] = "checking";
+        return next;
+      });
+      validateAzureDeployments(azureEndpoint, llmApiKey, newModels)
+        .then(result => {
+          setModelValidationStatus(prev => {
+            const next = { ...prev };
+            for (const m of result.deployed) next[m] = "valid";
+            for (const m of result.not_deployed) next[m] = "invalid";
+            return next;
+          });
+        })
+        .catch(() => {
+          setModelValidationStatus(prev => {
+            const next = { ...prev };
+            for (const m of newModels) delete next[m];
+            return next;
+          });
+        });
+    }
   };
 
   /** Discover deployed models from the Azure AI Foundry endpoint */
@@ -136,47 +195,23 @@ export function IntegrationsWorkspace() {
     setAzureDiscovering(true);
     setAzureDiscoverError("");
     setAzureDiscoveredModels([]);
+    setAzureValidatedIds([]);
+    setAzureMatchedCount(0);
     try {
       const result = await discoverAzureModels(azureEndpoint, llmApiKey);
       setAzureDiscoveredModels(result.models);
 
-      // Auto-select discovered models that match AZURE_FAMILIES entries
-      // Sort by length DESC so longer prefixes match first (gpt-5.4-mini before gpt-5.4)
-      const allKnownIds = AZURE_FAMILIES.flatMap(f => f.models.map(m => m.id))
-        .sort((a, b) => b.length - a.length);
-      const matched: string[] = [];
-      const unmatched: AzureDiscoveredModel[] = [];
-      for (const dm of result.models) {
-        const dmIdLower = dm.id.toLowerCase();
-        const dmModelLower = dm.model.toLowerCase();
-        // Match: exact match OR discovered ID starts with a catalog ID (handles date-suffixed IDs like gpt-5.4-mini-2026-03-17)
-        const matchId = allKnownIds.find(kid => {
-          const kidLower = kid.toLowerCase();
-          return kidLower === dmIdLower || kidLower === dmModelLower
-            || dmIdLower.startsWith(kidLower + "-") || dmModelLower.startsWith(kidLower + "-");
-        });
-        if (matchId) {
-          if (!matched.includes(matchId)) matched.push(matchId);
-        } else {
-          unmatched.push(dm);
-        }
-      }
+      // Use all discovered model IDs directly — no hardcoded catalog matching
+      const discoveredIds = result.models.map(m => m.id);
 
-      // Validate which matched models are actually deployed (not just available)
-      let validated = matched;
-      if (matched.length > 0) {
-        try {
-          const validation = await validateAzureDeployments(azureEndpoint, llmApiKey, matched);
-          validated = validation.deployed;
-        } catch {
-          // If validation fails, keep all matched (benefit of doubt)
-        }
+      setAzureValidatedIds(discoveredIds);
+      setAzureMatchedCount(discoveredIds.length);
+      // Merge discovered into existing selections (don't remove manually added ones)
+      const merged = [...azureSelectedModels];
+      for (const id of discoveredIds) {
+        if (!merged.includes(id)) merged.push(id);
       }
-
-      setAzureValidatedIds(validated);
-      setAzureMatchedCount(validated.length);
-      // Replace selections with only validated (actually deployed) models
-      setAzureSelectedModels(validated);
+      setAzureSelectedModels(merged);
     } catch (err: unknown) {
       setAzureDiscoverError(err instanceof Error ? err.message : "Failed to discover models");
     } finally {
@@ -211,6 +246,9 @@ export function IntegrationsWorkspace() {
     setEditingLLM(null);
     resetAzureFields();
     setLlmPickerOpen(false);
+    setGeminiFetchedModels([]);
+    setGeminiFetchError("");
+    setGeminiEmbeddingModel("gemini-embedding-2");
     setLlmDialogOpen(true);
   };
 
@@ -220,11 +258,16 @@ export function IntegrationsWorkspace() {
     setLlmApiKey(getLLMApiKey(connected.id) || "");
     setShowApiKey(false);
     setLlmSelectedModel(getLLMModel(connected.id) || connected.models[0] || "");
+    if (connected.id === "gemini") {
+      const extra = getLLMExtraConfig("gemini");
+      setGeminiEmbeddingModel(extra?.embeddingModel || "gemini-embedding-2");
+    }
     if (connected.id === "azure-foundry") {
       const extra = getLLMExtraConfig("azure-foundry");
       setAzureEndpoint(extra?.endpoint || "");
       setAzureEndpointError("");
       setAzureSelectedModels(extra?.selectedModels || []);
+      setAzureEmbeddingModel(extra?.embeddingModel || "");
       setAzureEmbeddingEndpoint(extra?.embeddingEndpoint || "");
     } else {
       resetAzureFields();
@@ -232,7 +275,7 @@ export function IntegrationsWorkspace() {
     setLlmDialogOpen(true);
   };
 
-  const saveLLM = () => {
+  const saveLLM = async () => {
     if (!selectedLLM || !llmApiKey || !llmSelectedModel) return;
     const isAzure = selectedLLM.id === "azure-foundry";
     if (isAzure) {
@@ -240,21 +283,28 @@ export function IntegrationsWorkspace() {
       if (err || azureSelectedModels.length === 0) return;
     }
 
-    const extraConfig: LLMProviderExtraConfig | undefined = isAzure
+    const isGemini = selectedLLM.id === "gemini";
+    const extraConfig: LLMProviderExtraConfig | undefined = isGemini
+      ? { embeddingModel: geminiEmbeddingModel }
+      : isAzure
       ? {
           endpoint: azureEndpoint,
           selectedModels: azureSelectedModels,
-          // Extract the first selected embedding model (from the "embedding" family)
-          embeddingModel: (() => {
-            const embeddingFamily = AZURE_FAMILIES.find((f) => f.id === "embedding");
-            const embeddingIds = embeddingFamily?.models.map((m) => m.id) ?? [];
-            return azureSelectedModels.find((m) => embeddingIds.includes(m));
-          })(),
+          embeddingModel: azureEmbeddingModel || undefined,
           embeddingEndpoint: azureEmbeddingEndpoint || undefined,
         }
       : undefined;
 
-    const entry: ConnectedLLM = { ...selectedLLM, apiKeyMasked: maskKey(llmApiKey), extraConfig };
+    const entry: ConnectedLLM = {
+      ...selectedLLM,
+      models: isAzure
+        ? azureSelectedModels
+        : (selectedLLM.id === "gemini" && geminiFetchedModels.length > 0)
+          ? geminiFetchedModels.map(m => m.id)
+          : selectedLLM.models,
+      apiKeyMasked: maskKey(llmApiKey),
+      extraConfig,
+    };
 
     let updatedLLMs: ConnectedLLM[];
     if (editingLLM) {
@@ -264,12 +314,25 @@ export function IntegrationsWorkspace() {
     }
 
     setConnectedLLMs(updatedLLMs);
-
-    // Persist to localStorage
     saveConnectedLLMs(updatedLLMs);
-    saveLLMApiKey(selectedLLM.id, llmApiKey, llmSelectedModel, extraConfig);
 
+    // Close dialog and sync to backend
     setLlmDialogOpen(false);
+    setSaveSyncing(true);
+    setSaveSyncResult(null);
+
+    const result = await saveLLMApiKey(selectedLLM.id, llmApiKey, llmSelectedModel, extraConfig);
+
+    if (result.synced) {
+      setSaveSyncResult({ status: "success", message: `${selectedLLM.name} saved & synced to backend` });
+    } else {
+      setSaveSyncResult({ status: "saved-locally", message: `${selectedLLM.name} saved locally (backend sync failed — KB may be offline)` });
+    }
+    setSaveSyncing(false);
+
+    // Auto-dismiss after 4 seconds
+    setTimeout(() => setSaveSyncResult(null), 4000);
+
     setSelectedLLM(null);
     setLlmApiKey("");
     setLlmSelectedModel("");
@@ -384,6 +447,25 @@ export function IntegrationsWorkspace() {
           </div>
         </div>
 
+        {/* Sync status banner */}
+        {(saveSyncing || saveSyncResult) && (
+          <div className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
+            saveSyncing
+              ? "bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800"
+              : saveSyncResult?.status === "success"
+              ? "bg-green-50 text-green-700 border border-green-200 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
+              : "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800"
+          }`}>
+            {saveSyncing ? (
+              <><Loader2 className="w-4 h-4 animate-spin" /> Syncing to backend…</>
+            ) : saveSyncResult?.status === "success" ? (
+              <><CheckCircle2 className="w-4 h-4" /> {saveSyncResult.message}</>
+            ) : (
+              <><AlertCircle className="w-4 h-4" /> {saveSyncResult?.message}</>
+            )}
+          </div>
+        )}
+
         {connectedLLMs.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="flex flex-col items-center justify-center py-12 space-y-3">
@@ -455,13 +537,30 @@ export function IntegrationsWorkspace() {
                         {llm.apiKeyMasked}
                       </div>
 
-                      {/* Default Model Display */}
-                      {defaultModelInfo && (
-                        <div className="flex items-center gap-2 text-xs">
-                          <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
-                          <span className="text-muted-foreground">Default:</span>
-                          <span className="font-medium">{defaultModelInfo.model?.label}</span>
-                        </div>
+                      {/* Default Model — click to open picker */}
+                      <button
+                        type="button"
+                        onClick={() => openDefaultPicker(llm)}
+                        className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                      >
+                        <Star className="w-3 h-3 text-amber-500 fill-amber-500 flex-shrink-0" />
+                        <span className="text-muted-foreground">Default:</span>
+                        <span className="font-medium truncate">{currentAzureDefaultModel || llm.extraConfig?.selectedModels?.[0] || "—"}</span>
+                        <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                      </button>
+
+                      {/* Embedding model — click to open picker */}
+                      {llm.extraConfig?.embeddingModel && (
+                        <button
+                          type="button"
+                          onClick={() => openDefaultPicker(llm)}
+                          className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                        >
+                          <Lock className="w-3 h-3 text-blue-500 flex-shrink-0" />
+                          <span className="text-muted-foreground">Embedding:</span>
+                          <span className="font-medium truncate">{llm.extraConfig.embeddingModel}</span>
+                          <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                        </button>
                       )}
 
                       {/* Deployed Models - Click to open popup */}
@@ -521,10 +620,38 @@ export function IntegrationsWorkspace() {
                       </div>
                       <CardDescription className="text-xs mt-2">{llm.description}</CardDescription>
                     </CardHeader>
-                    <CardContent className="pt-0">
+                    <CardContent className="pt-0 space-y-2">
                       <div className="text-xs text-muted-foreground font-mono bg-muted px-2 py-1.5 rounded">
                         {llm.apiKeyMasked}
                       </div>
+
+                      {/* Default Model — click to open picker */}
+                      {llm.models.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => openDefaultPicker(llm)}
+                          className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                        >
+                          <Star className="w-3 h-3 text-amber-500 fill-amber-500 flex-shrink-0" />
+                          <span className="text-muted-foreground">Default:</span>
+                          <span className="font-medium truncate">{getLLMModel(llm.id) || llm.models[0]}</span>
+                          <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                        </button>
+                      )}
+
+                      {/* Embedding model — click to open picker */}
+                      {llm.extraConfig?.embeddingModel && (
+                        <button
+                          type="button"
+                          onClick={() => openDefaultPicker(llm)}
+                          className="flex items-center gap-2 text-xs group w-full text-left hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors"
+                        >
+                          <Lock className="w-3 h-3 text-blue-500 flex-shrink-0" />
+                          <span className="text-muted-foreground">Embedding:</span>
+                          <span className="font-medium truncate">{llm.extraConfig.embeddingModel}</span>
+                          <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
+                        </button>
+                      )}
                     </CardContent>
                   </Card>
               ))}
@@ -725,19 +852,80 @@ export function IntegrationsWorkspace() {
               {/* Default Model — non-Azure providers */}
               {selectedLLM.id !== "azure-foundry" && (
                 <div className="space-y-2">
-                  <Label htmlFor="llm-model">Default Model</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="llm-model">Default Model</Label>
+                    {selectedLLM.id === "gemini" && llmApiKey && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setGeminiFetching(true);
+                          setGeminiFetchError("");
+                          try {
+                            const result = await fetchGeminiModels(llmApiKey);
+                            setGeminiFetchedModels(result.models);
+                            // Auto-select first model if current selection is not in fetched list
+                            const fetchedIds = result.models.map(m => m.id);
+                            if (!fetchedIds.includes(llmSelectedModel) && result.models.length > 0) {
+                              setLlmSelectedModel(result.models[0].id);
+                            }
+                          } catch (err: unknown) {
+                            setGeminiFetchError(err instanceof Error ? err.message : "Failed to fetch models");
+                          } finally {
+                            setGeminiFetching(false);
+                          }
+                        }}
+                        disabled={geminiFetching}
+                        className="text-xs text-primary hover:underline disabled:opacity-50 flex items-center gap-1"
+                      >
+                        {geminiFetching ? (
+                          <><Loader2 className="w-3 h-3 animate-spin" /> Fetching...</>
+                        ) : (
+                          <><RefreshCw className="w-3 h-3" /> Fetch Available Models</>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  {geminiFetchError && selectedLLM.id === "gemini" && (
+                    <p className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> {geminiFetchError}
+                    </p>
+                  )}
                   <Select value={llmSelectedModel} onValueChange={setLlmSelectedModel}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select a model" />
                     </SelectTrigger>
                     <SelectContent>
-                      {selectedLLM.models.map((model) => (
+                      {(selectedLLM.id === "gemini" && geminiFetchedModels.length > 0
+                        ? geminiFetchedModels.map((m) => m.id)
+                        : selectedLLM.models
+                      ).map((model) => (
                         <SelectItem key={model} value={model}>
                           {model}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+              )}
+
+              {/* Gemini — Embedding Model for Knowledge Base */}
+              {selectedLLM?.id === "gemini" && (
+                <div className="space-y-2 pt-2 border-t border-border">
+                  <Label className="text-xs">
+                    Embedding Model <span className="text-muted-foreground">(for Knowledge Base)</span>
+                  </Label>
+                  <Select value={geminiEmbeddingModel} onValueChange={setGeminiEmbeddingModel}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select embedding model" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="gemini-embedding-2">gemini-embedding-2 (recommended)</SelectItem>
+                      <SelectItem value="models/gemini-embedding-001">gemini-embedding-001 (legacy)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-muted-foreground">
+                    Used by the Knowledge Base service for document embeddings &amp; RAG search.
+                  </p>
                 </div>
               )}
 
@@ -778,12 +966,85 @@ export function IntegrationsWorkspace() {
                       <Label>
                         Deployed Models <span className="text-destructive">*</span>
                       </Label>
-                      <div className="flex items-center gap-2">
-                        {azureSelectedModels.length > 0 && (
-                          <span className="text-xs text-primary font-medium">
-                            {azureSelectedModels.length} selected
-                          </span>
-                        )}
+                      {azureSelectedModels.length > 0 && (
+                        <span className="text-xs text-primary font-medium">
+                          {azureSelectedModels.length} model{azureSelectedModels.length !== 1 ? "s" : ""}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-muted-foreground">
+                      Add your deployment names below, or use <strong>Auto-Discover</strong> to detect them.
+                    </p>
+
+                    {/* Manual model entry */}
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="e.g. gpt-4o, claude-opus-4-6"
+                        value={manualModelInput}
+                        onChange={(e) => setManualModelInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addManualModels();
+                          }
+                        }}
+                        className="text-sm"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={!manualModelInput.trim()}
+                        onClick={addManualModels}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add
+                      </Button>
+                    </div>
+
+                    {/* Selected models as tags with validation status */}
+                    {azureSelectedModels.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {azureSelectedModels.map((model) => {
+                          const status = modelValidationStatus[model];
+                          return (
+                            <span
+                              key={model}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                                status === "valid"
+                                  ? "bg-green-50 text-green-700 border-green-200 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
+                                  : status === "invalid"
+                                  ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800"
+                                  : status === "checking"
+                                  ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800"
+                                  : "bg-primary/10 text-primary border-primary/20"
+                              }`}
+                            >
+                              {status === "checking" && <Loader2 className="w-3 h-3 animate-spin" />}
+                              {status === "valid" && <CheckCircle2 className="w-3 h-3" />}
+                              {status === "invalid" && <AlertCircle className="w-3 h-3" />}
+                              {model}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAzureSelectedModels(azureSelectedModels.filter(m => m !== model));
+                                  setModelValidationStatus(prev => { const n = { ...prev }; delete n[model]; return n; });
+                                }}
+                                className="hover:text-destructive transition-colors ml-0.5"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Auto-discover section */}
+                    <div className="border-t pt-3 mt-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs text-muted-foreground font-medium">Or auto-discover from endpoint</span>
                         <Button
                           variant="outline"
                           size="sm"
@@ -796,35 +1057,27 @@ export function IntegrationsWorkspace() {
                           ) : (
                             <RefreshCw className="w-3 h-3" />
                           )}
-                          {azureDiscovering ? "Discovering..." : "Fetch Models"}
+                          {azureDiscovering ? "Discovering..." : "Auto-Discover"}
                         </Button>
                       </div>
+
+                      {/* Discovery results banner */}
+                      {azureValidatedIds.length > 0 && (
+                        <div className="flex items-start gap-2 p-2 rounded-lg border border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20 text-xs text-green-700 dark:text-green-300">
+                          <Sparkles className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                          <span className="font-medium">Found {azureMatchedCount} deployed model{azureMatchedCount !== 1 ? "s" : ""} — added above.</span>
+                        </div>
+                      )}
+                      {azureDiscoverError && (
+                        <p className="text-xs text-destructive flex items-center gap-1 mt-1">
+                          <AlertCircle className="w-3 h-3" /> {azureDiscoverError}
+                        </p>
+                      )}
                     </div>
 
-                    {/* Discovery results banner */}
-                    {azureValidatedIds.length > 0 && (
-                      <div className="flex items-start gap-2 p-2.5 rounded-lg border border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20 text-xs text-green-700 dark:text-green-300">
-                        <Sparkles className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                        <span className="font-medium">Found {azureMatchedCount} deployed model{azureMatchedCount !== 1 ? "s" : ""} on your resource{azureMatchedCount > 0 ? " — auto-selected below" : ""}.</span>
-                      </div>
-                    )}
-                    {azureDiscoverError && (
-                      <p className="text-xs text-destructive flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> {azureDiscoverError}
-                      </p>
-                    )}
-
-                    <p className="text-xs text-muted-foreground">
-                      Click <strong>Fetch Models</strong> to detect which models are deployed on your Azure resource. Only deployed models will be shown.
-                    </p>
-                    <AzureModelFamilyPicker
-                      selected={azureSelectedModels}
-                      onChange={setAzureSelectedModels}
-                      deployedOnly={azureValidatedIds.length > 0 ? azureValidatedIds : undefined}
-                    />
                     {azureSelectedModels.length === 0 && (
                       <p className="text-xs text-destructive flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> Select at least one deployed model
+                        <AlertCircle className="w-3 h-3" /> Add at least one deployed model
                       </p>
                     )}
                   </div>
@@ -842,23 +1095,7 @@ export function IntegrationsWorkspace() {
                         </SelectTrigger>
                         <SelectContent>
                           {azureSelectedModels
-                            .filter((model) => {
-                              const embeddingFamily = AZURE_FAMILIES.find((f) => f.id === "embedding");
-                              const isEmbedding = embeddingFamily?.models.some((m) => m.id === model);
-                              if (isEmbedding) return false;
-                              // If models were discovered, only show deployed ones
-                              // Use prefix matching (catalog ID may be shorter than discovered ID)
-                              if (azureDiscoveredModels.length > 0) {
-                                const mLower = model.toLowerCase();
-                                return azureDiscoveredModels.some((dm) => {
-                                  const dmId = dm.id.toLowerCase();
-                                  const dmModel = dm.model.toLowerCase();
-                                  return dmId === mLower || dmModel === mLower
-                                    || dmId.startsWith(mLower + "-") || dmModel.startsWith(mLower + "-");
-                                });
-                              }
-                              return true;
-                            })
+                            .filter((model) => !/embed/i.test(model))
                             .map((model) => (
                             <SelectItem key={model} value={model}>
                               {model}
@@ -866,6 +1103,40 @@ export function IntegrationsWorkspace() {
                           ))}
                         </SelectContent>
                       </Select>
+                    </div>
+                  )}
+
+                  {/* Embedding model — for Knowledge Base / RAG */}
+                  {azureSelectedModels.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-border">
+                      <Label htmlFor="azure-embedding-model">
+                        Embedding Model <span className="text-muted-foreground">(for Knowledge Base)</span>
+                      </Label>
+                      <Select value={azureEmbeddingModel || "__none__"} onValueChange={(v) => setAzureEmbeddingModel(v === "__none__" ? "" : v)}>
+                        <SelectTrigger id="azure-embedding-model">
+                          <SelectValue placeholder="Select embedding model (optional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">(none)</SelectItem>
+                          {azureSelectedModels
+                            .filter((m) => /embed/i.test(m))
+                            .map((model) => (
+                              <SelectItem key={model} value={model}>
+                                {model}
+                              </SelectItem>
+                            ))}
+                          {/* If no embedding models are in the list, show all as fallback */}
+                          {azureSelectedModels.filter((m) => /embed/i.test(m)).length === 0 &&
+                            azureSelectedModels.map((model) => (
+                              <SelectItem key={model} value={model}>
+                                {model}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[10px] text-muted-foreground">
+                        Used by the Knowledge Base service for document embeddings &amp; RAG search.
+                      </p>
                     </div>
                   )}
 
@@ -959,6 +1230,134 @@ export function IntegrationsWorkspace() {
           <div className="text-xs text-muted-foreground mt-2 pt-2 border-t">
             <span className="font-medium">Default model:</span> Used when running agents from QI Foundry
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Default Model Picker Dialog ─────────────────────────────────── */}
+      <Dialog open={defaultPickerOpen} onOpenChange={setDefaultPickerOpen}>
+        <DialogContent className="max-w-md">
+          {defaultPickerProvider && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <img src={defaultPickerProvider.logo} alt="" className="w-6 h-6" />
+                  {defaultPickerProvider.name} — Defaults
+                </DialogTitle>
+                <DialogDescription>Choose the default models for this provider.</DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-5 mt-3">
+                {/* Default Text / Chat Model */}
+                <div className="space-y-2">
+                  <Label className="flex items-center gap-1.5 text-sm">
+                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                    Default Model
+                  </Label>
+                  <p className="text-xs text-muted-foreground">Pre-selected model for all agents. You can override per agent.</p>
+                  <div className="grid gap-1.5 max-h-[40vh] overflow-y-auto">
+                    {getProviderTextModels(defaultPickerProvider).map((model) => {
+                      const currentDefault = defaultPickerProvider.id === "azure-foundry"
+                        ? currentAzureDefaultModel || defaultPickerProvider.extraConfig?.selectedModels?.[0]
+                        : getLLMModel(defaultPickerProvider.id) || defaultPickerProvider.models[0];
+                      const isDefault = model === currentDefault;
+                      return (
+                        <button
+                          key={model}
+                          type="button"
+                          onClick={() => {
+                            updateLLMDefaultModel(defaultPickerProvider.id, model);
+                            if (defaultPickerProvider.id === "azure-foundry") setCurrentAzureDefaultModel(model);
+                            else setConnectedLLMs(prev => [...prev]);
+                          }}
+                          className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
+                            isDefault
+                              ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
+                              : "bg-card hover:bg-muted/50 hover:border-primary/50"
+                          }`}
+                        >
+                          <span className="truncate flex-1">{model}</span>
+                          {isDefault && (
+                            <Badge className="bg-primary text-primary-foreground text-[10px] px-1.5 py-0 gap-0.5 flex-shrink-0">
+                              <Star className="w-2.5 h-2.5 fill-current" /> Default
+                            </Badge>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Embedding Model */}
+                {(defaultPickerProvider.id === "gemini" || defaultPickerProvider.id === "azure-foundry") && (
+                  <div className="space-y-2 pt-3 border-t">
+                    <Label className="flex items-center gap-1.5 text-sm">
+                      <Lock className="w-3.5 h-3.5 text-blue-500" />
+                      Embedding Model <span className="text-muted-foreground font-normal">(Knowledge Base)</span>
+                    </Label>
+                    <p className="text-xs text-muted-foreground">Used for document embeddings &amp; RAG search.</p>
+                    {defaultPickerProvider.id === "gemini" ? (
+                      <div className="grid gap-1.5">
+                        {["gemini-embedding-2", "models/gemini-embedding-001"].map((model) => {
+                          const currentEmbed = defaultPickerProvider.extraConfig?.embeddingModel || "gemini-embedding-2";
+                          const isSelected = model === currentEmbed;
+                          return (
+                            <button
+                              key={model}
+                              type="button"
+                              onClick={() => {
+                                // Update extraConfig in localStorage
+                                const extra = getLLMExtraConfig("gemini") || {};
+                                saveLLMApiKey("gemini", getLLMApiKey("gemini") || "", getLLMModel("gemini") || undefined, { ...extra, embeddingModel: model });
+                                setConnectedLLMs(prev => prev.map(l => l.id === "gemini" ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: model } } : l));
+                              }}
+                              className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
+                                isSelected
+                                  ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30 ring-1 ring-blue-500 font-medium"
+                                  : "bg-card hover:bg-muted/50 hover:border-blue-300"
+                              }`}
+                            >
+                              <span className="truncate flex-1">{model}{model === "gemini-embedding-2" ? " (recommended)" : " (legacy)"}</span>
+                              {isSelected && <Badge className="bg-blue-500 text-white text-[10px] px-1.5 py-0 flex-shrink-0">Selected</Badge>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid gap-1.5 max-h-[30vh] overflow-y-auto">
+                        {(() => {
+                          const embedModels = getProviderEmbeddingModels(defaultPickerProvider);
+                          const models = embedModels.length > 0 ? embedModels : getProviderModels(defaultPickerProvider);
+                          const currentEmbed = defaultPickerProvider.extraConfig?.embeddingModel || "";
+                          return models.map((model) => {
+                            const isSelected = model === currentEmbed;
+                            return (
+                              <button
+                                key={model}
+                                type="button"
+                                onClick={() => {
+                                  const extra = getLLMExtraConfig("azure-foundry") || {};
+                                  saveLLMApiKey("azure-foundry", getLLMApiKey("azure-foundry") || "", getLLMModel("azure-foundry") || undefined, { ...extra, embeddingModel: model });
+                                  setConnectedLLMs(prev => prev.map(l => l.id === "azure-foundry" ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: model } } : l));
+                                }}
+                                className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left w-full text-sm transition-all ${
+                                  isSelected
+                                    ? "border-blue-500 bg-blue-50 dark:bg-blue-950/30 ring-1 ring-blue-500 font-medium"
+                                    : "bg-card hover:bg-muted/50 hover:border-blue-300"
+                                }`}
+                              >
+                                <span className="truncate flex-1">{model}</span>
+                                {isSelected && <Badge className="bg-blue-500 text-white text-[10px] px-1.5 py-0 flex-shrink-0">Selected</Badge>}
+                              </button>
+                            );
+                          });
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 

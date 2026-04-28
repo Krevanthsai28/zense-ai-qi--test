@@ -33,6 +33,7 @@ kill_port 8006 "Game-Xi"
 kill_port 8008 "Perf-Xi"
 kill_port 8009 "Knowledge Base"
 kill_port 8010 "RIA Assistant"
+kill_port 8011 "Defect Intelligence"
 
 # Stop PostgreSQL Docker container (more reliable than killing port)
 if command -v docker &> /dev/null; then

@@ -192,6 +192,9 @@ install_python "perf-xi" "$AGENTS/perf-xi"
 #    Requires PostgreSQL with pgvector extension (see docker-compose.yml).
 install_python "knowledge" "$AGENTS/knowledge"
 
+# 12. Defect Intelligence (Python FastAPI)
+install_python "defect-intelligence" "$AGENTS/defect-intelligence"
+
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."

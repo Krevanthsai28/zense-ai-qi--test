@@ -121,7 +121,7 @@ export function SaveToKBPanel({
       setProjects(kbs);
       // Auto-select first project if available
       if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].id);
+        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
       }
     } catch (err) {
       console.error("Failed to load KB projects:", err);
@@ -389,7 +389,7 @@ export function SaveToKBPanel({
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
+                <SelectItem key={project.id} value={project.external_id || project.id}>
                   <div className="flex items-center gap-2">
                     <span>{project.name}</span>
                     <span className="text-xs text-muted-foreground">

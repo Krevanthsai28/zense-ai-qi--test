@@ -89,6 +89,11 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
     
     Uses a synchronous DB query instead of HTTP to avoid deadlock
     when the KB service would otherwise call its own API mid-request.
+    
+    For embeddings, we look for a provider that has an embeddingModel
+    configured in extra_config. If multiple providers have embedding
+    models, prefer the one explicitly configured; otherwise use the
+    default provider.
     """
     global _db_config_cache, _db_config_loaded
 
@@ -112,13 +117,15 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
         azure_cfg = None
         google_cfg = None
         default_cfg = None
+        # Track which provider has an explicit embedding model configured
+        embedding_cfg = None
 
         for row in rows:
             pid, api_key, endpoint, default_model, extra, is_default = row
             extra = extra or {}
 
             if "azure" in pid:
-                embedding_model = extra.get("embeddingModel") or settings.AZURE_EMBEDDING_MODEL or "text-embedding-3-small"
+                embedding_model = extra.get("embeddingModel") or settings.AZURE_EMBEDDING_MODEL or "text-embedding-3-large"
                 embedding_endpoint = extra.get("embeddingEndpoint") or endpoint or ""
                 azure_cfg = {
                     "provider": "azure",
@@ -128,8 +135,11 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
                 }
                 if is_default:
                     default_cfg = azure_cfg
+                # If this provider has an explicit embedding model in extra_config, prefer it for embeddings
+                if extra.get("embeddingModel"):
+                    embedding_cfg = azure_cfg
             elif "google" in pid:
-                embedding_model = extra.get("embeddingModel") or settings.GOOGLE_EMBEDDING_MODEL or "models/gemini-embedding-001"
+                embedding_model = extra.get("embeddingModel") or settings.GOOGLE_EMBEDDING_MODEL or "models/gemini-embedding-2"
                 google_cfg = {
                     "provider": "google",
                     "google_api_key": api_key or "",
@@ -137,11 +147,14 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
                 }
                 if is_default:
                     default_cfg = google_cfg
+                if extra.get("embeddingModel"):
+                    embedding_cfg = google_cfg
 
-        resolved = default_cfg or azure_cfg or google_cfg
+        # Priority: explicit embedding config → default provider → any azure → any google
+        resolved = embedding_cfg or default_cfg or azure_cfg or google_cfg
         if resolved:
-            print(f"[Embedding Config] Using DB config: provider={resolved['provider']}, "
-                  f"endpoint={resolved.get('azure_endpoint', resolved.get('google_api_key', ''))[:40]}...")
+            print(f"[Embedding Config] Using DB config: provider={resolved['provider']}"
+                  f"{', explicit_embedding=True' if embedding_cfg else ''}")
             _db_config_cache["resolved"] = resolved
             return resolved
     except Exception as e:
@@ -269,7 +282,7 @@ class GoogleEmbeddingProvider(EmbeddingProvider):
         # Use provided config or fall back to settings
         config = get_embedding_config()
         self.api_key = api_key or config["google_api_key"]
-        self.model = model or config["google_model"] or "models/gemini-embedding-001"
+        self.model = model or config["google_model"] or "models/gemini-embedding-2"
         
         genai.configure(api_key=self.api_key)
     
@@ -415,7 +428,7 @@ class EmbeddingService:
         config = get_embedding_config()
         
         if provider == "google":
-            return 3072  # Google Gemini embedding-001
+            return 3072  # Google Gemini embedding-2 (supports 128-3072, using max)
         elif provider == "azure":
             # text-embedding-ada-002: 1536, text-embedding-3-small: 1536, text-embedding-3-large: 3072
             model = (config.get("azure_model") or "").lower()

@@ -9,6 +9,7 @@ import {
   Stethoscope,
   UtensilsCrossed,
   Radio,
+  Warehouse,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -28,7 +29,8 @@ export type ProductDomainId =
   | "edtech"
   | "food-delivery"
   | "telecom"
-  | "mcs";
+  | "mcs"
+  | "wms";
 
 interface ProductDomain {
   id: ProductDomainId;
@@ -94,6 +96,13 @@ export const PRODUCT_DOMAINS: ProductDomain[] = [
     description: "Freight, cargo tracking & logistics platforms",
     Icon: Globe,
     gradient: "from-sky-500 to-indigo-600",
+  },
+  {
+    id: "wms",
+    label: "Warehouse Management",
+    description: "Inbound receiving, inventory & Oracle WMS",
+    Icon: Warehouse,
+    gradient: "from-teal-500 to-emerald-600",
   },
 ];
 

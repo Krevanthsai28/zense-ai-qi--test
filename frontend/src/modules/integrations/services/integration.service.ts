@@ -100,13 +100,13 @@ export function getLLMModel(providerId: string): string | null {
 /**
  * Save an API key for a provider
  */
-export function saveLLMApiKey(
+export async function saveLLMApiKey(
   providerId: string,
   apiKey: string,
   model?: string,
   extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string },
-): void {
-  if (typeof window === "undefined") return;
+): Promise<{ synced: boolean; error?: string }> {
+  if (typeof window === "undefined") return { synced: false, error: "SSR" };
 
   try {
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
@@ -121,12 +121,17 @@ export function saveLLMApiKey(
 
     localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
 
-    // Sync to Knowledge Base DB (fire-and-forget)
-    syncLLMConfigsToDB().catch((err) =>
-      console.warn("[Integration] Failed to sync LLM config to DB:", err)
-    );
+    // Sync to Knowledge Base DB and report status
+    try {
+      await syncLLMConfigsToDB();
+      return { synced: true };
+    } catch (err) {
+      console.warn("[Integration] Failed to sync LLM config to DB:", err);
+      return { synced: false, error: String(err) };
+    }
   } catch (error) {
     console.error("Error saving LLM API key:", error);
+    return { synced: false, error: String(error) };
   }
 }
 
@@ -484,6 +489,43 @@ export async function validateAzureDeployments(
   if (!res.ok) {
     // If validation fails, return all as deployed (benefit of doubt)
     return { deployed: modelIds, not_deployed: [] };
+  }
+
+  return res.json();
+}
+
+// ─── Google Gemini — List Models ─────────────────────────────────────────────
+
+export interface GeminiModel {
+  id: string;
+  display_name: string;
+  description: string;
+  input_token_limit: number;
+  output_token_limit: number;
+}
+
+export interface GeminiListResult {
+  models: GeminiModel[];
+  total: number;
+}
+
+/**
+ * Fetch available Gemini chat models from Google AI API.
+ * Calls the KB backend proxy (avoids browser CORS).
+ */
+export async function fetchGeminiModels(
+  apiKey: string,
+): Promise<GeminiListResult> {
+  const res = await fetch(`${KB_API_URL}/api/integrations/google/list-models`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: apiKey }),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to list models" }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
   }
 
   return res.json();

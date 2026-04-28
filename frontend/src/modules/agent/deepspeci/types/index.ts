@@ -390,6 +390,7 @@ export interface GenerationConfig {
 
 export interface KnowledgeBase {
   id: string;
+  external_id?: string;
   name: string;
   description?: string;
   domain?: string;
