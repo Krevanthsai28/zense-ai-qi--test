@@ -3,8 +3,15 @@ import { PRIMARY_CONFIG } from '@/infrastructure/llm/config';
 import { generateWithOpenAI } from '@/infrastructure/llm/openai';
 import { generateWithClaude } from '@/infrastructure/llm/claude';
 import { getModelConfig } from '@/infrastructure/llm/modelMapping';
+import { generateWithAzureFoundry } from '@/infrastructure/llm/azure-foundry';
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY || '');
+
+interface LLMCallConfig {
+  provider?: string;
+  apiKey?: string;
+  endpoint?: string;
+}
 
 // TypeScript interface for structured JSON output
 interface StructuredAnalysisJSON {
@@ -72,7 +79,7 @@ interface StructuredAnalysisJSON {
 /**
  * Convert markdown analysis text to structured JSON using LLM
  */
-async function convertToStructuredJSON(markdownText: string, modelName?: string): Promise<StructuredAnalysisJSON> {
+async function convertToStructuredJSON(markdownText: string, modelName?: string, llmCallConfig?: LLMCallConfig): Promise<StructuredAnalysisJSON> {
   const jsonPrompt = `You are a JSON extraction specialist. Convert the following test execution analysis markdown into a structured JSON object.
 
 IMPORTANT RULES:
@@ -163,18 +170,30 @@ Output ONLY the JSON object, nothing else:`;
   try {
     console.log('🔄 Converting markdown to structured JSON...');
     
+    const provider = llmCallConfig?.provider;
+    const isAzure = provider === 'azure_foundry' || provider === 'azure-foundry';
     const modelConfig = getModelConfig(modelName || 'Gemini Flash');
     let jsonResponse: string;
-    
-    if (modelConfig.provider === 'openai') {
+
+    if (isAzure) {
+      jsonResponse = await generateWithAzureFoundry(jsonPrompt, {
+        model: modelName || process.env.AZURE_OPENAI_MODEL || 'gpt-4o',
+        temperature: 0.1,
+        apiKey: llmCallConfig?.apiKey || process.env.AZURE_OPENAI_API_KEY,
+        endpoint: llmCallConfig?.endpoint || process.env.AZURE_OPENAI_ENDPOINT,
+        enhancePrompt: false,
+      });
+    } else if (modelConfig.provider === 'openai') {
       jsonResponse = await generateWithOpenAI(jsonPrompt, { model: modelConfig.model, enhancePrompt: false });
     } else if (modelConfig.provider === 'anthropic') {
       jsonResponse = await generateWithClaude(jsonPrompt, { model: modelConfig.model, enhancePrompt: false });
     } else {
-      const model = genAI.getGenerativeModel({ 
+      const apiKey = llmCallConfig?.apiKey || process.env.GOOGLE_API_KEY || '';
+      const aiClient = new GoogleGenerativeAI(apiKey);
+      const model = aiClient.getGenerativeModel({
         model: modelConfig.model,
         generationConfig: {
-          temperature: 0.1, // Low temperature for accurate extraction
+          temperature: 0.1,
           maxOutputTokens: 8000,
         }
       });
@@ -245,12 +264,41 @@ function cleanMalformedLLMOutput(text: string): string {
  * Universal LLM generation function
  * Uses model configuration from Control Plane or defaults to environment variable
  */
-async function generateContent(prompt: string, uiModelName?: string, uiTemperature?: number): Promise<string> {
+async function generateContent(prompt: string, uiModelName?: string, uiTemperature?: number, llmCallConfig?: LLMCallConfig): Promise<string> {
+  const temperature = uiTemperature ?? PRIMARY_CONFIG.temperature;
+  const provider = llmCallConfig?.provider;
+
+  // Azure AI Foundry: use dynamic credentials from frontend
+  if (provider === 'azure_foundry' || provider === 'azure-foundry') {
+    console.log('🔵 Using Azure AI Foundry from frontend config');
+    return generateWithAzureFoundry(prompt, {
+      model: uiModelName || process.env.AZURE_OPENAI_MODEL || 'gpt-4o',
+      temperature,
+      apiKey: llmCallConfig?.apiKey || process.env.AZURE_OPENAI_API_KEY,
+      endpoint: llmCallConfig?.endpoint || process.env.AZURE_OPENAI_ENDPOINT,
+      enhancePrompt: false,
+    });
+  }
+
+  // Google/Gemini with dynamic API key from frontend
+  console.log(`🔍 generateContent - provider="${provider}", hasApiKey=${!!llmCallConfig?.apiKey}, apiKeyLen=${llmCallConfig?.apiKey?.length ?? 0}`);
+  const isGeminiProvider = provider === 'gemini' || provider === 'google' || provider === 'google-gemini';
+  if (isGeminiProvider && llmCallConfig?.apiKey) {
+    console.log('🟡 Using Google Gemini with frontend API key');
+    const modelId = uiModelName?.startsWith('gemini-') ? uiModelName : getModelConfig(uiModelName || 'Gemini Flash').model;
+    const dynamicGenAI = new GoogleGenerativeAI(llmCallConfig.apiKey);
+    const model = dynamicGenAI.getGenerativeModel({
+      model: modelId,
+      generationConfig: { temperature, maxOutputTokens: PRIMARY_CONFIG.maxTokens },
+    });
+    const result = await model.generateContent(prompt);
+    return result.response.text();
+  }
+
   // If no UI selection, use environment variable for backwards compatibility
   const modelName = uiModelName || (process.env.LLM_PROVIDER === 'openai' ? 'GPT-4' : 'Gemini Flash');
   const modelConfig = getModelConfig(modelName);
-  const temperature = uiTemperature ?? PRIMARY_CONFIG.temperature;
-  
+
   console.log(`🎯 Using ${modelConfig.displayName} (${modelConfig.provider}) with temperature: ${temperature}`);
   
   // Enhanced prompt for comprehensive analysis (consistent across all providers)
@@ -303,8 +351,11 @@ CRITICAL: This analysis must be COMPREHENSIVE, DETAILED, and ENTERPRISE-GRADE. P
 
 interface DefectAnalysisInput {
   files: Array<{ name: string; content: string; type: 'excel' | 'html' | 'pdf' | 'csv'; size: number }>;
-  modelName?: string; // Optional: UI model selection from Control Plane
-  temperature?: number; // Optional: Temperature setting from UI
+  modelName?: string;
+  temperature?: number;
+  llmProvider?: string;
+  llmApiKey?: string;
+  llmEndpoint?: string;
 }
 
 interface FailureCluster {
@@ -383,7 +434,12 @@ interface DefectAnalysis {
 
 export async function generateDefectAnalysis(input: DefectAnalysisInput) {
   try {
-    console.log(`🎯 Defect Analysis - Model: ${input.modelName || 'default'}, Temperature: ${input.temperature ?? 'default'}`);
+    const llmCallConfig: LLMCallConfig = {
+      provider: input.llmProvider,
+      apiKey: input.llmApiKey,
+      endpoint: input.llmEndpoint,
+    };
+    console.log(`🎯 Defect Analysis - Provider: ${input.llmProvider || 'env default'}, Model: ${input.modelName || 'default'}, Temperature: ${input.temperature ?? 'default'}`);
 
     // Process and intelligently truncate file contents to stay within token limits
     const processedFiles = input.files.map(file => {
@@ -410,10 +466,10 @@ export async function generateDefectAnalysis(input: DefectAnalysisInput) {
       });
       const finalContent = aggressiveFiles.join('\n');
       console.log(`Reduced to approximately ${Math.ceil(finalContent.length / 4)} tokens`);
-      return await generateAnalysisWithContent(finalContent, input.modelName, input.temperature);
+      return await generateAnalysisWithContent(finalContent, input.modelName, input.temperature, llmCallConfig);
     }
 
-   return await generateAnalysisWithContent(combinedContent, input.modelName, input.temperature);
+   return await generateAnalysisWithContent(combinedContent, input.modelName, input.temperature, llmCallConfig);
 
   } catch (error) {
     console.error('Error generating defect analysis:', error);
@@ -520,7 +576,7 @@ function extractRelevantTextContent(text: string, maxChars: number): string {
 }
 
 // Separated function to generate analysis with content
-async function generateAnalysisWithContent(combinedContent: string, modelName?: string, temperature?: number) {
+async function generateAnalysisWithContent(combinedContent: string, modelName?: string, temperature?: number, llmCallConfig?: LLMCallConfig) {
   const prompt = `You are a Senior Defect Intelligence & Root Cause Analysis (RCA) Agent operating in an enterprise-scale Agile delivery environment.
 
 You are an expert QA Analyst specializing in automation testing and root cause analysis.
@@ -702,7 +758,7 @@ Provide detailed, evidence-based analysis using ACTUAL data from the test execut
     let retryCount = 0;
     
     while (retryCount <= MAX_RETRIES) {
-      analysisText = await generateContent(prompt, modelName, temperature);
+      analysisText = await generateContent(prompt, modelName, temperature, llmCallConfig);
       
       if (!analysisText || analysisText.trim().length === 0) {
         throw new Error('AI model returned empty analysis text');
@@ -779,7 +835,7 @@ Provide detailed, evidence-based analysis using ACTUAL data from the test execut
     try {
       // Try LLM-based JSON conversion first (more reliable)
       console.log('\n🔄 STEP 1: Attempting LLM-based JSON conversion...');
-      const jsonStructure = await convertToStructuredJSON(analysisText, modelName);
+      const jsonStructure = await convertToStructuredJSON(analysisText, modelName, llmCallConfig);
       
       // Validate JSON structure has meaningful data
       const hasData = jsonStructure.summary?.totalCases > 0 || 

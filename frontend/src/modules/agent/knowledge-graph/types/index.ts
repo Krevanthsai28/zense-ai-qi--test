@@ -15,3 +15,9 @@ export interface KnowledgeResponse {
 }
 
 export type AnalysisStatus = "idle" | "running" | "complete" | "error";
+
+export interface LLMConfig {
+  providerId?: string;
+  llm_model?: string;
+  llm_temperature?: number;
+}

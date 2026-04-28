@@ -10,13 +10,17 @@
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { PRIMARY_CONFIG } from '@/infrastructure/llm/config';
-
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY || '');
+import { generateWithAzureFoundry } from '@/infrastructure/llm/azure-foundry';
 
 // ─── Interfaces ───────────────────────────────────────────
 
 export interface KnowledgeInput {
   files: Array<{ name: string; content: string; type: string; size: number }>;
+  llmProvider?: string;
+  llmApiKey?: string;
+  llmEndpoint?: string;
+  modelName?: string;
+  temperature?: number;
 }
 
 export interface ConceptNode {
@@ -75,13 +79,34 @@ export interface KnowledgeResults {
 
 export async function generateKnowledgeGraph(input: KnowledgeInput): Promise<KnowledgeResults> {
   try {
-    const model = genAI.getGenerativeModel({
-      model: PRIMARY_CONFIG.model,
-      generationConfig: {
-        temperature: PRIMARY_CONFIG.temperature,
-        maxOutputTokens: PRIMARY_CONFIG.maxTokens,
-      }
-    });
+    const temperature = input.temperature ?? PRIMARY_CONFIG.temperature;
+    const provider = input.llmProvider;
+
+    let callLLM: (prompt: string) => Promise<string>;
+
+    if (provider === 'azure_foundry' || provider === 'azure-foundry') {
+      console.log('🔵 Knowledge Graph using Azure AI Foundry');
+      callLLM = (prompt: string) => generateWithAzureFoundry(prompt, {
+        model: input.modelName || process.env.AZURE_OPENAI_MODEL || 'gpt-4o',
+        temperature,
+        apiKey: input.llmApiKey || process.env.AZURE_OPENAI_API_KEY,
+        endpoint: input.llmEndpoint || process.env.AZURE_OPENAI_ENDPOINT,
+        enhancePrompt: false,
+      });
+    } else {
+      const apiKey = input.llmApiKey || process.env.GOOGLE_API_KEY || '';
+      const isGemini = provider === 'gemini' || provider === 'google' || provider === 'google-gemini' || !provider;
+      const modelId = isGemini
+        ? (input.modelName?.startsWith('gemini-') ? input.modelName : (process.env.GOOGLE_MODEL || PRIMARY_CONFIG.model))
+        : (input.modelName || process.env.GOOGLE_MODEL || PRIMARY_CONFIG.model);
+      console.log(`🟡 Knowledge Graph using Gemini model: ${modelId}`);
+      const dynamicGenAI = new GoogleGenerativeAI(apiKey);
+      const model = dynamicGenAI.getGenerativeModel({
+        model: modelId,
+        generationConfig: { temperature, maxOutputTokens: PRIMARY_CONFIG.maxTokens },
+      });
+      callLLM = (prompt: string) => model.generateContent(prompt).then(r => r.response.text());
+    }
 
     const combinedContent = input.files
       .map(file => `--- FILE: ${file.name} (${file.type.toUpperCase()}) ---\n${file.content}\n`)
@@ -313,8 +338,7 @@ For each gap:
 ## KEY RECOMMENDATIONS
 Numbered list of actionable recommendations for knowledge health and documentation improvement.`;
 
-    const result = await model.generateContent(prompt);
-    const analysisText = result.response.text();
+    const analysisText = await callLLM(prompt);
 
     // Parse structured output
     const summary = parseKnowledgeSummary(analysisText);
