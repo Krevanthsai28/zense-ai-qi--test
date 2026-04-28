@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp, Binary } from "lucide-react";
 
 type ModelDef = { id: string; label: string };
 
@@ -104,16 +104,42 @@ export const AZURE_FAMILIES: FamilyDef[] = [
       { id: "command-r",      label: "Command R" },
     ],
   },
+  {
+    id: "embedding",
+    label: "Embedding Models",
+    shortLabel: "Embeddings",
+    colorClass: "bg-teal-600",
+    Icon: Binary,
+    models: [
+      { id: "text-embedding-3-small",  label: "Text Embedding 3 Small" },
+      { id: "text-embedding-3-large",  label: "Text Embedding 3 Large" },
+      { id: "text-embedding-ada-002",  label: "Text Embedding Ada 002" },
+      { id: "cohere-embed-v3-english", label: "Cohere Embed V3 English" },
+      { id: "cohere-embed-v3-multilingual", label: "Cohere Embed V3 Multilingual" },
+    ],
+  },
 ];
 
 interface AzureModelFamilyPickerProps {
   selected: string[];
   onChange: (selected: string[]) => void;
+  /** When set, only show families/models whose IDs are in this list */
+  deployedOnly?: string[];
 }
 
-export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyPickerProps) {
+export function AzureModelFamilyPicker({ selected, onChange, deployedOnly }: AzureModelFamilyPickerProps) {
+  // Filter families to only those with at least one deployed model
+  const families = deployedOnly
+    ? AZURE_FAMILIES
+        .map((f) => ({
+          ...f,
+          models: f.models.filter((m) => deployedOnly.includes(m.id)),
+        }))
+        .filter((f) => f.models.length > 0)
+    : AZURE_FAMILIES;
+
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(AZURE_FAMILIES.map((f) => [f.id, true]))
+    () => Object.fromEntries(families.map((f) => [f.id, !!deployedOnly]))
   );
 
   const toggleModel = (modelId: string) => {
@@ -139,7 +165,7 @@ export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyP
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {AZURE_FAMILIES.map((family) => {
+      {families.map((family) => {
         const ids = family.models.map((m) => m.id);
         const count = ids.filter((id) => selected.includes(id)).length;
         const allOn = count === ids.length;

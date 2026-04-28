@@ -1,4 +1,5 @@
-import type { OptimizationFile, OptimizationFileType, OptimizeResponse } from "../types";
+import type { OptimizationFile, OptimizationFileType, OptimizeResponse, LLMConfig } from "../types";
+import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
@@ -40,11 +41,30 @@ export async function readAsOptimizationFile(file: File): Promise<OptimizationFi
   });
 }
 
-export async function optimise(files: OptimizationFile[]): Promise<OptimizeResponse> {
+export async function optimise(files: OptimizationFile[], config?: LLMConfig): Promise<OptimizeResponse> {
+  const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
+    ?? getDefaultLLMConfig();
+  const isAzure = llmConfig?.providerId === "azure-foundry";
+
+  const body: Record<string, unknown> = {
+    files,
+    modelName: config?.llm_model ?? llmConfig?.model,
+    temperature: config?.llm_temperature ?? 0.3,
+    ...(isAzure && {
+      llm_provider: "azure_foundry",
+      llm_api_key: llmConfig?.apiKey,
+      llm_endpoint: llmConfig?.endpoint,
+    }),
+    ...(!isAzure && llmConfig?.providerId && {
+      llm_provider: llmConfig.providerId,
+      llm_api_key: llmConfig?.apiKey,
+    }),
+  };
+
   const res = await fetch(`${BASE_URL}/api/test-case-optimization`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ files }),
+    body: JSON.stringify(body),
   });
 
   const data = await res.json();

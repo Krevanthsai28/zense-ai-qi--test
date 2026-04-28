@@ -16,12 +16,14 @@ import { QualityGateDashboard } from "./QualityGateDashboard";
 import { StoryCards } from "./StoryCards";
 import { SaveToKBPanel } from "./SaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import { useSector } from "@/modules/sector";
 
 interface ResultsDashboardProps {
   result: DeepSpecResult;
   onResultChange?: (result: DeepSpecResult) => void;
   onRegenerate?: () => void;
   selectedRunId?: string | null;  // Current run being viewed (for historical run support)
+  providerId?: string;
 }
 
 const STATUS_CONFIG: Record<QualityStatus, { label: string; bg: string; text: string }> = {
@@ -78,7 +80,7 @@ const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
   { id: "export", label: "Export & Integrations", icon: <Share2 className="w-4 h-4" /> },
 ];
 
-export function ResultsDashboard({ result, onResultChange, onRegenerate, selectedRunId }: ResultsDashboardProps) {
+export function ResultsDashboard({ result, onResultChange, onRegenerate, selectedRunId, providerId }: ResultsDashboardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showLLMErrorDetails, setShowLLMErrorDetails] = useState(false);
@@ -103,6 +105,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
 
   // ── Story Approval state (for KB save) ─────────────────────────────────────
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const { sectorConfig } = useSector();
 
   // Handler to update story approval status
   const handleStoryApprovalChange = useCallback((storyId: string, status: StoryApprovalStatus) => {
@@ -139,6 +142,20 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
       };
     });
   }, []);
+
+  // Auto-persist acApprovals to pipeline data on every change
+  // so that thumbs up/down survive navigation (View button round-trips)
+  const isInitialMount = useRef(true);
+  useEffect(() => {
+    // Skip the initial mount to avoid overwriting data on first render
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
+    if (updateOutput) {
+      updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
+    }
+  }, [acApprovals]);
 
   // Build the data payload for updateOutput — mirrors what DeepSpeciWorkspace saves.
   // user_stories always keeps ALL ACs (for history display).
@@ -379,8 +396,11 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   <SaveToKBPanel
                     stories={result.user_stories}
                     domain={result.domain}
+                    providerId={providerId}
+                    acApprovals={acApprovals}
                     onStoryApprovalChange={handleStoryApprovalChange}
                     onClose={() => setShowSaveToKB(false)}
+                    filterDomains={sectorConfig?.kbDomains}
                   />
                 )}
 

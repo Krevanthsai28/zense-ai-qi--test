@@ -28,6 +28,10 @@ _DEFAULT_MAX_OUTPUT_TOKENS = 8192  # Increased for complex generation tasks
 _DEFAULT_TIMEOUT = 90  # Increased for large outputs
 _MAX_RETRIES = 2
 
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
+
 
 class AzureOverloadedError(Exception):
     """Raised on 429 / 503 to trigger model failover in model_adapter."""
@@ -122,7 +126,7 @@ def generate_response(
     last_err = None
     for attempt in range(_MAX_RETRIES + 1):
         try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=_DEFAULT_TIMEOUT)
+            resp = requests.post(url, headers=headers, json=payload, timeout=_DEFAULT_TIMEOUT, verify=_SSL_VERIFY)
             print(f"   [Azure] HTTP {resp.status_code}")
             if resp.status_code in (429, 503):
                 if attempt < _MAX_RETRIES:
@@ -152,7 +156,7 @@ def generate_response(
                     print(f"   [Azure] ⚠️ Unusual finish_reason: {finish_reason}")
                 
                 if content:
-                    print(f"   [Azure] ✓ Found content ({len(content)} chars, finish_reason={finish_reason})")
+                    print(f"   [Azure] [OK] Found content ({len(content)} chars, finish_reason={finish_reason})")
                     return content
                 else:
                     print(f"   [Azure] ⚠️ Content is empty!")

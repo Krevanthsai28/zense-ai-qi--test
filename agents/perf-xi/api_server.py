@@ -21,6 +21,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 logging.basicConfig(
     level=logging.DEBUG,
     format="[perf-xi] %(asctime)s %(levelname)s %(message)s",
@@ -77,12 +83,32 @@ async def greenfield_run(
     llm_api_key: Optional[str] = Form(None),
     llm_temperature: Optional[str] = Form(None),
     llm_endpoint: Optional[str] = Form(None),
+    kb_enabled: str = Form("true"),
+    kb_project_ids: str = Form("global"),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
 
     # Log received config similar to DeepSpeci
     print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd.filename}")
+
+    # ── KB Retrieval (RAG) ──
+    kb_context = ""
+    kb_on = kb_enabled.lower() in ("true", "1", "yes")
+    kb_pids = [p.strip() for p in kb_project_ids.split(",") if p.strip()] if kb_project_ids else ["global"]
+    if kb_on and kb_pids:
+        try:
+            from knowledge_client import retrieve_knowledge_context
+            kb_context = retrieve_knowledge_context(
+                domain="other",
+                project_ids=kb_pids,
+                query=brd.filename or "performance testing BRD",
+                enabled=True,
+            )
+            if kb_context:
+                print(f"[Perf-Xi] KB context retrieved: {len(kb_context)} chars")
+        except Exception as e:
+            print(f"[Perf-Xi] KB retrieval failed (non-fatal): {e}")
 
     llm_cfg: Dict[str, Any] = _build_llm_cfg(
         llm_provider, llm_model, llm_api_key, llm_temperature, llm_endpoint,
@@ -92,14 +118,18 @@ async def greenfield_run(
     if llm_cfg:
         _apply_llm_env(llm_cfg)
 
-    # Save uploaded file to a temp location
+    # Save uploaded file to a temp location.
+    # Use mkstemp + explicit os.write/os.close for reliable Windows behaviour —
+    # NamedTemporaryFile can leave a kernel handle open that blocks python-docx.
     suffix = Path(brd.filename or "brd.pdf").suffix
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    fd, tmp_path = tempfile.mkstemp(suffix=suffix)
+    tmp_path = str(tmp_path)   # ensure plain str, not bytes
     try:
         content = await brd.read()
-        tmp.write(content)
-        tmp.flush()
-        tmp.close()
+        if not content:
+            raise HTTPException(status_code=400, detail="Uploaded BRD file is empty")
+        os.write(fd, content)
+        os.close(fd)
 
         reset = reset_vector_store.lower() in ("true", "1", "yes")
 
@@ -108,34 +138,50 @@ async def greenfield_run(
         os.chdir(str(GREENFIELD_DIR))
 
         try:
-            result = _run_greenfield_pipeline(tmp.name, reset, llm_cfg)
+            result = _run_greenfield_pipeline(tmp_path, reset, llm_cfg, kb_context=kb_context)
         finally:
             os.chdir(prev_cwd)
 
         return JSONResponse(content=result)
 
+    except HTTPException:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
     finally:
-        os.unlink(tmp.name)
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
 
-def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
+def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_context: str = "") -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
+    # Store KB context for layer access
+    if kb_context:
+        os.environ["_PERFXI_KB_CONTEXT"] = kb_context
+    else:
+        os.environ.pop("_PERFXI_KB_CONTEXT", None)
     # These imports only work after _setup_greenfield_imports() and chdir
-    from layer1.document_reader import read_document
-    from layer1.chunker import chunk_sections
-    from layer1.rag_store import RAGStore
-    from layer2.llm_client import LLMClient
-    from layer2.extractor import ExtractionEngine
-    from layer2.gap_analyzer import analyze_gaps
-    from layer3.pattern_mapper import PatternMapper
-    from layer3.assumption_engine import AssumptionEngine
-    from layer4.workload_engine import WorkloadEngine
-    from layer5.test_strategy import TestStrategyGenerator
-    from layer5.explainability import ExplainabilityEngine
-    from config.settings import EXTRACTION_CATEGORIES
+    from layer1.document_reader import read_document  # type: ignore[import]
+    from layer1.chunker import chunk_sections  # type: ignore[import]
+    from layer1.rag_store import RAGStore, detect_domain_from_sections, detect_domain  # type: ignore[import]
+    from layer2.llm_client import LLMClient  # type: ignore[import]
+    from layer2.extractor import ExtractionEngine  # type: ignore[import]
+    from layer2.gap_analyzer import analyze_gaps, save_gap_report  # type: ignore[import]
+    from layer3.pattern_mapper import PatternMapper  # type: ignore[import]
+    from layer3.assumption_engine import AssumptionEngine  # type: ignore[import]
+    from layer4.workload_engine import WorkloadEngine  # type: ignore[import]
+    from layer5.test_strategy import TestStrategyGenerator  # type: ignore[import]
+    from layer5.explainability import ExplainabilityEngine  # type: ignore[import]
+    from config.settings import EXTRACTION_CATEGORIES  # type: ignore[import]
+
+    # ── Per-run output folder ───────────────────────────────────────────────
+    run_timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    run_output_dir = str(GREENFIELD_DIR / "output" / run_timestamp)
+    os.makedirs(run_output_dir, exist_ok=True)
+    print(f"[Perf-Xi] Run output folder: {run_output_dir}")
 
     # ── Build LLM client ────────────────────────────────────────────────────
     llm_kwargs: dict = {}
@@ -161,12 +207,15 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
 
     # ── Layer 1: Ingest + RAG ───────────────────────────────────────────────
     sections = read_document(filepath)
-    chunks = chunk_sections(sections)
-    rag = RAGStore(reset=reset)
+    # Detect domain from full document text before chunking
+    active_domain = detect_domain_from_sections(sections)
+    print(f"[Perf-Xi] Layer 1 domain detection: '{active_domain}'")
+    chunks = chunk_sections(sections, domain=active_domain)
+    rag = RAGStore(reset=reset, domain=active_domain)
     indexed = rag.index_chunks(chunks)
 
     # ── Layer 2: Extraction + Gap Analysis ──────────────────────────────────
-    engine = ExtractionEngine(rag, llm_client=llm_client)
+    engine = ExtractionEngine(rag, llm_client=llm_client, output_dir=run_output_dir)
     results: dict = {}
     for category in EXTRACTION_CATEGORIES:
         try:
@@ -182,23 +231,45 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
             }
     engine.save_results(results)
     gap_report = analyze_gaps(results)
+    save_gap_report(gap_report, output_dir=run_output_dir)
+
+    # ── Domain refinement: if Layer 1 returned 'generic', re-check using
+    #    the richer LLM-extracted content (roles, journeys, transactions).
+    if active_domain == "generic":
+        _extr_parts: list = []
+        for _cat in ("user_roles", "journeys", "transactions", "dependencies", "assumptions"):
+            for _item in (results.get(_cat, {}).get("data") or [])[:15]:
+                if isinstance(_item, dict):
+                    _extr_parts.append(" ".join(str(v) for v in _item.values()))
+        _extr_sample = " ".join(_extr_parts)[:20000]
+        if _extr_sample.strip():
+            _refined = detect_domain(_extr_sample)
+            if _refined != "generic":
+                active_domain = _refined
+                rag._domain = _refined
+                print(f"[Perf-Xi] Domain refined from extracted content: '{active_domain}'")
 
     # ── Layer 3: Pattern Mapping + Assumptions ──────────────────────────────
-    mapper = PatternMapper(results)
+    mapper = PatternMapper(results, output_dir=run_output_dir)
     pattern_report = mapper.run()
     mapper.save_report(pattern_report)
 
-    assumption_engine = AssumptionEngine(results, gap_report)
+    assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
 
     # ── Layer 4: Workload Model ─────────────────────────────────────────────
-    wl_engine = WorkloadEngine(assumption_register, pattern_report)
+    wl_engine = WorkloadEngine(
+        assumption_register, pattern_report,
+        output_dir=run_output_dir,
+        extraction_results=results,
+        domain=active_domain,
+    )
     workload_model = wl_engine.run()
     wl_engine.save_model(workload_model)
 
     # ── Layer 5a: Test Strategy ─────────────────────────────────────────────
-    strategy_gen = TestStrategyGenerator(workload_model, pattern_report)
+    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, output_dir=run_output_dir)
     test_strategy = strategy_gen.run()
     strategy_gen.save_strategy(test_strategy)
 
@@ -213,6 +284,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
             test_strategy=test_strategy,
             rag_store=rag,
             llm_client=llm_client,
+            output_dir=run_output_dir,
         )
         expl_report = expl_engine.run()
         expl_engine.save_report(expl_report)
@@ -250,6 +322,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict) -> dict:
             "extraction_categories": len(EXTRACTION_CATEGORIES),
             "total_assumptions": assumption_register.get("summary", {}).get("total_assumptions", 0),
             "flagged_for_review": len(flagged),
+            "output_folder": run_output_dir,
         },
     }
 
@@ -296,28 +369,30 @@ async def brownfield_analyze(
         persona_max_k = cfg.get("persona_max_k", 6)
 
         # ── Ingest records ──────────────────────────────────────────────────
-        from wmt.ingestion.parsers.file_parsers import auto_parse
-        from wmt.analysis.transaction_engine import TransactionEngine
-        from wmt.analysis.persona_engine import PersonaEngine
+        from wmt.ingestion.parsers.file_parsers import auto_parse  # type: ignore[import]
+        from wmt.analysis.transaction_engine import TransactionEngine  # type: ignore[import]
+        from wmt.analysis.persona_engine import PersonaEngine  # type: ignore[import]
 
         if source_type == "file":
             if not file:
                 raise HTTPException(status_code=400, detail="File is required for source_type=file")
             suffix = Path(file.filename or "data.csv").suffix
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+            fd, tmp_path = tempfile.mkstemp(suffix=suffix)
             content = await file.read()
-            tmp.write(content)
-            tmp.flush()
-            tmp.close()
+            os.write(fd, content)
+            os.close(fd)
             try:
-                records = auto_parse(tmp.name, idle_timeout=idle_timeout)
+                records = auto_parse(tmp_path, idle_timeout=idle_timeout)
             finally:
-                os.unlink(tmp.name)
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
         elif source_type == "apm":
             apm_cfg = json.loads(apm) if apm else {}
             tool = apm_cfg.get("tool", "elastic")
             if tool == "elastic":
-                from wmt.ingestion.elastic_connector import ElasticConnector
+                from wmt.ingestion.elastic_connector import ElasticConnector  # type: ignore[import]
                 conn = ElasticConnector(
                     host=apm_cfg.get("host", ""),
                     api_key=apm_cfg.get("api_key", ""),
@@ -618,149 +693,10 @@ def _apply_llm_env(cfg: dict):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("api_server:app", host="0.0.0.0", port=8008, reload=True)
-
-
-# ═══════════════════════════════════════════════════════════════════
-# Knowledge Base Integration
-# ═══════════════════════════════════════════════════════════════════
-
-from typing import List
-import httpx
-
-
-class KBProjectCreate(BaseModel):
-    external_id: str
-    name: str
-    description: Optional[str] = None
-    domain: Optional[str] = "other"
-
-
-class KBBulkItem(BaseModel):
-    title: str
-    content: str
-    content_type: str = "performance_metric"
-    external_id: Optional[str] = None
-    external_url: Optional[str] = None
-    metadata: Optional[Dict[str, Any]] = None
-
-
-class KBBulkSaveRequest(BaseModel):
-    project_id: str
-    agent_source: str = "perf-xi"
-    items: List[KBBulkItem]
-    skip_duplicates: bool = True
-
-
-@app.get("/kb/projects")
-async def list_kb_projects():
-    """List available Knowledge Base projects for selection."""
-    try:
-        from knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable", "projects": []}
-        
-        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10)
-        response.raise_for_status()
-        data = response.json()
-        
-        return {
-            "projects": [
-                {
-                    "id": p.get("external_id"),
-                    "name": p.get("name"),
-                    "description": p.get("description", ""),
-                    "domain": p.get("domain", "other"),
-                    "document_count": p.get("items_count", 0),
-                }
-                for p in data.get("projects", [])
-            ],
-            "total": data.get("total", 0),
-        }
-    except Exception as e:
-        return {"error": str(e), "projects": []}
-
-
-@app.post("/kb/projects")
-async def create_kb_project(request: KBProjectCreate):
-    """Create a new Knowledge Base project."""
-    try:
-        from knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable"}
-        
-        response = httpx.post(
-            f"{client.base_url}/api/projects/",
-            json={
-                "external_id": request.external_id,
-                "name": request.name,
-                "description": request.description,
-                "domain": request.domain,
-            },
-            timeout=10
-        )
-        
-        if response.status_code == 409:
-            return {"error": f"Project '{request.external_id}' already exists"}
-        
-        response.raise_for_status()
-        data = response.json()
-        
-        return {
-            "success": True,
-            "project": {
-                "id": data.get("external_id"),
-                "name": data.get("name"),
-                "description": data.get("description"),
-                "domain": data.get("domain"),
-            }
-        }
-    except Exception as e:
-        return {"error": str(e)}
-
-
-@app.post("/kb/items/bulk")
-async def bulk_save_kb_items(request: KBBulkSaveRequest):
-    """Bulk save performance findings to Knowledge Base."""
-    try:
-        from knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable"}
-        
-        items_data = [
-            {
-                "title": item.title,
-                "content": item.content,
-                "content_type": item.content_type,
-                "external_id": item.external_id,
-                "external_url": item.external_url,
-                "metadata": item.metadata or {},
-            }
-            for item in request.items
-        ]
-        
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
-                "project_id": request.project_id,
-                "agent_source": request.agent_source,
-                "items": items_data,
-                "skip_duplicates": request.skip_duplicates,
-            },
-            timeout=30
-        )
-        
-        if response.status_code == 404:
-            return {"error": f"Project '{request.project_id}' not found"}
-        
-        response.raise_for_status()
-        return response.json()
-        
-    except Exception as e:
-        return {"error": str(e)}
+    uvicorn.run(
+        "api_server:app",
+        host="0.0.0.0",
+        port=8008,
+        reload=True,
+        reload_includes=["*.py"],
+    )

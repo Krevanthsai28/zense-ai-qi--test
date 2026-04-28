@@ -48,32 +48,96 @@ class KnowledgeBaseClient:
     def search(
         self,
         query: str,
-        project_ids: Optional[List[str]] = None,
+        project_id: str = "global",
         content_types: Optional[List[str]] = None,
         limit: int = 10,
+        search_mode: str = "hybrid",
+        min_score: float = 0.3,
     ) -> List[dict]:
-        """Search the Knowledge Base for relevant content."""
-        if not self.health_check():
-            return []
+        """Search the Knowledge Base. Tries smart-retrieve first, falls back to /api/search."""
+        # Try dynamic RAG first
+        smart = self.smart_search(query=query, project_id=project_id, limit=limit, page_context="game-xi")
+        if smart:
+            return smart
 
+        # Fallback to legacy /api/search
         try:
-            params = {
+            payload = {
                 "query": query,
+                "project_id": project_id,
                 "limit": limit,
+                "search_mode": search_mode,
+                "min_score": min_score,
             }
-            if project_ids:
-                params["project_ids"] = ",".join(project_ids)
             if content_types:
-                params["content_types"] = ",".join(content_types)
+                payload["content_types"] = content_types
 
-            resp = self._client.get(f"{self.base_url}/api/search/", params=params)
+            resp = self._client.post(f"{self.base_url}/api/search", json=payload)
             if resp.status_code == 200:
                 data = resp.json()
-                return data.get("results", [])
+                return data.get("items", data.get("results", []))
             return []
         except Exception as e:
             print(f"[KB] Search failed: {e}")
             return []
+
+    def smart_search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 10,
+        page_context: str = "game-xi",
+        rag_mode: str = "balanced",
+    ) -> List[dict]:
+        """Dynamic RAG search via /api/smart-retrieve with backward-compatible output."""
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "page_context": page_context,
+                "rag_mode": rag_mode,
+                "include_global": True,
+            }
+            resp = self._client.post(f"{self.base_url}/api/smart-retrieve", json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                return [
+                    {
+                        "title": s.get("title", ""),
+                        "content": s.get("content", ""),
+                        "agent_source": s.get("agent_source", ""),
+                        "content_type": s.get("content_type", ""),
+                        "similarity_score": s.get("relevance_score", s.get("similarity_score", 0)),
+                        "metadata": s.get("metadata", {}),
+                    }
+                    for s in data.get("sources", [])
+                ]
+            return []
+        except Exception:
+            return []
+
+    def search_multi_project(
+        self,
+        query: str,
+        project_ids: List[str],
+        limit: int = 5,
+        content_types: Optional[List[str]] = None,
+    ) -> List[dict]:
+        """Search across multiple KB projects and merge results."""
+        all_items = []
+        for pid in project_ids:
+            items = self.search(query=query, project_id=pid, limit=limit, content_types=content_types)
+            all_items.extend(items)
+        seen = set()
+        unique = []
+        for item in all_items:
+            key = item.get("title", "") + item.get("content", "")[:100]
+            if key not in seen:
+                seen.add(key)
+                unique.append(item)
+        unique.sort(key=lambda x: x.get("similarity_score", 0), reverse=True)
+        return unique[:limit]
 
     def get_regulatory_standards(self, jurisdiction: str = "global") -> List[dict]:
         """Get regulatory standards for a specific jurisdiction."""
@@ -170,11 +234,11 @@ def retrieve_knowledge_context(
                 if title or content:
                     context_parts.append(f"- **{title}**: {content}")
 
-    # 4. Query-specific search for additional context
+    # 4. Query-specific search across selected projects
     if query:
-        query_results = client.search(
+        query_results = client.search_multi_project(
             query=f"gaming {query}",
-            project_ids=project_ids if project_ids != ["global"] else None,
+            project_ids=project_ids,
             limit=5,
         )
         if query_results:

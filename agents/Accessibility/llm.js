@@ -92,6 +92,23 @@ function calculateDynamicMaxTokens(prompt, model, defaultMax = 8192, minTokens =
 // Runtime config storage (set from frontend)
 let runtimeConfig = null;
 
+// Knowledge Base context (set per-request from server)
+let kbContext = '';
+
+/**
+ * Set Knowledge Base context to be injected into LLM prompts
+ */
+function setKBContext(context) {
+  kbContext = context || '';
+}
+
+/**
+ * Clear Knowledge Base context
+ */
+function clearKBContext() {
+  kbContext = '';
+}
+
 /**
  * Configure LLM at runtime (called from server with frontend settings)
  */
@@ -183,25 +200,30 @@ async function generate(systemPrompt, userPrompt, options = {}) {
     throw new Error('LLM is not configured. Check your provider settings in Integrations or agents/.env');
   }
 
+  // Inject KB context into system prompt if available
+  const effectiveSystemPrompt = kbContext
+    ? `${systemPrompt}\n\nUse the following Knowledge Base context to enhance your response where relevant:\n${kbContext}`
+    : systemPrompt;
+
   const { maxTokens = 8192, temperature = 0.2 } = options;
   const info = getProviderInfo();
   console.log('[LLM] Using ' + info.provider + ' with model: ' + info.model);
 
   // Calculate dynamic max_tokens based on input size
-  const combinedPrompt = `${systemPrompt}\n\n${userPrompt}`;
+  const combinedPrompt = `${effectiveSystemPrompt}\n\n${userPrompt}`;
   const dynamicMaxTokens = calculateDynamicMaxTokens(combinedPrompt, info.model, maxTokens);
 
   // Use runtime config if available
   if (runtimeConfig) {
     const provider = runtimeConfig.provider;
     if (provider === 'azure_foundry' || provider === 'azure-foundry') {
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature });
     } else if (provider === 'google' || provider === 'gemini') {
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'ollama') {
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else {
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     }
   }
 
@@ -210,18 +232,18 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   switch (provider) {
     case 'google':
     case 'gemini':
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
     case 'azure_foundry':
     case 'azure-foundry':
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
     case 'ollama':
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
     case 'openai':
     case 'azure':
     case 'lmstudio':
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
     default:
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens: dynamicMaxTokens, temperature });
   }
 }
 
@@ -668,4 +690,6 @@ module.exports = {
   parseJSON,
   configure,
   clearConfig,
+  setKBContext,
+  clearKBContext,
 };

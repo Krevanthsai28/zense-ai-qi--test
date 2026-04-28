@@ -5,7 +5,7 @@ import { generateKnowledgeGraph } from '@/agents/knowledge-graph/generator';
 
 export async function POST(req: NextRequest) {
   try {
-    const { files } = await req.json();
+    const { files, llm_provider, llm_api_key, llm_endpoint, modelName, temperature } = await req.json();
 
     // Validate inputs
     if (!files || files.length === 0) {
@@ -26,7 +26,14 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate knowledge graph
-    const knowledgeResults = await generateKnowledgeGraph({ files: validFiles });
+    const knowledgeResults = await generateKnowledgeGraph({
+      files: validFiles,
+      llmProvider: llm_provider,
+      llmApiKey: llm_api_key,
+      llmEndpoint: llm_endpoint,
+      modelName,
+      temperature,
+    });
 
     // Create output folder if it doesn't exist
     const outputDir = path.join(process.cwd(), 'src', 'data', 'Output_Knowledge_Graph');

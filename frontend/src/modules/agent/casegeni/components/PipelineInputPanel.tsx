@@ -441,151 +441,193 @@ export function PipelineInputPanel({
       </button>
 
       {showConfig && (
-        <div className="rounded-xl border border-border bg-card p-4 space-y-5">
-          {/* Max test count */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Max Test Cases (Total): {config.max_test_count}
-            </label>
-            <p className="text-[10px] text-muted-foreground -mt-0.5">
-              Limits the total number of test cases generated across all acceptance criteria
-            </p>
-            <input
-              type="range"
-              min={10}
-              max={200}
-              step={10}
-              value={config.max_test_count}
-              onChange={(e) => onConfigChange({ ...config, max_test_count: Number(e.target.value) })}
-              className="w-full"
-            />
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>10</span><span>200</span>
-            </div>
-          </div>
+        <div className="rounded-xl border border-border bg-card p-5 space-y-5">
 
-          {/* Max per AC */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Max Tests per AC: {config.max_per_ac}
-            </label>
-            <p className="text-[10px] text-muted-foreground -mt-0.5">
-              Limits test cases generated per acceptance criterion
-            </p>
-            <input
-              type="range"
-              min={3}
-              max={15}
-              step={1}
-              value={config.max_per_ac}
-              onChange={(e) => onConfigChange({ ...config, max_per_ac: Number(e.target.value) })}
-              className="w-full"
-            />
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>3</span><span>15</span>
-            </div>
-          </div>
-
-          {/* Layers */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Test Layers
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {ALL_LAYERS.map((layer) => (
-                <button
-                  key={layer}
-                  type="button"
-                  onClick={() => toggleLayer(layer)}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-medium border transition-all",
-                    config.layers.includes(layer)
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-card text-muted-foreground border-border hover:border-primary/40",
-                  )}
-                >
-                  {layer}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Test Types */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Test Types
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {ALL_TEST_TYPES.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => toggleTestType(type)}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-medium border transition-all",
-                    config.test_types.includes(type)
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-card text-muted-foreground border-border hover:border-primary/40",
-                  )}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Non-Functional Subtypes — visible only when Non-Functional is selected */}
-          {showNfSubtypes && (
-            <div className="space-y-2 pl-3 border-l-2 border-orange-200">
-              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Non-Functional Types
+          {/* Row 1: Max Test Cases | Max Tests per AC | Test Layers — 3 columns */}
+          <div className="grid grid-cols-3 gap-4">
+            {/* Max Test Cases */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                Max Test Cases
               </label>
-              <div className="flex flex-wrap gap-2">
-                {ALL_NF_SUBTYPES.map((subtype) => (
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Total across all acceptance criteria
+              </p>
+              <div className="flex items-center gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => onConfigChange({ ...config, max_test_count: Math.max(10, config.max_test_count - 10) })}
+                  className="w-8 h-8 shrink-0 rounded-lg border border-border bg-muted hover:bg-muted/80 flex items-center justify-center text-sm font-bold text-muted-foreground hover:text-foreground transition-all select-none"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={10}
+                  max={200}
+                  step={10}
+                  value={config.max_test_count}
+                  onChange={(e) => {
+                    const v = Math.min(200, Math.max(10, Number(e.target.value) || 10));
+                    onConfigChange({ ...config, max_test_count: v });
+                  }}
+                  className="w-16 text-center text-sm font-semibold rounded-lg border border-border bg-background py-1.5 focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => onConfigChange({ ...config, max_test_count: Math.min(200, config.max_test_count + 10) })}
+                  className="w-8 h-8 shrink-0 rounded-lg border border-border bg-muted hover:bg-muted/80 flex items-center justify-center text-sm font-bold text-muted-foreground hover:text-foreground transition-all select-none"
+                >
+                  +
+                </button>
+                <span className="text-[10px] text-muted-foreground whitespace-nowrap">10 – 200</span>
+              </div>
+            </div>
+
+            {/* Max per AC */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                Max Tests per Acceptance Critera
+              </label>
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Per acceptance criterion limit
+              </p>
+              <div className="flex items-center gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => onConfigChange({ ...config, max_per_ac: Math.max(3, config.max_per_ac - 1) })}
+                  className="w-8 h-8 shrink-0 rounded-lg border border-border bg-muted hover:bg-muted/80 flex items-center justify-center text-sm font-bold text-muted-foreground hover:text-foreground transition-all select-none"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={3}
+                  max={15}
+                  step={1}
+                  value={config.max_per_ac}
+                  onChange={(e) => {
+                    const v = Math.min(15, Math.max(3, Number(e.target.value) || 3));
+                    onConfigChange({ ...config, max_per_ac: v });
+                  }}
+                  className="w-16 text-center text-sm font-semibold rounded-lg border border-border bg-background py-1.5 focus:outline-none focus:ring-2 focus:ring-primary/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => onConfigChange({ ...config, max_per_ac: Math.min(15, config.max_per_ac + 1) })}
+                  className="w-8 h-8 shrink-0 rounded-lg border border-border bg-muted hover:bg-muted/80 flex items-center justify-center text-sm font-bold text-muted-foreground hover:text-foreground transition-all select-none"
+                >
+                  +
+                </button>
+                <span className="text-[10px] text-muted-foreground whitespace-nowrap">3 – 15</span>
+              </div>
+            </div>
+
+            {/* Test Layers */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                Test Layers
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_LAYERS.map((layer) => (
                   <button
-                    key={subtype}
+                    key={layer}
                     type="button"
-                    onClick={() => toggleNfSubtype(subtype)}
+                    onClick={() => toggleLayer(layer)}
                     className={cn(
                       "px-3 py-1 rounded-full text-xs font-medium border transition-all",
-                      config.nf_subtypes.includes(subtype)
-                        ? "bg-orange-500 text-white border-orange-500"
-                        : "bg-card text-muted-foreground border-border hover:border-orange-400",
+                      config.layers.includes(layer)
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                        : "bg-background text-muted-foreground border-border hover:border-primary/50 hover:text-foreground",
                     )}
                   >
-                    {subtype}
+                    {layer}
                   </button>
                 ))}
               </div>
             </div>
-          )}
+          </div>
 
-          {/* Execution Tags */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Execution Tags
-            </label>
-            <p className="text-[10px] text-muted-foreground -mt-0.5">
-              Tag test cases for specific execution contexts (e.g. CI gate, regression runs)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {ALL_EXECUTION_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleExecutionTag(tag)}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-medium border transition-all",
-                    config.execution_tags.includes(tag)
-                      ? "bg-teal-600 text-white border-teal-600"
-                      : "bg-card text-muted-foreground border-border hover:border-teal-400",
-                  )}
-                >
-                  {tag}
-                </button>
-              ))}
+          <div className="border-t border-border/60" />
+
+          {/* Row 2: Test Types | NF Sub-types (conditional) | Execution Tags — 3 columns */}
+          <div className="grid grid-cols-3 gap-4">
+            {/* Test Types */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                Test Types
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_TEST_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => toggleTestType(type)}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-medium border transition-all",
+                      config.test_types.includes(type)
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                        : "bg-background text-muted-foreground border-border hover:border-primary/50 hover:text-foreground",
+                    )}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Non-Functional Sub-types — only when NF is selected */}
+            {showNfSubtypes && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                  Non-Functional Types
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_NF_SUBTYPES.map((subtype) => (
+                    <button
+                      key={subtype}
+                      type="button"
+                      onClick={() => toggleNfSubtype(subtype)}
+                      className={cn(
+                        "px-3 py-1 rounded-full text-xs font-medium border transition-all",
+                        config.nf_subtypes.includes(subtype)
+                          ? "bg-orange-500 text-white border-orange-500 shadow-sm"
+                          : "bg-background text-muted-foreground border-border hover:border-orange-400 hover:text-foreground",
+                      )}
+                    >
+                      {subtype}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Execution Tags */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">
+                Execution Tags
+              </label>
+              <p className="text-[10px] text-muted-foreground">CI gates, regression runs, etc.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_EXECUTION_TAGS.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleExecutionTag(tag)}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-medium border transition-all",
+                      config.execution_tags.includes(tag)
+                        ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                        : "bg-background text-muted-foreground border-border hover:border-teal-400 hover:text-foreground",
+                    )}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+
         </div>
       )}
 

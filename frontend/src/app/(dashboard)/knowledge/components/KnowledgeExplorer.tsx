@@ -38,8 +38,11 @@ import {
   Loader2,
   X,
   RotateCcw,
+  Trash2,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
-import { searchContent, listItems } from '../api';
+import { searchContent, listItems, deleteItem, submitFeedback } from '../api';
 import type { KnowledgeItem, ContentType, AgentSource, SearchMode } from '../types';
 
 // Quick search suggestions based on project type
@@ -127,25 +130,23 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
     setResults([]);
   }, [projectId]);
 
+  const loadRecentItems = useCallback(async () => {
+    try {
+      setInitialLoading(true);
+      const response = await listItems(projectId, { limit: 15 });
+      setRecentItems(response.items);
+    } catch (error) {
+      console.error('Failed to load recent items:', error);
+      setRecentItems([]);
+    } finally {
+      setInitialLoading(false);
+    }
+  }, [projectId]);
+
   // Load recent/sample items on mount
   useEffect(() => {
-    const loadRecentItems = async () => {
-      try {
-        setInitialLoading(true);
-        // Use the list items API to get recent items (no search query needed)
-        const response = await listItems(projectId, { limit: 15 });
-        setRecentItems(response.items);
-      } catch (error) {
-        console.error('Failed to load recent items:', error);
-        // Silently fail - will show suggestions instead
-        setRecentItems([]);
-      } finally {
-        setInitialLoading(false);
-      }
-    };
-
     loadRecentItems();
-  }, [projectId]);
+  }, [loadRecentItems]);
 
   const handleSearch = useCallback(async (searchQuery?: string) => {
     const q = searchQuery || query;
@@ -342,7 +343,7 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
                   <ScrollArea className="h-[450px]">
                     <div className="space-y-3">
                       {recentItems.map((item) => (
-                        <KnowledgeItemCard key={item.id} item={item} />
+                        <KnowledgeItemCard key={item.id} item={item} projectId={projectId} onDelete={loadRecentItems} />
                       ))}
                     </div>
                   </ScrollArea>
@@ -374,7 +375,7 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
             <ScrollArea className="h-[600px]">
               <div className="space-y-4">
                 {results.map((item) => (
-                  <KnowledgeItemCard key={item.id} item={item} />
+                  <KnowledgeItemCard key={item.id} item={item} projectId={projectId} onDelete={loadRecentItems} searchQuery={query} />
                 ))}
               </div>
             </ScrollArea>
@@ -385,8 +386,41 @@ export function KnowledgeExplorer({ projectId }: KnowledgeExplorerProps) {
   );
 }
 
-function KnowledgeItemCard({ item }: { item: KnowledgeItem }) {
+function KnowledgeItemCard({ item, projectId, onDelete, searchQuery }: { item: KnowledgeItem; projectId: string; onDelete?: () => void; searchQuery?: string }) {
   const [expanded, setExpanded] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
+
+  const handleFeedback = async (e: React.MouseEvent, isPositive: boolean) => {
+    e.stopPropagation();
+    const newFeedback = isPositive ? 'up' : 'down';
+    if (feedback === newFeedback) return; // already submitted same
+    try {
+      await submitFeedback({
+        itemId: item.id,
+        projectId,
+        query: searchQuery || item.title,
+        isPositive,
+      });
+      setFeedback(newFeedback);
+    } catch (err) {
+      console.error('Failed to submit feedback:', err);
+    }
+  };
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      await deleteItem(projectId, item.id);
+      onDelete?.();
+    } catch (err) {
+      console.error('Failed to delete item:', err);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div
@@ -420,18 +454,29 @@ function KnowledgeItemCard({ item }: { item: KnowledgeItem }) {
             </div>
           </div>
         </div>
-        {item.externalUrl && (
+        <div className="flex items-center gap-1">
+          {item.externalUrl && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.open(item.externalUrl, '_blank');
+              }}
+            >
+              <ExternalLink className="h-4 w-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(item.externalUrl, '_blank');
-            }}
+            className="text-muted-foreground hover:text-destructive"
+            onClick={handleDelete}
+            disabled={deleting}
           >
-            <ExternalLink className="h-4 w-4" />
+            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
           </Button>
-        )}
+        </div>
       </div>
 
       {expanded && (
@@ -439,6 +484,30 @@ function KnowledgeItemCard({ item }: { item: KnowledgeItem }) {
           <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans">
             {item.content}
           </pre>
+          <div className="flex items-center gap-2 mt-3 pt-3 border-t">
+            <span className="text-xs text-muted-foreground">Was this helpful?</span>
+            <Button
+              variant={feedback === 'up' ? 'default' : 'outline'}
+              size="sm"
+              className={`h-7 gap-1 ${feedback === 'up' ? 'bg-green-600 hover:bg-green-700 text-white' : ''}`}
+              onClick={(e) => handleFeedback(e, true)}
+            >
+              <ThumbsUp className="h-3 w-3" />
+              <span className="text-xs">Helpful</span>
+            </Button>
+            <Button
+              variant={feedback === 'down' ? 'default' : 'outline'}
+              size="sm"
+              className={`h-7 gap-1 ${feedback === 'down' ? 'bg-red-600 hover:bg-red-700 text-white' : ''}`}
+              onClick={(e) => handleFeedback(e, false)}
+            >
+              <ThumbsDown className="h-3 w-3" />
+              <span className="text-xs">Not relevant</span>
+            </Button>
+            {feedback && (
+              <span className="text-xs text-muted-foreground ml-2">Thanks for your feedback!</span>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -35,6 +35,8 @@ from api import core_router
 from api.routes.connectors import router as connectors_router
 from api.routes.projects import router as projects_router
 from api.routes.traceability import router as traceability_router
+from api.routes.integrations import router as integrations_router
+from api.routes.smart_retrieve import router as smart_retrieve_router
 
 
 # Configure logging
@@ -61,13 +63,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize database
     try:
         await init_db()
-        logger.info("✓ Database initialized successfully")
+        logger.info("[OK] Database initialized successfully")
     except Exception as e:
-        logger.error(f"✗ Database initialization failed: {e}")
+        logger.error(f"[FAIL] Database initialization failed: {e}")
         raise
     
-    logger.info(f"✓ Embedding provider: {settings.EMBEDDING_PROVIDER}")
-    logger.info(f"✓ Server running on port {settings.PORT}")
+    logger.info(f"[OK] Embedding provider: {settings.EMBEDDING_PROVIDER}")
+    logger.info(f"[OK] Server running on port {settings.PORT}")
     logger.info("=" * 60)
     
     yield
@@ -102,6 +104,8 @@ app.include_router(core_router, prefix="/api", tags=["Core"])
 app.include_router(connectors_router, prefix="/api", tags=["Connectors"])
 app.include_router(projects_router, prefix="/api", tags=["Projects"])
 app.include_router(traceability_router, prefix="/api", tags=["Traceability"])
+app.include_router(integrations_router, prefix="/api", tags=["Integrations"])
+app.include_router(smart_retrieve_router, prefix="/api", tags=["Smart Retrieve"])
 
 
 # Root endpoint

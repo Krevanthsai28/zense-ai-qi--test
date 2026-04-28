@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
+import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, PipelineAgent } from "../types";
 import { getProjects, deleteProject, saveProject } from "../services/project.service";
 import {
@@ -174,7 +175,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
       pipelineRunId: pipRunId,
       pipelineAgentIds: pipelineAgents?.map(a => a.agentId) ?? [],
     }));
-    router.push(`/agents/${agentId}`);
+    router.push(resolveAgentRoute(agentId));
   };
 
   /** View existing results for an agent (optionally a specific run). */
@@ -188,7 +189,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
       selectedRunId,
       pipelineAgentIds: pipelineAgents?.map(a => a.agentId) ?? [],
     }));
-    router.push(`/agents/${agentId}`);
+    router.push(resolveAgentRoute(agentId));
   };
 
   // ── lifecycle ──────────────────────────────────────────────────────────────

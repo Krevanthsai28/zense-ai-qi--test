@@ -3,7 +3,7 @@
 export type Framework = "Playwright" | "Cypress" | "Selenium" | "WebdriverIO";
 export type Language = "TypeScript" | "JavaScript" | "Python" | "Java" | "C#";
 export type TestType = "Web UI" | "API";
-export type ReportType = "HTML" | "JUnit" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
+export type ReportType = "HTML" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
 
 // Top-level user journey mode
 export type Mode = "test-script" | "framework" | "code-conversion";
@@ -166,4 +166,5 @@ export interface GenerationResult {
   filesCreated: string[];
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
+  _elapsedMs?: number;
 }

@@ -35,6 +35,12 @@ const AZURE_OPENAI_API_VERSION = process.env.AZURE_OPENAI_API_VERSION || '2024-1
 // Runtime config storage (set from frontend)
 let runtimeConfig = null;
 
+// Knowledge Base context (set per-request from generator)
+let kbContext = '';
+
+function setKBContext(context) { kbContext = context || ''; }
+function clearKBContext() { kbContext = ''; }
+
 /**
  * Configure LLM at runtime (called from server with frontend settings)
  */
@@ -125,6 +131,11 @@ async function generate(systemPrompt, userPrompt, options = {}) {
     throw new Error('LLM is not configured. Check your provider settings in Integrations or agents/.env');
   }
 
+  // Inject KB context into system prompt if available
+  const effectiveSystemPrompt = kbContext
+    ? `${systemPrompt}\n\nUse the following Knowledge Base context to enhance your response where relevant:\n${kbContext}`
+    : systemPrompt;
+
   const { maxTokens = 8192, temperature = 1.0 } = options;
   const info = getProviderInfo();
   console.log('[LLM] Using ' + info.provider + ' with model: ' + info.model + ', temperature: ' + temperature);
@@ -133,13 +144,13 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   if (runtimeConfig) {
     const provider = runtimeConfig.provider;
     if (provider === 'azure_foundry' || provider === 'azure-foundry' || provider === 'azure') {
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
     } else if (provider === 'google' || provider === 'gemini') {
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'ollama') {
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else {
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     }
   }
 
@@ -148,16 +159,16 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   switch (provider) {
     case 'google':
     case 'gemini':
-      return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'ollama':
-      return generateWithOllama(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOllama(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'azure_foundry':
     case 'azure-foundry':
     case 'azure':
-      return generateWithAzureFoundry(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     case 'openai':
     case 'lmstudio':
-      return generateWithOpenAI(systemPrompt, userPrompt, { maxTokens, temperature });
+      return generateWithOpenAI(effectiveSystemPrompt, userPrompt, { maxTokens, temperature });
     default:
       return generateWithGemini(systemPrompt, userPrompt, { maxTokens, temperature });
   }
@@ -261,6 +272,8 @@ async function generateWithOllama(systemPrompt, userPrompt, options, config = nu
 
 /**
  * Generate with OpenAI-compatible API (OpenAI, LM Studio, etc.)
+ * GPT-5.4+ requires max_completion_tokens; o-series also rejects temperature.
+ * Retries up to 3 times on 429 with exponential backoff (respects Retry-After).
  */
 async function generateWithOpenAI(systemPrompt, userPrompt, options, config = null) {
   const { maxTokens, temperature } = options;
@@ -269,44 +282,90 @@ async function generateWithOpenAI(systemPrompt, userPrompt, options, config = nu
   const model = config?.model || OPENAI_MODEL;
   const url = baseUrl + '/chat/completions';
 
-  const headers = {
-    'Content-Type': 'application/json',
-  };
-  
-  // Add API key if provided (not needed for local providers like LM Studio)
+  const headers = { 'Content-Type': 'application/json' };
   if (apiKey) {
     headers['Authorization'] = 'Bearer ' + apiKey;
   }
 
+  const modelLower = (model || '').toLowerCase();
+  const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
+  const usesCompletionTokens = isReasoning || modelLower.includes('gpt-5.');
+  const tokenKey = usesCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
+
   const payload = {
-    model: model,
+    model,
     messages: [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
+      { role: 'user', content: userPrompt },
     ],
-    temperature,
-    max_tokens: maxTokens,
+    [tokenKey]: maxTokens,
   };
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error('OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
+  if (!isReasoning) {
+    payload.temperature = temperature;
   }
 
-  const data = await response.json();
-  const content = data.choices && data.choices[0] && data.choices[0].message && 
-                  data.choices[0].message.content;
-  
-  if (!content) {
-    throw new Error('No content in OpenAI response');
+  const RETRY_BACKOFF = [10000, 20000, 40000]; // ms
+  const MAX_RETRIES = 3;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 120000);
+
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') throw new Error('OpenAI API request timed out after 120 seconds');
+      if (attempt < MAX_RETRIES) {
+        await new Promise(r => setTimeout(r, RETRY_BACKOFF[attempt]));
+        continue;
+      }
+      throw err;
+    }
+    clearTimeout(timeoutId);
+
+    if (response.status === 429) {
+      console.warn('[LLM] OpenAI rate-limited (429), attempt ' + (attempt + 1) + '/' + (MAX_RETRIES + 1));
+      if (attempt < MAX_RETRIES) {
+        // Only use Retry-After if it's a plain integer/float seconds value (< 120s).
+        // x-ratelimit-reset-requests can be a duration string like "4381s" which
+        // parseFloat() silently converts to 4381, causing multi-hour waits.
+        let wait = RETRY_BACKOFF[attempt];
+        const retryAfterRaw = response.headers.get('Retry-After');
+        if (retryAfterRaw) {
+          const parsed = parseFloat(retryAfterRaw);
+          if (!isNaN(parsed) && parsed > 0 && parsed <= 120) {
+            wait = parsed * 1000;
+          }
+        }
+        console.warn('[LLM] Waiting ' + Math.round(wait / 1000) + 's before retry ' + (attempt + 2));
+        await new Promise(r => setTimeout(r, wait));
+        continue;
+      }
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error('OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
+    }
+
+    const data = await response.json();
+    const content = data.choices && data.choices[0] && data.choices[0].message &&
+                    data.choices[0].message.content;
+
+    if (!content) {
+      throw new Error('No content in OpenAI response');
+    }
+    return content;
   }
-  return content;
+
+  throw new Error('OpenAI: all ' + (MAX_RETRIES + 1) + ' attempts failed');
 }
 
 /**
@@ -1362,6 +1421,108 @@ function getDefaultValidation(filesCreated, framework) {
   };
 }
 
+/**
+ * Generate a Gherkin .feature file from a parsed test case using LLM
+ */
+async function generateFeatureFile(testCase, config) {
+  const { framework, appUrl } = config;
+
+  const stepsText = (testCase.steps && testCase.steps.length > 0)
+    ? testCase.steps.map(function(step, i) { return (i + 1) + '. ' + step; }).join('\n')
+    : '1. Navigate to the application\n2. Verify the page loads correctly';
+
+  const systemPrompt = 'You are an expert BDD/Gherkin author and test automation engineer.\n\n' +
+    'REQUIREMENTS:\n' +
+    '- Write valid Gherkin syntax (.feature file)\n' +
+    '- Generate ONLY scenarios that directly correspond to the provided test case steps — do NOT invent additional scenarios\n' +
+    '- Do NOT add data-driven Scenario Outline/Examples unless the test case explicitly contains parameterized data\n' +
+    '- Do NOT add API verification scenarios unless the test case explicitly mentions API calls\n' +
+    '- Use Given/When/Then/And/But steps with clear, reusable phrasing\n' +
+    '- Add tags that match the test case context (e.g. @smoke, @regression)\n' +
+    '- Steps should be concrete and map to real UI actions (clicks, fills, navigations)\n' +
+    '- Use the provided Application URL in Background steps\n' +
+    '- Each step should be atomic and independently testable\n' +
+    '- Stick strictly to the test case content — do not add extra scenarios or embellish\n\n' +
+    'OUTPUT FORMAT:\n' +
+    'Return ONLY valid Gherkin feature file content. No markdown fences, no explanations.';
+
+  const userPrompt = 'Convert this test case into a Gherkin .feature file:\n\n' +
+    'TEST CASE:\n' +
+    'ID: ' + (testCase.id || 'TC-001') + '\n' +
+    'Title: ' + testCase.title + '\n' +
+    'Description: ' + (testCase.description || testCase.title) + '\n' +
+    'Application URL: ' + (appUrl || 'https://example.com') + '\n\n' +
+    'TEST STEPS:\n' + stepsText + '\n\n' +
+    'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully') + '\n\n' +
+    'Framework: ' + (framework || 'playwright') + '\n\n' +
+    'IMPORTANT: The Feature name MUST be derived from the test case Title above — do NOT use generic names like "Sample Application Tests". ' +
+    'For example, if the title is "Login with valid credentials", the feature should be "Feature: Login with valid credentials".\n' +
+    'Generate a complete, production-ready .feature file with proper Gherkin syntax.';
+
+  try {
+    const content = await generate(systemPrompt, userPrompt, { maxTokens: 2048, temperature: config.temperature });
+    let clean = content.trim();
+    if (clean.startsWith('```')) {
+      clean = clean.replace(/^```(?:gherkin|feature)?\s*\n?/, '');
+      clean = clean.replace(/\n?```\s*$/, '');
+    }
+    return clean;
+  } catch (error) {
+    console.error('[LLM] Failed to generate feature file:', error.message);
+    throw error;
+  }
+}
+
+/**
+ * Generate step definition code from a feature file using LLM
+ */
+async function generateStepDefinitions(featureContent, config) {
+  const { framework, language } = config;
+  const isTs = language && language.toLowerCase() === 'typescript';
+  const fw = (framework || 'playwright').toLowerCase();
+
+  const frameworkGuide = getFrameworkGuide(fw, language);
+  const langLabel = isTs ? 'TypeScript' : 'JavaScript';
+
+  const appUrl = config.appUrl || 'https://example.com';
+
+  const systemPrompt = 'You are an expert test automation engineer specializing in BDD/Cucumber.\n\n' +
+    'FRAMEWORK: ' + framework + ' with Cucumber\n' +
+    'LANGUAGE: ' + langLabel + '\n' +
+    'APPLICATION URL: ' + appUrl + '\n\n' +
+    'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
+    'REQUIREMENTS:\n' +
+    '- Generate step definitions that match ALL Given/When/Then steps in the feature file\n' +
+    '- Use @cucumber/cucumber imports (Given, When, Then, Before, After)\n' +
+    '- Use ' + framework + ' for browser automation inside steps\n' +
+    '- Include Before/After hooks for browser setup/teardown\n' +
+    '- Use the APPLICATION URL (' + appUrl + ') as the base URL — do NOT use example.com or placeholders\n' +
+    '- Use Cucumber expressions with {string}, {int}, {float} parameters\n' +
+    '- Add proper assertions using expect()\n' +
+    '- Use robust locator strategies (data-testid, role, text)\n' +
+    '- Add appropriate waits for elements\n' +
+    '- Make code production-ready and immediately executable\n\n' +
+    'OUTPUT FORMAT:\n' +
+    'Return ONLY the complete step definition file code. No markdown fences, no explanations.';
+
+  const userPrompt = 'Generate step definitions in ' + langLabel + ' for this feature file:\n\n' +
+    featureContent + '\n\n' +
+    'Generate complete, working step definition code using ' + framework + ' + Cucumber.';
+
+  try {
+    const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: config.temperature });
+    let clean = code.trim();
+    if (clean.startsWith('```')) {
+      clean = clean.replace(/^```(?:typescript|javascript)?\s*\n?/, '');
+      clean = clean.replace(/\n?```\s*$/, '');
+    }
+    return clean;
+  } catch (error) {
+    console.error('[LLM] Failed to generate step definitions:', error.message);
+    throw error;
+  }
+}
+
 module.exports = {
   isConfigured,
   getProviderInfo,
@@ -1373,7 +1534,11 @@ module.exports = {
   generatePageObject,
   generateCapabilityUtils,
   validateFramework,
+  generateFeatureFile,
+  generateStepDefinitions,
   // Runtime configuration for frontend integration
   configure,
   clearConfig,
+  setKBContext,
+  clearKBContext,
 };

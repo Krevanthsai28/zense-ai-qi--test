@@ -19,7 +19,7 @@ const PROVIDER_MAP: Record<string, string> = {
   "gemini": "google",
   "google-gemini": "google",
   "openai": "openai",
-  "claude": "openai",  // Claude via OpenAI-compatible API
+  "claude": "claude",
   "llama": "ollama",
   "mistral": "ollama",
 };
@@ -238,12 +238,21 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 export interface KBBulkSaveResponse {
   success: boolean;
   project_id: string;
   items_created: number;
+  items_updated: number;
   items_skipped: number;
   errors: string[];
 }
@@ -282,6 +291,7 @@ export async function bulkSaveToKB(
       agent_source: request.agent_source ?? "deepspeci",
       items: request.items,
       skip_duplicates: request.skip_duplicates ?? true,
+      ...(request.integration ? { integration: request.integration } : {}),
     }),
   });
   

@@ -5,7 +5,7 @@ import { generatePredictiveAnalysis } from '@/agents/predictive-intelligence/pre
 
 export async function POST(req: NextRequest) {
   try {
-    const { sessionData, uploadedFiles, selectedSession } = await req.json();
+    const { sessionData, uploadedFiles, selectedSession, llm_provider, llm_api_key, llm_endpoint, modelName, temperature } = await req.json();
 
     // Validate inputs
     if (!uploadedFiles || uploadedFiles.length === 0) {
@@ -36,7 +36,14 @@ export async function POST(req: NextRequest) {
     };
 
     // Generate predictive analysis
-    const analysisResults = await generatePredictiveAnalysis(inputData);
+    const analysisResults = await generatePredictiveAnalysis({
+      ...inputData,
+      llmProvider: llm_provider,
+      llmApiKey: llm_api_key,
+      llmEndpoint: llm_endpoint,
+      modelName,
+      temperature,
+    });
 
     // Create output folder if it doesn't exist
     const outputDir = path.join(process.cwd(), 'src', 'data', 'Output_Predictive_Intelligence_Folder');

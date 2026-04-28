@@ -287,6 +287,29 @@ class PipelineRun(Base):
     project: Mapped["Project"] = relationship(back_populates="pipeline_runs")
 
 
+class LLMConfiguration(Base):
+    """LLM provider configurations shared across all agents.
+    
+    Stores API keys, endpoints, and model settings from the
+    frontend Integrations page so all services can access them.
+    """
+    __tablename__ = "llm_configurations"
+    
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    provider_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    provider_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    api_key: Mapped[str] = mapped_column(Text, nullable=False)
+    endpoint: Mapped[Optional[str]] = mapped_column(Text)
+    default_model: Mapped[Optional[str]] = mapped_column(String(255))
+    available_models: Mapped[list] = mapped_column(JSONB, default=list)
+    extra_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class SpecializedInsight(Base):
     """AI-generated insights and recommendations."""
     __tablename__ = "specialized_insights"
@@ -316,3 +339,35 @@ class SpecializedInsight(Base):
     
     # Relationships
     project: Mapped["Project"] = relationship(back_populates="insights")
+
+
+class RAGFeedback(Base):
+    """User feedback on RAG-retrieved knowledge items.
+    
+    Tracks thumbs-up/down on search results to improve relevance.
+    Aggregated scores are used to boost/penalize items in hybrid search.
+    """
+    __tablename__ = "rag_feedback"
+    
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_items.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    is_positive: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    agent_source: Mapped[Optional[AgentSource]] = mapped_column(
+        Enum(AgentSource, name="agent_source", create_type=False, values_callable=lambda x: [e.value for e in x]),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    
+    # Relationships
+    item: Mapped["KnowledgeItem"] = relationship("KnowledgeItem")
+    project: Mapped["Project"] = relationship("Project")

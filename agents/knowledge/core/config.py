@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     
     # ── Database Configuration ─────────────────────────────────────
     KNOWLEDGE_DB_HOST: str = Field(default="localhost")
-    KNOWLEDGE_DB_PORT: int = Field(default=5432)
+    KNOWLEDGE_DB_PORT: int = Field(default=5433)
     KNOWLEDGE_DB_NAME: str = Field(default="zenseai_knowledge")
     KNOWLEDGE_DB_USER: str = Field(default="zenseai")
     KNOWLEDGE_DB_PASSWORD: str = Field(default="zenseai_secure_password")

@@ -511,6 +511,7 @@ class SecurityOrchestrator:
         tenant_id: str = "TENANT_DEFAULT",
         selected_agents: Optional[List[str]] = None,
         progress_callback: Optional[ProgressCallback] = None,
+        kb_context: str = "",
     ) -> PipelineReport:
         pipeline_started_at = datetime.now(timezone.utc)
         metadata = self.normalize_input(payload, tenant_id=tenant_id)
@@ -535,6 +536,8 @@ class SecurityOrchestrator:
         all_results: List[AgentExecutionResult] = []
         all_findings: List[Finding] = []
         shared_context: Dict[str, Any] = {}
+        if kb_context:
+            shared_context["kb_context"] = kb_context
         failed_agents: List[str] = []
         execution_events: List[Dict[str, Any]] = []
 

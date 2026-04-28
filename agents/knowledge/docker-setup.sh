@@ -27,7 +27,7 @@ IMAGE="pgvector/pgvector:pg16"
 DB_USER="zenseai"
 DB_PASSWORD="zenseai_secure_password"
 DB_NAME="zenseai_knowledge"
-DB_PORT="5432"
+DB_PORT="5433"
 BACKUP_FILE="${SCRIPT_DIR}/db_backup.sql"
 
 # Colors for output

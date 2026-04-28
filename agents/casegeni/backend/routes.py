@@ -209,6 +209,34 @@ def _build_llm_config(req: GenerateRequest) -> dict:
             "use_json_format": True,
         }
 
+    # ── OpenAI (api.openai.com) ──
+    if req.llm_provider == "openai":
+        api_key = (req.llm_api_key or "").strip() or os.getenv("OPENAI_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "OpenAI API key not configured. Please add an API key in the "
+                "Integrations page (OpenAI provider) or set OPENAI_API_KEY in agents/.env."
+            )
+        model = _normalize_model_name((req.llm_model or "").strip() or "gpt-4o")
+        model_lower = model.lower()
+        is_reasoning = any(x in model_lower for x in ("o1", "o3", "o4-mini", "o1-mini", "o3-mini"))
+        uses_completion_tokens = is_reasoning or "gpt-5." in model_lower
+        token_key = "max_completion_tokens" if uses_completion_tokens else "max_tokens"
+        temperature = req.llm_temperature if req.llm_temperature is not None else 1.0
+        print(f"[CaseGeni] Using OpenAI: model={model}, token_key={token_key}")
+        return {
+            "provider": "openai",
+            "model": model,
+            "api_key": api_key,
+            "base_url": "https://api.openai.com/v1",
+            "temperature": temperature,
+            "max_tokens": 16384,
+            "token_key": token_key,
+            "use_json_format": True,
+            "auth_header": "Authorization",
+            "auth_value": f"Bearer {api_key}",
+        }
+
     # ── Google Gemini — from frontend or .env ──
     api_key = (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", "")
     if not api_key:
@@ -729,6 +757,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "casegeni"
     items: List[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[dict] = None
 
 
 @router.post("/kb/projects")
@@ -795,14 +824,17 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
             for item in request.items
         ]
         
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
+        payload = {
                 "project_id": request.project_id,
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
-            },
+            }
+        if request.integration:
+            payload["integration"] = request.integration
+        response = httpx.post(
+            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
             timeout=30
         )
         

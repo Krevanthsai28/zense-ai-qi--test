@@ -15,6 +15,10 @@ import requests
 
 from security_framework.internal_logging import trace_event
 
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
+
 
 DEFAULT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
@@ -333,6 +337,7 @@ class LlmClient:
                     headers=headers,
                     json=payload,
                     timeout=self.config.timeout_seconds,
+                    verify=_SSL_VERIFY,
                 )
                 last_status = response.status_code
 
@@ -350,6 +355,7 @@ class LlmClient:
                         headers=headers,
                         json=fallback_payload,
                         timeout=self.config.timeout_seconds,
+                        verify=_SSL_VERIFY,
                     )
                     last_status = response.status_code
                     if response.status_code < 400:

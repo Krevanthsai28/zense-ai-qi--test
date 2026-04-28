@@ -1,8 +1,11 @@
 "use client";
 
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown } from "lucide-react";
 import { AgentLoading } from "@/components/ui/agent-loading";
 import { Button } from "@/components/ui/button";
+import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useKnowledgeGraph } from "../hooks/use-knowledge-graph";
 import { InputPanel } from "./InputPanel";
 import { ReportViewer } from "@/modules/agent/defect-intelligence/components/ReportViewer";
@@ -11,9 +14,31 @@ import { getAgentIcon } from "@/modules/agent/agent-icons";
 export function KnowledgeGraphWorkspace() {
   const { status, result, error, run, reset } = useKnowledgeGraph();
   const { Icon, gradient } = getAgentIcon("knowledge-graph");
+  const [showSettings, setShowSettings] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(
+    getDefaultLLMPickerValue() ?? { providerId: "", model: "", temperature: 0.3 }
+  );
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
+        setShowSettings(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleGenerate = (files: File[]) => {
+    run(files, { llm_model: llmPicker.model, llm_temperature: llmPicker.temperature, providerId: llmPicker.providerId });
+  };
 
   return (
     <div className="space-y-6">
+      {/* LLM Configuration Warning */}
+      <LLMConfigWarning />
+
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -29,15 +54,44 @@ export function KnowledgeGraphWorkspace() {
           </p>
         </div>
 
-        {(status === "complete" || status === "error") && (
-          <Button variant="outline" size="sm" onClick={reset}>
-            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-            New Analysis
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {status === "idle" ? (
+            <div className="relative" ref={settingsRef}>
+              <Button variant="outline" size="sm" onClick={() => setShowSettings(!showSettings)} className="gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+                <ChevronDown className="w-3 h-3" />
+              </Button>
+              {showSettings && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Settings2 className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">AI Settings</span>
+                  </div>
+                  <LLMProviderModelPicker value={llmPicker} onChange={setLlmPicker} />
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    These settings apply to the knowledge graph generation in this session.
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "No model"}</span>
+            </div>
+          )}
+
+          {(status === "complete" || status === "error") && (
+            <Button variant="outline" size="sm" onClick={reset}>
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              New Analysis
+            </Button>
+          )}
+        </div>
       </div>
 
-      {status === "idle" && <InputPanel onGenerate={run} />}
+      {status === "idle" && <InputPanel onGenerate={handleGenerate} />}
 
       {status === "running" && (
         <AgentLoading

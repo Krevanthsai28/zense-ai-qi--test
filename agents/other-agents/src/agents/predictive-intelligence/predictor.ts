@@ -1,12 +1,16 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY || '');
+import { generateWithAzureFoundry } from '@/infrastructure/llm/azure-foundry';
 
 interface AnalysisInput {
   requirements: string;
   testCases: string;
   sourceCode: Array<{ name: string; content: string; type: string }>;
   sessionId?: string;
+  llmProvider?: string;
+  llmApiKey?: string;
+  llmEndpoint?: string;
+  modelName?: string;
+  temperature?: number;
 }
 
 interface TestCaseAnalysis {
@@ -47,7 +51,31 @@ interface TestCaseAnalysis {
 
 export async function generatePredictiveAnalysis(input: AnalysisInput) {
   try {
-    const model = genAI.getGenerativeModel({ model: process.env.GOOGLE_MODEL || 'gemini-2.5-flash' });
+    const temperature = input.temperature ?? 0.1;
+    const provider = input.llmProvider;
+
+    let callLLM: (prompt: string) => Promise<string>;
+
+    if (provider === 'azure_foundry' || provider === 'azure-foundry') {
+      console.log('🔵 Predictive Intelligence using Azure AI Foundry');
+      callLLM = (prompt: string) => generateWithAzureFoundry(prompt, {
+        model: input.modelName || process.env.AZURE_OPENAI_MODEL || 'gpt-4o',
+        temperature,
+        apiKey: input.llmApiKey || process.env.AZURE_OPENAI_API_KEY,
+        endpoint: input.llmEndpoint || process.env.AZURE_OPENAI_ENDPOINT,
+        enhancePrompt: false,
+      });
+    } else {
+      const apiKey = input.llmApiKey || process.env.GOOGLE_API_KEY || '';
+      const isGemini = provider === 'gemini' || provider === 'google' || provider === 'google-gemini' || !provider;
+      const modelId = isGemini
+        ? (input.modelName?.startsWith('gemini-') ? input.modelName : (process.env.GOOGLE_MODEL || 'gemini-2.5-flash'))
+        : (input.modelName || process.env.GOOGLE_MODEL || 'gemini-2.5-flash');
+      console.log(`🟡 Predictive Intelligence using Gemini model: ${modelId}`);
+      const dynamicGenAI = new GoogleGenerativeAI(apiKey);
+      const model = dynamicGenAI.getGenerativeModel({ model: modelId });
+      callLLM = (prompt: string) => model.generateContent(prompt).then(r => r.response.text());
+    }
 
     // Prepare the comprehensive prompt according to the agent instructions
     const prompt = `You are a Predictive Test Intelligence Agent operating in an enterprise software delivery environment.
@@ -197,8 +225,7 @@ Analyze each test case systematically and provide detailed reasoning for your pr
 
 Provide the analysis in a structured format that can be converted to both HTML and Markdown reports.`;
 
-    const result = await model.generateContent(prompt);
-    const analysisText = result.response.text();
+    const analysisText = await callLLM(prompt);
 
     // Parse the analysis and extract structured data
     const structuredAnalysis = parseAnalysisText(analysisText);

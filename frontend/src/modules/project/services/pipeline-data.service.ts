@@ -1,4 +1,5 @@
 import type { PipelineAgent } from "../types";
+import { notifyPipelineCompleted } from "./notification.service";
 
 const PIPELINE_DATA_KEY = "zenseai_pipeline_data";
 
@@ -55,6 +56,97 @@ export function getAllPipelineData(): Record<string, PipelineData> {
     // ignore
   }
   return {};
+}
+
+/**
+ * Get a merged view of all pipeline data for a given project.
+ * Pipeline data may be stored under projectId directly, or under individual
+ * pipelineId keys (when the project has named pipelines). This function
+ * collects all matching entries and merges their outputs, runHistory, and
+ * pipelineRuns into a single PipelineData object.
+ */
+export function getProjectPipelineData(projectId: string): PipelineData | null {
+  if (typeof window === "undefined") return null;
+  const allData = getAllPipelineData();
+
+  // Collect all keys that belong to this project:
+  // 1. The projectId key itself
+  // 2. Any pipelineId key from the project's pipelines
+  const dataEntries: PipelineData[] = [];
+
+  if (allData[projectId]) {
+    dataEntries.push(allData[projectId]);
+  }
+
+  // Look up project pipelines from localStorage
+  try {
+    const raw = localStorage.getItem("zenseai_projects");
+    if (raw) {
+      const projects = JSON.parse(raw) as { id: string; pipelines?: { id: string }[] }[];
+      const project = projects.find((p) => p.id === projectId);
+      if (project?.pipelines) {
+        for (const pip of project.pipelines) {
+          if (pip.id !== projectId && allData[pip.id]) {
+            dataEntries.push(allData[pip.id]);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Also scan all keys: any PipelineData whose projectId field matches
+  for (const [key, pd] of Object.entries(allData)) {
+    if (key !== projectId && pd.projectId === projectId && !dataEntries.includes(pd)) {
+      dataEntries.push(pd);
+    }
+  }
+
+  if (dataEntries.length === 0) return null;
+  if (dataEntries.length === 1) return dataEntries[0];
+
+  // Merge all entries: latest outputs win, runHistories concat, pipelineRuns concat
+  const merged: PipelineData = {
+    projectId,
+    currentPipelineRunId: null,
+    nextPipelineRunNumber: 1,
+    outputs: {},
+    runHistory: {},
+    pipelineRuns: [],
+  };
+
+  for (const entry of dataEntries) {
+    // Outputs: latest timestamp wins per agent
+    for (const [agentId, output] of Object.entries(entry.outputs)) {
+      const existing = merged.outputs[agentId];
+      if (!existing || new Date(output.timestamp) > new Date(existing.timestamp)) {
+        merged.outputs[agentId] = output;
+      }
+    }
+    // Run history: concat runs per agent
+    if (entry.runHistory) {
+      for (const [agentId, history] of Object.entries(entry.runHistory)) {
+        if (!merged.runHistory![agentId]) {
+          merged.runHistory![agentId] = { runs: [] };
+        }
+        merged.runHistory![agentId].runs.push(...history.runs);
+      }
+    }
+    // Pipeline runs: concat
+    merged.pipelineRuns.push(...entry.pipelineRuns);
+  }
+
+  // Sort run histories by timestamp descending
+  for (const history of Object.values(merged.runHistory!)) {
+    history.runs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    if (history.runs.length > 0) history.latestRunId = history.runs[0].runId;
+  }
+
+  // Sort pipeline runs by startedAt descending
+  merged.pipelineRuns.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
+
+  return merged;
 }
 
 function save(allData: Record<string, PipelineData>) {
@@ -151,6 +243,15 @@ export function completePipelineRun(projectId: string): void {
   if (run) {
     run.status = "completed";
     run.completedAt = new Date().toISOString();
+
+    // Fire notification
+    const agentCount = Object.values(run.agentRuns).reduce(
+      (sum, ids) => sum + (ids.length > 0 ? 1 : 0), 0,
+    );
+    const durationMs = run.completedAt && run.startedAt
+      ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
+      : undefined;
+    notifyPipelineCompleted(run.pipelineRunId, agentCount, durationMs);
   }
   save(allData);
 }
@@ -500,6 +601,9 @@ export function getPreviousAgentId(currentAgentId: string): string | null {
   const agentFlow: Record<string, string> = {
     "casegeni": "deepspeci",
     "auto-playpilot": "casegeni",
+    "auto-playpilot:framework-scripts": "casegeni",
+    "auto-playpilot:test-script": "casegeni",
+    "auto-playpilot:execution": "auto-playpilot:framework-scripts",
     "defect-intelligence": "auto-playpilot",
   };
   return agentFlow[currentAgentId] || null;

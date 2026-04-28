@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
@@ -18,7 +18,9 @@ import type { GenerationResult as GenerationResultType } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
-import { fetchKBProjects } from "../services/auto-playpilot.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { useSector } from "@/modules/sector";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/auto-playpilot.service";
 
 interface CaseGeniTestCase {
   tc_id?: string;
@@ -42,6 +44,7 @@ interface CaseGeniOutput {
 }
 
 export function AutoPlayPilotWorkspace() {
+  const { sectorConfig } = useSector();
   const router = useRouter();
   const { status, config, result, error, progress, setConfig, run, reset, cancel, setResult } =
     useAutoPlayPilot();
@@ -70,6 +73,7 @@ export function AutoPlayPilotWorkspace() {
     const defaults = getDefaultLLMPickerValue();
     return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
   });
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
 
   // Sync picker → config on mount so config.llmProviderId is always populated
   useEffect(() => {
@@ -288,7 +292,7 @@ export function AutoPlayPilotWorkspace() {
 
             {/* Knowledge Settings Popover */}
             {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-border">
                   <Brain className="w-4 h-4 text-purple-500" />
                   <span className="text-sm font-medium">Knowledge Settings</span>
@@ -303,6 +307,7 @@ export function AutoPlayPilotWorkspace() {
                     });
                   }}
                   fetchProjects={fetchKBProjects}
+                  filterDomains={sectorConfig?.kbDomains}
                   disabled={isRunning}
                 />
                 <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
@@ -351,6 +356,17 @@ export function AutoPlayPilotWorkspace() {
             </div>
           )}
 
+          {status === "complete" && result && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error") && (
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -497,12 +513,32 @@ export function AutoPlayPilotWorkspace() {
       )}
 
       {status === "complete" && result && (
-        <GenerationResult 
-          result={result} 
-          onReset={reset} 
-          isViewingResults={isViewingPreviousResults.current}
-          selectedRunId={selectedRunId}
-        />
+        <>
+          <GenerationResult 
+            result={result} 
+            onReset={reset} 
+            isViewingResults={isViewingPreviousResults.current}
+            selectedRunId={selectedRunId}
+          />
+          {showSaveToKB && (
+            <SharedSaveToKBPanel
+              items={(result.files ?? []).map((f: Record<string, unknown>) => ({
+                title: (f.path as string) || "Generated Script",
+                content: (f.content as string) || JSON.stringify(f, null, 2),
+                content_type: "test_case",
+                external_id: f.path as string,
+              }))}
+              agentSource="auto-playpilot"
+              providerId={llmPicker.providerId}
+              itemLabel="test scripts"
+              fetchProjects={fetchKBProjects}
+              createProject={createKBProject}
+              bulkSave={bulkSaveKBItems}
+              onClose={() => setShowSaveToKB(false)}
+              filterDomains={sectorConfig?.kbDomains}
+            />
+          )}
+        </>
       )}
 
       {status === "error" && (

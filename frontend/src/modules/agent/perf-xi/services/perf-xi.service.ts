@@ -73,6 +73,11 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   form.append("reset_vector_store", String(config.resetVectorStore));
   appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
 
+  // KB retrieval fields
+  const kbIds = config.kbProjectIds ?? [];
+  form.append("kb_enabled", String(kbIds.length > 0));
+  form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
+
   const res = await fetch(`${BASE_URL}/greenfield/run`, {
     method: "POST",
     body: form,
@@ -106,6 +111,11 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
 
   appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
 
+  // KB retrieval fields
+  const bfKbIds = config.kbProjectIds ?? [];
+  form.append("kb_enabled", String(bfKbIds.length > 0));
+  form.append("kb_project_ids", bfKbIds.length > 0 ? bfKbIds.join(",") : "global");
+
   const res = await fetch(`${BASE_URL}/brownfield/analyze`, {
     method: "POST",
     body: form,
@@ -119,6 +129,36 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
 }
 
 // ─── Script Automation ───────────────────────────────────────────────────────
+
+/**
+ * Normalise string-list fields that some LLMs (e.g. Claude) return as arrays
+ * of objects instead of arrays of strings.  Converts each item to a compact
+ * string so StringListEditor can render and edit them without crashing.
+ */
+function normaliseStringArray(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => {
+    if (typeof item === "string") return item;
+    if (item === null || item === undefined) return "";
+    // Object → compact JSON so the user can see and edit the value
+    return JSON.stringify(item);
+  });
+}
+
+function normaliseLogic(preview: ScriptLogicPreview): ScriptLogicPreview {
+  const logic = preview.logic;
+  if (!logic) return preview;
+  return {
+    ...preview,
+    logic: {
+      ...logic,
+      correlation_points: normaliseStringArray(logic.correlation_points),
+      dynamic_data:        normaliseStringArray(logic.dynamic_data),
+      edge_cases:          normaliseStringArray(logic.edge_cases),
+      assumptions:         normaliseStringArray(logic.assumptions),
+    },
+  };
+}
 
 /**
  * Step 1: upload the journey input + generate the script logic preview
@@ -146,7 +186,8 @@ export async function generateScriptLogic(
     throw new Error(await parseError(res, `Script logic generation failed: ${res.status}`));
   }
 
-  return res.json() as Promise<ScriptLogicPreview>;
+  const data = await res.json() as ScriptLogicPreview;
+  return normaliseLogic(data);
 }
 
 /**
@@ -181,11 +222,22 @@ export async function generateScriptBundle(
       : {}),
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 660_000); // 11 min — slightly beyond backend 600s timeout
+
   const res = await fetch(`${BASE_URL}/script-automation/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: controller.signal,
+  }).catch((err: unknown) => {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Script generation timed out (>10 min). Try reducing the number of endpoints or use a faster model.");
+    }
+    throw err;
   });
+  clearTimeout(timer);
 
   if (!res.ok) {
     throw new Error(await parseError(res, `Script bundle generation failed: ${res.status}`));
@@ -243,6 +295,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -287,7 +347,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save performance findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
       method: 'POST',
@@ -298,7 +358,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

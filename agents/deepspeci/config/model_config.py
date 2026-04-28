@@ -22,6 +22,8 @@ AZURE_OPENAI_API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-pre
 # Used when the frontend sends a model name that differs from the deployment ID.
 AZURE_MODEL_TO_DEPLOYMENT = {
     "Llama-3.3-70B-Instruct": "Llama-3.3-70B-Instruct",
+    "gpt-5.4":     "gpt-5.4",
+    "gpt-5.4-pro": "gpt-5.4-pro",
     "gpt-5.4-mini": "gpt-5.4-mini",
     "gpt-5.4-nano": "gpt-5.4-nano",
     "claude-sonnet-4-5": "claude-sonnet-4-5",
@@ -67,13 +69,15 @@ SUPPORTED_GOOGLE_MODELS = [
 # When the primary model fails (API error, quota, invalid response),
 # the adapter tries models from this chain left-to-right.
 FALLBACK_MAP = {
-    "gemini-2.5-flash":             ["gemini-2.5-flash-lite", "gemini-2.5-pro"],
-    "gemini-2.5-pro":               ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-    "gemini-2.5-flash-lite":        ["gemini-2.5-flash", "gemini-2.5-pro"],
+    # Flash variants stay within the flash family — never escalate to pro
+    "gemini-2.5-flash":             ["gemini-2.5-flash-lite", "gemini-2.0-flash"],
+    "gemini-2.5-flash-lite":        ["gemini-2.5-flash", "gemini-2.0-flash"],
     "gemini-2.0-flash":             ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-2.0-flash-lite":        ["gemini-2.0-flash", "gemini-2.5-flash"],
+    # Pro variants fall back within their tier first
+    "gemini-2.5-pro":               ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-3.1-pro-preview":       ["gemini-2.5-pro", "gemini-2.5-flash"],
-    "gemini-3-flash-preview":       ["gemini-2.5-flash", "gemini-2.5-pro"],
+    "gemini-3-flash-preview":       ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-3.1-flash-lite-preview":["gemini-2.5-flash-lite", "gemini-2.5-flash"],
 }
 
@@ -109,9 +113,11 @@ TASK_MODEL_ROUTING = {
 # Maximum context tokens for each model family (input + output combined).
 # These are conservative estimates; actual limits may vary by deployment.
 MODEL_CONTEXT_LIMITS = {
-    # GPT-5 series (Azure AI Foundry)
-    "gpt-5.4-mini":     128_000,
-    "gpt-5.4-nano":     64_000,
+    # GPT-5.4 series (OpenAI + Azure AI Foundry)
+    "gpt-5.4":          1_050_000,
+    "gpt-5.4-pro":      1_050_000,
+    "gpt-5.4-mini":     400_000,
+    "gpt-5.4-nano":     128_000,
     "gpt-5":            128_000,
     # GPT-4 series
     "gpt-4o":           128_000,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star } from "lucide-react";
+import { Brain, Plus, CheckCircle2, Trash2, Edit2, Lock, Key, Check, AlertCircle, ChevronDown, ChevronUp, Star, RefreshCw, Loader2, Sparkles, Eye, EyeOff } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +27,7 @@ import {
   getConnectedLLMs,
   saveConnectedLLMs,
   saveLLMApiKey,
+  getLLMApiKey,
   deleteLLMApiKey,
   getLLMModel,
   getLLMExtraConfig,
@@ -35,6 +36,7 @@ import {
   updateLLMDefaultModel,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
+import { discoverAzureModels, validateAzureDeployments, type AzureDiscoveredModel } from "../services/integration.service";
 
 function maskKey(key: string) {
   if (!key || key.length < 6) return "••••••••••••••••";
@@ -49,16 +51,24 @@ export function IntegrationsWorkspace() {
   const [selectedLLM, setSelectedLLM] = useState<LLMProvider | null>(null);
   const [editingLLM, setEditingLLM] = useState<ConnectedLLM | null>(null);
   const [llmApiKey, setLlmApiKey] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
   const [llmSelectedModel, setLlmSelectedModel] = useState("");
   // Azure AI Foundry extra fields
   const [azureEndpoint, setAzureEndpoint] = useState("");
   const [azureEndpointError, setAzureEndpointError] = useState("");
   const [azureSelectedModels, setAzureSelectedModels] = useState<string[]>([]);
+  const [azureEmbeddingEndpoint, setAzureEmbeddingEndpoint] = useState("");
   const [azureModelsDialogOpen, setAzureModelsDialogOpen] = useState(false);
   const [azureModelsDialogData, setAzureModelsDialogData] = useState<{ modelId: string; model: { id: string; label: string } | undefined; family: typeof AZURE_FAMILIES[number] | undefined }[]>([]);
   const [azureDefaultModel, setAzureDefaultModel] = useState<string>("");
   // Track the current default model for card display (separate from dialog selection)
   const [currentAzureDefaultModel, setCurrentAzureDefaultModel] = useState<string>("");
+  // Azure model auto-discovery
+  const [azureDiscovering, setAzureDiscovering] = useState(false);
+  const [azureDiscoverError, setAzureDiscoverError] = useState("");
+  const [azureDiscoveredModels, setAzureDiscoveredModels] = useState<AzureDiscoveredModel[]>([]);
+  const [azureMatchedCount, setAzureMatchedCount] = useState(0);
+  const [azureValidatedIds, setAzureValidatedIds] = useState<string[]>([]);
 
   // ── External sources state ─────────────────────────────────────────────────
   const [connectedSources, setConnectedSources] = useState<ConnectedSource[]>([]);
@@ -80,6 +90,22 @@ export function IntegrationsWorkspace() {
     }
   }, []);
 
+  // ── Auto-discover models when Reconfigure opens with existing endpoint ────
+  useEffect(() => {
+    if (
+      selectedLLM?.id === "azure-foundry" &&
+      llmDialogOpen &&
+      editingLLM &&
+      azureEndpoint &&
+      llmApiKey &&
+      azureValidatedIds.length === 0 &&
+      !azureDiscovering
+    ) {
+      handleDiscoverModels();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [llmDialogOpen, selectedLLM?.id, editingLLM, azureEndpoint, llmApiKey]);
+
   // ── Auto-sync Azure default model with selected models ─────────────────────
   useEffect(() => {
     if (selectedLLM?.id !== "azure-foundry" || !llmDialogOpen) return;
@@ -95,6 +121,67 @@ export function IntegrationsWorkspace() {
     setAzureEndpoint("");
     setAzureEndpointError("");
     setAzureSelectedModels([]);
+    setAzureEmbeddingEndpoint("");
+    setAzureDiscoveredModels([]);
+    setAzureDiscoverError("");
+    setAzureValidatedIds([]);
+  };
+
+  /** Discover deployed models from the Azure AI Foundry endpoint */
+  const handleDiscoverModels = async () => {
+    if (!azureEndpoint || !llmApiKey) return;
+    const endpointErr = validateAzureEndpoint(azureEndpoint);
+    if (endpointErr) { setAzureEndpointError(endpointErr); return; }
+
+    setAzureDiscovering(true);
+    setAzureDiscoverError("");
+    setAzureDiscoveredModels([]);
+    try {
+      const result = await discoverAzureModels(azureEndpoint, llmApiKey);
+      setAzureDiscoveredModels(result.models);
+
+      // Auto-select discovered models that match AZURE_FAMILIES entries
+      // Sort by length DESC so longer prefixes match first (gpt-5.4-mini before gpt-5.4)
+      const allKnownIds = AZURE_FAMILIES.flatMap(f => f.models.map(m => m.id))
+        .sort((a, b) => b.length - a.length);
+      const matched: string[] = [];
+      const unmatched: AzureDiscoveredModel[] = [];
+      for (const dm of result.models) {
+        const dmIdLower = dm.id.toLowerCase();
+        const dmModelLower = dm.model.toLowerCase();
+        // Match: exact match OR discovered ID starts with a catalog ID (handles date-suffixed IDs like gpt-5.4-mini-2026-03-17)
+        const matchId = allKnownIds.find(kid => {
+          const kidLower = kid.toLowerCase();
+          return kidLower === dmIdLower || kidLower === dmModelLower
+            || dmIdLower.startsWith(kidLower + "-") || dmModelLower.startsWith(kidLower + "-");
+        });
+        if (matchId) {
+          if (!matched.includes(matchId)) matched.push(matchId);
+        } else {
+          unmatched.push(dm);
+        }
+      }
+
+      // Validate which matched models are actually deployed (not just available)
+      let validated = matched;
+      if (matched.length > 0) {
+        try {
+          const validation = await validateAzureDeployments(azureEndpoint, llmApiKey, matched);
+          validated = validation.deployed;
+        } catch {
+          // If validation fails, keep all matched (benefit of doubt)
+        }
+      }
+
+      setAzureValidatedIds(validated);
+      setAzureMatchedCount(validated.length);
+      // Replace selections with only validated (actually deployed) models
+      setAzureSelectedModels(validated);
+    } catch (err: unknown) {
+      setAzureDiscoverError(err instanceof Error ? err.message : "Failed to discover models");
+    } finally {
+      setAzureDiscovering(false);
+    }
   };
 
   const validateAzureEndpoint = (url: string): string => {
@@ -119,6 +206,7 @@ export function IntegrationsWorkspace() {
   const openLLMConnect = (provider: LLMProvider) => {
     setSelectedLLM(provider);
     setLlmApiKey("");
+    setShowApiKey(false);
     setLlmSelectedModel(provider.models[0] || "");
     setEditingLLM(null);
     resetAzureFields();
@@ -129,13 +217,15 @@ export function IntegrationsWorkspace() {
   const openLLMEdit = (connected: ConnectedLLM) => {
     setSelectedLLM(connected);
     setEditingLLM(connected);
-    setLlmApiKey("");
+    setLlmApiKey(getLLMApiKey(connected.id) || "");
+    setShowApiKey(false);
     setLlmSelectedModel(getLLMModel(connected.id) || connected.models[0] || "");
     if (connected.id === "azure-foundry") {
       const extra = getLLMExtraConfig("azure-foundry");
       setAzureEndpoint(extra?.endpoint || "");
       setAzureEndpointError("");
       setAzureSelectedModels(extra?.selectedModels || []);
+      setAzureEmbeddingEndpoint(extra?.embeddingEndpoint || "");
     } else {
       resetAzureFields();
     }
@@ -151,7 +241,17 @@ export function IntegrationsWorkspace() {
     }
 
     const extraConfig: LLMProviderExtraConfig | undefined = isAzure
-      ? { endpoint: azureEndpoint, selectedModels: azureSelectedModels }
+      ? {
+          endpoint: azureEndpoint,
+          selectedModels: azureSelectedModels,
+          // Extract the first selected embedding model (from the "embedding" family)
+          embeddingModel: (() => {
+            const embeddingFamily = AZURE_FAMILIES.find((f) => f.id === "embedding");
+            const embeddingIds = embeddingFamily?.models.map((m) => m.id) ?? [];
+            return azureSelectedModels.find((m) => embeddingIds.includes(m));
+          })(),
+          embeddingEndpoint: azureEmbeddingEndpoint || undefined,
+        }
       : undefined;
 
     const entry: ConnectedLLM = { ...selectedLLM, apiKeyMasked: maskKey(llmApiKey), extraConfig };
@@ -312,7 +412,7 @@ export function IntegrationsWorkspace() {
                   const family = AZURE_FAMILIES.find((fam) => fam.models.some((m) => m.id === modelId));
                   const model = family?.models.find((m) => m.id === modelId);
                   return { modelId, model, family };
-                }).filter(({ model }) => model);
+                }).filter(({ model, family }) => model && family?.id !== "embedding");
                 const totalSelected = selectedModelsWithInfo.length;
                 
                 // Get default model info from state (updated when user changes default in dialog)
@@ -597,18 +697,29 @@ export function IntegrationsWorkspace() {
 
               <div className="flex items-start gap-2 p-3 rounded-lg border border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-950/20 text-xs text-blue-700 dark:text-blue-300">
                 <Lock className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                API keys are stored locally in your browser — never shared with third parties.
+                API keys are stored securely on the backend — never shared with third parties.
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="llm-api-key">API Key</Label>
-                <Input
-                  id="llm-api-key"
-                  type="password"
-                  placeholder="Enter your API key"
-                  value={llmApiKey}
-                  onChange={(e) => setLlmApiKey(e.target.value)}
-                />
+                <div className="relative">
+                  <Input
+                    id="llm-api-key"
+                    type={showApiKey ? "text" : "password"}
+                    placeholder="Enter your API key"
+                    value={llmApiKey}
+                    onChange={(e) => setLlmApiKey(e.target.value)}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey(!showApiKey)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+                    tabIndex={-1}
+                  >
+                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               {/* Default Model — non-Azure providers */}
@@ -661,23 +772,55 @@ export function IntegrationsWorkspace() {
                     )}
                   </div>
 
+                  {/* ── Auto-Discover Models ─────────────────────── */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <Label>
                         Deployed Models <span className="text-destructive">*</span>
                       </Label>
-                      {azureSelectedModels.length > 0 && (
-                        <span className="text-xs text-primary font-medium">
-                          {azureSelectedModels.length} selected
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {azureSelectedModels.length > 0 && (
+                          <span className="text-xs text-primary font-medium">
+                            {azureSelectedModels.length} selected
+                          </span>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleDiscoverModels}
+                          disabled={azureDiscovering || !azureEndpoint || !llmApiKey}
+                          className="gap-1.5 h-7 text-xs"
+                        >
+                          {azureDiscovering ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          {azureDiscovering ? "Discovering..." : "Fetch Models"}
+                        </Button>
+                      </div>
                     </div>
+
+                    {/* Discovery results banner */}
+                    {azureValidatedIds.length > 0 && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-lg border border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20 text-xs text-green-700 dark:text-green-300">
+                        <Sparkles className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                        <span className="font-medium">Found {azureMatchedCount} deployed model{azureMatchedCount !== 1 ? "s" : ""} on your resource{azureMatchedCount > 0 ? " — auto-selected below" : ""}.</span>
+                      </div>
+                    )}
+                    {azureDiscoverError && (
+                      <p className="text-xs text-destructive flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> {azureDiscoverError}
+                      </p>
+                    )}
+
                     <p className="text-xs text-muted-foreground">
-                      Toggle the models you have deployed in your Foundry resource — they will appear in all agent model pickers.
+                      Click <strong>Fetch Models</strong> to detect which models are deployed on your Azure resource. Only deployed models will be shown.
                     </p>
                     <AzureModelFamilyPicker
                       selected={azureSelectedModels}
                       onChange={setAzureSelectedModels}
+                      deployedOnly={azureValidatedIds.length > 0 ? azureValidatedIds : undefined}
                     />
                     {azureSelectedModels.length === 0 && (
                       <p className="text-xs text-destructive flex items-center gap-1">
@@ -698,7 +841,25 @@ export function IntegrationsWorkspace() {
                           <SelectValue placeholder="Select default model" />
                         </SelectTrigger>
                         <SelectContent>
-                          {azureSelectedModels.map((model) => (
+                          {azureSelectedModels
+                            .filter((model) => {
+                              const embeddingFamily = AZURE_FAMILIES.find((f) => f.id === "embedding");
+                              const isEmbedding = embeddingFamily?.models.some((m) => m.id === model);
+                              if (isEmbedding) return false;
+                              // If models were discovered, only show deployed ones
+                              // Use prefix matching (catalog ID may be shorter than discovered ID)
+                              if (azureDiscoveredModels.length > 0) {
+                                const mLower = model.toLowerCase();
+                                return azureDiscoveredModels.some((dm) => {
+                                  const dmId = dm.id.toLowerCase();
+                                  const dmModel = dm.model.toLowerCase();
+                                  return dmId === mLower || dmModel === mLower
+                                    || dmId.startsWith(mLower + "-") || dmModel.startsWith(mLower + "-");
+                                });
+                              }
+                              return true;
+                            })
+                            .map((model) => (
                             <SelectItem key={model} value={model}>
                               {model}
                             </SelectItem>
@@ -707,6 +868,8 @@ export function IntegrationsWorkspace() {
                       </Select>
                     </div>
                   )}
+
+
                 </>
               )}
 

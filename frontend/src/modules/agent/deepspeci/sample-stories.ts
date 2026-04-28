@@ -102,6 +102,30 @@ Notes:
 - Certificate at end
 - Refund if not satisfied`,
 
+  telecom: `User Story
+As a user,
+I want to create and share quotes,
+So that processes move faster and all stakeholders have visibility.
+
+Acceptance Criteria
+AC1: User should be able to create quotes without issues
+AC2: Quotes should reflect accurate pricing
+AC3: Sharing functionality should work seamlessly
+AC4: System performance should be responsive
+AC5: Errors should be minimal and infrequent`,
+
+  mcs: `User Story
+As a website visitor, I want to navigate the SITA website, search for solutions, and view service details, so that I can discover relevant products, understand their value, and contact SITA if needed.
+
+Acceptance Criteria
+AC1: The homepage loads successfully.
+AC2: The main navigation is visible and usable.
+AC3: Users can browse solution categories.
+AC4: Users can search for a solution or topic.
+AC5: Solution pages display clear descriptions, benefits, and related resources.
+AC6: Users can access contact or inquiry options from solution pages.
+AC7: The website is responsive across desktop and mobile devices.`,
+
   "food-delivery": `User Story 1
 User orders food from the app.
 As a hungry user I want to order food online so that i dont need to cook or go out.

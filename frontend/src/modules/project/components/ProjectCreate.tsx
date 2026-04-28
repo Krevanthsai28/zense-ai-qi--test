@@ -6,9 +6,11 @@ import { ArrowLeft, FolderPlus, Save, Loader2, CheckCircle2 } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { saveProject } from "../services/project.service";
 import { logActivity } from "../services/activity.service";
+import { useSector } from "@/modules/sector";
 
 export function ProjectCreate() {
   const router = useRouter();
+  const { sector } = useSector();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -30,6 +32,7 @@ export function ProjectCreate() {
         pipelineCount: 0,
         pipelines: [],
         humanInLoop: true,
+        sectorId: sector ?? undefined,
       });
       logActivity(projectId, { type: "project_created", description: `Project "${name.trim()}" created` });
       setSaveSuccess(true);

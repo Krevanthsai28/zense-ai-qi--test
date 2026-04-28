@@ -70,10 +70,11 @@ async def get_db_context() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db():
-    """Initialize database connection (verify connectivity)."""
+    """Initialize database — verify connectivity and create missing tables."""
     async with engine.begin() as conn:
-        # Just verify connection works
         await conn.execute(text("SELECT 1"))
+        # Auto-create any new tables (e.g. llm_configurations)
+        await conn.run_sync(Base.metadata.create_all)
 
 
 async def close_db():
