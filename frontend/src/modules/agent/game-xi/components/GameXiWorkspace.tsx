@@ -220,26 +220,29 @@ export function GameXiWorkspace() {
         />
       )}
 
-      {status === "complete" && result && <ResultsDashboard result={result} />}
-
-      {/* Save to KB Panel */}
-      {showSaveToKB && status === "complete" && result && (
-        <SharedSaveToKBPanel
-          items={(result.violations ?? []).map((v: Record<string, unknown>) => ({
-            title: (v.rule_title as string) || (v.rule_id as string) || "Validation Finding",
-            content: JSON.stringify(v, null, 2),
-            content_type: "game_scenario",
-            external_id: v.rule_id as string,
-          }))}
-          agentSource="game-xi"
-          providerId={llmPicker.providerId}
-          itemLabel="validation findings"
-          fetchProjects={fetchKBProjects}
-          createProject={createKBProject}
-          bulkSave={bulkSaveKBItems}
-          onClose={() => setShowSaveToKB(false)}
-          filterDomains={sectorConfig?.kbDomains}
-        />
+      {status === "complete" && result && (
+        <>
+          {/* Save to KB Panel — above the report, same as DeepSpeci */}
+          {showSaveToKB && (
+            <SharedSaveToKBPanel
+              items={(result.violations ?? []).map((v: Record<string, unknown>) => ({
+                title: (v.rule_title as string) || (v.rule_id as string) || "Validation Finding",
+                content: JSON.stringify(v, null, 2),
+                content_type: "game_scenario",
+                external_id: v.rule_id as string,
+              }))}
+              agentSource="game-xi"
+              providerId={llmPicker.providerId}
+              itemLabel="validation findings"
+              fetchProjects={fetchKBProjects}
+              createProject={createKBProject}
+              bulkSave={bulkSaveKBItems}
+              onClose={() => setShowSaveToKB(false)}
+              filterDomains={sectorConfig?.kbDomains}
+            />
+          )}
+          <ResultsDashboard result={result} />
+        </>
       )}
 
       {status === "cancelled" && (

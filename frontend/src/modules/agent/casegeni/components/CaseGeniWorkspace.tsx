@@ -609,30 +609,33 @@ export function CaseGeniWorkspace() {
           );
         }
 
-        return <ResultsDashboard result={result} selectedRunId={selectedRunId} />;
+        return (
+          <>
+            {/* Save to KB Panel — appears above the report, same as DeepSpeci */}
+            {showSaveToKB && (
+              <SharedSaveToKBPanel
+                items={result.test_cases?.map((tc) => ({
+                  title: tc.title || tc.test_case_id || "Test Case",
+                  content: JSON.stringify(tc, null, 2),
+                  content_type: "test_case",
+                  external_id: tc.test_case_id,
+                  metadata: { domain: tc.domain ?? "" },
+                })) ?? []}
+                agentSource="casegeni"
+                providerId={config.providerId}
+                domain={result.manifest?.domain_analysis?.primary_domain ?? ""}
+                itemLabel="test cases"
+                fetchProjects={fetchKBProjects}
+                createProject={createKBProject}
+                bulkSave={bulkSaveKBItems}
+                onClose={() => setShowSaveToKB(false)}
+                filterDomains={sectorConfig?.kbDomains}
+              />
+            )}
+            <ResultsDashboard result={result} selectedRunId={selectedRunId} />
+          </>
+        );
       })()}
-
-      {/* Save to KB Panel */}
-      {showSaveToKB && status === "complete" && result && (
-        <SharedSaveToKBPanel
-          items={result.test_cases?.map((tc) => ({
-            title: tc.title || tc.test_case_id || "Test Case",
-            content: JSON.stringify(tc, null, 2),
-            content_type: "test_case",
-            external_id: tc.test_case_id,
-            metadata: { domain: tc.domain ?? "" },
-          })) ?? []}
-          agentSource="casegeni"
-          providerId={config.providerId}
-          domain={result.manifest?.domain_analysis?.primary_domain ?? ""}
-          itemLabel="test cases"
-          fetchProjects={fetchKBProjects}
-          createProject={createKBProject}
-          bulkSave={bulkSaveKBItems}
-          onClose={() => setShowSaveToKB(false)}
-          filterDomains={sectorConfig?.kbDomains}
-        />
-      )}
 
       {status === "error" && (
         <div className="flex flex-col items-center justify-center py-16 space-y-6 max-w-lg mx-auto">
