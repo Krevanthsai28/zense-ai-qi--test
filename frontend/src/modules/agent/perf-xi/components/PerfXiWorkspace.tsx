@@ -461,9 +461,7 @@ export function PerfXiWorkspace() {
         />
       )}
 
-      {renderFlowBody()}
-
-      {/* Save to KB Panel */}
+      {/* Save to KB Panel — above the results body */}
       {showSaveToKB && status === "complete" && (() => {
         const items = greenfieldResult
           ? [{ title: "Greenfield Workload Profile", content: JSON.stringify(greenfieldResult, null, 2), content_type: "performance_baseline" as const }]
@@ -486,6 +484,8 @@ export function PerfXiWorkspace() {
           />
         ) : null;
       })()}
+
+      {renderFlowBody()}
     </div>
   );
 }

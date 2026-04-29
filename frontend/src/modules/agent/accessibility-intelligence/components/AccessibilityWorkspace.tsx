@@ -307,7 +307,6 @@ export function AccessibilityWorkspace() {
             )}
             {status === "complete" && report && (
               <>
-                <AuditDashboard report={report} onReset={resetAll} />
                 {showSaveToKB && (
                   <SharedSaveToKBPanel
                     items={[{
@@ -326,6 +325,7 @@ export function AccessibilityWorkspace() {
                     filterDomains={sectorConfig?.kbDomains}
                   />
                 )}
+                <AuditDashboard report={report} onReset={resetAll} />
               </>
             )}
           </>

@@ -471,7 +471,6 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
 
       {status === "complete" && result && (
         <>
-          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
           {showSaveToKB && (
             <SharedSaveToKBPanel
               items={((result as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []).map((f: Record<string, unknown>) => ({
@@ -490,6 +489,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               filterDomains={sectorConfig?.kbDomains}
             />
           )}
+          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
         </>
       )}
 
