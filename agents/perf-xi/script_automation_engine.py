@@ -306,7 +306,7 @@ def generate_logic(
     client = _get_llm_client(llm_cfg)
     logging.info("[engine] >>> LLM call START  provider=%s  model=%s  max_tokens=16000", llm_cfg.get("provider"), llm_cfg.get("model"))
     t0 = time.time()
-    raw = client.call(system_prompt, user_prompt, max_tokens=16000)
+    raw = client.call(system_prompt, user_prompt, max_tokens=50000)
     elapsed = time.time() - t0
     logging.info("[engine] <<< LLM call DONE  elapsed=%.1fs  raw_len=%d chars", elapsed, len(raw))
     logging.info("[engine] raw response (first 500 chars): %r", raw[:500])
@@ -462,7 +462,7 @@ def _generate_single_file(
     )
     logging.info("[engine] >>> file call START  filename=%s  logic_chars=%d", filename, len(logic_summary))
     t0 = time.time()
-    raw = client.call(system_prompt, user_prompt, max_tokens=16000)
+    raw = client.call(system_prompt, user_prompt, max_tokens=50000)
     elapsed = time.time() - t0
     logging.info("[engine] <<< file call DONE  filename=%s  elapsed=%.1fs  raw_len=%d", filename, elapsed, len(raw))
 
