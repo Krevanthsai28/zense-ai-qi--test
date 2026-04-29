@@ -346,28 +346,58 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
       )}
 
       {/* Tab bar */}
-      <div className="flex gap-0 border-b border-border">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
-            )}
-          >
-            {tab.icon}
-            {tab.label}
-            {tab.id === "stories" && (
-              <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
-                {result.user_stories?.length ?? 0}
-              </span>
-            )}
-          </button>
-        ))}
+      <div className="flex items-center justify-between border-b border-border">
+        <div className="flex gap-0">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+                activeTab === tab.id
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
+              )}
+            >
+              {tab.icon}
+              {tab.label}
+              {tab.id === "stories" && (
+                <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
+                  {result.user_stories?.length ?? 0}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Save to KB button — top-right, same as other agents */}
+        {result.user_stories?.length > 0 && (
+          <div className="pb-1 pr-1">
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-2"
+            >
+              <Database className="w-4 h-4" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to Knowledge Base"}
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* Save to KB Panel — renders at top, above tab content, same as other agents */}
+      {showSaveToKB && (
+        <SaveToKBPanel
+          stories={result.user_stories}
+          domain={result.domain}
+          providerId={providerId}
+          acApprovals={acApprovals}
+          onStoryApprovalChange={handleStoryApprovalChange}
+          onClose={() => setShowSaveToKB(false)}
+          filterDomains={sectorConfig?.kbDomains}
+        />
+      )}
 
       {/* Tab content */}
       <div>
@@ -390,32 +420,6 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           <div className="space-y-4">
             {result.user_stories?.length > 0 ? (
               <>
-                {/* Save to KB toggle button */}
-                <div className="flex justify-end">
-                  <Button
-                    variant={showSaveToKB ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => setShowSaveToKB(!showSaveToKB)}
-                    className="gap-2"
-                  >
-                    <Database className="w-4 h-4" />
-                    {showSaveToKB ? "Hide KB Panel" : "Save to Knowledge Base"}
-                  </Button>
-                </div>
-
-                {/* Save to KB Panel */}
-                {showSaveToKB && (
-                  <SaveToKBPanel
-                    stories={result.user_stories}
-                    domain={result.domain}
-                    providerId={providerId}
-                    acApprovals={acApprovals}
-                    onStoryApprovalChange={handleStoryApprovalChange}
-                    onClose={() => setShowSaveToKB(false)}
-                    filterDomains={sectorConfig?.kbDomains}
-                  />
-                )}
-
                 <StoryCards
                   result={result}
                   onResultChange={onResultChange}
