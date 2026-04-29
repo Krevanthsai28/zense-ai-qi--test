@@ -7,24 +7,16 @@
 export type Domain =
   | 'global'        // Cross-industry standards & guidelines
   | 'bfsi'          // Banking, Financial Services, Insurance
-  | 'healthcare'    // Healthcare & Life Sciences
-  | 'retail'        // Retail & E-commerce
+  | 'mcs'           // Manufacturing, Consumer & Services
   | 'tmt'           // Technology, Media, Telecom
-  | 'manufacturing' // Manufacturing & Industrial
-  | 'energy'        // Energy & Utilities
-  | 'government'    // Government & Public Sector
-  | 'other';        // Other / Custom
+  | 'hls';          // Healthcare & Life Sciences
 
 export const DOMAIN_LABELS: Record<Domain, string> = {
   global: 'Global Standards',
-  bfsi: 'BFSI',
-  healthcare: 'Healthcare',
-  retail: 'Retail',
-  tmt: 'TMT',
-  manufacturing: 'Manufacturing',
-  energy: 'Energy & Utilities',
-  government: 'Government',
-  other: 'Other',
+  bfsi: 'BFSI (Banking, Financial Services & Insurance)',
+  mcs: 'MCS (Manufacturing, Consumer & Services)',
+  tmt: 'TMT (Technology, Media & Telecom)',
+  hls: 'HLS (Healthcare & Life Sciences)',
 };
 
 export type AgentSource =

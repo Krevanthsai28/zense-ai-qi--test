@@ -41,14 +41,18 @@ class Settings(BaseSettings):
         return (
             f"postgresql+asyncpg://{self.KNOWLEDGE_DB_USER}:{self.KNOWLEDGE_DB_PASSWORD}"
             f"@{self.KNOWLEDGE_DB_HOST}:{self.KNOWLEDGE_DB_PORT}/{self.KNOWLEDGE_DB_NAME}"
+            f"?ssl=disable"
         )
     
     @property
     def DATABASE_URL_SYNC(self) -> str:
-        """Sync PostgreSQL connection string for migrations."""
+        """Sync PostgreSQL connection string for migrations (psycopg2).
+        Note: psycopg2 uses 'sslmode' not the asyncpg '?ssl=' query param.
+        """
         return (
             f"postgresql://{self.KNOWLEDGE_DB_USER}:{self.KNOWLEDGE_DB_PASSWORD}"
             f"@{self.KNOWLEDGE_DB_HOST}:{self.KNOWLEDGE_DB_PORT}/{self.KNOWLEDGE_DB_NAME}"
+            f"?sslmode=disable"
         )
     
     # ── Embedding Configuration ────────────────────────────────────

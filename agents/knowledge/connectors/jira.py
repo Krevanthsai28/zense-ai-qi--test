@@ -60,6 +60,7 @@ class JiraConnector(BaseConnector):
     async def connect(self) -> bool:
         """Establish connection to Jira."""
         try:
+            import os
             server = self.config.credentials.get("server", "").rstrip("/")
             email = self.config.credentials.get("email", "")
             api_token = self.config.credentials.get("api_token", "")
@@ -74,6 +75,7 @@ class JiraConnector(BaseConnector):
             auth_bytes = base64.b64encode(auth_string.encode()).decode()
             self.auth_header = f"Basic {auth_bytes}"
 
+            verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
             self.client = httpx.AsyncClient(
                 headers={
                     "Authorization": self.auth_header,
@@ -81,6 +83,7 @@ class JiraConnector(BaseConnector):
                     "Content-Type": "application/json",
                 },
                 timeout=30.0,
+                verify=verify_ssl,
             )
 
             # Test connection

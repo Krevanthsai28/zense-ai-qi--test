@@ -42,18 +42,31 @@ import {
 } from "../services/deepspeci.service";
 import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
 
-// Domain options matching Knowledge Service
+// Domain options — restricted to the 4 supported sectors
 const DOMAIN_OPTIONS = [
-  { value: "global", label: "Global" },
-  { value: "bfsi", label: "BFSI (Banking/Finance)" },
-  { value: "healthcare", label: "Healthcare" },
-  { value: "retail", label: "Retail" },
-  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
-  { value: "manufacturing", label: "Manufacturing" },
-  { value: "energy", label: "Energy" },
-  { value: "government", label: "Government" },
-  { value: "other", label: "Other" },
+  { value: "bfsi", label: "BFSI (Banking, Financial Services & Insurance)" },
+  { value: "mcs", label: "MCS (Manufacturing, Consumer & Services)" },
+  { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
+  { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
+
+// Map any kbDomain slug back to a sector DOMAIN_OPTION value
+const KB_DOMAIN_TO_SECTOR: Record<string, string> = {
+  bfsi: "bfsi",
+  retail: "mcs",
+  manufacturing: "mcs",
+  healthcare: "hls",
+  tmt: "tmt",
+};
+
+function resolveSectorDomain(filterDomains?: string[]): string {
+  if (!filterDomains) return "bfsi";
+  for (const d of filterDomains) {
+    const mapped = KB_DOMAIN_TO_SECTOR[d.toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return "bfsi";
+}
 
 interface SaveToKBPanelProps {
   stories: UserStory[];
@@ -93,9 +106,12 @@ export function SaveToKBPanel({
   const [newKBName, setNewKBName] = useState("");
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
-  const [newKBDomain, setNewKBDomain] = useState(domain);
+  // Default domain to the active sector's domain option
+  const [newKBDomain, setNewKBDomain] = useState(() => resolveSectorDomain(filterDomains));
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Track user-created project IDs so they're never filtered out
+  const [userCreatedIds, setUserCreatedIds] = useState<Set<string>>(new Set());
 
   // Count approved stories
   const approvedStories = stories.filter((s) => s.approval_status === "approved");
@@ -107,13 +123,16 @@ export function SaveToKBPanel({
     loadProjects();
   }, []);
 
-  const loadProjects = async () => {
+  const loadProjects = async (alwaysIncludeIds?: Set<string>) => {
     setLoadingProjects(true);
     try {
       let kbs = await fetchKBProjects();
-      // Filter by sector domains if specified
+      // Filter by sector domains if specified, but always include user-created projects
+      const includeIds = alwaysIncludeIds ?? userCreatedIds;
       if (filterDomains && filterDomains.length > 0) {
         kbs = kbs.filter(kb => {
+          const id = kb.external_id || kb.id;
+          if (includeIds.has(id)) return true; // always show user-created
           const d = (kb.domain || 'other').toLowerCase();
           return filterDomains.some(fd => fd.toLowerCase() === d);
         });
@@ -161,17 +180,21 @@ export function SaveToKBPanel({
       });
 
       if (result.success) {
-        // Refresh projects list
-        await loadProjects();
+        // Track this ID so it bypasses sector domain filtering
+        const createdId = newKBId.trim();
+        const newCreatedIds = new Set(userCreatedIds).add(createdId);
+        setUserCreatedIds(newCreatedIds);
+        // Refresh projects list, passing updated IDs to avoid stale closure
+        await loadProjects(newCreatedIds);
         // Select the new project
-        setSelectedProjectId(newKBId.trim());
+        setSelectedProjectId(createdId);
         // Close dialog
         setShowCreateDialog(false);
         // Reset form
         setNewKBName("");
         setNewKBId("");
         setNewKBDescription("");
-        setNewKBDomain(domain);
+        setNewKBDomain(resolveSectorDomain(filterDomains));
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create Knowledge Base");
@@ -468,7 +491,7 @@ export function SaveToKBPanel({
           <DialogHeader>
             <DialogTitle>Create New Knowledge Base</DialogTitle>
             <DialogDescription>
-              Create a new Knowledge Base to store and organize your approved user stories.
+              Create a new knowledge base to organize domain-specific knowledge. Select a sector domain (BFSI, MCS, TMT or HLS).
             </DialogDescription>
           </DialogHeader>
 

@@ -59,12 +59,14 @@ class GitHubConnector(BaseConnector):
     async def connect(self) -> bool:
         """Establish connection to GitHub."""
         try:
+            import os
             token = self.config.credentials.get("token", "")
             self.base_url = self.config.credentials.get("base_url", "https://api.github.com").rstrip("/")
 
             if not token:
                 raise ValueError("Missing GitHub token")
 
+            verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
             self.client = httpx.AsyncClient(
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -72,6 +74,7 @@ class GitHubConnector(BaseConnector):
                     "X-GitHub-Api-Version": "2022-11-28",
                 },
                 timeout=30.0,
+                verify=verify_ssl,
             )
 
             self.is_connected = await self.test_connection()

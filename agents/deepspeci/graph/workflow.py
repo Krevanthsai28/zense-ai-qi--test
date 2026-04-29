@@ -123,8 +123,19 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
                 except concurrent.futures.TimeoutError:
                     print(f"   Parallel {key} TIMEOUT (60s)")
                     results[key] = {} if key == "nlp_preprocess" else []
+                except concurrent.futures.CancelledError as e:
+                    print(f"   Parallel {key} cancelled: {e}")
+                    results[key] = {} if key == "nlp_preprocess" else []
                 except Exception as e:
-                    print(f"   Parallel {key} failed: {e}")
+                    # Log the full exception type and message for debugging
+                    exc_type = type(e).__name__
+                    exc_msg = str(e)
+                    print(f"   Parallel {key} failed [{exc_type}]: {exc_msg}")
+                    # If it's a gRPC error, log more detail
+                    import traceback
+                    if "InvalidArgument" in exc_type or "grpc" in exc_msg.lower():
+                        print(f"   [DEBUG] Full traceback for {key}:")
+                        traceback.print_exc()
                     results[key] = {} if key == "nlp_preprocess" else []
         except concurrent.futures.TimeoutError:
             print(f"   [parallel_quality] OVERALL TIMEOUT (180s) — some tasks did not complete")

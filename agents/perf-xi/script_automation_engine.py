@@ -325,7 +325,24 @@ def generate_logic(
         logging.info("[engine] strip_fence result is not JSON — falling back to brace-scan extractor")
         stripped = _extract_json_object(raw)
         logging.info("[engine] brace-scan result (first 200 chars): %r", stripped[:200])
-    logic: Dict[str, Any] = json.loads(stripped, strict=False)
+    try:
+        logic: Dict[str, Any] = json.loads(stripped, strict=False)
+    except json.JSONDecodeError as exc:
+        logging.warning("[engine] json.loads failed (%s) — attempting json_repair fallback", exc)
+        try:
+            from json_repair import repair_json  # type: ignore[import]
+            repaired = repair_json(stripped, return_objects=True)
+            if not isinstance(repaired, dict):
+                raise ValueError(f"json_repair did not return a dict (got {type(repaired).__name__})")
+            logic = repaired
+            logging.info("[engine] json_repair succeeded  top-level keys: %s", list(logic.keys()))
+        except Exception as repair_exc:
+            logging.error("[engine] json_repair also failed: %s", repair_exc)
+            raise ValueError(
+                f"LLM returned malformed JSON that could not be repaired. "
+                f"Original error: {exc}. "
+                f"Raw response (first 500 chars): {raw[:500]!r}"
+            ) from exc
     logging.info("[engine] JSON parsed OK  top-level keys: %s", list(logic.keys()))
 
     # Inject metadata the frontend needs

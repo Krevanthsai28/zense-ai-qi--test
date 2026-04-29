@@ -51,19 +51,50 @@ def set_embedding_config(
 def get_embedding_config() -> Dict[str, Any]:
     """Get current embedding configuration.
 
-    Priority: thread-local per-request overrides (from frontend) → .env fallback.
-    The frontend passes the API key directly in each request via the IntegrationConfig
-    field, so no DB lookup is needed.
+    Priority order:
+      1. Thread-local per-request override (set by API route from frontend's integration field)
+      2. DB config (from llm_configurations table — synced from Integrations page)
+      3. .env fallback
     """
+    # ── 1. Thread-local overrides (per-request from frontend) ─────
+    tl_provider = getattr(_thread_local, 'override_provider', None)
+    if tl_provider:
+        return {
+            "provider": tl_provider,
+            "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
+            "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
+            "azure_model": getattr(_thread_local, 'azure_model', None) or settings.AZURE_EMBEDDING_MODEL,
+            "google_api_key": getattr(_thread_local, 'google_api_key', None) or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
+            "google_model": getattr(_thread_local, 'google_model', None) or settings.GOOGLE_EMBEDDING_MODEL,
+            "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
+            "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
+        }
+
+    # ── 2. DB config (synced from Integrations page) ──────────────
+    db_cfg = _get_db_llm_config_sync()
+    if db_cfg:
+        provider = db_cfg.get("provider", settings.EMBEDDING_PROVIDER)
+        return {
+            "provider": provider,
+            "azure_endpoint": db_cfg.get("azure_endpoint") or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
+            "azure_api_key": db_cfg.get("azure_api_key") or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
+            "azure_model": db_cfg.get("azure_model") or settings.AZURE_EMBEDDING_MODEL,
+            "google_api_key": db_cfg.get("google_api_key") or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
+            "google_model": db_cfg.get("google_model") or settings.GOOGLE_EMBEDDING_MODEL,
+            "ollama_host": settings.OLLAMA_HOST,
+            "ollama_model": settings.OLLAMA_MODEL,
+        }
+
+    # ── 3. .env fallback ──────────────────────────────────────────
     return {
-        "provider": getattr(_thread_local, 'override_provider', None) or settings.EMBEDDING_PROVIDER,
-        "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
-        "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
-        "azure_model": getattr(_thread_local, 'azure_model', None) or settings.AZURE_EMBEDDING_MODEL,
-        "google_api_key": getattr(_thread_local, 'google_api_key', None) or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
-        "google_model": getattr(_thread_local, 'google_model', None) or settings.GOOGLE_EMBEDDING_MODEL,
-        "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
-        "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
+        "provider": settings.EMBEDDING_PROVIDER,
+        "azure_endpoint": settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
+        "azure_api_key": settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
+        "azure_model": settings.AZURE_EMBEDDING_MODEL,
+        "google_api_key": settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
+        "google_model": settings.GOOGLE_EMBEDDING_MODEL,
+        "ollama_host": settings.OLLAMA_HOST,
+        "ollama_model": settings.OLLAMA_MODEL,
     }
 
 
@@ -93,8 +124,8 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
     try:
         from sqlalchemy import create_engine, text as sa_text
 
-        # Convert async URL to sync (asyncpg → psycopg2)
-        sync_url = settings.DATABASE_URL.replace("+asyncpg", "")
+        # Use the dedicated sync URL (psycopg2-compatible, with sslmode=disable)
+        sync_url = settings.DATABASE_URL_SYNC
         eng = create_engine(sync_url, pool_pre_ping=True)
 
         with eng.connect() as conn:
@@ -152,7 +183,12 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
 
 
 def invalidate_db_config_cache():
-    """Reset cached default provider so it picks up new thread-local config."""
+    """Reset cached DB config and provider so the next request re-reads the DB.
+    Called automatically when the Integrations page syncs new LLM configs.
+    """
+    global _db_config_cache, _db_config_loaded
+    _db_config_cache = {}
+    _db_config_loaded = False
     EmbeddingService._default_provider = None
     EmbeddingService._default_provider_name = None
 

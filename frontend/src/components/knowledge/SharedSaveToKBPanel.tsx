@@ -64,17 +64,12 @@ interface KBBulkSaveRequest {
   integration?: Record<string, unknown>;
 }
 
-// Domain options matching Knowledge Service
+// Domain options - restricted to 4 sectors only
 const DOMAIN_OPTIONS = [
-  { value: "global", label: "Global" },
-  { value: "bfsi", label: "BFSI (Banking/Finance)" },
-  { value: "healthcare", label: "Healthcare" },
-  { value: "retail", label: "Retail" },
-  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
-  { value: "manufacturing", label: "Manufacturing" },
-  { value: "energy", label: "Energy" },
-  { value: "government", label: "Government" },
-  { value: "other", label: "Other" },
+  { value: "bfsi", label: "BFSI (Banking, Financial Services & Insurance)" },
+  { value: "mcs", label: "MCS (Manufacturing, Consumer & Services)" },
+  { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
+  { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
 
 // ── Props ─────────────────────────────────────────────────────────
@@ -118,7 +113,7 @@ export function SharedSaveToKBPanel({
   items,
   agentSource,
   providerId,
-  domain = "other",
+  domain = "bfsi",
   itemLabel = "items",
   fetchProjects,
   createProject,

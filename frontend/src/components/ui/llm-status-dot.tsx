@@ -55,6 +55,8 @@ export function LLMStatusDot({
     <Icon
       className={`w-3.5 h-3.5 ${colorClass}`}
       title={title}
+      aria-label={title}
+      role="status"
     />
   );
 }

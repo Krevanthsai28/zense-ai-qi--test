@@ -35,17 +35,14 @@ kill_port 8009 "Knowledge Base"
 kill_port 8010 "RIA Assistant"
 kill_port 8011 "Defect Intelligence"
 
-# Stop PostgreSQL Docker container (more reliable than killing port)
+# PostgreSQL Docker container is persistent infrastructure — leave it running.
+# Use 'make kill-db' or 'docker stop zenseai-knowledge-db' to stop it manually.
 if command -v docker &> /dev/null; then
   if docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-    echo "  Stopping PostgreSQL (Docker container)..."
-    docker stop zenseai-knowledge-db > /dev/null 2>&1
-    killed=$((killed + 1))
+    echo "  PostgreSQL (Docker) — left running (persistent)"
   else
     echo "  PostgreSQL (Docker) — not running"
   fi
-else
-  kill_port 5432 "PostgreSQL"
 fi
 
 echo ""

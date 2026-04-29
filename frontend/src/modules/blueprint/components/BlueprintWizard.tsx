@@ -359,20 +359,20 @@ export default function BlueprintWizard() {
 
                 <div className="flex items-center gap-1 shrink-0 ml-3">
                   {/* View */}
-                  <button onClick={() => setViewingFile(file)} title="View content"
-                    className="rounded-lg p-2 text-muted-foreground hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-900/30 transition-colors"
+                  <button onClick={() => setViewingFile(file)} title="View content" aria-label="View file content"
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-900/50 transition-colors"
                   >
                     <Eye className="h-4 w-4" />
                   </button>
                   {/* Copy */}
-                  <button onClick={() => handleCopyFile(file)} title="Copy to clipboard"
-                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors"
+                  <button onClick={() => handleCopyFile(file)} title="Copy to clipboard" aria-label="Copy file to clipboard"
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                   >
                     {copiedId === file.id ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
                   </button>
                   {/* Download single */}
-                  <button onClick={() => downloadSingleFile(file)} title="Download .md"
-                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors"
+                  <button onClick={() => downloadSingleFile(file)} title="Download .md" aria-label="Download file as markdown"
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                   >
                     <Download className="h-4 w-4" />
                   </button>

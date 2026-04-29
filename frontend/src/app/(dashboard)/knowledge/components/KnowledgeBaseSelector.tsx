@@ -61,7 +61,7 @@ export function KnowledgeBaseSelector({
     externalId: '',
     name: '',
     description: '',
-    domain: 'other' as Domain,
+    domain: 'bfsi' as Domain,
   });
   const [creating, setCreating] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -120,7 +120,7 @@ export function KnowledgeBaseSelector({
       await loadKnowledgeBases();
       onSelectKnowledgeBase(newKB.externalId);
       setDialogOpen(false);
-      setNewKB({ externalId: '', name: '', description: '', domain: 'other' });
+      setNewKB({ externalId: '', name: '', description: '', domain: 'bfsi' });
     } catch (error) {
       console.error('Failed to create knowledge base:', error);
     } finally {
@@ -181,8 +181,8 @@ export function KnowledgeBaseSelector({
       ) as Record<Domain, KnowledgeBase[]>
     : allGrouped;
 
-  // Order domains: global first, then alphabetically
-  const domainOrder: Domain[] = ['global', 'bfsi', 'healthcare', 'retail', 'tmt', 'manufacturing', 'energy', 'government', 'other'];
+  // Order domains: global first, then the 4 sectors
+  const domainOrder: Domain[] = ['global', 'bfsi', 'mcs', 'tmt', 'hls'];
   const sortedDomains = domainOrder.filter(d => groupedByDomain[d]?.length > 0);
 
   return (
@@ -299,8 +299,7 @@ export function KnowledgeBaseSelector({
                   <SelectValue placeholder="Select domain..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {(Object.keys(DOMAIN_LABELS) as Domain[])
-                    .filter(d => d !== 'global')
+                  {(['bfsi', 'mcs', 'tmt', 'hls'] as Domain[])
                     .map(domain => (
                       <SelectItem key={domain} value={domain}>
                         {DOMAIN_LABELS[domain]}

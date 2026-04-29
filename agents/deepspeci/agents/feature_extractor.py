@@ -94,13 +94,20 @@ Return ONLY a JSON object:
 Document Section:
 {chunk}
 """
-    response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "feature_extraction", "json_mode": True})
-    try:
-        data = parse_json_response(response_text)
-        return data.get("features", [])
-    except Exception as e:
-        print(f"Feature extraction chunk parse error: {e}")
-        return []
+    # Retry logic for transient LLM failures
+    for attempt in range(2):
+        try:
+            response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "feature_extraction", "json_mode": True})
+            data = parse_json_response(response_text)
+            return data.get("features", [])
+        except Exception as e:
+            exc_type = type(e).__name__
+            if attempt == 0 and "InvalidArgument" in exc_type:
+                print(f"   [RETRY] Feature extraction failed with {exc_type}: {e} — retrying (attempt 2/2)")
+                continue
+            print(f"Feature extraction error ({exc_type}): {e}")
+            return []
+    return []
 
 
 def _deduplicate_features(features: list) -> list:
@@ -192,11 +199,23 @@ def extract_features(text: str, domain: str) -> list:
         for future in concurrent.futures.as_completed(futures):
             idx = futures[future]
             try:
-                feats = future.result()
+                feats = future.result(timeout=60)
                 print(f"   Chunk {idx+1}/{len(chunks)}: extracted {len(feats)} features")
                 all_features.extend(feats)
+            except concurrent.futures.TimeoutError:
+                print(f"   Chunk {idx+1}/{len(chunks)} TIMEOUT (60s) — skipping this chunk")
+            except concurrent.futures.CancelledError as e:
+                print(f"   Chunk {idx+1}/{len(chunks)} cancelled: {e}")
             except Exception as e:
-                print(f"   Chunk {idx+1} failed: {e}")
+                # Log the exception type for debugging gRPC errors
+                exc_type = type(e).__name__
+                exc_msg = str(e)
+                print(f"   Chunk {idx+1}/{len(chunks)} failed [{exc_type}]: {exc_msg}")
+                # If it's a gRPC error, log debug info but continue
+                if "InvalidArgument" in exc_type or "grpc" in exc_msg.lower():
+                    import traceback
+                    print(f"   [DEBUG] Full traceback for chunk {idx+1}:")
+                    traceback.print_exc()
 
     deduped = _deduplicate_features(all_features)
     print(f"   Total unique features after merge: {len(deduped)}")

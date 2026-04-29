@@ -9,6 +9,7 @@ import queue
 import threading
 import uuid
 import traceback
+import os
 
 router = APIRouter()
 workflow = build_workflow()
@@ -118,7 +119,9 @@ def list_kb_projects():
             return {"error": "Knowledge Base service unavailable", "projects": []}
         
         # Fetch projects from KB API
-        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10)
+        # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+        verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
+        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10, verify=verify_ssl)
         response.raise_for_status()
         data = response.json()
         
@@ -181,6 +184,8 @@ def create_kb_project(request: KBProjectCreate):
             raise HTTPException(status_code=503, detail="Knowledge Base service unavailable")
         
         # Create project via KB API
+        # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+        verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
         response = httpx.post(
             f"{client.base_url}/api/projects/",
             json={
@@ -189,7 +194,8 @@ def create_kb_project(request: KBProjectCreate):
                 "description": request.description,
                 "domain": request.domain,
             },
-            timeout=10
+            timeout=10,
+            verify=verify_ssl
         )
         
         if response.status_code == 409:
@@ -238,28 +244,47 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
         ]
         
         # Save items via KB API
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
-                "project_id": request.project_id,
-                "agent_source": request.agent_source,
-                "items": items_data,
-                "skip_duplicates": request.skip_duplicates,
-                **(({"integration": request.integration}) if request.integration else {}),
-            },
-            timeout=30  # Longer timeout for bulk operations
-        )
+        payload = {
+            "project_id": request.project_id,
+            "agent_source": request.agent_source,
+            "items": items_data,
+            "skip_duplicates": request.skip_duplicates,
+        }
+        if request.integration:
+            payload["integration"] = request.integration
+        
+        try:
+            # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+            verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
+            response = httpx.post(
+                f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+                json=payload,
+                timeout=30,  # Longer timeout for bulk operations
+                verify=verify_ssl
+            )
+        except httpx.RequestError as e:
+            print(f"   [KB API] Request error: {e}")
+            raise HTTPException(status_code=503, detail=f"Knowledge Base request failed: {str(e)}")
         
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail=f"Project '{request.project_id}' not found")
         
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            print(f"   [KB API] HTTP {response.status_code}: {response.text}")
+            raise HTTPException(status_code=response.status_code, detail=f"KB API error: {response.text}")
+        
         return response.json()
         
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        import traceback
+        exc_type = type(e).__name__
+        print(f"   [KB save] {exc_type}: {e}")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to save to KB: {str(e)}")
 
 
 @router.get("/models")
