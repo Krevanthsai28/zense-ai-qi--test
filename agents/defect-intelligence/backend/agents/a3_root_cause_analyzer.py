@@ -54,6 +54,12 @@ def _parse_observation(text: str) -> str:
             continue
         if re.match(r"^[-*]\s*(Total|Passed|Failed|Blocked|Skipped)\s*", stripped, re.IGNORECASE):
             continue
+        if re.match(r"^(?:[-*]\s*)?verification\s*:", stripped, re.IGNORECASE):
+            continue
+        if re.match(r"^(?:[-*]\s*)?[\d\s+%=().-]+(?:✅|✓)?\s*$", stripped):
+            continue
+        if re.match(r"^(?:[-*]\s*)?\d+\s*\+\s*\d+(?:\s*\+\s*\d+)*\s*=\s*\d+\s*(?:✅|✓)?\s*$", stripped):
+            continue
         # Keep narrative text
         if len(stripped) > 20:
             lines.append(stripped)
