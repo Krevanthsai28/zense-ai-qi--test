@@ -332,7 +332,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             <p className="text-sm text-muted-foreground">{project.name}</p>
           </div>
         </div>
-        <div className="flex items-center gap-4 ml-auto">
+        <div className="flex items-center gap-3 ml-auto">
           {/* Capabilities Stats */}
           <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-muted/50 border border-border/50">
             <div>
@@ -348,11 +348,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
           
           {/* Last Run */}
           {lastExecTime > 0 && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/50 border border-border/50">
-              <Clock className="w-4 h-4 text-muted-foreground" />
+            <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-muted/50 border border-border/50">
+              <Clock className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <div>
                 <div className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Last run</div>
-                <div className="text-sm font-medium text-foreground">{formatRelative(new Date(lastExecTime).toISOString())}</div>
+                <div className="text-lg font-bold text-foreground">{formatRelative(new Date(lastExecTime).toISOString())}</div>
               </div>
             </div>
           )}
