@@ -864,16 +864,16 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         <div class="stat-label">Pass Rate</div>
                     </div>
                 </div>
-                ${summary.observation ? (() => {
+                ${summary.observation || issueCategories.length > 0 ? (() => {
                     // Parse observation to extract clean summary
-                    let cleanSummary = summary.observation;
+                    let cleanSummary = summary.observation || '';
                     // Find first section marker or key insights
-                    const sectionIndex = Math.min(
+                    const sectionIndex = summary.observation ? Math.min(
                         summary.observation.indexOf('###') > -1 ? summary.observation.indexOf('###') : 9999,
                         summary.observation.indexOf('**Key Insights') > -1 ? summary.observation.indexOf('**Key Insights') : 9999,
                         summary.observation.indexOf('| Issue') > -1 ? summary.observation.indexOf('| Issue') : 9999
-                    );
-                    if (sectionIndex < 9999) {
+                    ) : 9999;
+                    if (sectionIndex < 9999 && summary.observation) {
                         cleanSummary = summary.observation.substring(0, sectionIndex).trim();
                     }
                     cleanSummary = cleanSummary
@@ -884,14 +884,48 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         .replace(/\n+/g, ' ')
                         .replace(/\s+/g, ' ')
                         .trim();
-                    return `
-                <div style="margin-top: 24px; padding: 20px; background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%); border-radius: 12px; border-left: 4px solid var(--info);">
-                    <strong style="color: var(--info); display: flex; align-items: center; gap: 8px;">
-                        💡 Key Observation
-                    </strong>
-                    <p style="margin-top: 12px; color: var(--gray-700); line-height: 1.7;">${cleanSummary}</p>
+                    
+                    // Build insights from categories
+                    const topCategories = issueCategories.slice(0, 3);
+                    const categoryInsights = topCategories.map(cat => 
+                        `<li><strong>${cat.category}:</strong> ${cat.count} failures (${(cat.percentage || 0).toFixed(1)}% of failures)</li>`
+                    ).join('');
+                    
+                    const failureRate = ((1 - (summary.passRate || 0) / 100) * 100).toFixed(1);
+                    const passRateColor = (summary.passRate || 0) > 80 ? '#10b981' : (summary.passRate || 0) > 50 ? '#f59e0b' : '#ef4444';
+                    
+                    return \`
+                <div style="margin-top: 24px; space-y:8px;">
+                    \${cleanSummary ? \`
+                    <div style="padding: 20px; background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%); border-radius: 12px; border-left: 4px solid var(--info); margin-bottom: 16px;">
+                        <strong style="color: var(--info); display: flex; align-items: center; gap: 8px;">
+                            💡 Key Observation
+                        </strong>
+                        <p style="margin-top: 12px; color: var(--gray-700); line-height: 1.7;">\${cleanSummary}</p>
+                    </div>
+                    \` : ''}
+                    \${topCategories.length > 0 ? \`
+                    <div style="padding: 20px; background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%); border-radius: 12px; border-left: 4px solid #f59e0b;">
+                        <strong style="color: #d97706; display: flex; align-items: center; gap: 8px;">
+                            📊 Top Issue Areas
+                        </strong>
+                        <ul style="margin-top: 12px; margin-left: 20px; color: var(--gray-700); line-height: 1.8;">
+                            \${categoryInsights}
+                        </ul>
+                    </div>
+                    \` : ''}
+                    <div style="margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div style="padding: 16px; background: rgba(239, 68, 68, 0.05); border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.2);">
+                            <div style="font-size: 12px; color: #dc2626; font-weight: 600; text-transform: uppercase;">Failure Rate</div>
+                            <div style="font-size: 28px; font-weight: 700; color: \${failureRate > 50 ? '#ef4444' : '#f59e0b'}; margin-top: 4px;">\${failureRate}%</div>
+                        </div>
+                        <div style="padding: 16px; background: rgba(\${summary.passRate > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.05); border-radius: 8px; border: 1px solid rgba(\${summary.passRate > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.2);">
+                            <div style="font-size: 12px; color: \${summary.passRate > 80 ? '#059669' : '#d97706'}; font-weight: 600; text-transform: uppercase;">Risk Level</div>
+                            <div style="font-size: 28px; font-weight: 700; color: \${summary.passRate > 80 ? '#10b981' : summary.passRate > 50 ? '#f59e0b' : '#ef4444'}; margin-top: 4px;">\${summary.passRate > 80 ? '🟢 Low' : summary.passRate > 50 ? '🟡 Medium' : '🔴 Critical'}</div>
+                        </div>
+                    </div>
                 </div>
-                `;
+                \`;
                 })() : ''}
             </div>
         </div>
