@@ -332,15 +332,28 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             <p className="text-sm text-muted-foreground">{project.name}</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="text-xs text-muted-foreground text-right">
-            <div>{pipelineAgents.length} capabilities</div>
-            <div>{completedCount} completed</div>
+        <div className="flex items-center gap-4 ml-auto">
+          {/* Capabilities Stats */}
+          <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-muted/50 border border-border/50">
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Capabilities</div>
+              <div className="text-lg font-bold text-foreground">{pipelineAgents.length}</div>
+            </div>
+            <div className="w-px h-8 bg-border/50" />
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Completed</div>
+              <div className="text-lg font-bold text-foreground">{completedCount}</div>
+            </div>
           </div>
+          
+          {/* Last Run */}
           {lastExecTime > 0 && (
-            <div className="text-xs text-muted-foreground text-right">
-              <div>Last run</div>
-              <div>{formatRelative(new Date(lastExecTime).toISOString())}</div>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/50 border border-border/50">
+              <Clock className="w-4 h-4 text-muted-foreground" />
+              <div>
+                <div className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Last run</div>
+                <div className="text-sm font-medium text-foreground">{formatRelative(new Date(lastExecTime).toISOString())}</div>
+              </div>
             </div>
           )}
         </div>
