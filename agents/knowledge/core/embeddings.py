@@ -6,6 +6,7 @@ Supports per-request configuration via integration settings.
 """
 
 import hashlib
+import os
 import threading
 from typing import List, Optional, Dict, Any
 from abc import ABC, abstractmethod
@@ -241,6 +242,10 @@ class AzureEmbeddingProvider(EmbeddingProvider):
         self.api_key = api_key or config["azure_api_key"]
         self.model = model or config["azure_model"]
         
+        # SSL verification control for corporate proxies
+        # Set KB_SSL_VERIFY=false in .env if behind SSL inspection proxy
+        verify_ssl = os.environ.get("KB_SSL_VERIFY", "true").lower() in ("true", "1", "yes")
+        
         # Detect Azure AI Foundry serverless endpoint
         # Foundry uses /models/ paths, not /openai/deployments/
         is_foundry = (
@@ -256,19 +261,25 @@ class AzureEmbeddingProvider(EmbeddingProvider):
                 base = base.replace(suffix, "")
             base = base.rstrip("/")
             # Use standard OpenAI client pointed at Foundry's OpenAI-compatible endpoint
+            # Pass verify=verify_ssl to control SSL certificate verification
             self.client = AsyncOpenAI(
                 api_key=self.api_key,
                 base_url=f"{base}/openai/v1",
+                http_client=__import__('httpx').AsyncClient(verify=verify_ssl),
             )
             self._is_foundry = True
-            print(f"[Embedding] Azure AI Foundry mode: base_url={base}/openai/v1, model={self.model}")
+            print(f"[Embedding] Azure AI Foundry mode: base_url={base}/openai/v1, model={self.model}, verify_ssl={verify_ssl}")
         else:
+            # Standard Azure endpoint (not Foundry)
             self.client = AsyncAzureOpenAI(
                 api_key=self.api_key,
                 api_version="2024-02-01",
                 azure_endpoint=self.endpoint,
+                # For AsyncAzureOpenAI, pass http_client with verify setting
+                http_client=__import__('httpx').AsyncClient(verify=verify_ssl),
             )
             self._is_foundry = False
+            print(f"[Embedding] Azure OpenAI mode: endpoint={self.endpoint}, verify_ssl={verify_ssl}")
     
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
@@ -348,8 +359,11 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         """Generate embeddings using Ollama."""
         import httpx
         
+        # SSL verification control for corporate proxies
+        verify_ssl = os.environ.get("KB_SSL_VERIFY", "true").lower() in ("true", "1", "yes")
+        
         all_embeddings = []
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=60.0, verify=verify_ssl) as client:
             for text in texts:
                 response = await client.post(
                     f"{self.host}/api/embeddings",

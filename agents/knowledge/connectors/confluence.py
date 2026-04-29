@@ -5,6 +5,7 @@ Syncs pages, spaces, and documentation from Confluence.
 """
 
 import base64
+import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from html import unescape
@@ -74,6 +75,7 @@ class ConfluenceConnector(BaseConnector):
             auth_string = f"{email}:{api_token}"
             auth_bytes = base64.b64encode(auth_string.encode()).decode()
 
+            verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
             self.client = httpx.AsyncClient(
                 headers={
                     "Authorization": f"Basic {auth_bytes}",
@@ -81,6 +83,7 @@ class ConfluenceConnector(BaseConnector):
                     "Content-Type": "application/json",
                 },
                 timeout=30.0,
+                verify=verify_ssl,
             )
 
             self.is_connected = await self.test_connection()
