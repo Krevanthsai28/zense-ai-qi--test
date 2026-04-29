@@ -144,7 +144,7 @@ async function generate(systemPrompt, userPrompt, options = {}) {
   if (runtimeConfig) {
     const provider = runtimeConfig.provider;
     if (provider === 'azure_foundry' || provider === 'azure-foundry' || provider === 'azure') {
-      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature });
+      return generateWithAzureFoundry(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'google' || provider === 'gemini') {
       return generateWithGemini(effectiveSystemPrompt, userPrompt, { maxTokens, temperature: runtimeConfig.temperature ?? temperature }, runtimeConfig);
     } else if (provider === 'ollama') {
@@ -494,15 +494,21 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + apiKey,
       };
+      const modelLower = (model || '').toLowerCase();
+      const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
+      const usesCompletionTokens = isReasoning || modelLower.includes('gpt-5.');
+      const tokenKey = usesCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
       payload = {
         model: model,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        temperature,
-        max_tokens: maxTokens,
+        [tokenKey]: maxTokens,
       };
+      if (!isReasoning) {
+        payload.temperature = temperature;
+      }
       console.log('[LLM] Azure Foundry/ChatCompletions POST ' + url);
 
       const response = await fetch(url, {
