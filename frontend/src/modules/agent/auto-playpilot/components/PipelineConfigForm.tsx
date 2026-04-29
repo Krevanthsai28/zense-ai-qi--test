@@ -64,6 +64,8 @@ interface PipelineConfigFormProps {
   onUseManualInput: () => void;
   disabled?: boolean;
   humanInLoop?: boolean; // When true, show all test cases for manual selection; when false, auto-filter to "Yes" only
+  /** "framework" = Auto-PlayPilot Framework & Scripts (always generates); "test-script" = uses existing framework */
+  mode?: "framework" | "test-script";
 }
 
 const FRAMEWORKS: { value: Framework; disabled: boolean }[] = [
@@ -220,12 +222,13 @@ export function PipelineConfigForm({
   onUseManualInput,
   disabled,
   humanInLoop = true,
+  mode = "test-script",
 }: PipelineConfigFormProps) {
-  // Pipeline always operates in test-script mode since it has test cases from CaseGeni
-  // Set immediately on mount so the hook's config state is correct before any submission
+  // Set the correct pipeline mode on mount so the hook's config state is correct before any submission
   useEffect(() => {
-    if (config.mode !== "test-script") {
-      onConfigChange({ ...config, mode: "test-script" });
+    const targetMode = mode === "framework" ? "framework" : "test-script";
+    if (config.mode !== targetMode) {
+      onConfigChange({ ...config, mode: targetMode });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -741,8 +744,8 @@ export function PipelineConfigForm({
         )}
       </div>
 
-      {/* Framework Source Selection */}
-      <div className="rounded-xl border border-border bg-card p-5 space-y-4">
+      {/* Framework Source Selection — hidden when mode is 'framework' (Auto-PlayPilot Framework & Scripts always generates new) */}
+      {mode !== "framework" && <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
             Framework
@@ -807,7 +810,7 @@ export function PipelineConfigForm({
             </div>
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* Framework Configuration */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
