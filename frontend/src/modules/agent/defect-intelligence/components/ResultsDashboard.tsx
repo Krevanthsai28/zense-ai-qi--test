@@ -892,40 +892,42 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     ).join('');
                     
                     const failureRate = ((1 - (summary.passRate || 0) / 100) * 100).toFixed(1);
-                    const passRateColor = (summary.passRate || 0) > 80 ? '#10b981' : (summary.passRate || 0) > 50 ? '#f59e0b' : '#ef4444';
+                    const failureRateColor = failureRate > 50 ? '#ef4444' : '#f59e0b';
+                    const riskColor = (summary.passRate || 0) > 80 ? '#10b981' : (summary.passRate || 0) > 50 ? '#f59e0b' : '#ef4444';
+                    const riskLabel = (summary.passRate || 0) > 80 ? '🟢 Low' : (summary.passRate || 0) > 50 ? '🟡 Medium' : '🔴 Critical';
                     
-                    return \`
-                <div style="margin-top: 24px; space-y:8px;">
-                    \${cleanSummary ? \`
+                    return `
+                <div style="margin-top: 24px; space-y: 8px;">
+                    ${cleanSummary ? `
                     <div style="padding: 20px; background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%); border-radius: 12px; border-left: 4px solid var(--info); margin-bottom: 16px;">
                         <strong style="color: var(--info); display: flex; align-items: center; gap: 8px;">
                             💡 Key Observation
                         </strong>
-                        <p style="margin-top: 12px; color: var(--gray-700); line-height: 1.7;">\${cleanSummary}</p>
+                        <p style="margin-top: 12px; color: var(--gray-700); line-height: 1.7;">${cleanSummary}</p>
                     </div>
-                    \` : ''}
-                    \${topCategories.length > 0 ? \`
-                    <div style="padding: 20px; background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%); border-radius: 12px; border-left: 4px solid #f59e0b;">
+                    ` : ''}
+                    ${topCategories.length > 0 ? `
+                    <div style="padding: 20px; background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%); border-radius: 12px; border-left: 4px solid #f59e0b; margin-bottom: 16px;">
                         <strong style="color: #d97706; display: flex; align-items: center; gap: 8px;">
                             📊 Top Issue Areas
                         </strong>
                         <ul style="margin-top: 12px; margin-left: 20px; color: var(--gray-700); line-height: 1.8;">
-                            \${categoryInsights}
+                            ${categoryInsights}
                         </ul>
                     </div>
-                    \` : ''}
+                    ` : ''}
                     <div style="margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                         <div style="padding: 16px; background: rgba(239, 68, 68, 0.05); border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.2);">
                             <div style="font-size: 12px; color: #dc2626; font-weight: 600; text-transform: uppercase;">Failure Rate</div>
-                            <div style="font-size: 28px; font-weight: 700; color: \${failureRate > 50 ? '#ef4444' : '#f59e0b'}; margin-top: 4px;">\${failureRate}%</div>
+                            <div style="font-size: 28px; font-weight: 700; color: ${failureRateColor}; margin-top: 4px;">${failureRate}%</div>
                         </div>
-                        <div style="padding: 16px; background: rgba(\${summary.passRate > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.05); border-radius: 8px; border: 1px solid rgba(\${summary.passRate > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.2);">
-                            <div style="font-size: 12px; color: \${summary.passRate > 80 ? '#059669' : '#d97706'}; font-weight: 600; text-transform: uppercase;">Risk Level</div>
-                            <div style="font-size: 28px; font-weight: 700; color: \${summary.passRate > 80 ? '#10b981' : summary.passRate > 50 ? '#f59e0b' : '#ef4444'}; margin-top: 4px;">\${summary.passRate > 80 ? '🟢 Low' : summary.passRate > 50 ? '🟡 Medium' : '🔴 Critical'}</div>
+                        <div style="padding: 16px; background: rgba(${(summary.passRate || 0) > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.05); border-radius: 8px; border: 1px solid rgba(${(summary.passRate || 0) > 80 ? '16, 185, 129' : '245, 158, 11'}, 0.2);">
+                            <div style="font-size: 12px; color: ${(summary.passRate || 0) > 80 ? '#059669' : '#d97706'}; font-weight: 600; text-transform: uppercase;">Risk Level</div>
+                            <div style="font-size: 28px; font-weight: 700; color: ${riskColor}; margin-top: 4px;">${riskLabel}</div>
                         </div>
                     </div>
                 </div>
-                \`;
+                `;
                 })() : ''}
             </div>
         </div>
