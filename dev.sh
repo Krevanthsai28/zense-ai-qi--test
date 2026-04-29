@@ -86,21 +86,15 @@ if ! command -v docker &>/dev/null; then
   echo "[knowledge]     ⚠ Docker not found — Knowledge Base agent skipped."
   echo "[knowledge]       Install Docker and re-run to enable this service."
 else
-  if ! docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-    echo "[knowledge]     Starting PostgreSQL container..."
-    if docker ps -a --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-      docker start zenseai-knowledge-db > /dev/null 2>&1
-    else
-      docker run -d --name zenseai-knowledge-db \
-        -e POSTGRES_USER=zenseai \
-        -e POSTGRES_PASSWORD=zenseai_secure_password \
-        -e POSTGRES_DB=zenseai_knowledge \
-        -p 5433:5432 \
-        pgvector/pgvector:pg16 > /dev/null 2>&1
+  echo "[knowledge]     Ensuring PostgreSQL container is ready..."
+  bash "$AGENTS/knowledge/docker-setup.sh" start 2>&1 | sed 's/^/[knowledge]     /'
+  # Poll until PostgreSQL accepts connections (handles already-running containers too)
+  for i in {1..30}; do
+    if docker exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; then
+      break
     fi
-    echo "[knowledge]     Waiting for PostgreSQL to be ready..."
-    sleep 3
-  fi
+    sleep 1
+  done
 
   cd "$AGENTS/knowledge"
   $UVICORN main:app --host 0.0.0.0 --port 8009 --reload 2>&1 | sed 's/^/[knowledge]     /' &
