@@ -154,46 +154,40 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     metadata?: Record<string, string>;
   }>>([]);
 
-  // Doc/config file extensions to save for framework mode
-  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html', 'Dockerfile', 'docker-compose.yml', '.env.example', '.gitignore', '.prettierrc', '.eslintrc'];
-  const isFrameworkDocFile = (p: string) => {
-    const lower = p.toLowerCase();
-    if (lower.includes('node_modules') || lower.includes('package-lock') || lower.includes('yarn.lock')) return false;
-    return FRAMEWORK_DOC_EXTENSIONS.some(ext => lower.endsWith(ext.toLowerCase()));
-  };
-
   const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? 'http://localhost:8002';
 
-  // Fetch doc/framework files then open KB panel
+  // File extension lists for each mode
+  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html', 'Dockerfile', 'docker-compose.yml', '.env.example', '.gitignore', '.prettierrc', '.eslintrc'];
+  const TEST_SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.rb', '.feature', '.spec.ts', '.spec.js', '.test.ts', '.test.js'];
+  const SKIP_PATTERNS = ['node_modules', 'package-lock', 'yarn.lock', 'pnpm-lock', '.venv', '__pycache__', 'dist/', 'build/'];
+
+  const isKBFile = (p: string, forFramework: boolean) => {
+    const lower = p.toLowerCase();
+    if (SKIP_PATTERNS.some(s => lower.includes(s))) return false;
+    const exts = forFramework ? FRAMEWORK_DOC_EXTENSIONS : TEST_SCRIPT_EXTENSIONS;
+    return exts.some(ext => lower.endsWith(ext.toLowerCase()));
+  };
+
+  // Fetch files from backend then open KB panel
   const fetchAndShowKB = useCallback(async (genResult: GenerationResultType) => {
-    if (mode !== 'framework') {
-      // Test-script mode: use result.files if present (legacy), else empty
-      const legacyFiles = ((genResult as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []);
-      setKbItems(legacyFiles.map((f: Record<string, unknown>) => ({
-        title: (f.path as string) || 'Generated Script',
-        content: (f.content as string) || JSON.stringify(f, null, 2),
-        content_type: 'test_case',
-        external_id: f.path as string,
-      })));
-      setShowSaveToKB(true);
-      return;
-    }
-    // Framework mode: fetch doc/config files from backend
     setKbSaving(true);
     try {
+      const isFramework = mode === 'framework';
       const configId = genResult.config?.configId;
       const projectPath = genResult.projectPath ?? '';
-      const docFiles = (genResult.filesCreated ?? []).filter(isFrameworkDocFile);
+      const filesToSave = (genResult.filesCreated ?? []).filter(p => isKBFile(p, isFramework));
       const fetched = await Promise.all(
-        docFiles.map(async (filePath) => {
+        filesToSave.map(async (filePath) => {
           try {
             const relativePath = filePath.replace(projectPath, '').replace(/^[\\/]/, '');
             const res = await fetch(`${BASE_URL}/api/file-content/${configId}?path=${encodeURIComponent(relativePath)}`);
             const data = res.ok ? await res.json() : {};
+            const content = (data.content as string) || '';
+            if (!content) return null;
             return {
               title: relativePath || filePath,
-              content: (data.content as string) || '',
-              content_type: 'framework_doc' as const,
+              content,
+              content_type: isFramework ? 'framework_doc' : 'test_case',
               external_id: relativePath || filePath,
               metadata: {
                 framework: genResult.config?.framework ?? '',
