@@ -296,9 +296,11 @@ export function ConfigForm({
     }
   }, [forcedMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isTestScript = config.mode === "test-script";
-  const isFramework = config.mode === "framework";
-  const isCodeConversion = config.mode === "code-conversion";
+  // When forcedMode is set, derive mode from it directly to avoid render-cycle flicker
+  const effectiveMode = forcedMode ?? config.mode;
+  const isTestScript = effectiveMode === "test-script";
+  const isFramework = effectiveMode === "framework";
+  const isCodeConversion = effectiveMode === "code-conversion";
   const apiSelected = config.testTypes.includes("API");
   const useExistingFramework = isTestScript && frameworkSource !== "generate";
 
