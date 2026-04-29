@@ -34,6 +34,7 @@ logging.basicConfig(
     force=True,
 )
 
+import httpx
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -689,6 +690,127 @@ def _apply_llm_env(cfg: dict):
         os.environ["LLM_MODEL"] = model
     if provider:
         os.environ["LLM_PROVIDER"] = provider
+
+
+# ─────────────────────────────────────────────────────────────
+# Knowledge Base proxy endpoints (used by SharedSaveToKBPanel)
+# ─────────────────────────────────────────────────────────────
+
+KB_SERVICE_URL = os.getenv("KNOWLEDGE_SERVICE_URL", "http://localhost:8009")
+
+
+class _KBProjectCreate(BaseModel):
+    external_id: str
+    name: str
+    description: Optional[str] = None
+    domain: Optional[str] = "other"
+
+
+class _KBBulkItem(BaseModel):
+    title: str
+    content: str
+    content_type: str = "performance_script"
+    external_id: Optional[str] = None
+    external_url: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
+
+
+class _KBBulkSaveRequest(BaseModel):
+    project_id: str
+    agent_source: str = "perf-xi"
+    items: list[_KBBulkItem]
+    skip_duplicates: bool = True
+    integration: Optional[Dict[str, Any]] = None
+
+
+@app.get("/kb/projects")
+def list_kb_projects():
+    """List available Knowledge Base projects for selection."""
+    try:
+        resp = httpx.get(f"{KB_SERVICE_URL}/api/projects/", timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+        return {
+            "projects": [
+                {
+                    "id": p.get("external_id"),
+                    "name": p.get("name"),
+                    "description": p.get("description", ""),
+                    "domain": p.get("domain", "other"),
+                    "document_count": p.get("items_count", 0),
+                }
+                for p in data.get("projects", [])
+            ],
+            "total": data.get("total", 0),
+        }
+    except Exception as e:
+        return {"error": str(e), "projects": []}
+
+
+@app.post("/kb/projects")
+def create_kb_project(request: _KBProjectCreate):
+    """Create a new Knowledge Base project."""
+    try:
+        resp = httpx.post(
+            f"{KB_SERVICE_URL}/api/projects/",
+            json={
+                "external_id": request.external_id,
+                "name": request.name,
+                "description": request.description,
+                "domain": request.domain,
+            },
+            timeout=10,
+        )
+        if resp.status_code == 409:
+            return {"error": f"Project '{request.external_id}' already exists"}
+        resp.raise_for_status()
+        data = resp.json()
+        return {
+            "success": True,
+            "project": {
+                "id": data.get("external_id"),
+                "name": data.get("name"),
+                "description": data.get("description"),
+                "domain": data.get("domain"),
+            },
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.post("/kb/items/bulk")
+def bulk_save_kb_items(request: _KBBulkSaveRequest):
+    """Bulk save performance scripts / results to Knowledge Base."""
+    try:
+        payload: Dict[str, Any] = {
+            "project_id": request.project_id,
+            "agent_source": request.agent_source,
+            "items": [
+                {
+                    "title": item.title,
+                    "content": item.content,
+                    "content_type": item.content_type,
+                    "external_id": item.external_id,
+                    "external_url": item.external_url,
+                    "metadata": item.metadata or {},
+                }
+                for item in request.items
+            ],
+            "skip_duplicates": request.skip_duplicates,
+        }
+        if request.integration:
+            payload["integration"] = request.integration
+        resp = httpx.post(
+            f"{KB_SERVICE_URL}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
+            timeout=60,
+        )
+        if resp.status_code == 404:
+            return {"error": f"Project '{request.project_id}' not found"}
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}
 
 
 if __name__ == "__main__":
