@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Brain,
   Database,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
@@ -144,6 +145,72 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const [kbSaving, setKbSaving] = useState(false);
+  const [kbItems, setKbItems] = useState<Array<{
+    title: string;
+    content: string;
+    content_type: string;
+    external_id?: string;
+    metadata?: Record<string, string>;
+  }>>([]);
+
+  // Doc/config file extensions to save for framework mode
+  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html', 'Dockerfile', 'docker-compose.yml', '.env.example', '.gitignore', '.prettierrc', '.eslintrc'];
+  const isFrameworkDocFile = (p: string) => {
+    const lower = p.toLowerCase();
+    if (lower.includes('node_modules') || lower.includes('package-lock') || lower.includes('yarn.lock')) return false;
+    return FRAMEWORK_DOC_EXTENSIONS.some(ext => lower.endsWith(ext.toLowerCase()));
+  };
+
+  const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? 'http://localhost:8002';
+
+  // Fetch doc/framework files then open KB panel
+  const fetchAndShowKB = useCallback(async (genResult: GenerationResultType) => {
+    if (mode !== 'framework') {
+      // Test-script mode: use result.files if present (legacy), else empty
+      const legacyFiles = ((genResult as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []);
+      setKbItems(legacyFiles.map((f: Record<string, unknown>) => ({
+        title: (f.path as string) || 'Generated Script',
+        content: (f.content as string) || JSON.stringify(f, null, 2),
+        content_type: 'test_case',
+        external_id: f.path as string,
+      })));
+      setShowSaveToKB(true);
+      return;
+    }
+    // Framework mode: fetch doc/config files from backend
+    setKbSaving(true);
+    try {
+      const configId = genResult.config?.configId;
+      const projectPath = genResult.projectPath ?? '';
+      const docFiles = (genResult.filesCreated ?? []).filter(isFrameworkDocFile);
+      const fetched = await Promise.all(
+        docFiles.map(async (filePath) => {
+          try {
+            const relativePath = filePath.replace(projectPath, '').replace(/^[\\/]/, '');
+            const res = await fetch(`${BASE_URL}/api/file-content/${configId}?path=${encodeURIComponent(relativePath)}`);
+            const data = res.ok ? await res.json() : {};
+            return {
+              title: relativePath || filePath,
+              content: (data.content as string) || '',
+              content_type: 'framework_doc' as const,
+              external_id: relativePath || filePath,
+              metadata: {
+                framework: genResult.config?.framework ?? '',
+                language: genResult.config?.language ?? '',
+              },
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      setKbItems(fetched.filter(Boolean) as typeof kbItems);
+      setShowSaveToKB(true);
+    } finally {
+      setKbSaving(false);
+    }
+  }, [mode, BASE_URL]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showRunHistory, setShowRunHistory] = useState(false);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -380,9 +447,15 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
 
           {/* Save to KB */}
           {status === "complete" && result && (
-            <Button variant={showSaveToKB ? "secondary" : "outline"} size="sm" onClick={() => setShowSaveToKB(!showSaveToKB)} className="gap-1.5">
-              <Database className="w-3.5 h-3.5" />
-              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => showSaveToKB ? setShowSaveToKB(false) : fetchAndShowKB(result)}
+              disabled={kbSaving}
+              className="gap-1.5"
+            >
+              {kbSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+              {showSaveToKB ? "Hide KB Panel" : mode === "framework" ? "Save Framework to KB" : "Save to KB"}
             </Button>
           )}
 
@@ -473,15 +546,10 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
         <>
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={((result as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []).map((f: Record<string, unknown>) => ({
-                title: (f.path as string) || "Generated Script",
-                content: (f.content as string) || JSON.stringify(f, null, 2),
-                content_type: "test_case",
-                external_id: f.path as string,
-              }))}
+              items={kbItems}
               agentSource="auto-playpilot"
               providerId={llmPicker.providerId}
-              itemLabel="test scripts"
+              itemLabel={mode === "framework" ? "framework docs" : "test scripts"}
               fetchProjects={fetchKBProjects}
               createProject={createKBProject}
               bulkSave={bulkSaveKBItems}
