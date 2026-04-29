@@ -878,6 +878,9 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     }
                     cleanSummary = cleanSummary
                         .replace(/\*\*/g, '')
+                        .replace(/Verification:\s*[\d+()%\s=✅✓-]+/gi, '') // Remove verification math lines
+                        .replace(/^\s*[\d\s+%=().-]+(?:✅|✓)?\s*$/gm, '') // Remove pure math lines
+                        .replace(/^\s*\d+\s*\+\s*\d+(?:\s*\+\s*\d+)*\s*=\s*\d+\s*(?:✅|✓)?\s*$/gm, '') // Remove arithmetic
                         .replace(/\n+/g, ' ')
                         .replace(/\s+/g, ' ')
                         .trim();
