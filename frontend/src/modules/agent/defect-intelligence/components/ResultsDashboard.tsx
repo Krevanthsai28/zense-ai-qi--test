@@ -212,6 +212,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, string>>({});
   const [severityOverrides, setSeverityOverrides] = useState<Record<string, string>>({});
   const [editingTag, setEditingTag] = useState<{ id: string; field: "category" | "severity" } | null>(null);
+  const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set());
   const reclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
 
@@ -1670,9 +1671,30 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                   </span>
                                 </div>
                                 <div className="min-w-0">
-                                  {tc.error ? (
-                                    <p className="text-xs text-red-600 dark:text-red-400 line-clamp-2" title={tc.error}>{tc.error}</p>
-                                  ) : (
+                                  {tc.error ? (() => {
+                                    const errorKey = `${clusterId}-tc-${i}`;
+                                    const isExpanded = expandedErrors.has(errorKey);
+                                    return (
+                                      <div>
+                                        <p className={cn("text-xs text-red-600 dark:text-red-400", !isExpanded && "line-clamp-2")}>{tc.error}</p>
+                                        {tc.error.length > 100 && (
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setExpandedErrors((prev) => {
+                                                const next = new Set(prev);
+                                                if (next.has(errorKey)) next.delete(errorKey); else next.add(errorKey);
+                                                return next;
+                                              });
+                                            }}
+                                            className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline mt-0.5 font-medium"
+                                          >
+                                            {isExpanded ? "Show less" : "Show more"}
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })() : (
                                     <p className="text-xs text-muted-foreground italic">—</p>
                                   )}
                                 </div>
