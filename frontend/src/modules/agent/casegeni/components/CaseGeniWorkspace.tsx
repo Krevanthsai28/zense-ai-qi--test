@@ -400,17 +400,6 @@ export function CaseGeniWorkspace() {
             </div>
           )}
 
-          {status === "complete" && result && (
-            <Button
-              variant={showSaveToKB ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => setShowSaveToKB(!showSaveToKB)}
-              className="gap-1.5"
-            >
-              <Database className="w-3.5 h-3.5" />
-              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
-            </Button>
-          )}
           {(status === "complete" || status === "error" || status === "cancelled") && (
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -610,30 +599,15 @@ export function CaseGeniWorkspace() {
         }
 
         return (
-          <>
-            {/* Save to KB Panel — appears above the report, same as DeepSpeci */}
-            {showSaveToKB && (
-              <SharedSaveToKBPanel
-                items={result.test_cases?.map((tc) => ({
-                  title: tc.title || tc.test_case_id || "Test Case",
-                  content: JSON.stringify(tc, null, 2),
-                  content_type: "test_case",
-                  external_id: tc.test_case_id,
-                  metadata: { domain: tc.domain ?? "" },
-                })) ?? []}
-                agentSource="casegeni"
-                providerId={config.providerId}
-                domain={result.manifest?.domain_analysis?.primary_domain ?? ""}
-                itemLabel="test cases"
-                fetchProjects={fetchKBProjects}
-                createProject={createKBProject}
-                bulkSave={bulkSaveKBItems}
-                onClose={() => setShowSaveToKB(false)}
-                filterDomains={sectorConfig?.kbDomains}
-              />
-            )}
-            <ResultsDashboard result={result} selectedRunId={selectedRunId} />
-          </>
+          <ResultsDashboard
+            result={result}
+            selectedRunId={selectedRunId}
+            providerId={config.providerId}
+            filterDomains={sectorConfig?.kbDomains}
+            fetchProjects={fetchKBProjects}
+            createProject={createKBProject}
+            bulkSave={bulkSaveKBItems}
+          />
         );
       })()}
 
