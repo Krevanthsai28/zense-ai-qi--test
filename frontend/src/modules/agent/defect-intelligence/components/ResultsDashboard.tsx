@@ -453,6 +453,27 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
     const priorityMatrix = analysis?.priorityMatrix || { critical: [], high: [], medium: [], ongoing: [] };
     const aiMeta = (analysis as any)?.aiMetadata;
 
+    const getHtmlCategoryColor = (cat: string) => {
+      const c = (cat || "").toLowerCase();
+      if (c.includes("application") || c.includes("app bug") || c.includes("functional"))
+        return { bg: "#fee2e2", text: "#b91c1c", dot: "#ef4444", border: "#fecaca" };
+      if (c.includes("api") || c.includes("service") || c.includes("integration"))
+        return { bg: "#ffedd5", text: "#c2410c", dot: "#f97316", border: "#fed7aa" };
+      if (c.includes("ui") || c.includes("frontend") || c.includes("display") || c.includes("layout"))
+        return { bg: "#f3e8ff", text: "#7e22ce", dot: "#a855f7", border: "#e9d5ff" };
+      if (c.includes("data") || c.includes("database") || c.includes("validation"))
+        return { bg: "#dbeafe", text: "#1d4ed8", dot: "#3b82f6", border: "#bfdbfe" };
+      if (c.includes("auth") || c.includes("security") || c.includes("permission"))
+        return { bg: "#fce7f3", text: "#be185d", dot: "#ec4899", border: "#fbcfe8" };
+      if (c.includes("perf") || c.includes("timeout") || c.includes("slow"))
+        return { bg: "#fef3c7", text: "#b45309", dot: "#f59e0b", border: "#fde68a" };
+      if (c.includes("env") || c.includes("config") || c.includes("infra") || c.includes("setup"))
+        return { bg: "#ccfbf1", text: "#0f766e", dot: "#14b8a6", border: "#99f6e4" };
+      if (c.includes("network") || c.includes("connect"))
+        return { bg: "#cffafe", text: "#0e7490", dot: "#06b6d4", border: "#a5f3fc" };
+      return { bg: "#f3f4f6", text: "#374151", dot: "#6b7280", border: "#e5e7eb" };
+    };
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -847,16 +868,54 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         .tc-detail-fix .tc-detail-label { color: #15803d; }
         .tc-detail-text { font-size: 0.8rem; color: var(--gray-700); line-height: 1.5; }
         
-        .all-failures-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-        .all-failures-table th {
-            background: var(--gray-50); padding: 8px 10px;
-            border-bottom: 2px solid var(--gray-200);
-            text-align: left; font-size: 0.7rem;
-            text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-500);
+        .all-failures-grid {
+          display: flex;
+          flex-direction: column;
+          border: 1px solid var(--gray-200);
+          border-radius: 12px;
+          overflow: hidden;
+          background: white;
         }
-        .all-failures-table td { padding: 8px 10px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
-        .all-failures-table tr:last-child td { border-bottom: none; }
-        .all-failures-table tr:hover td { background: var(--gray-50); }
+
+        .all-failures-grid-head,
+        .all-failures-grid-row {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(0, 2fr);
+          gap: 12px;
+          align-items: start;
+        }
+
+        .all-failures-grid-head {
+          background: var(--gray-50);
+          border-bottom: 1px solid var(--gray-200);
+          padding: 8px 12px;
+          font-size: 0.7rem;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--gray-500);
+        }
+
+        .all-failures-item {
+          border-bottom: 1px solid var(--gray-100);
+        }
+
+        .all-failures-item:last-child {
+          border-bottom: none;
+        }
+
+        .all-failures-item > details {
+          width: 100%;
+        }
+
+        .all-failures-grid-row {
+          padding: 9px 12px;
+          background: #fff;
+        }
+
+        .all-failures-item > details > summary:hover {
+          background: var(--gray-50);
+        }
         
         .takeaway-section h4 {
             font-size: 0.875rem;
@@ -1195,47 +1254,79 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           );
           if (allTc.length === 0) return '';
           return `
-        <!-- All Failures flat table -->
-        <div class="card">
-          <div class="card-header">
-            <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
-            <h2>All Failures — Drill-Down (${allTc.length})</h2>
+        <!-- All Failures flat table (collapsible) -->
+        <div class="card" style="overflow:visible;">
+          <details>
+            <summary style="list-style:none;cursor:pointer;padding:0;">
+              <div class="card-header" style="user-select:none;">
+                <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
+                <h2 style="flex:1;">All Failures — Drill-Down (${allTc.length})</h2>
+                <span class="collapse-chevron" style="font-size:0.85rem;color:var(--gray-500);margin-left:8px;transition:transform 0.2s;">▼</span>
+              </div>
+            </summary>
+            <div class="card-body">
+              <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Every individual failed test case with its root cause and AI-suggested fix. Click the header above to collapse.</p>
+            <div class="all-failures-grid">
+              <div class="all-failures-grid-head">
+                <div>Test Case</div>
+                <div>Cluster</div>
+                <div>Defect Type</div>
+                <div>Error / Reason</div>
+              </div>
+                ${allTc.map(({ tc, cluster }: any) => {
+                  const defectType = cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized');
+                  const defectColor = getHtmlCategoryColor(defectType);
+                  return `
+                <div class="all-failures-item">
+                    <details>
+                      <summary class="all-failures-grid-row" style="list-style:none;cursor:pointer;">
+                        <!-- test name col -->
+                        <div style="display:flex;align-items:flex-start;gap:6px;">
+                          <span class="row-chevron" style="font-size:0.7rem;color:#9ca3af;margin-top:2px;transition:transform 0.15s;">&#9660;</span>
+                          <div>
+                            <div style="font-size:0.83rem;font-weight:600;color:var(--gray-800);line-height:1.4;">${tc.name || 'Unknown'}</div>
+                            ${tc.scenario && tc.scenario !== tc.name ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}
+                          </div>
+                        </div>
+                        <!-- cluster col -->
+                        <div style="padding-top:2px;">
+                          <div style="font-size:0.82rem;font-weight:500;color:var(--gray-700);">${cluster.label || 'Cluster'}</div>
+                        </div>
+                        <!-- defect type col -->
+                        <div style="padding-top:2px;">
+                          <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:0.7rem;font-weight:600;background:${defectColor.bg};color:${defectColor.text};border:1px solid ${defectColor.border};max-width:100%;">
+                            <span style="width:6px;height:6px;border-radius:50%;background:${defectColor.dot};flex-shrink:0;"></span>
+                            <span style="white-space:normal;line-height:1.3;">${defectType}</span>
+                          </span>
+                        </div>
+                        <!-- error col -->
+                        <div style="font-size:0.8rem;color:var(--danger);padding-top:2px;word-break:break-word;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</div>
+                      </summary>
+                      <!-- Expanded detail panel — matches app UI style -->
+                      <div style="background:#f9fafb;border-top:1px solid var(--gray-200);padding:16px 24px;display:flex;flex-direction:column;gap:12px;">
+                        ${cluster.rootCause ? `
+                        <div>
+                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;">Root Cause</div>
+                          <div style="background:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;border-radius:0 8px 8px 0;font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.rootCause)}</div>
+                        </div>` : ''}
+                        ${cluster.suggestedFix ? `
+                        <div>
+                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;display:flex;align-items:center;gap:4px;"><span>✨</span> AI-Suggested Fix</div>
+                          <div style="background:linear-gradient(to right,#f0fdf4,#ecfdf5);border-left:4px solid #22c55e;padding:12px 16px;border-radius:0 8px 8px 0;">
+                            <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#15803d;margin-bottom:4px;">AI Recommendation</div>
+                            <div style="font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.suggestedFix)}</div>
+                          </div>
+                        </div>` : ''}
+                      </div>
+                    </details>
+                </div>
+                `;
+                }).join('')}
+            </div>
           </div>
-          <div class="card-body">
-            <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Every individual failed test case with its root cause and AI-suggested fix.</p>
-            <table class="all-failures-table">
-              <thead><tr>
-                <th>Test Case</th>
-                <th style="width:80px;text-align:center;">Status</th>
-                <th>Cluster / Defect Type</th>
-                <th>Error</th>
-                <th>Root Cause &amp; Fix</th>
-              </tr></thead>
-              <tbody>
-                ${allTc.map(({ tc, cluster }: any) => `
-                <tr>
-                  <td><strong style="font-size:0.83rem;">${tc.name || 'Unknown'}</strong>${tc.scenario ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}</td>
-                  <td style="text-align:center;">
-                    <span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:20px;font-size:0.7rem;font-weight:600;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#FEE2E2;color:#DC2626':'background:#FEF3C7;color:#D97706'}">
-                      <span style="width:6px;height:6px;border-radius:50%;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#DC2626':'background:#D97706'}"></span>
-                      ${tc.status || 'Failed'}
-                    </span>
-                  </td>
-                  <td>
-                    <div style="font-size:0.82rem;font-weight:500;">${cluster.label || 'Cluster'}</div>
-                    <div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${cleanCategoryLabel(cluster.issueCategory || cluster.category || '')}</div>
-                  </td>
-                  <td style="color:var(--danger);font-size:0.8rem;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
-                  <td>
-                    ${cluster.rootCause ? `<div style="font-size:0.75rem;background:#fff5f5;border-left:3px solid #ef4444;padding:4px 8px;border-radius:0 4px 4px 0;margin-bottom:4px;"><strong style="color:#b91c1c;font-size:0.68rem;">ROOT CAUSE</strong><br/>${cleanMd(cluster.rootCause)}</div>` : ''}
-                    ${cluster.suggestedFix ? `<div style="font-size:0.75rem;background:#f0fdf4;border-left:3px solid #22c55e;padding:4px 8px;border-radius:0 4px 4px 0;"><strong style="color:#15803d;font-size:0.68rem;">✨ AI FIX</strong><br/>${cleanMd(cluster.suggestedFix)}</div>` : ''}
-                  </td>
-                </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
+          </details>
         </div>
+        <style>details[open] .collapse-chevron{transform:rotate(180deg);}details summary::-webkit-details-marker{display:none;}details[open] .row-chevron{transform:rotate(180deg);}</style>
         `;
         })()
         }
