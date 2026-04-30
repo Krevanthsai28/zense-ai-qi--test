@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -161,6 +162,13 @@ export function KnowledgeBaseSelector({
       setDeleting(true);
       await deleteProject(kbToDelete.externalId);
       await loadKnowledgeBases();
+      
+      // Show success notification
+      toast.success(`Knowledge Base deleted`, {
+        description: `"${kbToDelete.name}" has been permanently removed.`,
+        duration: 4000,
+      });
+      
       // If we deleted the currently selected KB, select the appropriate next KB
       if (selectedKnowledgeBase === kbToDelete.externalId) {
         // Re-fetch projects to get the updated list
@@ -207,6 +215,10 @@ export function KnowledgeBaseSelector({
       setKbToDelete(null);
     } catch (error) {
       console.error('Failed to delete knowledge base:', error);
+      toast.error('Failed to delete Knowledge Base', {
+        description: error instanceof Error ? error.message : 'An error occurred while deleting the knowledge base.',
+        duration: 6000,
+      });
     } finally {
       setDeleting(false);
     }
