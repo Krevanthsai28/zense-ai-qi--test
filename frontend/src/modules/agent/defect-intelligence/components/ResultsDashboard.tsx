@@ -1565,21 +1565,23 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                 <Layers className="w-4 h-4" />
                 Issue Categories
               </h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {cats.map((cat, i) => (
-                  <div key={i} className="rounded-lg bg-muted/50 p-3">
-                    {(() => {
-                      const cleanCategory = cleanCategoryLabel(cat.category);
-                      return (
-                        <>
-                          <p className="text-xs font-medium text-muted-foreground truncate" title={cleanCategory}>{cleanCategory}</p>
-                          <p className="text-lg font-bold">{cat.count}</p>
-                          <p className="text-xs text-muted-foreground">{cat.percentage.toFixed(1)}%</p>
-                        </>
-                      );
-                    })()}
-                  </div>
-                ))}
+              <div className="overflow-x-auto">
+                <div className="flex flex-wrap gap-2 min-w-max sm:min-w-0 sm:grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  {cats.map((cat, i) => (
+                    <div key={i} className="rounded-lg bg-muted/50 p-3 min-w-[120px] sm:min-w-0">
+                      {(() => {
+                        const cleanCategory = cleanCategoryLabel(cat.category);
+                        return (
+                          <>
+                            <p className="text-xs font-medium text-muted-foreground truncate" title={cleanCategory}>{cleanCategory}</p>
+                            <p className="text-lg font-bold">{cat.count}</p>
+                            <p className="text-xs text-muted-foreground">{cat.percentage.toFixed(1)}%</p>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
             ) : null;
