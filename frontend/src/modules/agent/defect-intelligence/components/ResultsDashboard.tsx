@@ -1680,11 +1680,15 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
               return matchesFilter && matchesSearch;
             });
 
+            const activeFtEntry = ftEntries.find(([ft]) => ft === tcFilter);
+            const activeCc = activeFtEntry ? getCategoryColor(activeFtEntry[0]) : null;
+
             return (
               <>
                 {/* Search + filter row */}
-                <div className="flex items-center gap-3 flex-wrap">
-                  <div className="relative flex-1 min-w-[200px]">
+                <div className="flex items-center gap-2">
+                  {/* Search — takes all remaining space */}
+                  <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
                     <input
                       type="text"
@@ -1694,37 +1698,63 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      onClick={() => setTcFilter("all")}
-                      className={cn(
-                        "inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+
+                  {/* Defect type dropdown — fixed width, never shrinks */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button className={cn(
+                        "inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-colors shrink-0 whitespace-nowrap",
                         tcFilter === "all"
-                          ? "bg-foreground text-background border-foreground"
-                          : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
-                      )}
-                    >
-                      All ({allTestCases.length})
-                    </button>
-                    {ftEntries.map(([ft, count]) => {
-                      const cc = getCategoryColor(ft);
-                      return (
-                        <button
-                          key={ft}
-                          onClick={() => setTcFilter(tcFilter === ft ? "all" : ft)}
-                          className={cn(
-                            "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
-                            tcFilter === ft
-                              ? cn(cc.bg, cc.text, "border-current")
-                              : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
-                          )}
-                        >
-                          <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
-                          {ft} ({count})
-                        </button>
-                      );
-                    })}
-                  </div>
+                          ? "bg-card border-border text-foreground hover:bg-muted/50"
+                          : cn(activeCc?.bg, activeCc?.text, "border-current/30")
+                      )}>
+                        {tcFilter === "all" ? (
+                          <>
+                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" />
+                            All
+                            <span className="ml-0.5 tabular-nums text-muted-foreground">({allTestCases.length})</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className={cn("w-1.5 h-1.5 rounded-full", activeCc?.dot)} />
+                            {tcFilter}
+                            <span className="ml-0.5 tabular-nums opacity-70">({activeFtEntry?.[1]})</span>
+                          </>
+                        )}
+                        <ChevronDown className="w-3.5 h-3.5 opacity-50 ml-0.5" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">Filter by Defect Type</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setTcFilter("all")}
+                        className={cn("flex items-center justify-between text-sm", tcFilter === "all" && "font-semibold bg-muted")}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full bg-muted-foreground/40" />
+                          All types
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{allTestCases.length}</span>
+                      </DropdownMenuItem>
+                      {ftEntries.map(([ft, count]) => {
+                        const cc = getCategoryColor(ft);
+                        return (
+                          <DropdownMenuItem
+                            key={ft}
+                            onClick={() => setTcFilter(tcFilter === ft ? "all" : ft)}
+                            className={cn("flex items-center justify-between text-sm", tcFilter === ft && "font-semibold bg-muted")}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className={cn("w-2 h-2 rounded-full shrink-0", cc.dot)} />
+                              <span className="truncate">{ft}</span>
+                            </span>
+                            <span className={cn("text-xs tabular-nums ml-2 shrink-0", cc.text)}>{count}</span>
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
 
                 {/* Table */}
