@@ -269,6 +269,13 @@ export function ConfigForm({
   const [apiDocFiles, setApiDocFiles] = useState<File[]>([]);
   const [documentationFiles, setDocumentationFiles] = useState<File[]>([]);
   const [testDataEnabled, setTestDataEnabled] = useState(false);
+
+  // Filepath mode — send local file paths instead of uploading (DLP workaround)
+  const [filePathMode, setFilePathMode] = useState(config.filePathMode ?? false);
+  const [testCasePathInput, setTestCasePathInput] = useState("");
+  const [testCasePaths, setTestCasePaths] = useState<string[]>(config.testCaseFilePaths ?? []);
+  const [testDataPathInput, setTestDataPathInput] = useState("");
+  const [testDataPaths, setTestDataPaths] = useState<string[]>(config.testDataFilePaths ?? []);
   const [webUIEnabled, setWebUIEnabled] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authMethod, setAuthMethod] = useState<"basic" | "sso">("basic");
@@ -338,14 +345,60 @@ export function ConfigForm({
     index: number,
   ) => setter((prev) => prev.filter((_, i) => i !== index));
 
+  // Sync filepath mode state to config
+  const toggleFilePathMode = (enabled: boolean) => {
+    setFilePathMode(enabled);
+    if (!enabled) {
+      setTestCasePaths([]);
+      setTestDataPaths([]);
+      set({ filePathMode: false, testCaseFilePaths: [], testDataFilePaths: [] });
+    } else {
+      setTestCaseFiles([]);
+      setTestDataFiles([]);
+      set({ filePathMode: true, testCaseFilePaths: [], testDataFilePaths: [] });
+    }
+  };
+
+  const addTestCasePath = () => {
+    const trimmed = testCasePathInput.trim();
+    if (!trimmed || testCasePaths.includes(trimmed)) return;
+    const next = [...testCasePaths, trimmed];
+    setTestCasePaths(next);
+    setTestCasePathInput("");
+    set({ testCaseFilePaths: next });
+  };
+
+  const removeTestCasePath = (index: number) => {
+    const next = testCasePaths.filter((_, i) => i !== index);
+    setTestCasePaths(next);
+    set({ testCaseFilePaths: next });
+  };
+
+  const addTestDataPath = () => {
+    const trimmed = testDataPathInput.trim();
+    if (!trimmed || testDataPaths.includes(trimmed)) return;
+    const next = [...testDataPaths, trimmed];
+    setTestDataPaths(next);
+    setTestDataPathInput("");
+    set({ testDataFilePaths: next });
+  };
+
+  const removeTestDataPath = (index: number) => {
+    const next = testDataPaths.filter((_, i) => i !== index);
+    setTestDataPaths(next);
+    set({ testDataFilePaths: next });
+  };
+
   // Can submit guard per mode
   const webUIRequiresMet =
     !config.testTypes.includes("Web UI") || !webUIEnabled || !!config.appUrl?.trim();
 
+  const hasTestCaseInput = filePathMode ? testCasePaths.length > 0 : testCaseFiles.length > 0;
+
   const canSubmit =
     !disabled &&
     (isTestScript
-      ? config.testTypes.length > 0 && testCaseFiles.length > 0 && webUIRequiresMet
+      ? config.testTypes.length > 0 && hasTestCaseInput && webUIRequiresMet
       : isFramework
         ? true
         : isCodeConversion
@@ -496,40 +549,123 @@ export function ConfigForm({
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
               Test Cases
             </h3>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={async () => {
-                try {
-                  const response = await fetch("/samples/sample_test_cases.xlsx");
-                  const blob = await response.blob();
-                  const file = new File([blob], "sample_test_cases.xlsx", {
-                    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                  });
-                  addFiles(setTestCaseFiles, [file]);
-                } catch (err) {
-                  console.error("Failed to load sample file:", err);
-                }
-              }}
-              className="text-xs h-7 px-2"
-            >
-              <FileText className="w-3 h-3 mr-1" />
-              Load Sample
-            </Button>
+            <div className="flex items-center gap-3">
+              {/* Filepath Mode Toggle */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-muted-foreground font-medium">Filepath Mode</span>
+                <button
+                  type="button"
+                  onClick={() => toggleFilePathMode(!filePathMode)}
+                  disabled={disabled}
+                  title="Enable to send local file paths instead of uploading (bypasses DLP restrictions)"
+                  className={cn(
+                    "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+                    filePathMode ? "bg-primary" : "bg-muted",
+                    disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform",
+                      filePathMode ? "translate-x-4" : "translate-x-1",
+                    )}
+                  />
+                </button>
+              </div>
+
+              {!filePathMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={async () => {
+                    try {
+                      const response = await fetch("/samples/sample_test_cases.xlsx");
+                      const blob = await response.blob();
+                      const file = new File([blob], "sample_test_cases.xlsx", {
+                        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                      });
+                      addFiles(setTestCaseFiles, [file]);
+                    } catch (err) {
+                      console.error("Failed to load sample file:", err);
+                    }
+                  }}
+                  className="text-xs h-7 px-2"
+                >
+                  <FileText className="w-3 h-3 mr-1" />
+                  Load Sample
+                </Button>
+              )}
+            </div>
           </div>
 
-          <UploadZone
-            files={testCaseFiles}
-            accept=".txt,.pdf,.doc,.docx,.xlsx,.xls"
-            label="Test Case Files"
-            hint="TXT, PDF, DOC, DOCX, XLSX · max 20 MB each"
-            onAdd={(fl) => addFiles(setTestCaseFiles, fl)}
-            onRemove={(i) => removeFile(setTestCaseFiles, i)}
-            required
-            disabled={disabled}
-          />
+          {filePathMode ? (
+            <>
+              {/* Filepath mode — text input for local file paths */}
+              <div className="space-y-2">
+                <label className="text-sm font-medium">
+                  Test Case File Paths
+                  <span className="text-destructive ml-0.5">*</span>
+                  <span className="text-xs text-muted-foreground font-normal ml-2">
+                    Enter full local path to each file
+                  </span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={testCasePathInput}
+                    onChange={(e) => setTestCasePathInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTestCasePath(); } }}
+                    placeholder="/path/to/test_cases.xlsx"
+                    disabled={disabled}
+                    className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled || !testCasePathInput.trim()}
+                    onClick={addTestCasePath}
+                    className="h-9 px-3"
+                  >
+                    Add
+                  </Button>
+                </div>
+                {testCasePaths.length > 0 && (
+                  <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                    {testCasePaths.map((p, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs"
+                      >
+                        <FolderArchive className="w-3 h-3 text-primary shrink-0" />
+                        <span className="max-w-[260px] truncate" title={p}>{p}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeTestCasePath(i)}
+                          className="text-muted-foreground hover:text-destructive transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <UploadZone
+              files={testCaseFiles}
+              accept=".txt,.pdf,.doc,.docx,.xlsx,.xls"
+              label="Test Case Files"
+              hint="TXT, PDF, DOC, DOCX, XLSX · max 20 MB each"
+              onAdd={(fl) => addFiles(setTestCaseFiles, fl)}
+              onRemove={(i) => removeFile(setTestCaseFiles, i)}
+              required
+              disabled={disabled}
+            />
+          )}
 
           {/* Test Data Files with Toggle */}
           <div className="space-y-3">
@@ -539,7 +675,11 @@ export function ConfigForm({
                 type="button"
                 onClick={() => {
                   setTestDataEnabled(!testDataEnabled);
-                  if (testDataEnabled) setTestDataFiles([]);
+                  if (testDataEnabled) {
+                    setTestDataFiles([]);
+                    setTestDataPaths([]);
+                    set({ testDataFilePaths: [] });
+                  }
                 }}
                 disabled={disabled}
                 className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${testDataEnabled ? "bg-primary" : "bg-muted"
@@ -552,9 +692,54 @@ export function ConfigForm({
               </button>
             </div>
             {testDataEnabled && (
-              <UploadZone
-                files={testDataFiles}
-                accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
+              filePathMode ? (
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={testDataPathInput}
+                      onChange={(e) => setTestDataPathInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTestDataPath(); } }}
+                      placeholder="/path/to/test_data.json"
+                      disabled={disabled}
+                      className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled || !testDataPathInput.trim()}
+                      onClick={addTestDataPath}
+                      className="h-9 px-3"
+                    >
+                      Add
+                    </Button>
+                  </div>
+                  {testDataPaths.length > 0 && (
+                    <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                      {testDataPaths.map((p, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs"
+                        >
+                          <FolderArchive className="w-3 h-3 text-primary shrink-0" />
+                          <span className="max-w-[260px] truncate" title={p}>{p}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeTestDataPath(i)}
+                            className="text-muted-foreground hover:text-destructive transition-colors"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <UploadZone
+                  files={testDataFiles}
+                  accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
                 label=""
                 hint="JSON, CSV, XML, XLSX, YAML (optional)"
                 onAdd={(fl) => addFiles(setTestDataFiles, fl)}
@@ -1490,9 +1675,9 @@ export function ConfigForm({
             : "Start Code Conversion"}
       </Button>
 
-      {isTestScript && testCaseFiles.length === 0 && (
+      {isTestScript && !hasTestCaseInput && (
         <p className="text-xs text-center text-muted-foreground">
-          Upload at least one test case file to continue
+          {filePathMode ? "Add at least one test case file path to continue" : "Upload at least one test case file to continue"}
         </p>
       )}
     </div>

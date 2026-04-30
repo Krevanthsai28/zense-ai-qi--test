@@ -111,8 +111,15 @@ export async function saveConfig(
   if (config.codeSourceLang) form.append("codeSourceLang", config.codeSourceLang);
   if (config.codeDestLang) form.append("codeDestLang", config.codeDestLang);
 
-  testCaseFiles.forEach((f) => form.append("testCaseFiles", f));
-  testDataFiles.forEach((f) => form.append("testDataFiles", f));
+  // Filepath mode: send local paths instead of uploading files (DLP workaround)
+  if (config.filePathMode) {
+    form.append("filePathMode", "true");
+    (config.testCaseFilePaths ?? []).forEach((p) => form.append("testCaseFilePaths", p));
+    (config.testDataFilePaths ?? []).forEach((p) => form.append("testDataFilePaths", p));
+  } else {
+    testCaseFiles.forEach((f) => form.append("testCaseFiles", f));
+    testDataFiles.forEach((f) => form.append("testDataFiles", f));
+  }
 
   // KB retrieval fields
   const kbIds = config.kb_project_ids ?? [];

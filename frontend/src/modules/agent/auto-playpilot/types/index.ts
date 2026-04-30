@@ -81,6 +81,11 @@ export interface ProjectConfig {
   // Knowledge Base Settings
   kb_project_ids?: string[];
   kb_enabled?: boolean;
+
+  // Filepath mode (DLP workaround — send local paths instead of uploading files)
+  filePathMode?: boolean;
+  testCaseFilePaths?: string[];
+  testDataFilePaths?: string[];
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────
