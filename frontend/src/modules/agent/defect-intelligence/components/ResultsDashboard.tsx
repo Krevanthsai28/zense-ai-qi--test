@@ -1505,40 +1505,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             </div>
           </div>
 
-          {/* Fallback stat cards when no observation/executive summary */}
-          {!analysis.summary?.observation && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="rounded-xl border border-border bg-card p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Activity className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-xs font-medium text-muted-foreground uppercase">Total Tests</span>
-                </div>
-                <p className="text-2xl font-bold">{analysis.summary?.totalCases ?? 0}</p>
-              </div>
-              <div className="rounded-xl border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-900/20 p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
-                  <span className="text-xs font-medium text-green-700 dark:text-green-400 uppercase">Passed</span>
-                </div>
-                <p className="text-2xl font-bold text-green-700 dark:text-green-400">{analysis.summary?.passed ?? 0}</p>
-              </div>
-              <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/20 p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
-                  <span className="text-xs font-medium text-red-700 dark:text-red-400 uppercase">Failed</span>
-                </div>
-                <p className="text-2xl font-bold text-red-700 dark:text-red-400">{analysis.summary?.failed ?? 0}</p>
-              </div>
-              <div className="rounded-xl border border-border bg-card p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <TrendingUp className="w-4 h-4 text-primary" />
-                  <span className="text-xs font-medium text-muted-foreground uppercase">Pass Rate</span>
-                </div>
-                <p className="text-2xl font-bold text-primary">{(analysis.summary?.passRate ?? 0).toFixed(1)}%</p>
-              </div>
-            </div>
-          )}
-
           {/* Issue Categories — recomputed from clusters with overrides */}
           {analysis.failureClusters && analysis.failureClusters.length > 0 && (() => {
             const catMap = new Map<string, number>();
