@@ -32,6 +32,8 @@ import {
   FileCode,
   Ticket,
   Pencil,
+  List,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,7 +58,7 @@ import {
 } from "../services/defect-intelligence.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 
-type Tab = "dashboard" | "clusters" | "insights" | "markdown";
+type Tab = "dashboard" | "testcases" | "clusters" | "insights" | "markdown";
 
 const CATEGORY_OPTIONS = [
   "Application Bug",
@@ -291,7 +293,12 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [severityOverrides, setSeverityOverrides] = useState<Record<string, string>>({});
   const [editingTag, setEditingTag] = useState<{ id: string; field: "category" | "severity" } | null>(null);
   const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set());
+  const [tcFailureTypeOverrides, setTcFailureTypeOverrides] = useState<Record<string, string>>({});
+  const [tcFilter, setTcFilter] = useState<string>("all");
+  const [tcSearch, setTcSearch] = useState<string>("");
+  const [tcEditingRow, setTcEditingRow] = useState<string | null>(null);
   const reclassifyRef = useRef<HTMLDivElement>(null);
+  const tcReclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
   const keyTakeaways = (analysis as any)?.keyTakeaways || (analysis as any)?.takeaways;
   const recommendations = (analysis as any)?.recommendations;
@@ -316,6 +323,20 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
     return () => { document.removeEventListener("mousedown", handleClick); document.removeEventListener("keydown", handleKey); };
   }, [editingTag]);
 
+  // Close TC-level reclassify dropdown on click-outside or Escape
+  useEffect(() => {
+    if (!tcEditingRow) return;
+    const handleClick = (e: MouseEvent) => {
+      if (tcReclassifyRef.current && !tcReclassifyRef.current.contains(e.target as Node)) {
+        setTcEditingRow(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => { if (e.key === "Escape") setTcEditingRow(null); };
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => { document.removeEventListener("mousedown", handleClick); document.removeEventListener("keydown", handleKey); };
+  }, [tcEditingRow]);
+
   // Helper to get effective category/severity with human overrides
   const getEffectiveCategory = (cluster: any) => {
     const rawCategory = categoryOverrides[cluster.id] || cluster.issueCategory || "Uncategorized";
@@ -324,6 +345,22 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const clusterNeedsReview = (cluster: any) => cluster.needsReview && !(cluster.id in categoryOverrides);
   const getEffectiveSeverity = (cluster: any) => severityOverrides[cluster.id] || cluster.impactLevel || "Medium";
   const isOverridden = (clusterId: string) => clusterId in categoryOverrides || clusterId in severityOverrides;
+
+  // Flat list of all test cases across all clusters for the Test Cases tab
+  const allTestCases = (analysis?.failureClusters ?? []).flatMap((cluster: any, cIdx: number) =>
+    (cluster.testCases ?? []).map((tc: any, tIdx: number) => {
+      const key = `${cluster.id || `cluster-${cIdx}`}-tc-${tIdx}`;
+      return {
+        key,
+        tc,
+        clusterLabel: cluster.label || `Cluster ${cIdx + 1}`,
+        clusterId: cluster.id || `cluster-${cIdx}`,
+        defaultFailureType: getEffectiveCategory(cluster),
+      };
+    })
+  );
+  const getEffectiveTcFailureType = (key: string, defaultType: string) =>
+    tcFailureTypeOverrides[key] || defaultType;
 
   const downloadFile = (content: string, filename: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -1324,6 +1361,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", icon: <BarChart3 className="w-4 h-4" /> },
+    { id: "testcases", label: "Test Cases", icon: <List className="w-4 h-4" /> },
     { id: "clusters", label: "Failure Clusters", icon: <Bug className="w-4 h-4" /> },
     { id: "insights", label: "Insights & Actions", icon: <Lightbulb className="w-4 h-4" /> },
     { id: "markdown", label: "Raw Report", icon: <Code2 className="w-4 h-4" /> },
@@ -1606,6 +1644,244 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           <p className="text-muted-foreground">
             Structured analysis data not available. View the Raw Report tab for details.
           </p>
+        </div>
+      )}
+
+      {/* ── Test Cases Tab ──────────────────────────────────────────── */}
+      {tab === "testcases" && (
+        <div className="space-y-4">
+          {allTestCases.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-8 text-center">
+              <p className="text-muted-foreground">No individual test case data available. Test cases are extracted from failure clusters.</p>
+            </div>
+          ) : (() => {
+            // Derive failure-type counts from per-TC overrides (or cluster defaults)
+            const ftMap = new Map<string, number>();
+            for (const item of allTestCases) {
+              const ft = getEffectiveTcFailureType(item.key, item.defaultFailureType);
+              ftMap.set(ft, (ftMap.get(ft) ?? 0) + 1);
+            }
+            const ftEntries = Array.from(ftMap.entries()).sort((a, b) => b[1] - a[1]);
+
+            // Filtered + searched list
+            const filtered = allTestCases.filter((item) => {
+              const ft = getEffectiveTcFailureType(item.key, item.defaultFailureType);
+              const matchesFilter = tcFilter === "all" || ft === tcFilter;
+              const q = tcSearch.trim().toLowerCase();
+              const matchesSearch = !q ||
+                (item.tc.name || "").toLowerCase().includes(q) ||
+                (item.tc.error || "").toLowerCase().includes(q) ||
+                item.clusterLabel.toLowerCase().includes(q);
+              return matchesFilter && matchesSearch;
+            });
+
+            return (
+              <>
+                {/* Failure Type Summary Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {ftEntries.map(([ft, count]) => {
+                    const cc = getCategoryColor(ft);
+                    const pct = allTestCases.length > 0 ? ((count / allTestCases.length) * 100).toFixed(1) : "0";
+                    return (
+                      <button
+                        key={ft}
+                        onClick={() => setTcFilter(tcFilter === ft ? "all" : ft)}
+                        className={cn(
+                          "rounded-lg p-3 text-left border transition-all",
+                          tcFilter === ft
+                            ? cn(cc.bg, "border-current ring-2 ring-current/30", cc.text)
+                            : "bg-card border-border hover:bg-muted/50"
+                        )}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className={cn("w-2 h-2 rounded-full flex-shrink-0", cc.dot)} />
+                          <p className="text-[11px] font-medium truncate">{ft}</p>
+                        </div>
+                        <p className="text-xl font-bold">{count}</p>
+                        <p className="text-[10px] text-muted-foreground">{pct}% of failures</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Search + filter row */}
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Search by name, error, or cluster…"
+                      value={tcSearch}
+                      onChange={(e) => setTcSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      onClick={() => setTcFilter("all")}
+                      className={cn(
+                        "inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+                        tcFilter === "all"
+                          ? "bg-foreground text-background border-foreground"
+                          : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+                      )}
+                    >
+                      All ({allTestCases.length})
+                    </button>
+                    {ftEntries.map(([ft, count]) => {
+                      const cc = getCategoryColor(ft);
+                      return (
+                        <button
+                          key={ft}
+                          onClick={() => setTcFilter(tcFilter === ft ? "all" : ft)}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+                            tcFilter === ft
+                              ? cn(cc.bg, cc.text, "border-current")
+                              : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+                          )}
+                        >
+                          <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
+                          {ft} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Table */}
+                <div className="rounded-xl border border-border bg-card overflow-hidden">
+                  {/* Header */}
+                  <div className="grid grid-cols-[minmax(0,1.8fr)_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)] gap-2 px-4 py-2.5 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    <span>Test Case</span>
+                    <span className="text-center">Status</span>
+                    <span>Failure Type</span>
+                    <span>Cluster</span>
+                    <span>Error / Reason</span>
+                  </div>
+                  {/* Rows */}
+                  <div className="divide-y divide-border max-h-[600px] overflow-y-auto">
+                    {filtered.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-muted-foreground">No test cases match your search.</div>
+                    ) : (
+                      filtered.map((item) => {
+                        const { key, tc, clusterLabel, defaultFailureType } = item;
+                        const effFt = getEffectiveTcFailureType(key, defaultFailureType);
+                        const cc = getCategoryColor(effFt);
+                        const isEditing = tcEditingRow === key;
+                        const isOverriddenTc = key in tcFailureTypeOverrides;
+                        return (
+                          <div key={key} className="grid grid-cols-[minmax(0,1.8fr)_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)] gap-2 px-4 py-2.5 hover:bg-muted/30 transition-colors items-start">
+                            {/* Test name */}
+                            <div className="min-w-0 pt-0.5">
+                              <p className="text-xs font-medium truncate" title={tc.name || "Unknown"}>{tc.name || "Unknown Test"}</p>
+                              {tc.scenario && tc.scenario !== tc.name && (
+                                <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={tc.scenario}>{tc.scenario}</p>
+                              )}
+                            </div>
+                            {/* Status */}
+                            <div className="flex justify-center pt-0.5">
+                              <span className={cn(
+                                "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
+                                (tc.status || "Failed").toLowerCase() === "failed"
+                                  ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
+                                  : (tc.status || "").toLowerCase() === "blocked"
+                                    ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
+                                    : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                              )}>
+                                <span className={cn(
+                                  "w-1.5 h-1.5 rounded-full",
+                                  (tc.status || "Failed").toLowerCase() === "failed" ? "bg-red-500" :
+                                  (tc.status || "").toLowerCase() === "blocked" ? "bg-yellow-500" : "bg-gray-500"
+                                )} />
+                                {tc.status || "Failed"}
+                              </span>
+                            </div>
+                            {/* Failure Type — editable */}
+                            <div ref={isEditing ? tcReclassifyRef : undefined} className="relative pt-0.5">
+                              <button
+                                onClick={() => setTcEditingRow(isEditing ? null : key)}
+                                className={cn(
+                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-all hover:ring-2 hover:ring-blue-400",
+                                  cc.bg, cc.text, "border-current/20"
+                                )}
+                              >
+                                <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
+                                <span className="truncate max-w-[90px]">{effFt}</span>
+                                <ChevronDown className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
+                              </button>
+                              {isOverriddenTc && (
+                                <span className="block text-[9px] text-blue-600 dark:text-blue-400 mt-0.5 flex items-center gap-0.5">
+                                  <Pencil className="w-2 h-2 inline" /> Edited
+                                </span>
+                              )}
+                              {isEditing && (
+                                <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[220px] overflow-y-auto">
+                                  {CATEGORY_OPTIONS.map((cat) => {
+                                    const cc2 = getCategoryColor(cat);
+                                    return (
+                                      <button
+                                        key={cat}
+                                        onClick={() => {
+                                          setTcFailureTypeOverrides((p) => ({ ...p, [key]: cat }));
+                                          setTcEditingRow(null);
+                                          showToast(`Failure type updated to ${cat}`);
+                                        }}
+                                        className={cn(
+                                          "w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2",
+                                          cat === effFt && "bg-muted font-semibold"
+                                        )}
+                                      >
+                                        <span className={cn("w-2 h-2 rounded-full", cc2.dot)} />
+                                        {cat}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                            {/* Cluster */}
+                            <div className="min-w-0 pt-0.5">
+                              <p className="text-[10px] text-muted-foreground truncate" title={clusterLabel}>{clusterLabel}</p>
+                            </div>
+                            {/* Error */}
+                            <div className="min-w-0 pt-0.5">
+                              {tc.error ? (
+                                <ClampedErrorText
+                                  error={tc.error}
+                                  errorKey={`tc-tab-${key}`}
+                                  expandedErrors={expandedErrors}
+                                  setExpandedErrors={setExpandedErrors}
+                                />
+                              ) : (
+                                <p className="text-xs text-muted-foreground italic">—</p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  {/* Footer count */}
+                  <div className="px-4 py-2 border-t border-border bg-muted/30 text-[10px] text-muted-foreground">
+                    Showing {filtered.length} of {allTestCases.length} test cases
+                    {Object.keys(tcFailureTypeOverrides).length > 0 && (
+                      <span className="ml-2 text-blue-600 dark:text-blue-400">
+                        · {Object.keys(tcFailureTypeOverrides).length} manually reclassified
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Test Cases fallback */}
+      {tab === "testcases" && !analysis?.failureClusters && (
+        <div className="rounded-xl border border-border bg-card p-8 text-center">
+          <p className="text-muted-foreground">Test case data not available.</p>
         </div>
       )}
 
