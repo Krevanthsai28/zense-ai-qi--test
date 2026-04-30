@@ -65,6 +65,7 @@ export function KnowledgeBaseSelector({
   });
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { sectorConfig } = useSector();
@@ -108,7 +109,27 @@ export function KnowledgeBaseSelector({
   }
 
   async function handleCreateKnowledgeBase() {
-    if (!newKB.externalId || !newKB.name) return;
+    // Validate required fields
+    const errors: Record<string, string> = {};
+    
+    if (!newKB.externalId.trim()) {
+      errors.externalId = 'Knowledge Base ID is required';
+    } else if (!/^[a-z0-9-]+$/.test(newKB.externalId)) {
+      errors.externalId = 'ID can only contain lowercase letters, numbers, and hyphens';
+    } else if (newKB.externalId.length > 50) {
+      errors.externalId = 'ID cannot exceed 50 characters';
+    }
+    
+    if (!newKB.name.trim()) {
+      errors.name = 'Display Name is required';
+    } else if (newKB.name.length > 200) {
+      errors.name = 'Display Name cannot exceed 200 characters';
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
 
     try {
       setCreating(true);
@@ -123,6 +144,7 @@ export function KnowledgeBaseSelector({
       onSelectKnowledgeBase(newKB.externalId);
       setDialogOpen(false);
       setNewKB({ externalId: '', name: '', description: '', domain: 'bfsi' });
+      setFieldErrors({});
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : 'Failed to create knowledge base';
       setCreateError(errorMsg);
@@ -256,9 +278,9 @@ export function KnowledgeBaseSelector({
                         <div className="flex flex-col min-w-0">
                           <span className="font-medium">{kb.name}</span>
                           <span className="text-xs text-muted-foreground">
-                            {kb.domain && kb.domain !== 'other' && (
+                            {kb.domain && ['bfsi', 'mcs', 'tmt', 'hls', 'global'].includes(kb.domain) && (
                               <>
-                                {DOMAIN_LABELS[kb.domain] || kb.domain} • 
+                                {DOMAIN_LABELS[kb.domain as Domain] || kb.domain} • 
                               </>
                             )}
                             {kb.itemsCount} items • {kb.connectorsCount} connectors
@@ -288,6 +310,7 @@ export function KnowledgeBaseSelector({
         setDialogOpen(open);
         if (!open) {
           setCreateError('');
+          setFieldErrors({});
         } else if (sectorConfig?.id) {
           // When opening dialog with active sector, set domain to sector ID
           setNewKB(prev => ({
@@ -342,26 +365,42 @@ export function KnowledgeBaseSelector({
               )}
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="externalId">Knowledge Base ID</Label>
+              <Label htmlFor="externalId">
+                Knowledge Base ID <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="externalId"
                 placeholder="my-knowledge-base"
                 value={newKB.externalId}
-                onChange={(e) =>
-                  setNewKB({ ...newKB, externalId: e.target.value })
-                }
+                onChange={(e) => {
+                  setNewKB({ ...newKB, externalId: e.target.value });
+                  if (fieldErrors.externalId) setFieldErrors({ ...fieldErrors, externalId: '' });
+                }}
+                className={fieldErrors.externalId ? 'border-destructive' : ''}
               />
+              {fieldErrors.externalId && (
+                <p className="text-xs text-destructive">{fieldErrors.externalId}</p>
+              )}
+              <p className="text-xs text-muted-foreground">Lowercase letters, numbers, and hyphens only (max 50 chars)</p>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="name">Display Name</Label>
+              <Label htmlFor="name">
+                Display Name <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="name"
                 placeholder="My Knowledge Base"
                 value={newKB.name}
-                onChange={(e) =>
-                  setNewKB({ ...newKB, name: e.target.value })
-                }
+                onChange={(e) => {
+                  setNewKB({ ...newKB, name: e.target.value });
+                  if (fieldErrors.name) setFieldErrors({ ...fieldErrors, name: '' });
+                }}
+                className={fieldErrors.name ? 'border-destructive' : ''}
               />
+              {fieldErrors.name && (
+                <p className="text-xs text-destructive">{fieldErrors.name}</p>
+              )}
+              <p className="text-xs text-muted-foreground">Max 200 characters</p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="description">Description (optional)</Label>
