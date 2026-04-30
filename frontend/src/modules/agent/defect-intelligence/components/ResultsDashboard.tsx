@@ -58,7 +58,7 @@ import {
 } from "../services/defect-intelligence.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 
-type Tab = "dashboard" | "testcases" | "clusters" | "insights" | "markdown";
+type Tab = "dashboard" | "testcases" | "insights" | "markdown";
 
 const CATEGORY_OPTIONS = [
   "Application Bug",
@@ -297,6 +297,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [tcFilter, setTcFilter] = useState<string>("all");
   const [tcSearch, setTcSearch] = useState<string>("");
   const [tcEditingRow, setTcEditingRow] = useState<string | null>(null);
+  const [expandedTcRows, setExpandedTcRows] = useState<Set<string>>(new Set());
   const reclassifyRef = useRef<HTMLDivElement>(null);
   const tcReclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
@@ -356,6 +357,9 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         clusterLabel: cluster.label || `Cluster ${cIdx + 1}`,
         clusterId: cluster.id || `cluster-${cIdx}`,
         defaultFailureType: getEffectiveCategory(cluster),
+        rootCause: cluster.rootCause || "",
+        suggestedFix: cluster.suggestedFix || "",
+        impactLevel: cluster.impactLevel || "Medium",
       };
     })
   );
@@ -1362,7 +1366,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", icon: <BarChart3 className="w-4 h-4" /> },
     { id: "testcases", label: "Test Cases", icon: <List className="w-4 h-4" /> },
-    { id: "clusters", label: "Failure Clusters", icon: <Bug className="w-4 h-4" /> },
     { id: "insights", label: "Insights & Actions", icon: <Lightbulb className="w-4 h-4" /> },
     { id: "markdown", label: "Raw Report", icon: <Code2 className="w-4 h-4" /> },
   ];
@@ -1725,111 +1728,169 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                 {/* Table */}
                 <div className="rounded-xl border border-border bg-card">
                   {/* Header */}
-                  <div className="grid grid-cols-[minmax(0,2fr)_60px_170px_minmax(0,1.4fr)_minmax(0,2fr)] gap-3 px-4 py-2.5 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,2fr)_160px] gap-3 px-4 py-2.5 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                     <span>Test Case</span>
-                    <span className="text-center">Status</span>
-                    <span>Failure Type</span>
                     <span>Cluster</span>
                     <span>Error / Reason</span>
+                    <span>Failure Type</span>
                   </div>
-                  {/* Rows — no overflow clip so dropdown escapes */}
+                  {/* Rows */}
                   <div className="divide-y divide-border">
                     {filtered.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground">No test cases match your search.</div>
                     ) : (
                       filtered.map((item) => {
-                        const { key, tc, clusterLabel, defaultFailureType } = item;
+                        const { key, tc, clusterLabel, defaultFailureType, rootCause, suggestedFix, impactLevel } = item;
                         const effFt = getEffectiveTcFailureType(key, defaultFailureType);
                         const cc = getCategoryColor(effFt);
                         const isEditing = tcEditingRow === key;
                         const isOverriddenTc = key in tcFailureTypeOverrides;
+                        const isExpanded = expandedTcRows.has(key);
                         return (
-                          <div key={key} className="grid grid-cols-[minmax(0,2fr)_60px_170px_minmax(0,1.4fr)_minmax(0,2fr)] gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors items-start">
-                            {/* Test name */}
-                            <div className="min-w-0 pt-0.5">
-                              <p className="text-xs font-medium break-words line-clamp-2" title={tc.name || "Unknown"}>{tc.name || "Unknown Test"}</p>
-                              {tc.scenario && tc.scenario !== tc.name && (
-                                <p className="text-[10px] text-muted-foreground break-words line-clamp-2 mt-0.5" title={tc.scenario}>{tc.scenario}</p>
-                              )}
-                            </div>
-                            {/* Status */}
-                            <div className="flex justify-center pt-0.5">
-                              <span className={cn(
-                                "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
-                                (tc.status || "Failed").toLowerCase() === "failed"
-                                  ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
-                                  : (tc.status || "").toLowerCase() === "blocked"
-                                    ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
-                                    : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
-                              )}>
-                                <span className={cn(
-                                  "w-1.5 h-1.5 rounded-full",
-                                  (tc.status || "Failed").toLowerCase() === "failed" ? "bg-red-500" :
-                                  (tc.status || "").toLowerCase() === "blocked" ? "bg-yellow-500" : "bg-gray-500"
-                                )} />
-                                {tc.status || "Failed"}
-                              </span>
-                            </div>
-                            {/* Failure Type — editable */}
-                            <div ref={isEditing ? tcReclassifyRef : undefined} className="relative pt-0.5">
-                              <button
-                                onClick={() => setTcEditingRow(isEditing ? null : key)}
-                                className={cn(
-                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-all hover:ring-2 hover:ring-blue-400",
-                                  cc.bg, cc.text, "border-current/20"
-                                )}
-                              >
-                                <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
-                                <span className="truncate max-w-[90px]">{effFt}</span>
-                                <ChevronDown className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
-                              </button>
-                              {isOverriddenTc && (
-                                <span className="block text-[9px] text-blue-600 dark:text-blue-400 mt-0.5 flex items-center gap-0.5">
-                                  <Pencil className="w-2 h-2 inline" /> Edited
-                                </span>
-                              )}
-                              {isEditing && (
-                                <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[220px] overflow-y-auto">
-                                  {CATEGORY_OPTIONS.map((cat) => {
-                                    const cc2 = getCategoryColor(cat);
-                                    return (
-                                      <button
-                                        key={cat}
-                                        onClick={() => {
-                                          setTcFailureTypeOverrides((p) => ({ ...p, [key]: cat }));
-                                          setTcEditingRow(null);
-                                          showToast(`Failure type updated to ${cat}`);
-                                        }}
-                                        className={cn(
-                                          "w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2",
-                                          cat === effFt && "bg-muted font-semibold"
-                                        )}
-                                      >
-                                        <span className={cn("w-2 h-2 rounded-full", cc2.dot)} />
-                                        {cat}
-                                      </button>
-                                    );
-                                  })}
+                          <div key={key} className="border-b border-border last:border-b-0">
+                            {/* Main row */}
+                            <div
+                              className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,2fr)_160px] gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors items-start cursor-pointer"
+                              onClick={() => setExpandedTcRows((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; })}
+                            >
+                              {/* Test name */}
+                              <div className="min-w-0 flex items-start gap-1.5 pt-0.5">
+                                {isExpanded
+                                  ? <ChevronUp className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0 mt-0.5" />
+                                  : <ChevronDown className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0 mt-0.5" />}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium break-words line-clamp-2" title={tc.name || "Unknown"}>{tc.name || "Unknown Test"}</p>
+                                  {tc.scenario && tc.scenario !== tc.name && (
+                                    <p className="text-[10px] text-muted-foreground break-words line-clamp-2 mt-0.5" title={tc.scenario}>{tc.scenario}</p>
+                                  )}
                                 </div>
-                              )}
+                              </div>
+                              {/* Cluster */}
+                              <div className="min-w-0 pt-0.5">
+                                <p className="text-[10px] text-muted-foreground break-words line-clamp-3" title={clusterLabel}>{clusterLabel}</p>
+                              </div>
+                              {/* Error */}
+                              <div className="min-w-0 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                                {tc.error ? (
+                                  <ClampedErrorText
+                                    error={tc.error}
+                                    errorKey={`tc-tab-${key}`}
+                                    expandedErrors={expandedErrors}
+                                    setExpandedErrors={setExpandedErrors}
+                                  />
+                                ) : (
+                                  <p className="text-xs text-muted-foreground italic">—</p>
+                                )}
+                              </div>
+                              {/* Failure Type — editable */}
+                              <div ref={isEditing ? tcReclassifyRef : undefined} className="relative pt-0.5" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  onClick={() => setTcEditingRow(isEditing ? null : key)}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-all hover:ring-2 hover:ring-blue-400",
+                                    cc.bg, cc.text, "border-current/20"
+                                  )}
+                                >
+                                  <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
+                                  <span className="break-words max-w-[110px]">{effFt}</span>
+                                  <ChevronDown className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
+                                </button>
+                                {isOverriddenTc && (
+                                  <span className="block text-[9px] text-blue-600 dark:text-blue-400 mt-0.5">
+                                    <Pencil className="w-2 h-2 inline" /> Edited
+                                  </span>
+                                )}
+                                {isEditing && (
+                                  <div className="absolute top-full right-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[220px] overflow-y-auto">
+                                    {CATEGORY_OPTIONS.map((cat) => {
+                                      const cc2 = getCategoryColor(cat);
+                                      return (
+                                        <button
+                                          key={cat}
+                                          onClick={() => {
+                                            setTcFailureTypeOverrides((p) => ({ ...p, [key]: cat }));
+                                            setTcEditingRow(null);
+                                            showToast(`Failure type updated to ${cat}`);
+                                          }}
+                                          className={cn(
+                                            "w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2",
+                                            cat === effFt && "bg-muted font-semibold"
+                                          )}
+                                        >
+                                          <span className={cn("w-2 h-2 rounded-full", cc2.dot)} />
+                                          {cat}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            {/* Cluster */}
-                            <div className="min-w-0 pt-0.5">
-                              <p className="text-[10px] text-muted-foreground break-words line-clamp-3" title={clusterLabel}>{clusterLabel}</p>
-                            </div>
-                            {/* Error */}
-                            <div className="min-w-0 pt-0.5">
-                              {tc.error ? (
-                                <ClampedErrorText
-                                  error={tc.error}
-                                  errorKey={`tc-tab-${key}`}
-                                  expandedErrors={expandedErrors}
-                                  setExpandedErrors={setExpandedErrors}
-                                />
-                              ) : (
-                                <p className="text-xs text-muted-foreground italic">—</p>
-                              )}
-                            </div>
+
+                            {/* Expanded detail panel */}
+                            {isExpanded && (
+                              <div className="border-t border-border bg-muted/20 px-6 py-4 space-y-3">
+                                {/* Root Cause */}
+                                {rootCause && (
+                                  <div>
+                                    <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">Root Cause</p>
+                                    <p className="text-sm bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-3 rounded-r-lg">{cleanMd(rootCause)}</p>
+                                  </div>
+                                )}
+                                {/* AI-Suggested Fix */}
+                                {suggestedFix && (
+                                  <div>
+                                    <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                                      <span>✨</span> AI-Suggested Fix
+                                    </p>
+                                    <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border-l-4 border-green-500 p-3 rounded-r-lg">
+                                      <span className="block text-[10px] font-bold uppercase tracking-wider text-green-700 dark:text-green-400 mb-1">AI Recommendation</span>
+                                      <p className="text-sm">{cleanMd(suggestedFix)}</p>
+                                    </div>
+                                  </div>
+                                )}
+                                {/* Reclassify */}
+                                <div className="flex items-center gap-3 flex-wrap p-3 rounded-lg border bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800">
+                                  <div className="flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Reclassify Failure Type:</span>
+                                  </div>
+                                  <div ref={isEditing ? tcReclassifyRef : undefined} className="relative">
+                                    <button
+                                      onClick={() => setTcEditingRow(isEditing ? null : key)}
+                                      className={cn(
+                                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all hover:ring-2 hover:ring-blue-400",
+                                        cc.bg, cc.text, "border-current/20"
+                                      )}
+                                    >
+                                      <span className={cn("w-2 h-2 rounded-full", cc.dot)} />
+                                      {effFt}
+                                      <ChevronDown className="w-3 h-3 opacity-60" />
+                                    </button>
+                                    {isEditing && (
+                                      <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[250px] overflow-y-auto">
+                                        {CATEGORY_OPTIONS.map((cat) => {
+                                          const cc3 = getCategoryColor(cat);
+                                          return (
+                                            <button
+                                              key={cat}
+                                              onClick={() => { setTcFailureTypeOverrides((p) => ({ ...p, [key]: cat })); setTcEditingRow(null); showToast(`Failure type updated to ${cat}`); }}
+                                              className={cn("w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2", cat === effFt && "bg-muted font-semibold")}
+                                            >
+                                              <span className={cn("w-2 h-2 rounded-full", cc3.dot)} />
+                                              {cat}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                  {isOverriddenTc && (
+                                    <span className="text-[10px] text-blue-600 dark:text-blue-400 italic ml-auto">Human reviewed</span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })
@@ -1855,295 +1916,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
       {tab === "testcases" && !analysis?.failureClusters && (
         <div className="rounded-xl border border-border bg-card p-8 text-center">
           <p className="text-muted-foreground">Test case data not available.</p>
-        </div>
-      )}
-
-      {/* Clusters Tab */}
-      {tab === "clusters" && analysis?.failureClusters && (
-        <div className="space-y-3">
-          {analysis.failureClusters.length === 0 ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center">
-              <p className="text-muted-foreground">No failure clusters identified.</p>
-            </div>
-          ) : (
-            <>
-            {/* Category filter bar */}
-            {clusterCategories.length > 1 && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-medium text-muted-foreground uppercase">Filter:</span>
-                <button
-                  onClick={() => setCategoryFilter("all")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors border",
-                    categoryFilter === "all"
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
-                  )}
-                >
-                  All ({analysis.failureClusters.length})
-                </button>
-                {clusterCategories.map((cat) => {
-                  const catColor = getCategoryColor(cat);
-                  const count = analysis.failureClusters.filter((c) => getEffectiveCategory(c) === cat).length;
-                  return (
-                    <button
-                      key={cat}
-                      onClick={() => setCategoryFilter(cat === categoryFilter ? "all" : cat)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors border",
-                        categoryFilter === cat
-                          ? cn(catColor.bg, catColor.text, "border-current")
-                          : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
-                      )}
-                    >
-                      <span className={cn("w-2 h-2 rounded-full", catColor.dot)} />
-                      {cat} ({count})
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {analysis.failureClusters
-              .filter((c) => categoryFilter === "all" || getEffectiveCategory(c) === categoryFilter)
-              .map((cluster, idx) => {
-              const clusterId = cluster.id || `cluster-${idx}`;
-              const effCategory = getEffectiveCategory(cluster);
-              const effSeverity = getEffectiveSeverity(cluster);
-              const catColor = getCategoryColor(effCategory);
-              const overridden = isOverridden(clusterId);
-              return (
-              <div key={clusterId} className={cn("rounded-xl border bg-card", overridden ? "border-blue-300 dark:border-blue-700" : "border-border")}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => toggleCluster(clusterId)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCluster(clusterId); } }}
-                  className="w-full flex items-center justify-between p-4 hover:bg-muted/50 transition-colors text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={cn("px-2 py-1 rounded text-xs font-medium", getImpactColor(effSeverity))}>
-                      {effSeverity}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium">{cluster.label || 'Unknown Cluster'}</p>
-                        <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium", catColor.bg, catColor.text)}>
-                          <span className={cn("w-1.5 h-1.5 rounded-full", catColor.dot)} />
-                          {effCategory}
-                        </span>
-                        {overridden && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-1.5 py-0.5 rounded-full font-medium">
-                            <Pencil className="w-2 h-2" /> Reviewed
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {cluster.count ?? 0} failures · {effCategory} · {(cluster.percentOfFailures ?? 0).toFixed(1)}% of failures
-                      </p>
-                    </div>
-                  </div>
-                  {expandedClusters.has(clusterId) ? (
-                    <ChevronUp className="w-4 h-4 text-muted-foreground" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-muted-foreground" />
-                  )}
-                </div>
-
-                {expandedClusters.has(clusterId) && (
-                  <div className="border-t border-border p-4 space-y-4 bg-muted/30">
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase mb-1">Root Cause</p>
-                      <p className="text-sm bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-3 rounded-r-lg">{cleanMd(cluster.rootCause || 'Not identified')}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase mb-1 flex items-center gap-1">
-                        <span>✨</span> AI-Suggested Fix
-                      </p>
-                      <div className="text-sm bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border-l-4 border-green-500 p-3 rounded-r-lg">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-green-700 dark:text-green-400 mb-1">AI Recommendation</span>
-                        <p className="text-sm">{cleanMd(cluster.suggestedFix || 'No fix suggested')}</p>
-                      </div>
-                    </div>
-                    {cluster.testCases && cluster.testCases.length > 0 && (
-                      <div>
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="text-xs font-medium text-muted-foreground uppercase">
-                            Failed Test Cases ({cluster.testCases.length})
-                          </p>
-                          <span className={cn("text-[10px] px-2 py-0.5 rounded-full", catColor.bg, catColor.text)}>
-                            {effCategory}
-                          </span>
-                        </div>
-                        <div className="rounded-lg border border-border overflow-hidden">
-                          {/* Table header */}
-                          <div className="grid grid-cols-[minmax(0,1fr)_70px_minmax(0,1.5fr)] gap-2 px-3 py-2 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                            <span>Test Case</span>
-                            <span className="text-center">Status</span>
-                            <span>Error / Reason</span>
-                          </div>
-                          {/* Rows */}
-                          <div className="max-h-64 overflow-y-auto divide-y divide-border">
-                            {cluster.testCases.map((tc, i) => (
-                              <div key={i} className="grid grid-cols-[minmax(0,1fr)_70px_minmax(0,1.5fr)] gap-2 px-3 py-2 hover:bg-muted/30 transition-colors items-start">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-medium truncate" title={tc.name || 'Unknown Test'}>{tc.name || 'Unknown Test'}</p>
-                                  {tc.scenario && (
-                                    <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={tc.scenario}>{tc.scenario}</p>
-                                  )}
-                                </div>
-                                <div className="flex justify-center">
-                                  <span className={cn(
-                                    "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
-                                    (tc.status || 'Failed').toLowerCase() === 'failed'
-                                      ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                                      : (tc.status || '').toLowerCase() === 'blocked'
-                                        ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
-                                        : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400'
-                                  )}>
-                                    <span className={cn(
-                                      "w-1.5 h-1.5 rounded-full",
-                                      (tc.status || 'Failed').toLowerCase() === 'failed' ? 'bg-red-500' :
-                                      (tc.status || '').toLowerCase() === 'blocked' ? 'bg-yellow-500' : 'bg-gray-500'
-                                    )} />
-                                    {tc.status || 'Failed'}
-                                  </span>
-                                </div>
-                                <div className="min-w-0">
-                                  {tc.error ? (() => {
-                                    const errorKey = `${clusterId}-tc-${i}`;
-                                    return (
-                                      <ClampedErrorText
-                                        error={tc.error}
-                                        errorKey={errorKey}
-                                        expandedErrors={expandedErrors}
-                                        setExpandedErrors={setExpandedErrors}
-                                      />
-                                    );
-                                  })() : (
-                                    <p className="text-xs text-muted-foreground italic">—</p>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Human-in-the-loop: Reclassify */}
-                    <div ref={editingTag?.id === clusterId ? reclassifyRef : undefined} className={cn("flex items-center gap-3 flex-wrap p-3 rounded-lg border", clusterNeedsReview(cluster) ? "bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 ring-2 ring-amber-300/50" : "bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800")}>
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
-                        <Pencil className="w-3 h-3" />
-                        <span>{clusterNeedsReview(cluster) ? "⚠️ Requires Investigation — Please reclassify:" : "Reclassify:"}</span>
-                      </div>
-                      {/* Category selector */}
-                      <div className="relative">
-                        <button
-                          onClick={() => setEditingTag(editingTag?.id === clusterId && editingTag?.field === "category" ? null : { id: clusterId, field: "category" })}
-                          className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all hover:ring-2 hover:ring-blue-400", catColor.bg, catColor.text, "border-current/20")}
-                        >
-                          <span className={cn("w-2 h-2 rounded-full", catColor.dot)} />
-                          {effCategory}
-                          <ChevronDown className="w-3 h-3 opacity-60" />
-                        </button>
-                        {editingTag?.id === clusterId && editingTag?.field === "category" && (
-                          <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[250px] overflow-y-auto">
-                            {CATEGORY_OPTIONS.map((cat) => {
-                              const cc = getCategoryColor(cat);
-                              return (
-                                <button
-                                  key={cat}
-                                  onClick={() => { setCategoryOverrides((p) => ({ ...p, [clusterId]: cat })); setEditingTag(null); showToast(`Category updated to ${cat}`); }}
-                                  className={cn("w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2", cat === effCategory && "bg-muted font-semibold")}
-                                >
-                                  <span className={cn("w-2 h-2 rounded-full", cc.dot)} />
-                                  {cat}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                      {/* Severity selector */}
-                      <div className="relative">
-                        <button
-                          onClick={() => setEditingTag(editingTag?.id === clusterId && editingTag?.field === "severity" ? null : { id: clusterId, field: "severity" })}
-                          className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-all hover:ring-2 hover:ring-blue-400", getImpactColor(effSeverity), "border-current/20")}
-                        >
-                          {effSeverity}
-                          <ChevronDown className="w-3 h-3 opacity-60" />
-                        </button>
-                        {editingTag?.id === clusterId && editingTag?.field === "severity" && (
-                          <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[120px]">
-                            {SEVERITY_OPTIONS.map((s) => (
-                              <button
-                                key={s}
-                                onClick={() => { setSeverityOverrides((p) => ({ ...p, [clusterId]: s })); setEditingTag(null); showToast(`Severity updated to ${s}`); }}
-                                className={cn("w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2", s === effSeverity && "bg-muted font-semibold")}
-                              >
-                                <span className={cn("w-2 h-2 rounded-full", s === "Critical" ? "bg-red-500" : s === "High" ? "bg-orange-500" : s === "Medium" ? "bg-yellow-500" : "bg-green-500")} />
-                                {s}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      {overridden && (
-                        <span className="text-[10px] text-blue-600 dark:text-blue-400 italic ml-auto">Human reviewed</span>
-                      )}
-                    </div>
-
-                    {/* Cluster Actions */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-border">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => { e.stopPropagation(); handleCopyDefect(cluster, clusterId); }}
-                        className="text-xs"
-                      >
-                        {copiedId === clusterId ? <CheckCircle2 className="w-3 h-3 mr-1 text-green-500" /> : <Copy className="w-3 h-3 mr-1" />}
-                        {copiedId === clusterId ? "Copied!" : "Copy as Defect"}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => { e.stopPropagation(); handlePushToJira(cluster, clusterId); }}
-                        disabled={jiraPushing === clusterId}
-                        className="text-xs"
-                      >
-                        <Ticket className="w-3 h-3 mr-1" />
-                        {jiraPushing === clusterId ? "Pushing..." : "Push to Jira"}
-                      </Button>
-                      <div className="ml-auto flex items-center gap-1">
-                        <span className="text-[10px] text-muted-foreground mr-1">Helpful?</span>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleFeedback(clusterId, true); }}
-                          className={cn("p-1 rounded hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors", feedback[clusterId] === "up" && "bg-green-100 dark:bg-green-900/30")}
-                        >
-                          <ThumbsUp className={cn("w-3.5 h-3.5", feedback[clusterId] === "up" ? "text-green-600" : "text-muted-foreground")} />
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleFeedback(clusterId, false); }}
-                          className={cn("p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors", feedback[clusterId] === "down" && "bg-red-100 dark:bg-red-900/30")}
-                        >
-                          <ThumbsDown className={cn("w-3.5 h-3.5", feedback[clusterId] === "down" ? "text-red-600" : "text-muted-foreground")} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-            })}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Clusters fallback */}
-      {tab === "clusters" && !analysis?.failureClusters && (
-        <div className="rounded-xl border border-border bg-card p-8 text-center">
-          <p className="text-muted-foreground">Failure clusters not available in structured format.</p>
         </div>
       )}
 
