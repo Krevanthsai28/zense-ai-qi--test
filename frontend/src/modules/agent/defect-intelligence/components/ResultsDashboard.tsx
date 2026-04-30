@@ -199,6 +199,63 @@ function cleanMd(text: string): string {
     .trim();
 }
 
+function ClampedErrorText({ error, errorKey, expandedErrors, setExpandedErrors }: {
+  error: string;
+  errorKey: string;
+  expandedErrors: Set<string>;
+  setExpandedErrors: React.Dispatch<React.SetStateAction<Set<string>>>;
+}) {
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [isClamped, setIsClamped] = useState(false);
+  const isExpanded = expandedErrors.has(errorKey);
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (el && !isExpanded) {
+      setIsClamped(el.scrollHeight > el.clientHeight);
+    }
+  }, [error, isExpanded]);
+
+  const toggle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedErrors((prev) => {
+      const next = new Set(prev);
+      if (next.has(errorKey)) next.delete(errorKey); else next.add(errorKey);
+      return next;
+    });
+  };
+
+  return (
+    <div className="relative">
+      <span
+        ref={textRef}
+        className={cn(
+          "text-xs text-red-600 dark:text-red-400",
+          !isExpanded && "line-clamp-2"
+        )}
+      >
+        {error}
+        {isExpanded && isClamped && (
+          <>
+            {" "}
+            <button onClick={toggle} className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-medium inline">
+              Show less
+            </button>
+          </>
+        )}
+      </span>
+      {!isExpanded && isClamped && (
+        <button
+          onClick={toggle}
+          className="absolute bottom-0 right-0 text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-medium bg-white dark:bg-zinc-900 pl-1"
+        >
+          Show more
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ResultsDashboard({ result, reportName = "report" }: ResultsDashboardProps) {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [expandedClusters, setExpandedClusters] = useState<Set<string>>(new Set());
@@ -1712,26 +1769,13 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                 <div className="min-w-0">
                                   {tc.error ? (() => {
                                     const errorKey = `${clusterId}-tc-${i}`;
-                                    const isExpanded = expandedErrors.has(errorKey);
                                     return (
-                                      <div>
-                                        <p className={cn("text-xs text-red-600 dark:text-red-400", !isExpanded && "line-clamp-2")}>{tc.error}</p>
-                                        {tc.error.length > 100 && (
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setExpandedErrors((prev) => {
-                                                const next = new Set(prev);
-                                                if (next.has(errorKey)) next.delete(errorKey); else next.add(errorKey);
-                                                return next;
-                                              });
-                                            }}
-                                            className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline mt-0.5 font-medium"
-                                          >
-                                            {isExpanded ? "Show less" : "Show more"}
-                                          </button>
-                                        )}
-                                      </div>
+                                      <ClampedErrorText
+                                        error={tc.error}
+                                        errorKey={errorKey}
+                                        expandedErrors={expandedErrors}
+                                        setExpandedErrors={setExpandedErrors}
+                                      />
                                     );
                                   })() : (
                                     <p className="text-xs text-muted-foreground italic">—</p>
