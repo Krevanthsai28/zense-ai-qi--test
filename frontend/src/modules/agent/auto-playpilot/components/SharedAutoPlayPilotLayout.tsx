@@ -157,13 +157,15 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? 'http://localhost:8002';
 
   // File extension lists for each mode
-  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html', 'Dockerfile', 'docker-compose.yml', '.env.example', '.gitignore', '.prettierrc', '.eslintrc'];
+  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html'];
   const TEST_SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.rb', '.feature', '.spec.ts', '.spec.js', '.test.ts', '.test.js'];
   const SKIP_PATTERNS = ['node_modules', 'package-lock', 'yarn.lock', 'pnpm-lock', '.venv', '__pycache__', 'dist/', 'build/'];
 
-  const isKBFile = (p: string, forFramework: boolean) => {
-    const lower = p.toLowerCase();
+  const isKBFile = (p: string, forFramework: boolean, projectPath = '') => {
+    const relativePath = p.replace(projectPath, '').replace(/^[\\/]/, '');
+    const lower = relativePath.toLowerCase();
     if (SKIP_PATTERNS.some(s => lower.includes(s))) return false;
+    if (forFramework && !(lower === 'docs' || lower.startsWith('docs/'))) return false;
     const exts = forFramework ? FRAMEWORK_DOC_EXTENSIONS : TEST_SCRIPT_EXTENSIONS;
     return exts.some(ext => lower.endsWith(ext.toLowerCase()));
   };
@@ -175,7 +177,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       const isFramework = mode === 'framework';
       const configId = genResult.config?.configId;
       const projectPath = genResult.projectPath ?? '';
-      const filesToSave = (genResult.filesCreated ?? []).filter(p => isKBFile(p, isFramework));
+      const filesToSave = (genResult.filesCreated ?? []).filter(p => isKBFile(p, isFramework, projectPath));
       const fetched = await Promise.all(
         filesToSave.map(async (filePath) => {
           try {

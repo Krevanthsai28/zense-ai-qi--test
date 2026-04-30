@@ -22,8 +22,16 @@ API Endpoints:
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
+
+# Fix gRPC SSL on macOS — must happen before any grpc/google imports
+try:
+    import certifi
+    os.environ.setdefault("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", certifi.where())
+except ImportError:
+    pass
 
 import uvicorn
 from fastapi import FastAPI

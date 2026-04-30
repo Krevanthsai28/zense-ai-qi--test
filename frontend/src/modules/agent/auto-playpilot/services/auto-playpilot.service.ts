@@ -38,9 +38,11 @@ export async function saveConfig(
   const llmConfig = (config.llmProviderId ? getLLMConfigForProvider(config.llmProviderId) : null)
     ?? getDefaultLLMConfig();
 
-  // If test case files are provided, force test-script mode so the backend
-  // generates real test scripts instead of a framework-only scaffold
-  const effectiveMode = testCaseFiles.length > 0 ? "test-script" : config.mode;
+  // Preserve the selected mode.
+  // In framework mode, the backend already supports generating the framework
+  // first and then real scripts when test cases are provided.
+  // Only the dedicated existing-framework page should run in test-script mode.
+  const effectiveMode = config.mode;
 
   // Auto-generate appName/projectName — backend requires these fields
   const autoName = `${config.framework.toLowerCase()}-${config.language.toLowerCase().replace("#", "sharp")}-${effectiveMode}-${Date.now()}`;

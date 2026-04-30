@@ -125,6 +125,13 @@ export function IntegrationsWorkspace() {
     if (azureDefault) {
       setCurrentAzureDefaultModel(azureDefault);
     }
+    // Auto-fetch Gemini models so "View All Models" shows on card after page refresh
+    const geminiKey = getLLMApiKey("gemini");
+    if (geminiKey) {
+      fetchGeminiModels(geminiKey)
+        .then((result) => setGeminiFetchedModels(result.models))
+        .catch(() => {/* silently ignore — user can manually refresh */});
+    }
   }, []);
 
   // ── Auto-discover disabled: user adds models manually or clicks Auto-Discover
@@ -265,6 +272,7 @@ export function IntegrationsWorkspace() {
     if (connected.id === "gemini") {
       const extra = getLLMExtraConfig("gemini");
       setGeminiEmbeddingModel(extra?.embeddingModel || "gemini-embedding-2");
+      setGeminiEvalModel(extra?.evaluationModel || "");
     }
     if (connected.id === "azure-foundry") {
       const extra = getLLMExtraConfig("azure-foundry");
@@ -290,7 +298,10 @@ export function IntegrationsWorkspace() {
 
     const isGemini = selectedLLM.id === "gemini";
     const extraConfig: LLMProviderExtraConfig | undefined = isGemini
-      ? { embeddingModel: geminiEmbeddingModel }
+      ? {
+          embeddingModel: geminiEmbeddingModel,
+          evaluationModel: geminiEvalModel || undefined,
+        }
       : isAzure
       ? {
           endpoint: azureEndpoint,

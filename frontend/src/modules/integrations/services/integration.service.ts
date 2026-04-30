@@ -29,6 +29,23 @@ export interface LLMApiKeyEntry {
   evaluationModel?: string;  // Separate model for scoring/evaluation (LLM-as-a-Judge)
 }
 
+const PROVIDER_ID_ALIASES: Record<string, string> = {
+  "google-gemini": "gemini",
+  "google_gemini": "gemini",
+  "azure-ai-foundry": "azure-foundry",
+  azure_foundry: "azure-foundry",
+};
+
+function normalizeProviderId(providerId: string | null | undefined): string {
+  if (!providerId) return "";
+  const normalized = providerId.trim();
+  return PROVIDER_ID_ALIASES[normalized] ?? normalized;
+}
+
+function preferredProviderId(): string {
+  return normalizeProviderId(getGlobalLLMProvider());
+}
+
 /**
  * Get all connected LLMs (with masked keys for display)
  */
@@ -67,10 +84,11 @@ export function getLLMApiKey(providerId: string): string | null {
   if (typeof window === "undefined") return null;
   
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      return keys[providerId]?.apiKey || null;
+      return keys[normalizedProviderId]?.apiKey || keys[providerId]?.apiKey || null;
     }
   } catch (error) {
     console.error("Error reading LLM API key:", error);
@@ -86,10 +104,11 @@ export function getLLMModel(providerId: string): string | null {
   if (typeof window === "undefined") return null;
   
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      return keys[providerId]?.model || null;
+      return keys[normalizedProviderId]?.model || keys[providerId]?.model || null;
     }
   } catch (error) {
     console.error("Error reading LLM model:", error);
@@ -110,11 +129,12 @@ export async function saveLLMApiKey(
   if (typeof window === "undefined") return { synced: false, error: "SSR" };
 
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     const keys: Record<string, LLMApiKeyEntry> = stored ? JSON.parse(stored) : {};
 
-    keys[providerId] = {
-      providerId,
+    keys[normalizedProviderId] = {
+      providerId: normalizedProviderId,
       apiKey,
       model,
       ...extraConfig,
@@ -143,11 +163,12 @@ export function updateLLMDefaultModel(providerId: string, model: string): void {
   if (typeof window === "undefined") return;
 
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      if (keys[providerId]) {
-        keys[providerId].model = model;
+      if (keys[normalizedProviderId]) {
+        keys[normalizedProviderId].model = model;
         localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
       }
     }
@@ -163,12 +184,15 @@ export function updateLLMEvaluationModel(providerId: string, model: string | und
   if (typeof window === "undefined") return;
 
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      if (keys[providerId]) {
-        keys[providerId].evaluationModel = model;
+      if (keys[normalizedProviderId]) {
+        keys[normalizedProviderId].evaluationModel = model;
         localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+        // Sync to DB so eval model survives page refresh
+        syncLLMConfigsToDB().catch(() => {});
       }
     }
   } catch (error) {
@@ -190,17 +214,32 @@ export function getEvaluationLLMConfig(): {
   if (typeof window === "undefined") return null;
 
   try {
-    const llms = getConnectedLLMs();
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (!stored) return null;
     const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
 
+    const preferred = preferredProviderId();
+    if (preferred) {
+      const preferredEntry = keys[preferred];
+      if (preferredEntry?.evaluationModel && preferredEntry.apiKey) {
+        return {
+          providerId: preferred,
+          apiKey: preferredEntry.apiKey,
+          model: preferredEntry.evaluationModel,
+          endpoint: preferredEntry.endpoint,
+        };
+      }
+      return null;
+    }
+
+    const llms = getConnectedLLMs();
+
     // Find the first provider with an evaluationModel configured
     for (const llm of llms) {
-      const entry = keys[llm.id];
+      const entry = keys[normalizeProviderId(llm.id)] ?? keys[llm.id];
       if (entry?.evaluationModel && entry.apiKey) {
         return {
-          providerId: llm.id,
+          providerId: normalizeProviderId(llm.id),
           apiKey: entry.apiKey,
           model: entry.evaluationModel,
           endpoint: entry.endpoint,
@@ -221,10 +260,11 @@ export function getLLMExtraConfig(providerId: string): { endpoint?: string; sele
   if (typeof window === "undefined") return null;
 
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      const entry = keys[providerId];
+      const entry = keys[normalizedProviderId] ?? keys[providerId];
       if (entry) {
         return {
           endpoint: entry.endpoint,
@@ -249,10 +289,12 @@ export function deleteLLMApiKey(providerId: string): void {
   if (typeof window === "undefined") return;
   
   try {
+    const normalizedProviderId = normalizeProviderId(providerId);
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     if (stored) {
       const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
-      delete keys[providerId];
+      delete keys[normalizedProviderId];
+      if (normalizedProviderId !== providerId) delete keys[providerId];
       localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
     }
     // Sync deletion to DB
@@ -277,12 +319,17 @@ export async function syncLLMConfigsToDB(): Promise<void> {
     const keysStored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     const keys: Record<string, LLMApiKeyEntry> = keysStored ? JSON.parse(keysStored) : {};
 
+    const globalProviderId = preferredProviderId();
     const configs = llms
-      .filter((llm) => keys[llm.id]?.apiKey)
+      .filter((llm) => {
+        const normalizedProviderId = normalizeProviderId(llm.id);
+        return Boolean(keys[normalizedProviderId]?.apiKey || keys[llm.id]?.apiKey);
+      })
       .map((llm, index) => {
-        const entry = keys[llm.id];
+        const normalizedProviderId = normalizeProviderId(llm.id);
+        const entry = keys[normalizedProviderId] ?? keys[llm.id];
         return {
-          provider_id: llm.id,
+          provider_id: normalizedProviderId,
           provider_name: llm.name,
           api_key: entry.apiKey,
           endpoint: entry.endpoint || null,
@@ -294,7 +341,7 @@ export async function syncLLMConfigsToDB(): Promise<void> {
             ...(entry.embeddingEndpoint ? { embeddingEndpoint: entry.embeddingEndpoint } : {}),
             ...(entry.evaluationModel ? { evaluationModel: entry.evaluationModel } : {}),
           },
-          is_default: index === 0,
+          is_default: globalProviderId ? normalizedProviderId === globalProviderId : index === 0,
         };
       });
 
@@ -333,9 +380,10 @@ export async function loadLLMConfigsFromDB(): Promise<boolean> {
     const existingLLMs = getConnectedLLMs();
 
     for (const p of providers) {
+      const normalizedProviderId = normalizeProviderId(p.provider_id);
       // Update keys
-      keys[p.provider_id] = {
-        providerId: p.provider_id,
+      keys[normalizedProviderId] = {
+        providerId: normalizedProviderId,
         apiKey: p.api_key,
         model: p.default_model || undefined,
         endpoint: p.endpoint || undefined,
@@ -346,9 +394,9 @@ export async function loadLLMConfigsFromDB(): Promise<boolean> {
       };
 
       // Ensure provider is in connected LLMs list
-      if (!existingLLMs.find((l: ConnectedLLM) => l.id === p.provider_id)) {
+      if (!existingLLMs.find((l: ConnectedLLM) => normalizeProviderId(l.id) === normalizedProviderId)) {
         // Find from provider catalog
-        const catalogProvider = llmProviders.find((lp) => lp.id === p.provider_id);
+        const catalogProvider = llmProviders.find((lp) => normalizeProviderId(lp.id) === normalizedProviderId);
         if (catalogProvider) {
           existingLLMs.push({
             ...catalogProvider,
@@ -394,14 +442,15 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
   const result: ConfiguredProvider[] = [];
 
   for (const llm of llms) {
-    const apiKey = getLLMApiKey(llm.id);
+    const normalizedProviderId = normalizeProviderId(llm.id);
+    const apiKey = getLLMApiKey(normalizedProviderId);
     if (!apiKey) continue;
 
-    const savedModel = getLLMModel(llm.id);
-    const extra = getLLMExtraConfig(llm.id);
+    const savedModel = getLLMModel(normalizedProviderId);
+    const extra = getLLMExtraConfig(normalizedProviderId);
 
     let availableModels: string[];
-    if (llm.id === "azure-foundry") {
+    if (normalizedProviderId === "azure-foundry") {
       const EMBEDDING_IDS = new Set(["text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002", "cohere-embed-v3-english", "cohere-embed-v3-multilingual"]);
       availableModels = (extra?.selectedModels ?? []).filter(m => !EMBEDDING_IDS.has(m));
       if (availableModels.length === 0) continue; // skip unconfigured Foundry
@@ -418,12 +467,21 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
     const defaultModel = savedModel ?? availableModels[0];
 
     result.push({
-      providerId: llm.id,
+      providerId: normalizedProviderId,
       providerName: llm.name,
       apiKey,
       endpoint: extra?.endpoint,
       availableModels,
       defaultModel,
+    });
+  }
+
+  const selectedProviderId = preferredProviderId();
+  if (selectedProviderId) {
+    result.sort((a, b) => {
+      if (a.providerId === selectedProviderId) return -1;
+      if (b.providerId === selectedProviderId) return 1;
+      return 0;
     });
   }
 
@@ -441,7 +499,8 @@ export function getLLMConfigForProvider(providerId: string): {
   endpoint?: string;
 } | null {
   const providers = getConfiguredLLMProviders();
-  const p = providers.find(x => x.providerId === providerId);
+  const normalizedProviderId = normalizeProviderId(providerId);
+  const p = providers.find(x => x.providerId === normalizedProviderId);
   if (!p) return null;
   return {
     providerId: p.providerId,
@@ -516,7 +575,8 @@ export async function validateLLMProvider(
   model: string,
 ): Promise<LLMHealthResult> {
   const providers = getConfiguredLLMProviders();
-  const provider = providers.find(p => p.providerId === providerId);
+  const normalizedProviderId = normalizeProviderId(providerId);
+  const provider = providers.find(p => p.providerId === normalizedProviderId);
   if (!provider) {
     return { status: "error", message: "Provider not configured" };
   }
@@ -526,7 +586,7 @@ export async function validateLLMProvider(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        provider_id: providerId,
+        provider_id: normalizedProviderId,
         model,
         api_key: provider.apiKey,
         endpoint: provider.endpoint ?? null,

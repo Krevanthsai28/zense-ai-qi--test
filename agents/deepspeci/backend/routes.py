@@ -427,6 +427,9 @@ def _run_pipeline_with_progress(
     kb_project_ids: list = None,
     kb_enabled: bool = True,
     eval_llm_model: str = None,
+    eval_llm_provider: str = None,
+    eval_llm_api_key: str = None,
+    eval_llm_endpoint: str = None,
     eval_llm_temperature: float = 0.1,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
@@ -463,8 +466,17 @@ def _run_pipeline_with_progress(
 
     # ── Set eval model for quality-assessment agents (ambiguity, conflict, testability) ──
     if eval_llm_model:
-        set_eval_model(eval_llm_model, temperature=eval_llm_temperature)
-        print(f"[DeepSpeci] Eval model for scoring: {eval_llm_model}, temperature: {eval_llm_temperature}")
+        set_eval_model(
+            eval_llm_model,
+            temperature=eval_llm_temperature,
+            provider=eval_llm_provider,
+            api_key=eval_llm_api_key,
+            endpoint=eval_llm_endpoint,
+        )
+        print(
+            f"[DeepSpeci] Eval model for scoring: {eval_llm_model} "
+            f"(provider={eval_llm_provider or 'same-as-main'}), temperature: {eval_llm_temperature}"
+        )
     else:
         print(f"[DeepSpeci] No eval model — analysis agents will use the main model")
 
@@ -554,11 +566,14 @@ def _run_pipeline_with_progress(
         result["total_time_seconds"] = round(elapsed, 1)
         result["stage_timings"] = stage_timings
         # Add LLM metadata
-        from llm.model_adapter import get_active_model, get_active_provider, get_eval_model
+        from llm.model_adapter import get_active_model, get_active_provider, get_eval_model, get_actual_model_used
+        _main_model = get_actual_model_used() or get_active_model() or llm_model or "unknown"
         result["ai_metadata"] = {
-            "model": get_active_model() or llm_model or "unknown",
+            "model": _main_model,
             "provider": get_active_provider() or "unknown",
-            "eval_model": eval_llm_model or None,
+            # Always report eval model: explicit override or fall back to main model
+            "eval_model": eval_llm_model or _main_model,
+            "eval_model_is_default": not bool(eval_llm_model),
         }
         progress_queue.put({"event": "complete", "result": result})
     except InterruptedError:
@@ -623,6 +638,9 @@ def process_document_stream(req: ProcessRequest):
                 "kb_project_ids": req.kb_project_ids,
                 "kb_enabled": req.kb_enabled,
                 "eval_llm_model": req.eval_llm_model if req.eval_llm_model else None,
+                "eval_llm_provider": req.eval_llm_provider if req.eval_llm_provider else None,
+                "eval_llm_api_key": req.eval_llm_api_key if req.eval_llm_api_key else None,
+                "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

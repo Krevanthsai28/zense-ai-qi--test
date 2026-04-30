@@ -13,6 +13,10 @@ interface GenerationProgressProps {
   config?: ProjectConfig;  // Pass config to determine which steps to show
 }
 
+function isCombinedFrameworkRun(config?: ProjectConfig): boolean {
+  return config?.mode === "framework" && config?.generationHasTestCases === true;
+}
+
 // All possible pipeline stages for Auto Playpilot - using amber color scheme
 const ALL_PIPELINE_STAGES = [
   {
@@ -46,7 +50,7 @@ const ALL_PIPELINE_STAGES = [
     description: "Extracting locators from test case files",
     Icon: Target,
     gradient: "from-amber-600 to-amber-400",
-    condition: (config?: ProjectConfig) => config?.mode !== "framework", // Only for test-script mode
+    condition: (config?: ProjectConfig) => config?.mode === "test-script" || isCombinedFrameworkRun(config),
   },
   {
     id: "structure",
@@ -79,7 +83,7 @@ const ALL_PIPELINE_STAGES = [
     description: "Creating test templates and fixtures",
     Icon: TestTube,
     gradient: "from-amber-600 to-amber-500",
-    condition: (config?: ProjectConfig) => config?.mode !== "framework", // Only for test-script mode
+    condition: (config?: ProjectConfig) => config?.mode === "test-script" || isCombinedFrameworkRun(config),
   },
   {
     id: "pipeline",
@@ -298,7 +302,11 @@ export function GenerationProgress({ stage, percent, onCancel, config }: Generat
       <div className="text-center space-y-4 relative z-10">
         <p className="text-sm text-muted-foreground flex items-center justify-center gap-2">
           <Play className="w-4 h-4 text-amber-500" />
-          Generating test automation framework — typically 30–90 seconds
+          {config?.mode === "test-script"
+            ? "Generating Playwright test scripts — typically 30–90 seconds"
+            : isCombinedFrameworkRun(config)
+              ? "Generating framework and Playwright test scripts — typically 30–90 seconds"
+              : "Generating test automation framework — typically 30–90 seconds"}
         </p>
         <Button variant="ghost" size="sm" onClick={onCancel} className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all">
           <X className="w-4 h-4 mr-1.5" /> Cancel

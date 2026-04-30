@@ -87,6 +87,10 @@ export interface ProjectConfig {
   testCaseFilePaths?: string[];
   testDataFilePaths?: string[];
   apiDocFilePaths?: string[];
+
+  // UI-only runtime flag so progress can distinguish framework-only vs
+  // framework-plus-scripts generations.
+  generationHasTestCases?: boolean;
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────

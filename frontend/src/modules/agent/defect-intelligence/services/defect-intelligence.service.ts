@@ -329,19 +329,29 @@ export async function autoIngestToKB(
   if (items.length === 0) return { success: true, created: 0 };
 
   // Build embedding integration config so KB can generate vectors
+  // Uses the same LLM provider selected for the agent
+  // Only includes embedding config if a model is explicitly configured
   const llmConfig = getDefaultLLMConfig();
   let integration: Record<string, unknown> | undefined;
-  if (llmConfig?.providerId === "azure-ai-foundry") {
-    integration = {
-      embedding_provider: "azure",
-      azure_endpoint: llmConfig.endpoint,
-      azure_api_key: llmConfig.apiKey,
-      azure_model: "text-embedding-3-small",
-    };
-  } else if (llmConfig?.providerId === "google-gemini") {
+  
+  if (llmConfig?.providerId === "azure-foundry") {
+    // For Azure, require explicit embedding model configuration
+    // (must match an actual deployment in Azure)
+    const extra = getLLMExtraConfig(llmConfig.providerId);
+    if (extra?.embeddingModel) {
+      integration = {
+        embedding_provider: "azure",
+        azure_endpoint: extra.embeddingEndpoint || llmConfig.endpoint,
+        azure_api_key: llmConfig.apiKey,
+        azure_model: extra.embeddingModel,
+      };
+    }
+  } else if (llmConfig?.providerId === "gemini") {
+    // For Google, use default Gemini embedding model
     integration = {
       embedding_provider: "google",
       google_api_key: llmConfig.apiKey,
+      google_model: "models/gemini-embedding-001",
     };
   }
 

@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import {
   getLLMConfigForProvider,
   getDefaultLLMConfig,
+  getLLMExtraConfig,
 } from "@/modules/integrations/services/integration.service";
 
 // ── Types ─────────────────────────────────────────────────────────
@@ -240,18 +241,21 @@ export function SharedSaveToKBPanel({
       : getDefaultLLMConfig();
     if (!llmConfig) return undefined;
 
-    if (llmConfig.providerId === "azure-ai-foundry") {
+    const extraConfig = getLLMExtraConfig(llmConfig.providerId);
+
+    if (llmConfig.providerId === "azure-foundry") {
       return {
         embedding_provider: "azure",
-        azure_endpoint: llmConfig.endpoint,
+        azure_endpoint: extraConfig?.embeddingEndpoint || llmConfig.endpoint,
         azure_api_key: llmConfig.apiKey,
-        azure_model: "text-embedding-3-small",
+        azure_model: extraConfig?.embeddingModel || "text-embedding-3-small",
       };
     }
-    if (llmConfig.providerId === "google-gemini") {
+    if (llmConfig.providerId === "gemini") {
       return {
         embedding_provider: "google",
         google_api_key: llmConfig.apiKey,
+        google_model: extraConfig?.embeddingModel || "gemini-embedding-2",
       };
     }
     return undefined;

@@ -36,9 +36,46 @@ function buildEmbeddingIntegration(): Record<string, string> | null {
   if (typeof window === 'undefined') return null;
   try {
     const providers = getConfiguredLLMProviders();
+    
+    // ── Follow global LLM provider selection ──────────────────────────────
+    // If user selected a specific LLM provider globally, use that provider's
+    // embeddings too (not a hard-coded preference for Google).
+    // This ensures LLM and embedding provider are aligned.
+    
+    // Import getGlobalLLMProvider from integration.service
+    const globalProvider = localStorage.getItem("zenseai_global_llm_provider");
+    
+    if (globalProvider) {
+      // User has explicitly selected a provider — use it for embeddings too
+      let selectedProvider = providers.find(p => p.providerId === globalProvider || p.providerId.includes(globalProvider));
+      
+      if (selectedProvider?.apiKey) {
+        if (selectedProvider.providerId === 'google' || selectedProvider.providerId === 'gemini') {
+          return {
+            embedding_provider: 'google',
+            google_api_key: selectedProvider.apiKey,
+            google_model: 'models/gemini-embedding-001',
+          };
+        } else if (selectedProvider.providerId.includes('azure')) {
+          const extra = getLLMExtraConfig(selectedProvider.providerId);
+          // Only return Azure config if we have an embedding model configured
+          // (the model name must match an actual deployment in Azure)
+          if (extra?.embeddingModel) {
+            return {
+              embedding_provider: 'azure',
+              azure_api_key: selectedProvider.apiKey,
+              azure_endpoint: extra.embeddingEndpoint || selectedProvider.endpoint || '',
+              azure_model: extra.embeddingModel,
+            };
+          }
+          // If no embedding model configured, fall through to other providers
+        }
+      }
+    }
 
-    // Prefer Google Gemini — native embedding support
-    const google = providers.find(p => p.providerId === 'google');
+    // ── Fallback: No explicit global selection ──────────────────────────
+    // Use priority: Google first, then Azure
+    const google = providers.find(p => p.providerId === 'google' || p.providerId === 'gemini');
     if (google?.apiKey) {
       return {
         embedding_provider: 'google',
@@ -47,7 +84,6 @@ function buildEmbeddingIntegration(): Record<string, string> | null {
       };
     }
 
-    // Fallback: Azure (has text-embedding-* models)
     const azure = providers.find(p => p.providerId.includes('azure'));
     if (azure?.apiKey) {
       const extra = getLLMExtraConfig(azure.providerId);

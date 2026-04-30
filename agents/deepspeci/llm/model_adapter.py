@@ -106,6 +106,18 @@ def clear_google_provider() -> None:
     _thread_local.use_google = False
 
 
+def set_actual_model_used(model: str) -> None:
+    """Track which actual model was used (after fallback)."""
+    _thread_local.actual_model_used = model
+
+
+def get_actual_model_used() -> Optional[str]:
+    """Return the actual model that was used (after fallback), or None if not set."""
+    return getattr(_thread_local, 'actual_model_used', None)
+
+
+
+
 def clear_frontend_model():
     """Clear the thread-local model, temperature, and provider config (for cleanup after pipeline)."""
     _thread_local.frontend_model = None
@@ -117,21 +129,36 @@ def clear_frontend_model():
     _thread_local.frontend_temperature = None
     _thread_local.eval_model = None
     _thread_local.eval_temperature = None
+    _thread_local.eval_provider = None
+    _thread_local.eval_api_key = None
+    _thread_local.eval_endpoint = None
     clear_azure_config()
     clear_openai_config()
 
 
 # ── Evaluation model (LLM-as-a-Judge for scoring agents) ─────────
 
-def set_eval_model(model: str, temperature: float = None):
-    """Set a separate eval model for quality-assessment agents (ambiguity, conflict, testability).
+def set_eval_model(
+    model: str,
+    temperature: float = None,
+    provider: str = None,
+    api_key: str = None,
+    endpoint: str = None,
+):
+    """Set a separate eval model/config for quality-assessment agents.
 
     If not set, those agents fall back to the regular frontend model.
     """
     _thread_local.eval_model = _normalize_model_name(model)
     if temperature is not None:
         _thread_local.eval_temperature = temperature
-    print(f"   [EVAL LLM CONFIG] model={_thread_local.eval_model}, temperature={temperature}")
+    _thread_local.eval_provider = provider
+    _thread_local.eval_api_key = api_key or ""
+    _thread_local.eval_endpoint = endpoint or ""
+    print(
+        f"   [EVAL LLM CONFIG] provider={provider or 'same-as-main'}, "
+        f"model={_thread_local.eval_model}, temperature={temperature}"
+    )
 
 
 def get_eval_model() -> Optional[str]:
@@ -142,6 +169,21 @@ def get_eval_model() -> Optional[str]:
 def get_eval_temperature() -> Optional[float]:
     """Return the eval temperature for the current thread, or None."""
     return getattr(_thread_local, 'eval_temperature', None)
+
+
+def get_eval_provider() -> Optional[str]:
+    """Return the eval provider for the current thread, or None."""
+    return getattr(_thread_local, 'eval_provider', None)
+
+
+def get_eval_api_key() -> Optional[str]:
+    """Return the eval API key override for the current thread, or None."""
+    return getattr(_thread_local, 'eval_api_key', None)
+
+
+def get_eval_endpoint() -> Optional[str]:
+    """Return the eval endpoint override for the current thread, or None."""
+    return getattr(_thread_local, 'eval_endpoint', None)
 
 
 def set_azure_config(endpoint: str = None, api_key: str = None, provider: str = "azure_foundry"):
@@ -172,6 +214,7 @@ def clear_azure_config():
     _thread_local.use_azure = False
     _thread_local.azure_endpoint = None
     _thread_local.azure_api_key = None
+    _thread_local.azure_provider = None
 
 
 def get_active_model(frontend_model: str = None) -> str:
@@ -1382,19 +1425,54 @@ def generate_eval_response(prompt: str, model_config: dict = None) -> str:
     # Save current thread-local state
     saved_model = getattr(_thread_local, 'frontend_model', None)
     saved_temp = getattr(_thread_local, 'frontend_temperature', None)
+    saved_use_google = getattr(_thread_local, 'use_google', False)
+    saved_use_openai = getattr(_thread_local, 'use_openai', False)
+    saved_use_azure = getattr(_thread_local, 'use_azure', False)
+    saved_azure_endpoint = getattr(_thread_local, 'azure_endpoint', None)
+    saved_azure_api_key = getattr(_thread_local, 'azure_api_key', None)
+    saved_azure_provider = getattr(_thread_local, 'azure_provider', None)
+
+    from llm.google_client import set_google_api_key
+    eval_temp = get_eval_temperature()
+    eval_provider = get_eval_provider()
+    eval_api_key = get_eval_api_key()
+    eval_endpoint = get_eval_endpoint()
 
     try:
         # Swap to eval model
         _thread_local.frontend_model = eval_model
-        eval_temp = get_eval_temperature()
         if eval_temp is not None:
             _thread_local.frontend_temperature = eval_temp
+        if eval_provider == 'google':
+            clear_azure_config()
+            clear_openai_config()
+            set_google_provider()
+            if eval_api_key:
+                set_google_api_key(eval_api_key)
+        elif eval_provider == 'openai':
+            clear_azure_config()
+            clear_google_provider()
+            set_openai_config(eval_api_key or "")
+        elif eval_provider in {'azure', 'azure_foundry'}:
+            clear_google_provider()
+            clear_openai_config()
+            set_azure_config(
+                endpoint=eval_endpoint,
+                api_key=eval_api_key,
+                provider=eval_provider,
+            )
         print(f"   [EVAL LLM] Switching to eval model: {eval_model}")
         return generate_response(prompt, model_config)
     finally:
         # Restore original model
         _thread_local.frontend_model = saved_model
         _thread_local.frontend_temperature = saved_temp
+        _thread_local.use_google = saved_use_google
+        _thread_local.use_openai = saved_use_openai
+        _thread_local.use_azure = saved_use_azure
+        _thread_local.azure_endpoint = saved_azure_endpoint
+        _thread_local.azure_api_key = saved_azure_api_key
+        _thread_local.azure_provider = saved_azure_provider
 
 
 def generate_response(prompt: str, model_config: dict = None) -> str:
@@ -1615,6 +1693,7 @@ def generate_response(prompt: str, model_config: dict = None) -> str:
             # Validate response
             if is_valid_response(response):
                 print(f"   [SUCCESS] Task={task or '-'} completed with {model}")
+                set_actual_model_used(model)
                 return response
             else:
                 err_preview = response[:120] if response else "(empty)"

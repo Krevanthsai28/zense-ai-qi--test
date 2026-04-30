@@ -97,6 +97,12 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
       cancelledRef.current = false;
       const runStartTime = Date.now();
 
+      setConfig((currentConfig) => ({
+        ...currentConfig,
+        generationHasTestCases:
+          testCaseFiles.length > 0 || (currentConfig.testCaseFilePaths?.length ?? 0) > 0,
+      }));
+
       try {
         setStatus("saving");
         setProgress({ stage: "saving", percent: 0 });

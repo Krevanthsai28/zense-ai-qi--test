@@ -269,7 +269,12 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
         {result.ai_metadata?.eval_model && (
           <div>
             <span className="text-muted-foreground">🔬 Eval: </span>
-            <span className="font-medium text-violet-600 dark:text-violet-400">{result.ai_metadata.eval_model}</span>
+            <span className="font-medium text-violet-600 dark:text-violet-400">
+              {result.ai_metadata.eval_model}
+              {result.ai_metadata.eval_model_is_default && (
+                <span className="text-muted-foreground font-normal"> (same as default)</span>
+              )}
+            </span>
           </div>
         )}
       </div>

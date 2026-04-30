@@ -13,6 +13,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   X,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +41,8 @@ import {
   bulkSaveToKB,
   type KBBulkSaveItem,
 } from "../services/deepspeci.service";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { getLLMConfigForProvider, getDefaultLLMConfig, getLLMExtraConfig } from "@/modules/integrations/services/integration.service";
+import { useSector } from "@/modules/sector";
 
 // Domain options — restricted to the 4 supported sectors
 const DOMAIN_OPTIONS = [
@@ -49,6 +51,13 @@ const DOMAIN_OPTIONS = [
   { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
   { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
+
+const DOMAIN_LABELS: Record<string, string> = {
+  bfsi: "BFSI (Banking, Financial Services & Insurance)",
+  mcs: "MCS (Manufacturing, Consumer & Services)",
+  tmt: "TMT (Technology, Media & Telecom)",
+  hls: "HLS (Healthcare & Life Sciences)",
+};
 
 // Map any kbDomain slug back to a sector DOMAIN_OPTION value
 const KB_DOMAIN_TO_SECTOR: Record<string, string> = {
@@ -89,6 +98,10 @@ export function SaveToKBPanel({
   filterDomains,
   acApprovals,
 }: SaveToKBPanelProps) {
+  const { sectorConfig } = useSector();
+  // Active sector takes priority over filterDomains mapping or prop
+  const effectiveDomain = sectorConfig?.id || resolveSectorDomain(filterDomains);
+
   const [projects, setProjects] = useState<KnowledgeBase[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [loading, setLoading] = useState(false);
@@ -107,11 +120,16 @@ export function SaveToKBPanel({
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
   // Default domain to the active sector's domain option
-  const [newKBDomain, setNewKBDomain] = useState(() => resolveSectorDomain(filterDomains));
+  const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   // Track user-created project IDs so they're never filtered out
   const [userCreatedIds, setUserCreatedIds] = useState<Set<string>>(new Set());
+
+  // Keep domain in sync when sector changes
+  useEffect(() => {
+    setNewKBDomain(effectiveDomain);
+  }, [effectiveDomain]);
 
   // Count approved stories
   const approvedStories = stories.filter((s) => s.approval_status === "approved");
@@ -194,7 +212,7 @@ export function SaveToKBPanel({
         setNewKBName("");
         setNewKBId("");
         setNewKBDescription("");
-        setNewKBDomain(resolveSectorDomain(filterDomains));
+        setNewKBDomain(effectiveDomain);
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create Knowledge Base");
@@ -262,20 +280,29 @@ export function SaveToKBPanel({
       });
 
       // Build integration config from frontend settings for embedding provider
+      // Only includes embedding config if a model is explicitly configured
       const llmConfig = providerId ? getLLMConfigForProvider(providerId) : getDefaultLLMConfig();
-      const integration = llmConfig?.providerId === "azure-ai-foundry"
-        ? {
+      let integration: Record<string, unknown> | undefined;
+      
+      if (llmConfig?.providerId === "azure-foundry") {
+        // For Azure, require explicit embedding model configuration
+        const extra = getLLMExtraConfig(llmConfig.providerId);
+        if (extra?.embeddingModel) {
+          integration = {
             embedding_provider: "azure",
-            azure_endpoint: llmConfig.endpoint,
+            azure_endpoint: extra.embeddingEndpoint || llmConfig.endpoint,
             azure_api_key: llmConfig.apiKey,
-            azure_model: "text-embedding-3-small",
-          }
-        : llmConfig?.providerId === "google-gemini"
-        ? {
-            embedding_provider: "google",
-            google_api_key: llmConfig.apiKey,
-          }
-        : undefined;
+            azure_model: extra.embeddingModel,
+          };
+        }
+      } else if (llmConfig?.providerId === "gemini") {
+        // For Google, use default Gemini embedding model
+        integration = {
+          embedding_provider: "google",
+          google_api_key: llmConfig.apiKey,
+          google_model: "models/gemini-embedding-001",
+        };
+      }
 
       const result = await bulkSaveToKB({
         project_id: selectedProjectId,
@@ -521,18 +548,26 @@ export function SaveToKBPanel({
 
             <div className="space-y-2">
               <Label htmlFor="kb-domain">Domain</Label>
-              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKBDomain] ?? newKBDomain}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DOMAIN_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-2">

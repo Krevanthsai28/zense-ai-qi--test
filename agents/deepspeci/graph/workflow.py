@@ -70,18 +70,38 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
     """Run NLP preprocess + ambiguity + conflict + testability in parallel."""
     import concurrent.futures
     import time
-    from llm.model_adapter import get_azure_config, set_azure_config, get_frontend_model, get_frontend_temperature, set_frontend_model
+    from llm.model_adapter import (
+        get_azure_config,
+        set_azure_config,
+        get_frontend_model,
+        get_frontend_temperature,
+        set_frontend_model,
+        get_eval_model,
+        get_eval_temperature,
+        get_eval_provider,
+        get_eval_api_key,
+        get_eval_endpoint,
+        set_eval_model,
+        set_google_provider,
+    )
 
     stories = state.get("user_stories", [])
     domain = state.get("domain", "General software")
 
     # Capture thread-local config from main thread to pass to workers
     from llm.model_adapter import get_active_provider, set_openai_config
+    from llm.google_client import _effective_api_key as _get_google_key, set_google_api_key
     from llm.openai_client import _effective_api_key as _get_openai_key
     azure_cfg = get_azure_config()
     frontend_model = get_frontend_model()
     frontend_temp = get_frontend_temperature()
+    eval_model = get_eval_model()
+    eval_temp = get_eval_temperature()
+    eval_provider = get_eval_provider()
+    eval_api_key = get_eval_api_key()
+    eval_endpoint = get_eval_endpoint()
     active_provider = get_active_provider()
+    google_api_key = _get_google_key() if active_provider == "google" else ""
     openai_api_key = _get_openai_key() if active_provider == "openai" else ""
 
     def _with_config(fn, *args):
@@ -96,8 +116,20 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
         # Re-apply OpenAI config in worker thread
         elif active_provider == "openai" and openai_api_key:
             set_openai_config(openai_api_key)
+        elif active_provider == "google":
+            set_google_provider()
+            if google_api_key:
+                set_google_api_key(google_api_key)
         if frontend_model:
             set_frontend_model(frontend_model, temperature=frontend_temp)
+        if eval_model:
+            set_eval_model(
+                eval_model,
+                temperature=eval_temp,
+                provider=eval_provider,
+                api_key=eval_api_key,
+                endpoint=eval_endpoint,
+            )
         return fn(*args)
 
     t0 = time.time()

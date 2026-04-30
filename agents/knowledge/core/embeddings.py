@@ -16,6 +16,20 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from core.config import settings
 
 
+# ── gRPC SSL certificate fix for google.generativeai ───────────────
+# gRPC uses compiled-in BoringSSL which doesn't trust macOS system certs.
+# Setting GRPC_DEFAULT_SSL_ROOTS_FILE_PATH to certifi's bundle makes gRPC
+# use certifi's trusted CA certificates for SSL verification.
+os.environ.setdefault("GRPC_VERBOSITY", "ERROR")
+
+try:
+    import certifi
+    # Point gRPC to certifi's CA bundle — must be set BEFORE grpc is imported
+    os.environ.setdefault("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", certifi.where())
+except ImportError:
+    pass
+
+
 # ── Thread-local storage for per-request configuration ─────────────
 # Allows frontend integration settings to override default provider
 _thread_local = threading.local()
@@ -139,41 +153,49 @@ def _get_db_llm_config_sync() -> Optional[Dict[str, Any]]:
         azure_cfg = None
         google_cfg = None
         default_cfg = None
-        embedding_cfg = None
+        explicit_embedding_cfg = None
+        default_has_explicit_embedding = False
 
         for row in rows:
             pid, api_key, endpoint, default_model, extra, is_default = row
             extra = extra or {}
+            pid = (pid or "").strip().lower()
+            is_azure = "azure" in pid
+            is_google = pid == "gemini" or "google" in pid
 
-            if "azure" in pid:
+            if is_azure:
                 embedding_model = extra.get("embeddingModel") or settings.AZURE_EMBEDDING_MODEL or "text-embedding-3-large"
                 embedding_endpoint = extra.get("embeddingEndpoint") or endpoint or ""
-                azure_cfg = {
+                current_cfg = {
                     "provider": "azure",
                     "azure_endpoint": embedding_endpoint,
                     "azure_api_key": api_key or "",
                     "azure_model": embedding_model,
                 }
+                azure_cfg = current_cfg
                 if is_default:
-                    default_cfg = azure_cfg
-                if extra.get("embeddingModel"):
-                    embedding_cfg = azure_cfg
-            elif "google" in pid:
+                    default_cfg = current_cfg
+                    default_has_explicit_embedding = bool(extra.get("embeddingModel"))
+                elif extra.get("embeddingModel"):
+                    explicit_embedding_cfg = current_cfg
+            elif is_google:
                 embedding_model = extra.get("embeddingModel") or settings.GOOGLE_EMBEDDING_MODEL or "models/gemini-embedding-2"
-                google_cfg = {
+                current_cfg = {
                     "provider": "google",
                     "google_api_key": api_key or "",
                     "google_model": embedding_model,
                 }
+                google_cfg = current_cfg
                 if is_default:
-                    default_cfg = google_cfg
-                if extra.get("embeddingModel"):
-                    embedding_cfg = google_cfg
+                    default_cfg = current_cfg
+                    default_has_explicit_embedding = bool(extra.get("embeddingModel"))
+                elif extra.get("embeddingModel"):
+                    explicit_embedding_cfg = current_cfg
 
-        resolved = embedding_cfg or default_cfg or azure_cfg or google_cfg
+        resolved = default_cfg or explicit_embedding_cfg or azure_cfg or google_cfg
         if resolved:
             print(f"[Embedding Config] Using DB config: provider={resolved['provider']}"
-                  f"{', explicit_embedding=True' if embedding_cfg else ''}")
+                  f"{', explicit_embedding=True' if default_has_explicit_embedding or explicit_embedding_cfg else ''}")
             _db_config_cache["resolved"] = resolved
             return resolved
     except Exception as e:
@@ -305,44 +327,47 @@ class AzureEmbeddingProvider(EmbeddingProvider):
 
 
 class GoogleEmbeddingProvider(EmbeddingProvider):
-    """Google Gemini embedding provider."""
-    
+    """Google Gemini embedding provider — uses REST API (httpx) to avoid gRPC SSL issues."""
+
+    _EMBED_URL = "https://generativelanguage.googleapis.com/v1beta/{model}:embedContent"
+
     def __init__(self, api_key: str = None, model: str = None):
-        import google.generativeai as genai
-        
         # Use provided config or fall back to settings
         config = get_embedding_config()
         self.api_key = api_key or config["google_api_key"]
-        self.model = model or config["google_model"] or "models/gemini-embedding-2"
-        
-        genai.configure(api_key=self.api_key)
-    
+        self.model = model or config["google_model"] or "models/gemini-embedding-001"
+
+    async def _embed_one(self, client, text: str, task_type: str) -> List[float]:
+        """Call Google Gemini embedding REST endpoint for a single text."""
+        url = self._EMBED_URL.format(model=self.model)
+        payload = {
+            "model": self.model,
+            "content": {"parts": [{"text": text}]},
+            "taskType": task_type,
+        }
+        resp = await client.post(url, json=payload, params={"key": self.api_key})
+        resp.raise_for_status()
+        data = resp.json()
+        return data["embedding"]["values"]
+
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Generate embeddings using Google Gemini."""
-        import google.generativeai as genai
-        
-        all_embeddings = []
-        for text in texts:
-            result = genai.embed_content(
-                model=self.model,
-                content=text,
-                task_type="retrieval_document",
-            )
-            all_embeddings.append(result["embedding"])
-        
+        """Generate embeddings using Google Gemini REST API."""
+        import httpx
+
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            all_embeddings = []
+            for text in texts:
+                embedding = await self._embed_one(client, text, "RETRIEVAL_DOCUMENT")
+                all_embeddings.append(embedding)
         return all_embeddings
-    
+
     async def embed_query(self, text: str) -> List[float]:
-        """Generate embedding for a single query."""
-        import google.generativeai as genai
-        
-        result = genai.embed_content(
-            model=self.model,
-            content=text,
-            task_type="retrieval_query",
-        )
-        return result["embedding"]
+        """Generate embedding for a single query using REST API."""
+        import httpx
+
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            return await self._embed_one(client, text, "RETRIEVAL_QUERY")
 
 
 class OllamaEmbeddingProvider(EmbeddingProvider):
