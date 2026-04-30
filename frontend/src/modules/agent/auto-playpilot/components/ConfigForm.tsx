@@ -740,12 +740,13 @@ export function ConfigForm({
                 <UploadZone
                   files={testDataFiles}
                   accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
-                label=""
-                hint="JSON, CSV, XML, XLSX, YAML (optional)"
-                onAdd={(fl) => addFiles(setTestDataFiles, fl)}
-                onRemove={(i) => removeFile(setTestDataFiles, i)}
-                disabled={disabled}
-              />
+                  label=""
+                  hint="JSON, CSV, XML, XLSX, YAML (optional)"
+                  onAdd={(fl) => addFiles(setTestDataFiles, fl)}
+                  onRemove={(i) => removeFile(setTestDataFiles, i)}
+                  disabled={disabled}
+                />
+              )
             )}
           </div>
         </div>
