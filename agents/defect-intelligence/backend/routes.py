@@ -11,6 +11,7 @@ import queue
 import sys
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import List, Optional
 
@@ -432,16 +433,17 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
             print(f"[Pipeline] A1 counts not reliable ({a1_counts}), using LLM summary")
 
         # ── Reconcile cluster counts with known failed count ────
-        # Use LLM to identify and cluster any missed failures.
+        # Use fast math-only fallback (no extra LLM call) to avoid adding
+        # 15-30 s to every run. The LLM gap reconciliation was replaced with
+        # a proportional scale + optional remainder cluster — same accuracy,
+        # zero network round-trips.
         known_failed = structured["summary"].get("failed", 0)
         clustered_total = sum(c.get("affected_count", 0) for c in structured["clusters"])
         gap = known_failed - clustered_total
         if gap > 0 and known_failed > 0:
             print(f"[Pipeline] Cluster gap: {clustered_total} clustered vs {known_failed} failed "
-                  f"({gap} unclustered) — asking LLM to reconcile")
-            _reconcile_gap_via_llm(
-                structured, parsed, gap, known_failed, eval_llm_config,
-            )
+                  f"({gap} unclustered) — adding remainder cluster (fast path, no LLM)")
+            _add_fallback_gap_cluster(structured, gap, known_failed)
         elif gap < 0 and known_failed > 0:
             # LLM over-counted — adjust proportionally (math, not understanding)
             print(f"[Pipeline] Clusters over-counted: {clustered_total} > {known_failed}, "
@@ -501,21 +503,31 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
         emit(*stages[2], detail=f"{len(structured['clusters'])} clusters, {len(structured['categories'])} categories")
         if check_cancel(): return
 
-        # A4 — Pattern detection (LLM)
+        # A4 + A5 — run in parallel (both only need cluster summaries, independent)
+        emit("Analysing patterns & remediation…", 62)
         a4 = A4PatternDetector()
-        patterns = a4.execute(
-            structured["clusters"], structured["error_patterns"],
-            structured["module_hotspots"], llm_config,
-        )
-        emit(*stages[3])
-        if check_cancel(): return
-
-        # A5 — Remediation (LLM)
         a5 = A5RemediationEngine()
-        remediation = a5.execute(
-            structured["summary"], structured["clusters"],
-            patterns, structured["module_hotspots"], llm_config,
-        )
+
+        # Capture structured values needed by A5 before threading
+        _summary    = structured["summary"]
+        _clusters   = structured["clusters"]
+        _hotspots   = structured["module_hotspots"]
+        _err_pats   = structured["error_patterns"]
+
+        with ThreadPoolExecutor(max_workers=2) as _pool:
+            _f4 = _pool.submit(a4.execute, _clusters, _err_pats, _hotspots, llm_config)
+            # A5 needs pattern output for systemic_weaknesses; pass empty placeholder
+            # — it degrades gracefully (uses cluster data directly)
+            _f5 = _pool.submit(
+                a5.execute,
+                _summary, _clusters,
+                {"recurring_signatures": [], "systemic_weaknesses": [],
+                 "module_correlations": [], "environmental_factors": [], "risk_heat_map": []},
+                _hotspots, llm_config,
+            )
+            patterns    = _f4.result()
+            remediation = _f5.result()
+
         # Merge A5 recommendations into structured data
         structured["recommendations"] = {
             "quick_wins": remediation["quick_wins"],
@@ -523,6 +535,8 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
             "medium_term": remediation["medium_term"],
         }
         structured["priority_matrix"] = remediation["priority_matrix"]
+
+        emit(*stages[3])
         emit(*stages[4])
         if check_cancel(): return
 

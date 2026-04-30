@@ -228,7 +228,7 @@ class A2FailureClusterer:
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=user_prompt,
                 temperature=temperature,
-                max_tokens=16384,
+                max_tokens=8192,
             )
             partial_results.append(f"=== CHUNK {i} ===\n{raw}")
 
@@ -267,7 +267,7 @@ class A2FailureClusterer:
             system_prompt=SYSTEM_PROMPT,
             user_prompt=merge_prompt,
             temperature=temperature,
-            max_tokens=16384,
+            max_tokens=8192,
         )
 
         # Validate
@@ -277,7 +277,7 @@ class A2FailureClusterer:
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=merge_prompt + "\n\nIMPORTANT: Your previous response was incomplete. Please provide the FULL merged analysis with ALL sections A–G and ALL failure clusters.",
                 temperature=temperature,
-                max_tokens=16384,
+                max_tokens=8192,
             )
 
         cluster_count = raw.count("---CLUSTER START---")
@@ -302,7 +302,7 @@ class A2FailureClusterer:
             system_prompt=SYSTEM_PROMPT,
             user_prompt=user_prompt,
             temperature=temperature,
-            max_tokens=16384,
+            max_tokens=8192,
         )
 
         # Validate — retry once if too short or missing key sections
@@ -312,7 +312,7 @@ class A2FailureClusterer:
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=user_prompt + "\n\nIMPORTANT: Your previous response was incomplete. Please provide the FULL analysis with ALL sections A–G and ALL failure clusters.",
                 temperature=temperature,
-                max_tokens=16384,
+                max_tokens=8192,
             )
 
         cluster_count = raw.count("---CLUSTER START---")
