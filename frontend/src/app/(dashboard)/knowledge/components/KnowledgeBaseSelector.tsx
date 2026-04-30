@@ -161,10 +161,25 @@ export function KnowledgeBaseSelector({
       setDeleting(true);
       await deleteProject(kbToDelete.externalId);
       await loadKnowledgeBases();
-      // If we deleted the currently selected KB, select the first available
+      // If we deleted the currently selected KB, select the appropriate next KB
       if (selectedKnowledgeBase === kbToDelete.externalId) {
-        const remaining = knowledgeBases.filter(kb => kb.externalId !== kbToDelete.externalId);
-        onSelectKnowledgeBase(remaining.length > 0 ? remaining[0].externalId : null);
+        // Re-fetch projects to get the updated list
+        const { projects } = await listProjects();
+        const kbs = projects.map(p => ({
+          ...p,
+          domain: (p as KnowledgeBase).domain || 'other' as Domain,
+        }));
+        
+        // Filter by sector if one is active
+        let available = kbs;
+        if (sectorConfig) {
+          available = kbs.filter(kb => 
+            sectorConfig.kbDomains.includes(kb.domain || 'other' as Domain)
+          );
+        }
+        
+        // Select first available or null
+        onSelectKnowledgeBase(available.length > 0 ? available[0].externalId : null);
       }
       setDeleteDialogOpen(false);
       setKbToDelete(null);
