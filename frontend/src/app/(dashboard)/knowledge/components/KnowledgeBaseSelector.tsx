@@ -64,6 +64,7 @@ export function KnowledgeBaseSelector({
     domain: 'bfsi' as Domain,
   });
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { sectorConfig } = useSector();
@@ -111,6 +112,7 @@ export function KnowledgeBaseSelector({
 
     try {
       setCreating(true);
+      setCreateError('');
       await createProject({
         externalId: newKB.externalId,
         name: newKB.name,
@@ -122,6 +124,8 @@ export function KnowledgeBaseSelector({
       setDialogOpen(false);
       setNewKB({ externalId: '', name: '', description: '', domain: 'bfsi' });
     } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : 'Failed to create knowledge base';
+      setCreateError(errorMsg);
       console.error('Failed to create knowledge base:', error);
     } finally {
       setCreating(false);
@@ -275,7 +279,10 @@ export function KnowledgeBaseSelector({
         )}
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => {
+        setDialogOpen(open);
+        if (!open) setCreateError('');
+      }}>
         <DialogTrigger asChild>
           <Button variant="outline" size="icon" className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all">
             <Plus className="h-4 w-4" />
@@ -342,6 +349,11 @@ export function KnowledgeBaseSelector({
               />
             </div>
           </div>
+          {createError && (
+            <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm border border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800">
+              {createError}
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} className="hover:bg-muted/80 transition-all">
               Cancel
