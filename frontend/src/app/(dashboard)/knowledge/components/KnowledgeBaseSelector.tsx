@@ -281,7 +281,15 @@ export function KnowledgeBaseSelector({
 
       <Dialog open={dialogOpen} onOpenChange={(open) => {
         setDialogOpen(open);
-        if (!open) setCreateError('');
+        if (!open) {
+          setCreateError('');
+        } else if (sectorConfig?.id) {
+          // When opening dialog with active sector, set domain to sector ID
+          setNewKB(prev => ({
+            ...prev,
+            domain: sectorConfig.id as Domain,
+          }));
+        }
       }}>
         <DialogTrigger asChild>
           <Button variant="outline" size="icon" className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all">
@@ -292,28 +300,41 @@ export function KnowledgeBaseSelector({
           <DialogHeader>
             <DialogTitle>Create Knowledge Base</DialogTitle>
             <DialogDescription>
-              Create a new knowledge base to organize domain-specific knowledge.
+              {sectorConfig 
+                ? `Create a new knowledge base for ${sectorConfig.label}. The domain is auto-set to match your sector.`
+                : 'Create a new knowledge base to organize domain-specific knowledge.'
+              }
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
               <Label htmlFor="domain">Domain</Label>
-              <Select
-                value={newKB.domain}
-                onValueChange={(value: Domain) => setNewKB({ ...newKB, domain: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select domain..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {(['bfsi', 'mcs', 'tmt', 'hls'] as Domain[])
-                    .map(domain => (
-                      <SelectItem key={domain} value={domain}>
-                        {DOMAIN_LABELS[domain]}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                // Read-only display when sector is active
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKB.domain]}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                // Editable select when no sector active
+                <Select
+                  value={newKB.domain}
+                  onValueChange={(value: Domain) => setNewKB({ ...newKB, domain: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select domain..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(['bfsi', 'mcs', 'tmt', 'hls'] as Domain[])
+                      .map(domain => (
+                        <SelectItem key={domain} value={domain}>
+                          {DOMAIN_LABELS[domain]}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
             <div className="grid gap-2">
               <Label htmlFor="externalId">Knowledge Base ID</Label>
