@@ -864,12 +864,18 @@ async def validate_llm_provider(body: LLMValidateRequest):
                         json={"model": model, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1},
                     )
                 else:
-                    # Direct completion probe using correct Azure deployment URL
+                    # Direct completion probe using correct Azure deployment URL.
+                    # Use max_completion_tokens (required by GPT-5.x / o-series);
+                    # older models ignore it gracefully.
                     resp = await client.post(
                         f"{base}/openai/deployments/{model}/chat/completions",
                         headers={"api-key": api_key, "Content-Type": "application/json"},
                         params={"api-version": "2024-08-01-preview"},
-                        json={"messages": [{"role": "user", "content": "Say OK"}], "max_tokens": 1, "stream": False},
+                        json={
+                            "messages": [{"role": "user", "content": "Say OK"}],
+                            "max_completion_tokens": 1,
+                            "stream": False,
+                        },
                     )
 
             else:
@@ -900,8 +906,12 @@ async def validate_llm_provider(body: LLMValidateRequest):
         if resp.status_code == 429:
             return LLMValidateResponse(status="ok", message=f"Connected (rate limited) · {latency_ms}ms", latency_ms=latency_ms)
 
-        # 400 with token/parameter complaints still proves the model is reachable
+        # 400 with token/parameter complaints still proves the model is reachable.
+        # For Azure Foundry specifically, any 400 = deployment exists & auth passed
+        # (non-existent deployments return 404, not 400).
         if resp.status_code == 400:
+            if provider == "azure-foundry":
+                return LLMValidateResponse(status="ok", message=f"Connected · {latency_ms}ms", latency_ms=latency_ms)
             low = short.lower()
             if any(s in low for s in ("max_tokens", "max_completion_tokens", "output limit", "could not finish", "unsupported parameter")):
                 return LLMValidateResponse(status="ok", message=f"Connected · {latency_ms}ms", latency_ms=latency_ms)
