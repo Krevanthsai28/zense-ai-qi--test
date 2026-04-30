@@ -256,6 +256,11 @@ export function KnowledgeBaseSelector({
                         <div className="flex flex-col min-w-0">
                           <span className="font-medium">{kb.name}</span>
                           <span className="text-xs text-muted-foreground">
+                            {kb.domain && kb.domain !== 'other' && (
+                              <>
+                                {DOMAIN_LABELS[kb.domain] || kb.domain} • 
+                              </>
+                            )}
                             {kb.itemsCount} items • {kb.connectorsCount} connectors
                           </span>
                         </div>
