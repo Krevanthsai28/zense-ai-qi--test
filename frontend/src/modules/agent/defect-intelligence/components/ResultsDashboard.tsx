@@ -1782,47 +1782,19 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                   <p className="text-xs text-muted-foreground italic">—</p>
                                 )}
                               </div>
-                              {/* Failure Type — editable */}
-                              <div ref={isEditing ? tcReclassifyRef : undefined} className="relative pt-0.5" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  onClick={() => setTcEditingRow(isEditing ? null : key)}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-all hover:ring-2 hover:ring-blue-400",
-                                    cc.bg, cc.text, "border-current/20"
-                                  )}
-                                >
+                              {/* Failure Type — static badge, edit via expand panel */}
+                              <div className="pt-0.5">
+                                <span className={cn(
+                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border",
+                                  cc.bg, cc.text, "border-current/20"
+                                )}>
                                   <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
                                   <span className="break-words max-w-[110px]">{effFt}</span>
-                                  <ChevronDown className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
-                                </button>
+                                </span>
                                 {isOverriddenTc && (
                                   <span className="block text-[9px] text-blue-600 dark:text-blue-400 mt-0.5">
                                     <Pencil className="w-2 h-2 inline" /> Edited
                                   </span>
-                                )}
-                                {isEditing && (
-                                  <div className="absolute top-full right-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg p-1 min-w-[200px] max-h-[220px] overflow-y-auto">
-                                    {CATEGORY_OPTIONS.map((cat) => {
-                                      const cc2 = getCategoryColor(cat);
-                                      return (
-                                        <button
-                                          key={cat}
-                                          onClick={() => {
-                                            setTcFailureTypeOverrides((p) => ({ ...p, [key]: cat }));
-                                            setTcEditingRow(null);
-                                            showToast(`Failure type updated to ${cat}`);
-                                          }}
-                                          className={cn(
-                                            "w-full text-left px-3 py-1.5 text-xs rounded hover:bg-muted transition-colors flex items-center gap-2",
-                                            cat === effFt && "bg-muted font-semibold"
-                                          )}
-                                        >
-                                          <span className={cn("w-2 h-2 rounded-full", cc2.dot)} />
-                                          {cat}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
                                 )}
                               </div>
                             </div>
