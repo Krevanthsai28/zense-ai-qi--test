@@ -176,10 +176,32 @@ export function KnowledgeBaseSelector({
           available = kbs.filter(kb => 
             sectorConfig.kbDomains.includes(kb.domain || 'other' as Domain)
           );
+          
+          // Prioritize: exact sector match first, then Global, then don't auto-select other related domains
+          const exactMatch = available.find(kb => kb.domain === sectorConfig.id);
+          if (exactMatch) {
+            onSelectKnowledgeBase(exactMatch.externalId);
+            setDeleteDialogOpen(false);
+            setKbToDelete(null);
+            setDeleting(false);
+            return;
+          }
+          
+          const globalMatch = available.find(kb => kb.domain === 'global');
+          if (globalMatch) {
+            onSelectKnowledgeBase(globalMatch.externalId);
+            setDeleteDialogOpen(false);
+            setKbToDelete(null);
+            setDeleting(false);
+            return;
+          }
+          
+          // Don't auto-select related domains, leave as null
+          onSelectKnowledgeBase(null);
+        } else {
+          // No sector filter, select first available
+          onSelectKnowledgeBase(available.length > 0 ? available[0].externalId : null);
         }
-        
-        // Select first available or null
-        onSelectKnowledgeBase(available.length > 0 ? available[0].externalId : null);
       }
       setDeleteDialogOpen(false);
       setKbToDelete(null);
