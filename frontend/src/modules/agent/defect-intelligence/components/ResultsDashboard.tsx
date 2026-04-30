@@ -254,6 +254,7 @@ function ClampedErrorText({ error, errorKey, expandedErrors, setExpandedErrors }
       )}
     </div>
   );
+}
 
 function cleanCategoryLabel(text: string): string {
   const cleaned = cleanMd(text || "Uncategorized")
