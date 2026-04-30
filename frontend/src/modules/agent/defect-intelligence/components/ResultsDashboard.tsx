@@ -797,6 +797,67 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             margin-bottom: 20px;
         }
         
+        .tc-row {
+            border: 1px solid var(--gray-200);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            overflow: hidden;
+        }
+        
+        .tc-row-main {
+            display: grid;
+            grid-template-columns: minmax(0,2fr) 90px minmax(0,2.5fr);
+            gap: 12px;
+            padding: 10px 14px;
+            background: var(--gray-50);
+            align-items: start;
+        }
+        
+        .tc-name { font-weight: 600; font-size: 0.85rem; color: var(--gray-800); word-break: break-word; }
+        .tc-scenario { font-size: 0.72rem; color: var(--gray-500); margin-top: 2px; }
+        .tc-error { font-size: 0.82rem; color: var(--danger); word-break: break-word; }
+        
+        .tc-detail {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0;
+            border-top: 1px solid var(--gray-100);
+        }
+        
+        .tc-detail-root {
+            padding: 10px 14px;
+            background: #fff5f5;
+            border-right: 1px solid var(--gray-100);
+        }
+        
+        .tc-detail-fix {
+            padding: 10px 14px;
+            background: #f0fdf4;
+        }
+        
+        .tc-detail-label {
+            font-size: 0.68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 4px;
+        }
+        
+        .tc-detail-root .tc-detail-label { color: #b91c1c; }
+        .tc-detail-fix .tc-detail-label { color: #15803d; }
+        .tc-detail-text { font-size: 0.8rem; color: var(--gray-700); line-height: 1.5; }
+        
+        .all-failures-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        .all-failures-table th {
+            background: var(--gray-50); padding: 8px 10px;
+            border-bottom: 2px solid var(--gray-200);
+            text-align: left; font-size: 0.7rem;
+            text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-500);
+        }
+        .all-failures-table td { padding: 8px 10px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
+        .all-failures-table tr:last-child td { border-bottom: none; }
+        .all-failures-table tr:hover td { background: var(--gray-50); }
+        
         .takeaway-section h4 {
             font-size: 0.875rem;
             font-weight: 600;
@@ -1162,35 +1223,38 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         </div>
                         ${cluster.testCases?.length > 0 ? `
                         <div class="cluster-section">
-                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                               <h4 style="margin:0;">Failed Test Cases (${cluster.testCases.length})</h4>
                               <span style="font-size:0.7rem;background:var(--gray-100);padding:2px 8px;border-radius:12px;color:var(--gray-600);">${cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized')}</span>
                             </div>
-                            <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
-                              <thead><tr style="background:var(--gray-50);text-align:left;">
-                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);">Test Case</th>
-                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);width:70px;text-align:center;">Status</th>
-                                <th style="padding:6px 8px;border-bottom:1px solid var(--gray-200);font-weight:600;font-size:0.7rem;text-transform:uppercase;color:var(--gray-500);">Error / Reason</th>
-                              </tr></thead>
-                              <tbody>
-                                ${cluster.testCases.slice(0, 15).map((tc: any) => `
-                                <tr style="border-bottom:1px solid var(--gray-100);">
-                                  <td style="padding:6px 8px;vertical-align:top;">
-                                    <strong>${tc.name || 'Unknown'}</strong>
-                                    ${tc.scenario ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}
-                                  </td>
-                                  <td style="padding:6px 8px;text-align:center;vertical-align:top;">
-                                    <span style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:0.7rem;font-weight:500;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#FEE2E2;color:#DC2626':'background:#FEF3C7;color:#D97706'}">
-                                      <span style="width:6px;height:6px;border-radius:50%;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#DC2626':'background:#D97706'}"></span>
-                                      ${tc.status || 'Failed'}
-                                    </span>
-                                  </td>
-                                  <td style="padding:6px 8px;color:var(--danger);vertical-align:top;white-space:normal;word-break:break-word;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
-                                </tr>
-                                `).join('')}
-                                ${cluster.testCases.length > 15 ? `<tr><td colspan="3" style="padding:8px;color:var(--gray-500);font-style:italic;text-align:center;">…and ${cluster.testCases.length - 15} more test cases</td></tr>` : ''}
-                              </tbody>
-                            </table>
+                            ${cluster.testCases.slice(0, 20).map((tc: any) => `
+                            <div class="tc-row">
+                              <div class="tc-row-main">
+                                <div>
+                                  <div class="tc-name">${tc.name || 'Unknown'}</div>
+                                  ${tc.scenario ? `<div class="tc-scenario">${tc.scenario}</div>` : ''}
+                                </div>
+                                <div>
+                                  <span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:20px;font-size:0.7rem;font-weight:600;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#FEE2E2;color:#DC2626':'background:#FEF3C7;color:#D97706'}">
+                                    <span style="width:6px;height:6px;border-radius:50%;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#DC2626':'background:#D97706'}"></span>
+                                    ${tc.status || 'Failed'}
+                                  </span>
+                                </div>
+                                <div class="tc-error">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">No error message captured</span>'}</div>
+                              </div>
+                              <div class="tc-detail">
+                                <div class="tc-detail-root">
+                                  <div class="tc-detail-label">🔍 Root Cause</div>
+                                  <div class="tc-detail-text">${cleanMd(cluster.rootCause || 'See cluster root cause above')}</div>
+                                </div>
+                                <div class="tc-detail-fix">
+                                  <div class="tc-detail-label">✨ AI-Suggested Fix</div>
+                                  <div class="tc-detail-text">${cleanMd(cluster.suggestedFix || 'See cluster recommendation above')}</div>
+                                </div>
+                              </div>
+                            </div>
+                            `).join('')}
+                            ${cluster.testCases.length > 20 ? `<div style="padding:8px;color:var(--gray-500);font-style:italic;text-align:center;font-size:0.8rem;">…and ${cluster.testCases.length - 20} more test cases in this cluster</div>` : ''}
                         </div>
                         ` : ''}
                     </div>
@@ -1199,6 +1263,57 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             </div>
         </div>
         ` : ''}
+
+        ${(() => {
+          const allTc = failureClusters.flatMap((cluster: any) =>
+            (cluster.testCases || []).map((tc: any) => ({ tc, cluster }))
+          );
+          if (allTc.length === 0) return '';
+          return `
+        <!-- All Failures flat table -->
+        <div class="card">
+          <div class="card-header">
+            <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
+            <h2>All Failures — Drill-Down (${allTc.length})</h2>
+          </div>
+          <div class="card-body">
+            <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Every individual failed test case with its root cause and AI-suggested fix.</p>
+            <table class="all-failures-table">
+              <thead><tr>
+                <th>Test Case</th>
+                <th style="width:80px;text-align:center;">Status</th>
+                <th>Cluster / Defect Type</th>
+                <th>Error</th>
+                <th>Root Cause &amp; Fix</th>
+              </tr></thead>
+              <tbody>
+                ${allTc.map(({ tc, cluster }: any) => `
+                <tr>
+                  <td><strong style="font-size:0.83rem;">${tc.name || 'Unknown'}</strong>${tc.scenario ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}</td>
+                  <td style="text-align:center;">
+                    <span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:20px;font-size:0.7rem;font-weight:600;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#FEE2E2;color:#DC2626':'background:#FEF3C7;color:#D97706'}">
+                      <span style="width:6px;height:6px;border-radius:50%;${(tc.status||'Failed').toLowerCase()==='failed'?'background:#DC2626':'background:#D97706'}"></span>
+                      ${tc.status || 'Failed'}
+                    </span>
+                  </td>
+                  <td>
+                    <div style="font-size:0.82rem;font-weight:500;">${cluster.label || 'Cluster'}</div>
+                    <div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${cleanCategoryLabel(cluster.issueCategory || cluster.category || '')}</div>
+                  </td>
+                  <td style="color:var(--danger);font-size:0.8rem;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
+                  <td>
+                    ${cluster.rootCause ? `<div style="font-size:0.75rem;background:#fff5f5;border-left:3px solid #ef4444;padding:4px 8px;border-radius:0 4px 4px 0;margin-bottom:4px;"><strong style="color:#b91c1c;font-size:0.68rem;">ROOT CAUSE</strong><br/>${cleanMd(cluster.rootCause)}</div>` : ''}
+                    ${cluster.suggestedFix ? `<div style="font-size:0.75rem;background:#f0fdf4;border-left:3px solid #22c55e;padding:4px 8px;border-radius:0 4px 4px 0;"><strong style="color:#15803d;font-size:0.68rem;">✨ AI FIX</strong><br/>${cleanMd(cluster.suggestedFix)}</div>` : ''}
+                  </td>
+                </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        `;
+        })()
+        }
         
         ${(recommendations.quickWins?.length > 0 || recommendations.sprintFocus?.length > 0 || recommendations.mediumTerm?.length > 0) ? `
         <!-- Recommendations -->
@@ -1365,7 +1480,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", icon: <BarChart3 className="w-4 h-4" /> },
-    { id: "testcases", label: "Test Cases", icon: <List className="w-4 h-4" /> },
+    { id: "testcases", label: "Failure Drill-Down", icon: <List className="w-4 h-4" /> },
     { id: "insights", label: "Insights & Actions", icon: <Lightbulb className="w-4 h-4" /> },
     { id: "markdown", label: "Raw Report", icon: <Code2 className="w-4 h-4" /> },
   ];
@@ -1652,7 +1767,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         </div>
       )}
 
-      {/* ── Test Cases Tab ──────────────────────────────────────────── */}
+      {/* ── Failure Drill-Down Tab ──────────────────────────────────── */}
       {tab === "testcases" && (
         <div className="space-y-4">
           {allTestCases.length === 0 ? (
