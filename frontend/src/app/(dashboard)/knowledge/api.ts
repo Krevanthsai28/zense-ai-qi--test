@@ -2,6 +2,7 @@
  * ZenseAI.QI Knowledge Base - API Client
  */
 
+import { proxyUpload } from '@/lib/proxy-upload';
 import type {
   Project,
   ProjectStats,
@@ -226,6 +227,28 @@ export async function uploadFile(
   }
 
   return response.json();
+}
+
+/**
+ * Upload a file from a local path via the proxy BFF (bypasses DLP).
+ */
+export async function uploadFilePath(
+  projectId: string,
+  filePath: string,
+): Promise<{ success: boolean; externalId: string; title: string }> {
+  const fields: Record<string, string> = {};
+  const embeddingConfig = buildEmbeddingIntegration();
+  if (embeddingConfig) {
+    Object.entries(embeddingConfig).forEach(([key, value]) => {
+      fields[key] = value;
+    });
+  }
+
+  return proxyUpload({
+    targetUrl: `${KB_BASE_URL}/api/connectors/upload/${projectId}`,
+    files: { file: filePath },
+    fields,
+  });
 }
 
 // ── URL Crawl ─────────────────────────────────────────────────────
@@ -532,6 +555,7 @@ export const knowledgeApi = {
   deleteConnector,
   testConnection,
   uploadFile,
+  uploadFilePath,
   crawlUrls,
   // Knowledge
   ingestContent,

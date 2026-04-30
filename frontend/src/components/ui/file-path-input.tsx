@@ -9,7 +9,14 @@ import { readLocalFile } from "@/lib/read-local-file";
 /* ── FilePathInput ─────────────────────────────────────────────────────────── */
 
 interface FilePathInputProps {
-  onFileLoaded: (file: File) => void;
+  /** Called after the BFF reads the file and returns a File object (default mode). */
+  onFileLoaded?: (file: File) => void;
+  /**
+   * Path-only mode: emits the raw path string without reading the file.
+   * Use this for FormData agents where the BFF proxy forwards the file
+   * server-to-server and the browser never touches the data.
+   */
+  onPathCollected?: (path: string) => void;
   disabled?: boolean;
   placeholder?: string;
   buttonLabel?: string;
@@ -17,6 +24,7 @@ interface FilePathInputProps {
 
 export function FilePathInput({
   onFileLoaded,
+  onPathCollected,
   disabled,
   placeholder = "/path/to/file",
   buttonLabel = "Add",
@@ -25,9 +33,20 @@ export function FilePathInput({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const pathOnly = !!onPathCollected;
+
   const handleLoad = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
+
+    // Path-only mode: just emit the path string, no file read
+    if (pathOnly) {
+      onPathCollected!(trimmed);
+      setInput("");
+      return;
+    }
+
+    if (!onFileLoaded) return;
 
     setLoading(true);
     setError(null);

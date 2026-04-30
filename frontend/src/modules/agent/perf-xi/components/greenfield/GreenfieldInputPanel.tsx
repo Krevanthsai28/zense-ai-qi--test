@@ -15,15 +15,21 @@ interface GreenfieldInputPanelProps {
 
 export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProps) {
   const [file, setFile] = useState<File | undefined>(undefined);
+  const [filePath, setFilePath] = useState<string | undefined>(undefined);
   const [resetVectorStore, setResetVectorStore] = useState(false);
   const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const canRun = !!file;
+  const canRun = filePathMode ? !!filePath : !!file;
 
   const handleRun = () => {
-    if (!file) return;
-    onRun({ brdFile: file, resetVectorStore });
+    if (filePathMode) {
+      if (!filePath) return;
+      onRun({ brdFilePath: filePath, resetVectorStore });
+    } else {
+      if (!file) return;
+      onRun({ brdFile: file, resetVectorStore });
+    }
   };
 
   return (
@@ -54,24 +60,19 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
           {filePathMode ? (
             <div className="space-y-3">
               <FilePathInput
-                onFileLoaded={(f) => setFile(f)}
+                onPathCollected={(p) => setFilePath(p)}
                 placeholder="/path/to/requirements.pdf"
-                buttonLabel="Load"
+                buttonLabel="Add"
               />
-              {file && (
+              {filePath && (
                 <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-sm truncate">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {(file.size / 1024).toFixed(1)} KB
-                      </p>
-                    </div>
+                    <p className="text-sm truncate">{filePath.split("/").pop()}</p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setFile(undefined)}
+                    onClick={() => setFilePath(undefined)}
                     className="text-muted-foreground hover:text-foreground"
                   >
                     <X className="w-4 h-4" />
@@ -145,6 +146,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
             size="sm"
             onClick={() => {
               setFile(undefined);
+              setFilePath(undefined);
               setResetVectorStore(false);
             }}
           >

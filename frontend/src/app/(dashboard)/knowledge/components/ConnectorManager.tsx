@@ -38,6 +38,7 @@ import {
   Trash2,
   Play,
   CheckCircle,
+  X,
   XCircle,
   Clock,
   AlertCircle,
@@ -51,6 +52,7 @@ import {
   deleteConnector,
   testConnection,
   uploadFile,
+  uploadFilePath,
   crawlUrls,
 } from '../api';
 import type { Connector, ConnectorType, SyncStatus, CreateConnectorRequest } from '../types';
@@ -380,27 +382,41 @@ function AddConnectorDialog({
 
 function FileUploadPanel({ projectId }: { projectId: string }) {
   const [files, setFiles] = useState<File[]>([]);
+  const [filePaths, setFilePaths] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState<{ file: string; success: boolean; message: string }[]>([]);
   const [filePathMode, setFilePathMode] = useState(false);
 
   async function handleUpload() {
-    if (files.length === 0) return;
+    if (filePathMode ? filePaths.length === 0 : files.length === 0) return;
 
     setUploading(true);
     const newResults: typeof results = [];
 
-    for (const file of files) {
-      try {
-        await uploadFile(projectId, file);
-        newResults.push({ file: file.name, success: true, message: 'Uploaded successfully' });
-      } catch (error) {
-        newResults.push({ file: file.name, success: false, message: String(error) });
+    if (filePathMode) {
+      // Use proxy BFF for each file path
+      for (const p of filePaths) {
+        try {
+          await uploadFilePath(projectId, p);
+          newResults.push({ file: p.split('/').pop() || p, success: true, message: 'Uploaded successfully' });
+        } catch (error) {
+          newResults.push({ file: p.split('/').pop() || p, success: false, message: String(error) });
+        }
       }
+      setFilePaths([]);
+    } else {
+      for (const file of files) {
+        try {
+          await uploadFile(projectId, file);
+          newResults.push({ file: file.name, success: true, message: 'Uploaded successfully' });
+        } catch (error) {
+          newResults.push({ file: file.name, success: false, message: String(error) });
+        }
+      }
+      setFiles([]);
     }
 
     setResults(newResults);
-    setFiles([]);
     setUploading(false);
   }
 
@@ -422,7 +438,7 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
         {filePathMode ? (
           <div className="space-y-3">
             <FilePathInput
-              onFileLoaded={(file) => setFiles((prev) => [...prev, file])}
+              onPathCollected={(p) => setFilePaths((prev) => [...prev, p])}
               placeholder="/path/to/document.pdf"
             />
           </div>
@@ -448,15 +464,24 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
           </div>
         )}
 
-        {files.length > 0 && (
+        {(filePathMode ? filePaths.length > 0 : files.length > 0) && (
           <div className="space-y-2">
-            <Label>Selected Files ({files.length})</Label>
+            <Label>Selected Files ({filePathMode ? filePaths.length : files.length})</Label>
             <ul className="space-y-1">
-              {files.map((file, i) => (
-                <li key={i} className="text-sm text-muted-foreground">
-                  {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                </li>
-              ))}
+              {filePathMode
+                ? filePaths.map((p, i) => (
+                    <li key={i} className="text-sm text-muted-foreground flex items-center justify-between">
+                      <span>{p.split('/').pop()}</span>
+                      <button type="button" onClick={() => setFilePaths((prev) => prev.filter((_, j) => j !== i))} className="text-xs text-muted-foreground hover:text-destructive">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </li>
+                  ))
+                : files.map((file, i) => (
+                    <li key={i} className="text-sm text-muted-foreground">
+                      {file.name} ({(file.size / 1024).toFixed(1)} KB)
+                    </li>
+                  ))}
             </ul>
             <Button onClick={handleUpload} disabled={uploading} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
               {uploading ? 'Uploading...' : 'Upload All'}

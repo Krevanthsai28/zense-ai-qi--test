@@ -255,12 +255,14 @@ export function PipelineConfigForm({
   );
   const [expandedTestCase, setExpandedTestCase] = useState<string | null>(null);
   const [apiDocFiles, setApiDocFiles] = useState<File[]>([]);
+  const [apiDocPaths, setApiDocPaths] = useState<string[]>([]);
   const [apiDocsEnabled, setApiDocsEnabled] = useState(false);
   const [webUIEnabled, setWebUIEnabled] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authMethod, setAuthMethod] = useState<"basic" | "sso">("basic");
   const [testDataFiles, setTestDataFiles] = useState<File[]>([]);
   const [testDataEnabled, setTestDataEnabled] = useState(false);
+  const [testDataPaths, setTestDataPaths] = useState<string[]>([]);
   const [filePathMode, setFilePathMode] = useState(false);
   const [frameworkSource, setFrameworkSource] = useState<"generate" | "existing">("generate");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -430,7 +432,20 @@ export function PipelineConfigForm({
     const blob = new Blob([JSON.stringify(jsonPayload, null, 2)], { type: "application/json" });
     const file = new File([blob], "pipeline-test-cases.json", { type: "application/json" });
 
-    onSubmit([file], testDataEnabled ? testDataFiles : [], apiDocsEnabled ? apiDocFiles : []);
+    // In filepath mode, set paths on config so the service uses the proxy BFF
+    if (filePathMode && (testDataPaths.length > 0 || apiDocPaths.length > 0)) {
+      onConfigChange({
+        ...config,
+        filePathMode: true,
+        testDataFilePaths: testDataEnabled ? testDataPaths : [],
+        apiDocFilePaths: apiDocsEnabled ? apiDocPaths : [],
+      });
+      // Pass the in-memory test case file; empty arrays for data/doc files
+      // (the service will send paths via the proxy instead)
+      onSubmit([file], [], []);
+    } else {
+      onSubmit([file], testDataEnabled ? testDataFiles : [], apiDocsEnabled ? apiDocFiles : []);
+    }
   };
 
   const addFiles = (
@@ -742,17 +757,17 @@ export function PipelineConfigForm({
           filePathMode ? (
             <div className="space-y-2">
               <FilePathInput
-                onFileLoaded={(file) => setTestDataFiles((prev) => [...prev, file])}
+                onPathCollected={(p) => setTestDataPaths((prev) => [...prev, p])}
                 placeholder="/path/to/test_data.json"
                 disabled={disabled}
               />
-              {testDataFiles.length > 0 && (
+              {testDataPaths.length > 0 && (
                 <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
-                  {testDataFiles.map((f, i) => (
+                  {testDataPaths.map((p, i) => (
                     <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
                       <FileText className="w-3 h-3 text-primary shrink-0" />
-                      <span className="max-w-[160px] truncate">{f.name}</span>
-                      <button type="button" onClick={() => removeFile(setTestDataFiles, i)} className="text-muted-foreground hover:text-destructive transition-colors">
+                      <span className="max-w-[160px] truncate">{p.split("/").pop()}</span>
+                      <button type="button" onClick={() => setTestDataPaths((prev) => prev.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive transition-colors">
                         <X className="w-3 h-3" />
                       </button>
                     </div>
@@ -1280,17 +1295,17 @@ export function PipelineConfigForm({
               filePathMode ? (
                 <div className="space-y-2">
                   <FilePathInput
-                    onFileLoaded={(file) => setApiDocFiles((prev) => [...prev, file])}
+                    onPathCollected={(p) => setApiDocPaths((prev) => [...prev, p])}
                     placeholder="/path/to/openapi.json"
                     disabled={disabled}
                   />
-                  {apiDocFiles.length > 0 && (
+                  {apiDocPaths.length > 0 && (
                     <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
-                      {apiDocFiles.map((f, i) => (
+                      {apiDocPaths.map((p, i) => (
                         <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
                           <FileText className="w-3 h-3 text-primary shrink-0" />
-                          <span className="max-w-[160px] truncate">{f.name}</span>
-                          <button type="button" onClick={() => removeFile(setApiDocFiles, i)} className="text-muted-foreground hover:text-destructive transition-colors">
+                          <span className="max-w-[160px] truncate">{p.split("/").pop()}</span>
+                          <button type="button" onClick={() => setApiDocPaths((prev) => prev.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive transition-colors">
                             <X className="w-3 h-3" />
                           </button>
                         </div>

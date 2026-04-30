@@ -1,3 +1,4 @@
+import { proxyUpload, type InlineFile } from "@/lib/proxy-upload";
 import type {
   ProjectConfig,
   SaveConfigResponse,
@@ -113,6 +114,70 @@ export async function saveConfig(
 
   // Filepath mode: send local paths instead of uploading files (DLP workaround)
   if (config.filePathMode) {
+    // PipelineConfigForm case: in-memory test case files + paths for data/docs
+    // Use the proxy BFF so the browser never uploads file data
+    if (testCaseFiles.length > 0 && (config.testDataFilePaths?.length || config.apiDocFilePaths?.length)) {
+      // Convert in-memory test case files to base64 for the proxy
+      const inlineTestCases: InlineFile[] = await Promise.all(
+        testCaseFiles.map(async (f) => {
+          const buf = await f.arrayBuffer();
+          const base64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+          return { fileName: f.name, mimeType: f.type || "application/json", base64 };
+        }),
+      );
+
+      // Build fields from the form data we would have appended
+      const fields: Record<string, string | string[]> = {};
+      fields.appName = form.get("appName") as string;
+      fields.projectName = form.get("projectName") as string;
+      fields.mode = form.get("mode") as string;
+      fields.framework = config.framework;
+      fields.language = config.language;
+      const testType = config.testTypes.length > 0 ? config.testTypes.join(",") : "Web UI";
+      fields.testType = testType;
+      fields.testTypes = config.testTypes;
+      fields.reports = config.reports;
+      if (config.pipeline) fields.pipeline = config.pipeline;
+      if (config.additionalTesting) fields.additionalTesting = config.additionalTesting;
+      if (config.documentation) fields.documentation = config.documentation;
+      if (config.maintainTestData) fields.maintainTestData = config.maintainTestData;
+      if (config.repoUrl) fields.repoUrl = config.repoUrl;
+      if (config.repoBranch) fields.repoBranch = config.repoBranch;
+      if (config.repoToken) fields.repoToken = config.repoToken;
+      if (config.bddEnabled) fields.bddEnabled = "true";
+      fields.llmModel = config.llmModel ?? llmConfig?.model ?? "gemini-2.5-flash";
+      if (config.llmTemperature !== undefined) fields.llmTemperature = String(config.llmTemperature);
+      if (llmConfig?.apiKey) fields.llmApiKey = llmConfig.apiKey;
+      if (llmConfig?.providerId) {
+        const providerMap: Record<string, string> = {
+          "azure-foundry": "azure_foundry", "google-gemini": "google",
+          "openai": "openai", "ollama": "ollama", "anthropic": "openai",
+        };
+        fields.llmProvider = providerMap[llmConfig.providerId] || llmConfig.providerId;
+        if (llmConfig.providerId === "azure-foundry" && llmConfig.endpoint) {
+          fields.llmEndpoint = llmConfig.endpoint;
+        }
+      }
+      const kbIds = config.kb_project_ids ?? [];
+      fields.kb_enabled = String(kbIds.length > 0);
+      fields.kb_project_ids = kbIds.length > 0 ? kbIds.join(",") : "global";
+
+      // Build file paths map
+      const filePaths: Record<string, string[]> = {};
+      if (config.testDataFilePaths?.length) filePaths.testDataFiles = config.testDataFilePaths;
+      if (config.apiDocFilePaths?.length) filePaths.apiDocFiles = config.apiDocFilePaths;
+
+      const data = await proxyUpload<SaveConfigResponse>({
+        targetUrl: `${BASE_URL}/api/save-config`,
+        files: filePaths,
+        inlineFiles: { testCaseFiles: inlineTestCases },
+        fields,
+      });
+      if (!data.success) throw new Error((data as Record<string, string>).error ?? "Save failed");
+      return data;
+    }
+
+    // ConfigForm case: all files are local paths, backend reads from disk
     form.append("filePathMode", "true");
     (config.testCaseFilePaths ?? []).forEach((p) => form.append("testCaseFilePaths", p));
     (config.testDataFilePaths ?? []).forEach((p) => form.append("testDataFilePaths", p));

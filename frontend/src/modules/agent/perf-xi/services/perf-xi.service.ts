@@ -1,4 +1,5 @@
 import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
+import { proxyUpload } from "@/lib/proxy-upload";
 import type {
   BrownfieldConfig,
   BrownfieldResult,
@@ -64,6 +65,46 @@ function appendLLMFields(
   }
 }
 
+/**
+ * Build LLM fields as a plain Record (for use with the proxy BFF).
+ */
+function buildLLMFields(
+  providerId?: string,
+  modelOverride?: string,
+  tempOverride?: number,
+): Record<string, string> {
+  const cfg = (providerId ? getLLMConfigForProvider(providerId) : null) ?? getDefaultLLMConfig();
+  if (!cfg) return {};
+
+  const model = modelOverride ?? cfg.model;
+  const temperature = tempOverride ?? 1.0;
+  const isAzure = cfg.providerId === "azure-foundry";
+
+  const fields: Record<string, string> = {
+    llm_provider: PROVIDER_MAP[cfg.providerId] ?? "openai",
+    llm_model: model,
+    llm_api_key: cfg.apiKey,
+    llm_temperature: String(temperature),
+  };
+
+  if (isAzure && cfg.endpoint) {
+    fields.llm_endpoint = cfg.endpoint;
+  }
+
+  const evalCfg = getEvaluationLLMConfig();
+  if (evalCfg) {
+    const PROV_MAP: Record<string, string> = { claude: "anthropic", openai: "openai", gemini: "google", "azure-foundry": "azure_foundry", llama: "ollama", mistral: "ollama" };
+    fields.eval_llm_provider = PROV_MAP[evalCfg.providerId] ?? "openai";
+    fields.eval_llm_model = evalCfg.model;
+    fields.eval_llm_api_key = evalCfg.apiKey;
+    if (evalCfg.providerId === "azure-foundry" && evalCfg.endpoint) {
+      fields.eval_llm_endpoint = evalCfg.endpoint;
+    }
+  }
+
+  return fields;
+}
+
 async function parseError(res: Response, fallback: string): Promise<string> {
   try {
     const body = (await res.json()) as { detail?: string; error?: string };
@@ -76,6 +117,21 @@ async function parseError(res: Response, fallback: string): Promise<string> {
 // ─── Greenfield ──────────────────────────────────────────────────────────────
 
 export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
+  // Filepath mode: proxy through BFF (server-to-server, bypasses DLP)
+  if (config.brdFilePath) {
+    const kbIds = config.kbProjectIds ?? [];
+    return proxyUpload<GreenfieldResult>({
+      targetUrl: `${BASE_URL}/greenfield/run`,
+      files: { brd: config.brdFilePath },
+      fields: {
+        reset_vector_store: String(config.resetVectorStore),
+        kb_enabled: String(kbIds.length > 0),
+        kb_project_ids: kbIds.length > 0 ? kbIds.join(",") : "global",
+        ...buildLLMFields(config.llmProviderId, config.llmModel, config.llmTemperature),
+      },
+    });
+  }
+
   if (!config.brdFile) {
     throw new Error("BRD file is required for the Greenfield flow");
   }
@@ -105,6 +161,22 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
 // ─── Brownfield ──────────────────────────────────────────────────────────────
 
 export async function runBrownfield(config: BrownfieldConfig): Promise<BrownfieldResult> {
+  // Filepath mode: proxy through BFF
+  if (config.sourceType === "file" && config.uploadFilePath) {
+    const bfKbIds = config.kbProjectIds ?? [];
+    return proxyUpload<BrownfieldResult>({
+      targetUrl: `${BASE_URL}/brownfield/analyze`,
+      files: { file: config.uploadFilePath },
+      fields: {
+        source_type: config.sourceType,
+        settings: JSON.stringify(config.settings),
+        kb_enabled: String(bfKbIds.length > 0),
+        kb_project_ids: bfKbIds.length > 0 ? bfKbIds.join(",") : "global",
+        ...buildLLMFields(config.llmProviderId, config.llmModel, config.llmTemperature),
+      },
+    });
+  }
+
   const form = new FormData();
   form.append("source_type", config.sourceType);
   form.append("settings", JSON.stringify(config.settings));
@@ -179,6 +251,20 @@ function normaliseLogic(preview: ScriptLogicPreview): ScriptLogicPreview {
 export async function generateScriptLogic(
   config: ScriptAutomationConfig,
 ): Promise<ScriptLogicPreview> {
+  // Filepath mode: proxy through BFF
+  if (config.inputFilePath) {
+    const data = await proxyUpload<ScriptLogicPreview>({
+      targetUrl: `${BASE_URL}/script-automation/logic`,
+      files: { file: config.inputFilePath },
+      fields: {
+        journey_id: config.journeyId,
+        input_kind: config.inputKind,
+        ...buildLLMFields(config.llmProviderId, config.llmModel, config.llmTemperature),
+      },
+    });
+    return normaliseLogic(data);
+  }
+
   if (!config.inputFile) {
     throw new Error("A journey input file is required");
   }

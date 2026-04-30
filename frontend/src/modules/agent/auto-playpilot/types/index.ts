@@ -86,6 +86,7 @@ export interface ProjectConfig {
   filePathMode?: boolean;
   testCaseFilePaths?: string[];
   testDataFilePaths?: string[];
+  apiDocFilePaths?: string[];
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────

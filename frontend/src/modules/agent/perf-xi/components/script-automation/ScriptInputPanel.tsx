@@ -63,6 +63,7 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
   const [inputKind, setInputKind]     = useState<ScriptInputKind>("api");
   const [tool, setTool]               = useState<ScriptTool>("jmeter");
   const [file, setFile]               = useState<File | undefined>();
+  const [filePath, setFilePath]       = useState<string | undefined>();
   const [fileError, setFileError]     = useState<string>("");
   const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -72,6 +73,7 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
   // Clear selected file and error when input_kind changes
   useEffect(() => {
     setFile(undefined);
+    setFilePath(undefined);
     setFileError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [inputKind]);
@@ -98,20 +100,29 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
 
   const handleRemoveFile = () => {
     setFile(undefined);
+    setFilePath(undefined);
     setFileError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const canRun = !!file && !fileError && journeyId.trim().length > 0;
+  const canRun = (filePathMode ? (!!filePath && !fileError) : (!!file && !fileError)) && journeyId.trim().length > 0;
 
   const handleRun = () => {
-    if (!file) return;
-    onRun({
-      journeyId: journeyId.trim(),
-      inputKind,
-      inputFile: file,
-      tool,
-    });
+    if (filePathMode && filePath) {
+      onRun({
+        journeyId: journeyId.trim(),
+        inputKind,
+        inputFilePath: filePath,
+        tool,
+      });
+    } else if (file) {
+      onRun({
+        journeyId: journeyId.trim(),
+        inputKind,
+        inputFile: file,
+        tool,
+      });
+    }
   };
 
   return (
@@ -185,27 +196,22 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
           {filePathMode ? (
             <div className="space-y-3">
               <FilePathInput
-                onFileLoaded={(f) => {
-                  if (!validateFileExtension(f.name)) {
+                onPathCollected={(p) => {
+                  if (!validateFileExtension(p)) {
                     setFileError(`Not allowed for ${currentKindDef.title}. Accepted: ${currentKindDef.hint}`);
                     return;
                   }
                   setFileError("");
-                  setFile(f);
+                  setFilePath(p);
                 }}
                 placeholder={`/path/to/journey.${currentKindDef.hint.trim().split(/\s+/)[0].replace('.', '')}`}
-                buttonLabel="Load"
+                buttonLabel="Add"
               />
-              {file && (
+              {filePath && (
                 <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-sm truncate">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {(file.size / 1024).toFixed(1)} KB
-                      </p>
-                    </div>
+                    <p className="text-sm truncate">{filePath.split("/").pop()}</p>
                   </div>
                   <button
                     type="button"

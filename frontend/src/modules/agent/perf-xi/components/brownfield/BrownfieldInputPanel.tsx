@@ -37,20 +37,25 @@ const DEFAULT_SETTINGS: BrownfieldAnalysisSettings = {
 export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProps) {
   const [sourceType, setSourceType] = useState<BrownfieldSourceType>("file");
   const [file, setFile] = useState<File | undefined>();
+  const [filePath, setFilePath] = useState<string | undefined>();
   const [apm, setApm] = useState<BrownfieldApmConfig>({ tool: "elastic" });
   const [settings, setSettings] = useState<BrownfieldAnalysisSettings>(DEFAULT_SETTINGS);
   const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const canRun = sourceType === "file" ? !!file : !!apm.tool;
+  const canRun = sourceType === "file" ? (filePathMode ? !!filePath : !!file) : !!apm.tool;
 
   const handleRun = () => {
-    onRun({
-      sourceType,
-      uploadFile: sourceType === "file" ? file : undefined,
-      apmConfig: sourceType === "apm" ? apm : undefined,
-      settings,
-    });
+    if (sourceType === "file" && filePathMode && filePath) {
+      onRun({ sourceType, uploadFilePath: filePath, settings });
+    } else {
+      onRun({
+        sourceType,
+        uploadFile: sourceType === "file" ? file : undefined,
+        apmConfig: sourceType === "apm" ? apm : undefined,
+        settings,
+      });
+    }
   };
 
   return (
@@ -98,24 +103,19 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
             {filePathMode ? (
               <div className="space-y-3">
                 <FilePathInput
-                  onFileLoaded={(f) => setFile(f)}
+                  onPathCollected={(p) => setFilePath(p)}
                   placeholder="/path/to/traffic.csv"
-                  buttonLabel="Load"
+                  buttonLabel="Add"
                 />
-                {file && (
+                {filePath && (
                   <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-sm truncate">{file.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {(file.size / 1024).toFixed(1)} KB
-                        </p>
-                      </div>
+                      <p className="text-sm truncate">{filePath.split("/").pop()}</p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setFile(undefined)}
+                      onClick={() => setFilePath(undefined)}
                       className="text-muted-foreground hover:text-foreground"
                     >
                       <X className="w-4 h-4" />
