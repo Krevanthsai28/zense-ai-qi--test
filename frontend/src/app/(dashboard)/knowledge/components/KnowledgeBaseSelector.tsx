@@ -143,6 +143,13 @@ export function KnowledgeBaseSelector({
       });
       await loadKnowledgeBases();
       onSelectKnowledgeBase(newKB.externalId);
+      
+      // Show success notification
+      toast.success('Knowledge Base created', {
+        description: `"${newKB.name}" has been successfully created.`,
+        duration: 4000,
+      });
+      
       setDialogOpen(false);
       setNewKB({ externalId: '', name: '', description: '', domain: 'bfsi' });
       setFieldErrors({});
@@ -150,6 +157,12 @@ export function KnowledgeBaseSelector({
       const errorMsg = error instanceof Error ? error.message : 'Failed to create knowledge base';
       setCreateError(errorMsg);
       console.error('Failed to create knowledge base:', error);
+      
+      // Show error notification
+      toast.error('Failed to create Knowledge Base', {
+        description: errorMsg,
+        duration: 6000,
+      });
     } finally {
       setCreating(false);
     }
