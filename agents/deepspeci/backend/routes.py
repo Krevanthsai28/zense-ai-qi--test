@@ -431,12 +431,14 @@ def _run_pipeline_with_progress(
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
-    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_openai_config, set_eval_model
+    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_google_provider, set_openai_config, set_eval_model
     from llm.google_client import set_google_api_key
 
     # ── Set Google API key for this thread (frontend key → .env fallback) ──
     if google_api_key:
         set_google_api_key(google_api_key)
+        set_google_provider()  # ← IMPORTANT: Tell backend to use Google provider
+        print(f"[DeepSpeci] Pipeline using Google Gemini provider")
 
     # ── Set OpenAI API key for this thread ──
     if openai_api_key:

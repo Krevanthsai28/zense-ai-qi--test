@@ -745,6 +745,10 @@ async def list_gemini_models(body: GeminiListRequest):
         skip_keywords = ("embedding", "image", "tts", "live", "robotics", "aqa", "bisheng")
         if any(kw in model_id.lower() for kw in skip_keywords):
             continue
+        # Skip deprecated models
+        deprecated_keywords = ("deprecated", "1.0", "1.5-ent")
+        if any(kw in model_id.lower() for kw in deprecated_keywords):
+            continue
         chat_models.append(GeminiModel(
             id=model_id,
             display_name=m.get("displayName", model_id),

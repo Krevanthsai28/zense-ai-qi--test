@@ -90,14 +90,29 @@ def set_openai_config(api_key: str) -> None:
     _thread_local.use_openai = True
 
 
+def set_google_provider() -> None:
+    """Set the thread-local provider to Google (called from routes.py when Google is selected)."""
+    _thread_local.use_google = True
+
+
 def clear_openai_config() -> None:
     """Clear the thread-local OpenAI config."""
     set_openai_api_key("")
     _thread_local.use_openai = False
 
 
+def clear_google_provider() -> None:
+    """Clear the thread-local Google provider flag."""
+    _thread_local.use_google = False
+
+
 def clear_frontend_model():
     """Clear the thread-local model, temperature, and provider config (for cleanup after pipeline)."""
+    _thread_local.frontend_model = None
+    _thread_local.frontend_temperature = None
+    _thread_local.use_google = False
+    clear_azure_config()
+    clear_openai_config()
     _thread_local.frontend_model = None
     _thread_local.frontend_temperature = None
     _thread_local.eval_model = None
@@ -204,11 +219,20 @@ def is_valid_response(response: str) -> bool:
 
 
 def get_active_provider() -> str:
-    """Return the active LLM provider: 'azure_foundry', 'azure', 'openai', 'google', or 'ollama'."""
+    """Return the active LLM provider: 'azure_foundry', 'azure', 'openai', 'google', or 'ollama'.
+    
+    Priority:
+      1. use_azure flag → azure_foundry or azure
+      2. use_openai flag → openai
+      3. use_google flag → google
+      4. LLM_PROVIDER env var (fallback)
+    """
     if getattr(_thread_local, 'use_azure', False):
         return getattr(_thread_local, 'azure_provider', 'azure_foundry')
     if getattr(_thread_local, 'use_openai', False):
         return 'openai'
+    if getattr(_thread_local, 'use_google', False):
+        return 'google'
     return LLM_PROVIDER
 
 # ── Safe prompt preparation ──────────────────────────────────────

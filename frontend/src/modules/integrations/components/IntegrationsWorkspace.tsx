@@ -80,6 +80,7 @@ export function IntegrationsWorkspace() {
   const [geminiFetchError, setGeminiFetchError] = useState("");
   const [geminiFetchedModels, setGeminiFetchedModels] = useState<GeminiModel[]>([]);
   const [geminiEmbeddingModel, setGeminiEmbeddingModel] = useState("gemini-embedding-2");
+  const [geminiEvalModel, setGeminiEvalModel] = useState("");
 
   // Azure embedding model selection
   const [azureEmbeddingModel, setAzureEmbeddingModel] = useState("");
@@ -681,6 +682,38 @@ export function IntegrationsWorkspace() {
                         <span className="font-medium truncate">{getLLMExtraConfig(llm.id)?.evaluationModel || "Same as default"}</span>
                         <Edit2 className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity ml-auto flex-shrink-0" />
                       </button>
+
+                      {/* Gemini — View All Models */}
+                      {llm.id === "gemini" && geminiFetchedModels.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Get the stored Gemini default model
+                            const geminiDefault = getLLMModel("gemini");
+                            setAzureDefaultModel(geminiDefault || "");
+                            
+                            // Sort models: default first, then by name
+                            const sortedModels = [...geminiFetchedModels].sort((a, b) => {
+                              if (a.id === geminiDefault) return -1;
+                              if (b.id === geminiDefault) return 1;
+                              return a.id.localeCompare(b.id);
+                            });
+                            
+                            setAzureModelsDialogData(sortedModels.map((m) => ({
+                              modelId: m.id,
+                              model: { id: m.id, label: m.id },
+                              family: undefined,
+                            })));
+                            setAzureModelsDialogOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+                        >
+                          <span>View All Models</span>
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 cursor-pointer hover:bg-secondary/80">
+                            {geminiFetchedModels.length}
+                          </Badge>
+                        </button>
+                      )}
                     </CardContent>
                   </Card>
               ))}
@@ -844,9 +877,7 @@ export function IntegrationsWorkspace() {
                 <div>
                   <p className="font-medium text-sm">{selectedLLM.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {selectedLLM.id === "azure-foundry"
-                      ? "OpenAI · Claude · Llama · Mistral · Grok · DeepSeek · Cohere"
-                      : selectedLLM.models.join(" · ")}
+                    {selectedLLM.description}
                   </p>
                 </div>
               </div>
@@ -955,6 +986,32 @@ export function IntegrationsWorkspace() {
                   <p className="text-[10px] text-muted-foreground">
                     Used by the Knowledge Base service for document embeddings &amp; RAG search.
                   </p>
+
+                  {/* Gemini — Evaluation Model */}
+                  <div className="pt-2 space-y-2">
+                    <Label className="text-xs">
+                      Evaluation Model <span className="text-muted-foreground">(optional, for quality checks)</span>
+                    </Label>
+                    <Select value={geminiEvalModel || "__same__"} onValueChange={(v) => setGeminiEvalModel(v === "__same__" ? "" : v)}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Same as default model" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__same__">Same as default model</SelectItem>
+                        {(geminiFetchedModels.length > 0
+                          ? geminiFetchedModels.map((m) => m.id)
+                          : selectedLLM?.models || []
+                        ).map((model) => (
+                          <SelectItem key={model} value={model}>
+                            {model}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[10px] text-muted-foreground">
+                      Select a model for evaluation tasks (e.g., gemini-2.5-pro for quality gates). Leave empty to use the default model.
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -1227,7 +1284,7 @@ export function IntegrationsWorkspace() {
 
       {/* ── Azure Deployed Models Dialog ───────────────────────────────────── */}
       <Dialog open={azureModelsDialogOpen} onOpenChange={setAzureModelsDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               Deployed Models
@@ -1236,11 +1293,14 @@ export function IntegrationsWorkspace() {
               </Badge>
             </DialogTitle>
             <DialogDescription>
-              Models available in your Azure AI Foundry resource. Click a model to set it as default.
+              {geminiFetchedModels.some(m => azureModelsDialogData.some(d => d.modelId === m.id))
+                ? "Available Gemini models. Click a model to set it as default."
+                : "Models available in your Azure AI Foundry resource. Click a model to set it as default."}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-2 mt-2 max-h-[60vh] overflow-y-auto">
+          <div className="grid gap-2 max-h-[60vh] overflow-y-auto pr-4">
             {azureModelsDialogData.map(({ modelId, model, family }) => {
+              const geminiModel = geminiFetchedModels.find(m => m.id === modelId);
               const FamIcon = family?.Icon;
               const isDefault = modelId === azureDefaultModel;
               return (
@@ -1250,7 +1310,7 @@ export function IntegrationsWorkspace() {
                   onClick={() => {
                     setAzureDefaultModel(modelId);
                     // Save the new default model using the proper service function
-                    updateLLMDefaultModel("azure-foundry", modelId);
+                    updateLLMDefaultModel(geminiModel ? "gemini" : "azure-foundry", modelId);
                     // Update the card display state immediately
                     setCurrentAzureDefaultModel(modelId);
                   }}
@@ -1265,17 +1325,39 @@ export function IntegrationsWorkspace() {
                       <FamIcon className="w-4 h-4 text-white" />
                     </div>
                   )}
+                  {!FamIcon && geminiModel && (
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center flex-shrink-0">
+                      <span className="text-white text-xs font-bold">G</span>
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium truncate">{model?.label}</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-medium">{model?.label || modelId}</p>
                       {isDefault && (
-                        <Badge className="bg-primary text-primary-foreground text-[10px] px-1.5 py-0 gap-0.5">
+                        <Badge className="bg-primary text-primary-foreground text-[10px] px-1.5 py-0 gap-0.5 flex-shrink-0">
                           <Star className="w-2.5 h-2.5 fill-current" />
                           Default
                         </Badge>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">{family?.label}</p>
+                    {geminiModel && geminiModel.description && (
+                      <p className="text-xs text-muted-foreground mt-1">{geminiModel.description}</p>
+                    )}
+                    {geminiModel && (
+                      <div className="flex gap-2 mt-2 flex-wrap">
+                        {geminiModel.input_token_limit > 0 && (
+                          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                            In: {(geminiModel.input_token_limit / 1000).toFixed(0)}K
+                          </span>
+                        )}
+                        {geminiModel.output_token_limit > 0 && (
+                          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                            Out: {(geminiModel.output_token_limit / 1000).toFixed(0)}K
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {family && <p className="text-xs text-muted-foreground mt-1">{family.label}</p>}
                   </div>
                   {!isDefault && (
                     <div className="text-xs text-muted-foreground">

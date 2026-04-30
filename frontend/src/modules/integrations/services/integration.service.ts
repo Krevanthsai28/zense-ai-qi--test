@@ -703,6 +703,54 @@ export function getAzureModelRoute(
   };
 }
 
+// ─── Global LLM Provider Selection (for all agents in pipeline) ──────────────
+
+const GLOBAL_LLM_PROVIDER_KEY = "zenseai_global_llm_provider";
+
+/**
+ * Get the globally selected LLM provider (shared by all agents)
+ * Returns the providerId that all agents should use (e.g., "azure-foundry", "gemini")
+ */
+export function getGlobalLLMProvider(): string | null {
+  if (typeof window === "undefined") return null;
+  
+  try {
+    return localStorage.getItem(GLOBAL_LLM_PROVIDER_KEY);
+  } catch (error) {
+    console.error("Error reading global LLM provider:", error);
+  }
+  
+  return null;
+}
+
+/**
+ * Set the globally selected LLM provider (applies to all agents in pipeline)
+ * This ensures all agents use the same LLM provider and configurations
+ */
+export function setGlobalLLMProvider(providerId: string): void {
+  if (typeof window === "undefined") return;
+  
+  try {
+    localStorage.setItem(GLOBAL_LLM_PROVIDER_KEY, providerId);
+    console.log(`[Global LLM] Set global provider to: ${providerId}`);
+  } catch (error) {
+    console.error("Error setting global LLM provider:", error);
+  }
+}
+
+/**
+ * Clear the global LLM provider selection (revert to per-agent defaults)
+ */
+export function clearGlobalLLMProvider(): void {
+  if (typeof window === "undefined") return;
+  
+  try {
+    localStorage.removeItem(GLOBAL_LLM_PROVIDER_KEY);
+  } catch (error) {
+    console.error("Error clearing global LLM provider:", error);
+  }
+}
+
 // ─── External Sources ───────────────────────────────────────────────────────
 
 /**

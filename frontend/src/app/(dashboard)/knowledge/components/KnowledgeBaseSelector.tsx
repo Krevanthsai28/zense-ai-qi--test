@@ -58,6 +58,7 @@ export function KnowledgeBaseSelector({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [kbToDelete, setKbToDelete] = useState<KnowledgeBase | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [newKB, setNewKB] = useState({
     externalId: '',
     name: '',
@@ -493,22 +494,36 @@ export function KnowledgeBaseSelector({
       </Dialog>
 
       {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+      <AlertDialog open={deleteDialogOpen} onOpenChange={(open) => {
+        setDeleteDialogOpen(open);
+        if (!open) setDeleteConfirmText('');
+      }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Knowledge Base</AlertDialogTitle>
+            <AlertDialogTitle className="text-destructive">Delete Knowledge Base</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete <strong>{kbToDelete?.name}</strong>? 
               This will permanently remove all knowledge items, connectors, and traceability data. 
               This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="grid gap-4">
+            <p className="text-sm text-muted-foreground">
+              Type <strong>"{kbToDelete?.name}"</strong> to confirm deletion:
+            </p>
+            <Input
+              placeholder={kbToDelete?.name}
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              className="border-destructive/50"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDeleteKnowledgeBase}
-              disabled={deleting}
-              className="bg-red-600 hover:bg-red-500 text-white transition-all"
+              disabled={deleting || deleteConfirmText !== kbToDelete?.name}
+              className="bg-red-600 hover:bg-red-500 text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {deleting ? 'Deleting...' : 'Delete'}
             </AlertDialogAction>

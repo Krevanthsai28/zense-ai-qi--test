@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { notifyKBSaved, notifyKBError } from "@/modules/project/services/notification.service";
+import { useSector } from "@/modules/sector";
 import {
   Database,
   Plus,
@@ -11,6 +12,7 @@ import {
   Loader2,
   FolderPlus,
   X,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +74,14 @@ const DOMAIN_OPTIONS = [
   { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
 
+// Domain labels
+const DOMAIN_LABELS: Record<string, string> = {
+  bfsi: "BFSI (Banking, Financial Services & Insurance)",
+  mcs: "MCS (Manufacturing, Consumer & Services)",
+  tmt: "TMT (Technology, Media & Telecom)",
+  hls: "HLS (Healthcare & Life Sciences)",
+};
+
 // ── Props ─────────────────────────────────────────────────────────
 
 export interface SharedSaveToKBPanelProps {
@@ -121,6 +131,11 @@ export function SharedSaveToKBPanel({
   onClose,
   filterDomains,
 }: SharedSaveToKBPanelProps) {
+  const { sectorConfig } = useSector();
+  
+  // Use sector domain if available, otherwise use passed domain
+  const effectiveDomain = sectorConfig?.id || domain;
+  
   const [projects, setProjects] = useState<KBProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -138,9 +153,14 @@ export function SharedSaveToKBPanel({
   const [newKBName, setNewKBName] = useState("");
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
-  const [newKBDomain, setNewKBDomain] = useState(domain);
+  const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  
+  // Update domain when sector changes
+  useEffect(() => {
+    setNewKBDomain(effectiveDomain);
+  }, [effectiveDomain]);
 
   // Load KB projects on mount
   const loadProjects = useCallback(async () => {
@@ -421,18 +441,28 @@ export function SharedSaveToKBPanel({
 
             <div className="space-y-2">
               <Label htmlFor="kb-domain">Domain</Label>
-              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                // Read-only display when sector is active
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKBDomain]}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                // Editable select when no sector active
+                <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DOMAIN_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-2">

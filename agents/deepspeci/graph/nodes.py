@@ -2027,19 +2027,19 @@ def check_threshold_node(state: DeepSpecState):
     gate_compliance_score_val = state.get("gate_compliance_score", 0.0)
     early_stop = ref_config.get("early_stop", True)
     
-    # Refinement loop control: uses blended overall_quality_score.
-    # Blended score prevents premature loop exit when few gates fire.
+    # Refinement loop control: uses gate_compliance_score to determine retry.
+    # We must check gate compliance (not blended) because blended can mask
+    # when individual gate compliance hasn't met the threshold.
+    gate_threshold_met = gate_compliance_score_val >= threshold
     blended_threshold_met = overall_score >= threshold
     max_reached = current_attempt >= max_attempts
-    should_retry = not blended_threshold_met and not max_reached
     
-    # Early stop: if blended threshold met and early_stop enabled, always stop
-    if blended_threshold_met and early_stop:
+    # Retry when gate compliance not met AND attempts remain
+    should_retry = not gate_threshold_met and not max_reached
+    
+    # Early stop: if gate compliance met and early_stop enabled, stop
+    if gate_threshold_met and early_stop:
         should_retry = False
-    
-    # Gate compliance evaluation: uses gate-only score (not blended).
-    # This is what gets reported to the frontend as "Gate Compliance Target".
-    gate_threshold_met = gate_compliance_score_val >= threshold
     can_regenerate = not gate_threshold_met
     gate_status = compute_status(gate_compliance_score_val, threshold)
     

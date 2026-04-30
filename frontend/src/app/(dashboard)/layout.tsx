@@ -10,7 +10,7 @@ export default function DashboardGroupLayout({
   return (
     <RouteGuard>
       <DashboardLayout>{children}</DashboardLayout>
-      <Toaster position="bottom-right" richColors closeButton />
+      <Toaster position="top-right" richColors closeButton />
     </RouteGuard>
   );
 }

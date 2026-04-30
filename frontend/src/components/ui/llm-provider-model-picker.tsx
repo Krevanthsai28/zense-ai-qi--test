@@ -5,6 +5,7 @@ import { Sparkles, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-reac
 import { LLMConfigWarning } from "./llm-config-warning";
 import {
   getConfiguredLLMProviders,
+  setGlobalLLMProvider,
 } from "@/modules/integrations/services/integration.service";
 import { getDefaultTemperature, getMaxTemperature } from "@/modules/integrations/data";
 import { useLLMStatus } from "@/hooks/use-llm-status";
@@ -46,6 +47,8 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
     const p = providers.find(x => x.providerId === providerId);
     if (!p) return;
     const model = p.availableModels[0] ?? value.model;
+    // Set global LLM provider so all agents use this provider
+    setGlobalLLMProvider(providerId);
     onChange({ providerId, model, temperature: getDefaultTemperature(model, providerId) });
   };
 
