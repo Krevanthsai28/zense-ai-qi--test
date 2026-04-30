@@ -37,6 +37,67 @@ class LLMClient:
         # Azure Foundry
         self.is_foundry = self.provider == "azure_foundry"
 
+    # ── Content Safety ──────────────────────────────────────────
+
+    @staticmethod
+    def _sanitize(text: str) -> str:
+        """Mask patterns that trigger Azure content safety filters.
+        
+        Optimized for large text (100KB+) by:
+        - Combining multiple patterns into single passes where possible
+        - Using non-capturing groups
+        - Avoiding DOTALL flag (matches can be large)
+        - Short-circuiting on empty text
+        """
+        if not text or len(text) < 50:  # Skip small inputs
+            return text
+        
+        # Single pass for common credential/assignment patterns
+        text = re.sub(
+            r'(?i)(?:password|passwd|pwd|secret|token|api\s*key)\s*[:=]\s*\S+',
+            '[redacted]', 
+            text,
+            flags=re.IGNORECASE
+        )
+        
+        # Email addresses
+        text = re.sub(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b', '[email]', text)
+        
+        # URLs (simpler pattern — greedy up to first space/quote/bracket)
+        text = re.sub(r'https?://\S+', '[url]', text)
+        
+        # File paths — Windows and Unix
+        text = re.sub(r'[A-Za-z]:[\\\/][\w\.\-\\\/]+', '[path]', text)  # Windows
+        text = re.sub(r'\/[\w\.\-\/]{5,}', '[path]', text)  # Unix (at least 5 chars after /)
+        
+        # Credit cards and SSNs
+        text = re.sub(r'\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}', '[card]', text)
+        text = re.sub(r'\d{3}-\d{2}-\d{4}', '[ssn]', text)
+        
+        # Phone numbers
+        text = re.sub(r'(?:\+\d{1,3}[\s.\-]?)?\(?​\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}', '[phone]', text)
+        
+        # Security test names (single pass, case-insensitive)
+        text = re.sub(
+            r'(?i)(?:'
+            r'sql\s*injection|xss|cross\s*site\s*script|'
+            r'brute\s*force|privilege\s*escalat|buffer\s*overflow|'
+            r'remote\s*code\s*exec|command\s*inject|path\s*traversal|'
+            r'admin\s*bypass|auth\s*bypass|access\s*control\s*bypass'
+            r')',
+            '[sec-test]',
+            text
+        )
+        
+        # SQL patterns (without complex regex)
+        text = re.sub(r'(?i)(?:union\s+select|drop\s+table|exec\s*\(|insert\s+into)', '[sql]', text)
+        
+        # Script tags (limit match size — don't use DOTALL for large content)
+        # Match only within reasonable bounds to avoid catastrophic backtracking
+        text = re.sub(r'<\s*script[^>]{0,200}?>', '[script]', text, flags=re.IGNORECASE)
+        
+        return text
+
     # ── Public API ──────────────────────────────────────────────
 
     def generate(self, system_prompt: str, user_prompt: str,
@@ -46,6 +107,9 @@ class LLMClient:
         """Send a chat completion request and return the assistant text."""
         temp = temperature if temperature is not None else self.temperature
         tokens = max_tokens or self.max_tokens
+        # Sanitize both prompts before sending to any provider
+        user_prompt = self._sanitize(user_prompt)
+        system_prompt = self._sanitize(system_prompt)
 
         if self.is_foundry:
             return self._call_foundry(system_prompt, user_prompt, temp, tokens, json_mode)

@@ -254,6 +254,26 @@ function ClampedErrorText({ error, errorKey, expandedErrors, setExpandedErrors }
       )}
     </div>
   );
+
+function cleanCategoryLabel(text: string): string {
+  const cleaned = cleanMd(text || "Uncategorized")
+    .replace(/^\[|\]$/g, "")
+    .replace(/[._-]+/g, " ")
+    .replace(/\s*\/\s*/g, " / ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return "Uncategorized";
+
+  return cleaned
+    .split(" ")
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (["API", "UI", "DB", "QA", "UX", "SSO"].includes(upper)) return upper;
+      if (word === "/") return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
 }
 
 export function ResultsDashboard({ result, reportName = "report" }: ResultsDashboardProps) {
@@ -272,6 +292,14 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set());
   const reclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
+  const keyTakeaways = (analysis as any)?.keyTakeaways || (analysis as any)?.takeaways;
+  const recommendations = (analysis as any)?.recommendations;
+  const priorityMatrix = (analysis as any)?.priorityMatrix || (analysis as any)?.priority_matrix || {
+    critical: [],
+    high: [],
+    medium: [],
+    ongoing: [],
+  };
 
   // Close reclassify dropdowns on click-outside or Escape
   useEffect(() => {
@@ -288,7 +316,10 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   }, [editingTag]);
 
   // Helper to get effective category/severity with human overrides
-  const getEffectiveCategory = (cluster: any) => categoryOverrides[cluster.id] || cluster.issueCategory || "Uncategorized";
+  const getEffectiveCategory = (cluster: any) => {
+    const rawCategory = categoryOverrides[cluster.id] || cluster.issueCategory || "Uncategorized";
+    return cleanCategoryLabel(rawCategory);
+  };
   const clusterNeedsReview = (cluster: any) => cluster.needsReview && !(cluster.id in categoryOverrides);
   const getEffectiveSeverity = (cluster: any) => severityOverrides[cluster.id] || cluster.impactLevel || "Medium";
   const isOverridden = (clusterId: string) => clusterId in categoryOverrides || clusterId in severityOverrides;
@@ -356,7 +387,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         content: [
           `Root Cause: ${cluster.rootCause || "Not identified"}`,
           `Fix: ${cluster.suggestedFix || "None"}`,
-          `Category: ${cluster.issueCategory || cluster.category}`,
+          `Category: ${cleanCategoryLabel(cluster.issueCategory || cluster.category || "Uncategorized")}`,
           `Severity: ${cluster.impactLevel || "Medium"}`,
           `Affected: ${cluster.count ?? 0} tests`,
         ].join("\n"),
@@ -945,7 +976,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     // Build insights from categories
                     const topCategories = issueCategories.slice(0, 3);
                     const categoryInsights = topCategories.map(cat => 
-                        `<li><strong>${cat.category}:</strong> ${cat.count} failures (${(cat.percentage || 0).toFixed(1)}% of failures)</li>`
+                      `<li><strong>${cleanCategoryLabel(cat.category)}:</strong> ${cat.count} failures (${(cat.percentage || 0).toFixed(1)}% of failures)</li>`
                     ).join('');
                     
                     const failureRate = ((1 - (summary.passRate || 0) / 100) * 100).toFixed(1);
@@ -1010,7 +1041,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         <tbody>
                             ${issueCategories.map((cat: any) => `
                             <tr>
-                                <td><strong>${cat.category}</strong></td>
+                              <td><strong>${cleanCategoryLabel(cat.category)}</strong></td>
                                 <td>${cat.count}</td>
                                 <td>${(cat.percentage || cat.percentOfFailures || 0).toFixed(1)}%</td>
                                 <td><span class="badge badge-${(cat.impactLevel || 'medium').toLowerCase()}">${cat.impactLevel || 'Medium'}</span></td>
@@ -1070,7 +1101,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                             <div class="cluster-title">${cluster.label || 'Cluster ' + (idx + 1)}</div>
                             <div class="cluster-meta">
                                 <span>📊 ${cluster.count || 0} failures</span>
-                                <span>📁 ${cluster.issueCategory || cluster.category || 'Uncategorized'}</span>
+                                <span>📁 ${cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized')}</span>
                                 <span class="badge badge-${(cluster.impactLevel || 'medium').toLowerCase()}">${cluster.impactLevel || 'Medium'}</span>
                             </div>
                         </div>
@@ -1091,7 +1122,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         <div class="cluster-section">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                               <h4 style="margin:0;">Failed Test Cases (${cluster.testCases.length})</h4>
-                              <span style="font-size:0.7rem;background:var(--gray-100);padding:2px 8px;border-radius:12px;color:var(--gray-600);">${cluster.issueCategory || 'Uncategorized'}</span>
+                              <span style="font-size:0.7rem;background:var(--gray-100);padding:2px 8px;border-radius:12px;color:var(--gray-600);">${cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized')}</span>
                             </div>
                             <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
                               <thead><tr style="background:var(--gray-50);text-align:left;">
@@ -1112,7 +1143,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                       ${tc.status || 'Failed'}
                                     </span>
                                   </td>
-                                  <td style="padding:6px 8px;color:var(--danger);vertical-align:top;">${tc.error ? (tc.error.length > 120 ? tc.error.substring(0,120)+'…' : tc.error) : '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
+                                  <td style="padding:6px 8px;color:var(--danger);vertical-align:top;white-space:normal;word-break:break-word;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</td>
                                 </tr>
                                 `).join('')}
                                 ${cluster.testCases.length > 15 ? `<tr><td colspan="3" style="padding:8px;color:var(--gray-500);font-style:italic;text-align:center;">…and ${cluster.testCases.length - 15} more test cases</td></tr>` : ''}
@@ -1429,95 +1460,83 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
       {/* Dashboard Tab */}
       {tab === "dashboard" && analysis && (
         <div className="space-y-6">
-          {/* Summary Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-border bg-card p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <Activity className="w-4 h-4 text-muted-foreground" />
-                <span className="text-xs font-medium text-muted-foreground uppercase">Total Tests</span>
+
+          {/* Stat Cards Only — no Executive Summary text */}
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-blue-500 to-indigo-600 p-4">
+              <div className="flex items-center gap-2">
+                <Lightbulb className="w-5 h-5 text-white" />
+                <span className="text-sm font-semibold text-white">Test Execution Summary</span>
               </div>
-              <p className="text-2xl font-bold">{analysis.summary?.totalCases ?? 0}</p>
             </div>
-            <div className="rounded-xl border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-900/20 p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
-                <span className="text-xs font-medium text-green-700 dark:text-green-400 uppercase">Passed</span>
+
+            {/* Stat Cards — only view shown */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-border">
+              <div className="bg-card p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <Activity className="w-4 h-4 text-muted-foreground" />
+                  <span className="text-xs font-medium text-muted-foreground uppercase">Total Tests</span>
+                </div>
+                <p className="text-2xl font-bold">{analysis.summary?.totalCases ?? 0}</p>
               </div>
-              <p className="text-2xl font-bold text-green-700 dark:text-green-400">{analysis.summary?.passed ?? 0}</p>
-            </div>
-            <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/20 p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
-                <span className="text-xs font-medium text-red-700 dark:text-red-400 uppercase">Failed</span>
+              <div className="bg-green-50 dark:bg-green-900/20 p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
+                  <span className="text-xs font-medium text-green-700 dark:text-green-400 uppercase">Passed</span>
+                </div>
+                <p className="text-2xl font-bold text-green-700 dark:text-green-400">{analysis.summary?.passed ?? 0}</p>
               </div>
-              <p className="text-2xl font-bold text-red-700 dark:text-red-400">{analysis.summary?.failed ?? 0}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <TrendingUp className="w-4 h-4 text-primary" />
-                <span className="text-xs font-medium text-muted-foreground uppercase">Pass Rate</span>
+              <div className="bg-red-50 dark:bg-red-900/20 p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
+                  <span className="text-xs font-medium text-red-700 dark:text-red-400 uppercase">Failed</span>
+                </div>
+                <p className="text-2xl font-bold text-red-700 dark:text-red-400">{analysis.summary?.failed ?? 0}</p>
               </div>
-              <p className="text-2xl font-bold text-primary">{(analysis.summary?.passRate ?? 0).toFixed(1)}%</p>
+              <div className="bg-card p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <TrendingUp className="w-4 h-4 text-primary" />
+                  <span className="text-xs font-medium text-muted-foreground uppercase">Pass Rate</span>
+                </div>
+                <p className="text-2xl font-bold text-primary">{(analysis.summary?.passRate ?? 0).toFixed(1)}%</p>
+              </div>
             </div>
           </div>
 
-          {/* Observation */}
-          {analysis.summary?.observation && (() => {
-            const parsed = parseObservation(analysis.summary.observation);
-            return (
-              <div className="rounded-xl border border-border bg-card overflow-hidden">
-                {/* Main Observation Header */}
-                <div className="bg-gradient-to-r from-blue-500 to-indigo-600 p-4">
-                  <div className="flex items-center gap-2">
-                    <Lightbulb className="w-5 h-5 text-white" />
-                    <span className="text-sm font-semibold text-white">Executive Summary</span>
-                  </div>
+          {/* Fallback stat cards when no observation/executive summary */}
+          {!analysis.summary?.observation && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <Activity className="w-4 h-4 text-muted-foreground" />
+                  <span className="text-xs font-medium text-muted-foreground uppercase">Total Tests</span>
                 </div>
-                
-                <div className="p-5 space-y-4">
-                  {/* Summary Text */}
-                  <p className="text-sm text-foreground leading-relaxed">{parsed.summary}</p>
-                  
-                  {/* Key Metrics Row */}
-                  {(parsed.dominantIssue || parsed.secondaryAreas?.length) && (
-                    <div className="flex flex-wrap gap-3">
-                      {parsed.dominantIssue && (
-                        <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-100 dark:bg-red-900/30 border border-red-200 dark:border-red-800">
-                          <AlertTriangle className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-                          <span className="text-xs font-medium text-red-700 dark:text-red-300">
-                            {parsed.dominantIssue.category}: {parsed.dominantIssue.percentage}
-                          </span>
-                        </div>
-                      )}
-                      {parsed.secondaryAreas?.map((area, i) => (
-                        <div key={i} className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-orange-100 dark:bg-orange-900/30 border border-orange-200 dark:border-orange-800">
-                          <span className="text-xs font-medium text-orange-700 dark:text-orange-300">{area}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  
-                  {/* Key Insights */}
-                  {parsed.keyInsights.length > 0 && (
-                    <div className="pt-3 border-t border-border">
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Key Insights</p>
-                      <div className="space-y-2">
-                        {parsed.keyInsights.slice(0, 3).map((insight, i) => (
-                          <div key={i} className="flex items-start gap-2">
-                            <div className={cn(
-                              "w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0",
-                              i === 0 ? "bg-red-500" : i === 1 ? "bg-orange-500" : "bg-yellow-500"
-                            )} />
-                            <p className="text-xs text-muted-foreground leading-relaxed">{insight}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <p className="text-2xl font-bold">{analysis.summary?.totalCases ?? 0}</p>
               </div>
-            );
-          })()}
+              <div className="rounded-xl border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-900/20 p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
+                  <span className="text-xs font-medium text-green-700 dark:text-green-400 uppercase">Passed</span>
+                </div>
+                <p className="text-2xl font-bold text-green-700 dark:text-green-400">{analysis.summary?.passed ?? 0}</p>
+              </div>
+              <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/20 p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
+                  <span className="text-xs font-medium text-red-700 dark:text-red-400 uppercase">Failed</span>
+                </div>
+                <p className="text-2xl font-bold text-red-700 dark:text-red-400">{analysis.summary?.failed ?? 0}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <TrendingUp className="w-4 h-4 text-primary" />
+                  <span className="text-xs font-medium text-muted-foreground uppercase">Pass Rate</span>
+                </div>
+                <p className="text-2xl font-bold text-primary">{(analysis.summary?.passRate ?? 0).toFixed(1)}%</p>
+              </div>
+            </div>
+          )}
 
           {/* Issue Categories — recomputed from clusters with overrides */}
           {analysis.failureClusters && analysis.failureClusters.length > 0 && (() => {
@@ -1541,9 +1560,16 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {cats.map((cat, i) => (
                   <div key={i} className="rounded-lg bg-muted/50 p-3">
-                    <p className="text-xs font-medium text-muted-foreground truncate" title={cat.category}>{cat.category}</p>
-                    <p className="text-lg font-bold">{cat.count}</p>
-                    <p className="text-xs text-muted-foreground">{cat.percentage.toFixed(1)}%</p>
+                    {(() => {
+                      const cleanCategory = cleanCategoryLabel(cat.category);
+                      return (
+                        <>
+                          <p className="text-xs font-medium text-muted-foreground truncate" title={cleanCategory}>{cleanCategory}</p>
+                          <p className="text-lg font-bold">{cat.count}</p>
+                          <p className="text-xs text-muted-foreground">{cat.percentage.toFixed(1)}%</p>
+                        </>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -1909,21 +1935,21 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
       {tab === "insights" && analysis && (
         <div className="space-y-6">
           {/* Key Takeaways */}
-          {analysis.keyTakeaways && (
+          {keyTakeaways && (
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
                 <Target className="w-4 h-4" />
                 Key Takeaways
               </h3>
               <div className="space-y-4">
-                {analysis.keyTakeaways.primaryFailureModes?.length > 0 && (
+                {(keyTakeaways.primaryFailureModes || keyTakeaways.primary_failure_modes)?.length > 0 && (
                   <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900">
                     <p className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase mb-2 flex items-center gap-1">
                       <AlertTriangle className="w-3 h-3" />
                       Primary Failure Modes
                     </p>
                     <ul className="list-disc list-inside text-sm space-y-1 text-red-800 dark:text-red-300">
-                      {analysis.keyTakeaways.primaryFailureModes
+                      {(keyTakeaways.primaryFailureModes || keyTakeaways.primary_failure_modes || [])
                         .map(mode => hasArtifacts(mode) ? cleanRawText(mode) : mode)
                         .filter(mode => mode.length > 10 && mode.length < 300)
                         .slice(0, 5)
@@ -1933,40 +1959,40 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </ul>
                   </div>
                 )}
-                {analysis.keyTakeaways.systemicAnalysis && !hasArtifacts(analysis.keyTakeaways.systemicAnalysis) && (
+                {(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis) && !hasArtifacts(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis) && (
                   <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-900">
                     <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase mb-2 flex items-center gap-1">
                       <Activity className="w-3 h-3" />
                       Systemic Analysis
                     </p>
-                    <p className="text-sm text-blue-800 dark:text-blue-300">{analysis.keyTakeaways.systemicAnalysis}</p>
+                    <p className="text-sm text-blue-800 dark:text-blue-300">{keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis}</p>
                   </div>
                 )}
-                {analysis.keyTakeaways.systemicAnalysis && hasArtifacts(analysis.keyTakeaways.systemicAnalysis) && cleanRawText(analysis.keyTakeaways.systemicAnalysis).length > 20 && (
+                {(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis) && hasArtifacts(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis) && cleanRawText(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis).length > 20 && (
                   <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-900">
                     <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase mb-2 flex items-center gap-1">
                       <Activity className="w-3 h-3" />
                       Systemic Analysis
                     </p>
-                    <p className="text-sm text-blue-800 dark:text-blue-300">{cleanRawText(analysis.keyTakeaways.systemicAnalysis)}</p>
+                    <p className="text-sm text-blue-800 dark:text-blue-300">{cleanRawText(keyTakeaways.systemicAnalysis || keyTakeaways.systemic_analysis)}</p>
                   </div>
                 )}
-                {analysis.keyTakeaways.qualityRiskHotspots && !hasArtifacts(analysis.keyTakeaways.qualityRiskHotspots) && (
+                {(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots) && !hasArtifacts(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots) && (
                   <div className="p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-900">
                     <p className="text-xs font-semibold text-yellow-700 dark:text-yellow-400 uppercase mb-2 flex items-center gap-1">
                       <Shield className="w-3 h-3" />
                       Quality Risk Hotspots
                     </p>
-                    <p className="text-sm text-yellow-800 dark:text-yellow-300">{analysis.keyTakeaways.qualityRiskHotspots}</p>
+                    <p className="text-sm text-yellow-800 dark:text-yellow-300">{keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots}</p>
                   </div>
                 )}
-                {analysis.keyTakeaways.qualityRiskHotspots && hasArtifacts(analysis.keyTakeaways.qualityRiskHotspots) && cleanRawText(analysis.keyTakeaways.qualityRiskHotspots).length > 20 && (
+                {(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots) && hasArtifacts(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots) && cleanRawText(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots).length > 20 && (
                   <div className="p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-900">
                     <p className="text-xs font-semibold text-yellow-700 dark:text-yellow-400 uppercase mb-2 flex items-center gap-1">
                       <Shield className="w-3 h-3" />
                       Quality Risk Hotspots
                     </p>
-                    <p className="text-sm text-yellow-800 dark:text-yellow-300">{cleanRawText(analysis.keyTakeaways.qualityRiskHotspots)}</p>
+                    <p className="text-sm text-yellow-800 dark:text-yellow-300">{cleanRawText(keyTakeaways.qualityRiskHotspots || keyTakeaways.quality_risk_hotspots)}</p>
                   </div>
                 )}
               </div>
@@ -1974,7 +2000,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           )}
 
           {/* AI-Powered Recommendations */}
-          {analysis.recommendations && (
+          {recommendations && (
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
                 <Lightbulb className="w-4 h-4" />
@@ -1982,14 +2008,14 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                 <span className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-violet-500 to-indigo-500 text-[10px] font-semibold text-white">✨ AI Generated</span>
               </h3>
               <div className="grid md:grid-cols-3 gap-4">
-                {analysis.recommendations.quickWins?.length > 0 && (
+                {(recommendations.quickWins || recommendations.quick_wins)?.length > 0 && (
                   <div className="rounded-lg bg-green-50 dark:bg-green-900/20 p-4 border border-green-200 dark:border-green-900">
                     <p className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase mb-3 flex items-center gap-1">
                       <Zap className="w-3 h-3" />
                       Quick Wins
                     </p>
                     <ul className="text-sm space-y-2">
-                      {analysis.recommendations.quickWins.map((item, i) => (
+                      {(recommendations.quickWins || recommendations.quick_wins || []).map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-green-800 dark:text-green-300">
                           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -1998,14 +2024,14 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </ul>
                   </div>
                 )}
-                {analysis.recommendations.sprintFocus?.length > 0 && (
+                {(recommendations.sprintFocus || recommendations.sprint_focus)?.length > 0 && (
                   <div className="rounded-lg bg-orange-50 dark:bg-orange-900/20 p-4 border border-orange-200 dark:border-orange-900">
                     <p className="text-xs font-semibold text-orange-700 dark:text-orange-400 uppercase mb-3 flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       Sprint Focus
                     </p>
                     <ul className="text-sm space-y-2">
-                      {analysis.recommendations.sprintFocus.map((item, i) => (
+                      {(recommendations.sprintFocus || recommendations.sprint_focus || []).map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-orange-800 dark:text-orange-300">
                           <Target className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2014,14 +2040,14 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </ul>
                   </div>
                 )}
-                {analysis.recommendations.mediumTerm?.length > 0 && (
+                {(recommendations.mediumTerm || recommendations.medium_term)?.length > 0 && (
                   <div className="rounded-lg bg-blue-50 dark:bg-blue-900/20 p-4 border border-blue-200 dark:border-blue-900">
                     <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase mb-3 flex items-center gap-1">
                       <TrendingUp className="w-3 h-3" />
                       Medium Term
                     </p>
                     <ul className="text-sm space-y-2">
-                      {analysis.recommendations.mediumTerm.map((item, i) => (
+                      {(recommendations.mediumTerm || recommendations.medium_term || []).map((item, i) => (
                         <li key={i} className="flex items-start gap-2 text-blue-800 dark:text-blue-300">
                           <FileText className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2035,56 +2061,56 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
           )}
 
           {/* Priority Matrix */}
-          {analysis.priorityMatrix && (
+          {(priorityMatrix.critical?.length > 0 || priorityMatrix.high?.length > 0 || priorityMatrix.medium?.length > 0 || priorityMatrix.ongoing?.length > 0) && (
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4" />
                 Priority Matrix
               </h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {analysis.priorityMatrix.critical?.length > 0 && (
+                {priorityMatrix.critical?.length > 0 && (
                   <div className="rounded-lg bg-red-50 dark:bg-red-900/20 p-4 border-2 border-red-300 dark:border-red-800">
                     <p className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase mb-3">
-                      🔴 Critical ({analysis.priorityMatrix.critical.length})
+                      🔴 Critical ({priorityMatrix.critical.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {analysis.priorityMatrix.critical.map((item, i) => (
+                      {priorityMatrix.critical.map((item, i) => (
                         <li key={i} className="text-red-800 dark:text-red-300 border-b border-red-200 dark:border-red-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {analysis.priorityMatrix.high?.length > 0 && (
+                {priorityMatrix.high?.length > 0 && (
                   <div className="rounded-lg bg-orange-50 dark:bg-orange-900/20 p-4 border-2 border-orange-300 dark:border-orange-800">
                     <p className="text-xs font-semibold text-orange-700 dark:text-orange-400 uppercase mb-3">
-                      🟠 High ({analysis.priorityMatrix.high.length})
+                      🟠 High ({priorityMatrix.high.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {analysis.priorityMatrix.high.map((item, i) => (
+                      {priorityMatrix.high.map((item, i) => (
                         <li key={i} className="text-orange-800 dark:text-orange-300 border-b border-orange-200 dark:border-orange-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {analysis.priorityMatrix.medium?.length > 0 && (
+                {priorityMatrix.medium?.length > 0 && (
                   <div className="rounded-lg bg-yellow-50 dark:bg-yellow-900/20 p-4 border-2 border-yellow-300 dark:border-yellow-800">
                     <p className="text-xs font-semibold text-yellow-700 dark:text-yellow-400 uppercase mb-3">
-                      🟡 Medium ({analysis.priorityMatrix.medium.length})
+                      🟡 Medium ({priorityMatrix.medium.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {analysis.priorityMatrix.medium.map((item, i) => (
+                      {priorityMatrix.medium.map((item, i) => (
                         <li key={i} className="text-yellow-800 dark:text-yellow-300 border-b border-yellow-200 dark:border-yellow-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {analysis.priorityMatrix.ongoing?.length > 0 && (
+                {priorityMatrix.ongoing?.length > 0 && (
                   <div className="rounded-lg bg-muted/50 p-4 border-2 border-border">
                     <p className="text-xs font-semibold text-muted-foreground uppercase mb-3">
-                      ⚪ Ongoing ({analysis.priorityMatrix.ongoing.length})
+                      ⚪ Ongoing ({priorityMatrix.ongoing.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {analysis.priorityMatrix.ongoing.map((item, i) => (
+                      {priorityMatrix.ongoing.map((item, i) => (
                         <li key={i} className="text-muted-foreground border-b border-border pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>

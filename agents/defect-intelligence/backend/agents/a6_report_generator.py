@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import datetime
 
 
@@ -18,6 +19,30 @@ def _tc_label(tc) -> str:
             parts.append(tc["error"])
         return " — ".join(p for p in parts if p) or str(tc)
     return str(tc)
+
+
+def _pretty_category_label(value: str) -> str:
+  """Normalize raw category labels into human-friendly display text."""
+  if not value:
+    return "Uncategorized"
+
+  cleaned = re.sub(r"^\[|\]$", "", str(value).strip())
+  cleaned = re.sub(r"[._-]+", " ", cleaned)
+  cleaned = re.sub(r"\s*/\s*", " / ", cleaned)
+  cleaned = re.sub(r"\s+", " ", cleaned).strip()
+  if not cleaned:
+    return "Uncategorized"
+
+  acronyms = {"api", "ui", "db", "qa", "ux", "sso"}
+  words = []
+  for word in cleaned.split(" "):
+    if word == "/":
+      words.append(word)
+    elif word.lower() in acronyms:
+      words.append(word.upper())
+    else:
+      words.append(word.capitalize())
+  return " ".join(words)
 
 
 def _build_html_report(summary: dict, categories: list[dict],
@@ -45,7 +70,7 @@ def _build_html_report(summary: dict, categories: list[dict],
           </div>
           <div class="cluster-body" id="cluster-{i}" style="display:none;">
             <p><strong>Root Cause:</strong> {html.escape(c['root_cause'])}</p>
-            <p><strong>Category:</strong> {html.escape(c['category'])}</p>
+            <p><strong>Category:</strong> {html.escape(_pretty_category_label(c['category']))}</p>
             <p><strong>Recommended Fix:</strong> {html.escape(c['recommended_fix'])}</p>
             <p><strong>Affected Test Cases:</strong></p>
             <ul>{tc_list}</ul>
@@ -53,7 +78,7 @@ def _build_html_report(summary: dict, categories: list[dict],
         </div>""")
 
     category_rows = "\n".join(
-        f"<tr><td>{html.escape(c['category'])}</td><td>{c['count']}</td>"
+        f"<tr><td>{html.escape(_pretty_category_label(c['category']))}</td><td>{c['count']}</td>"
         f"<td>{c['percentage']}%</td><td>{html.escape(c.get('description', ''))}</td></tr>"
         for c in categories
     )
@@ -189,13 +214,13 @@ def _build_markdown_report(summary: dict, categories: list[dict],
         "\n## Issue Categories",
     ]
     for c in categories:
-        lines.append(f"- {c['category']}: {c['count']} ({c['percentage']}%)")
+        lines.append(f"- {_pretty_category_label(c['category'])}: {c['count']} ({c['percentage']}%)")
 
     lines.append(f"\n## Failure Clusters ({len(clusters)})")
     for c in clusters:
         lines.append(f"\n### {c['name']} [{c['severity']}]")
         lines.append(f"- Root Cause: {c['root_cause']}")
-        lines.append(f"- Category: {c['category']}")
+        lines.append(f"- Category: {_pretty_category_label(c['category'])}")
         lines.append(f"- Affected: {c['affected_count']} tests")
         lines.append(f"- Fix: {c['recommended_fix']}")
         if c.get("affected_test_cases"):

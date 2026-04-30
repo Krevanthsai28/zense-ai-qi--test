@@ -864,19 +864,13 @@ async def validate_llm_provider(body: LLMValidateRequest):
                         json={"model": model, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1},
                     )
                 else:
-                    # Try free deployment metadata check first
-                    resp = await client.get(
-                        f"{base}/openai/deployments/{model}",
-                        headers={"api-key": api_key},
-                        params={"api-version": "2024-10-01-preview"},
+                    # Direct completion probe using correct Azure deployment URL
+                    resp = await client.post(
+                        f"{base}/openai/deployments/{model}/chat/completions",
+                        headers={"api-key": api_key, "Content-Type": "application/json"},
+                        params={"api-version": "2024-08-01-preview"},
+                        json={"messages": [{"role": "user", "content": "Say OK"}], "max_tokens": 1, "stream": False},
                     )
-                    # If 404/405, fall back to completion probe
-                    if resp.status_code in (404, 405):
-                        resp = await client.post(
-                            f"{base}/openai/v1/chat/completions",
-                            headers={"api-key": api_key, "Content-Type": "application/json"},
-                            json=_build_openai_body(model),
-                        )
 
             else:
                 return LLMValidateResponse(status="ok", message="Connected (unverified)")

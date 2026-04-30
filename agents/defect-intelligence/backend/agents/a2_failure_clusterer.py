@@ -9,40 +9,8 @@ import re
 from pathlib import Path
 from backend.llm_client import LLMClient
 
-
-def _sanitize_for_llm(text: str) -> str:
-    """Sanitize test data to avoid triggering LLM content policies.
-    
-    Removes or replaces potentially flagged patterns without losing meaning.
-    """
-    if not text:
-        return text
-    
-    # Remove email addresses (often flagged)
-    text = re.sub(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b', '[email]', text)
-    
-    # Replace paths that look like system paths (may contain suspicious patterns)
-    text = re.sub(r'[A-Za-z]:[\\/][^\s]*', '[path]', text)
-    text = re.sub(r'/[a-z0-9/_.-]{20,}', '[path]', text)
-    
-    # Remove URLs (often flagged, but keep domain info)
-    text = re.sub(r'https?://[^\s]+', '[url]', text)
-    
-    # Replace credit card-like patterns
-    text = re.sub(r'\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b', '[card]', text)
-    
-    # Replace SSN-like patterns
-    text = re.sub(r'\b\d{3}-\d{2}-\d{4}\b', '[ssn]', text)
-    
-    # Replace suspicious SQL patterns that might trigger filters
-    text = re.sub(r"(?i)(union\s+select|drop\s+table|exec\s*\(|eval\s*\()", '[suspicious]', text)
-    
-    # Remove phone numbers
-    text = re.sub(r'\b(\+\d{1,3})?[\s.-]?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})\b', '[phone]', text)
-    
-    return text
-
-
+# Sanitization is now centralized in LLMClient._sanitize()
+# to avoid duplicate processing on large content
 SYSTEM_PROMPT = """You are a Senior Defect Intelligence & Root Cause Analysis (RCA) Agent 
 working in enterprise-scale Agile software testing. You are expert at analysing 
 test execution reports and clustering failures by their root cause.
@@ -221,8 +189,8 @@ class A2FailureClusterer:
             f"### File: {pf['name']}\n{pf['text']}" for pf in parsed_files
         )
         
-        # Sanitize test data to avoid LLM content policy violations
-        test_data = _sanitize_for_llm(test_data)
+        # NOTE: Sanitization is now handled by LLMClient.generate()
+        # Do NOT sanitize here to avoid double-processing large content
 
         client = LLMClient(llm_config)
         temperature = llm_config.get("temperature", 0.3)
