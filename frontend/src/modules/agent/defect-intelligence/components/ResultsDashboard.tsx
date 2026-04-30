@@ -1677,33 +1677,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
 
             return (
               <>
-                {/* Failure Type Summary Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  {ftEntries.map(([ft, count]) => {
-                    const cc = getCategoryColor(ft);
-                    const pct = allTestCases.length > 0 ? ((count / allTestCases.length) * 100).toFixed(1) : "0";
-                    return (
-                      <button
-                        key={ft}
-                        onClick={() => setTcFilter(tcFilter === ft ? "all" : ft)}
-                        className={cn(
-                          "rounded-lg p-3 text-left border transition-all",
-                          tcFilter === ft
-                            ? cn(cc.bg, "border-current ring-2 ring-current/30", cc.text)
-                            : "bg-card border-border hover:bg-muted/50"
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className={cn("w-2 h-2 rounded-full flex-shrink-0", cc.dot)} />
-                          <p className="text-[11px] font-medium truncate">{ft}</p>
-                        </div>
-                        <p className="text-xl font-bold">{count}</p>
-                        <p className="text-[10px] text-muted-foreground">{pct}% of failures</p>
-                      </button>
-                    );
-                  })}
-                </div>
-
                 {/* Search + filter row */}
                 <div className="flex items-center gap-3 flex-wrap">
                   <div className="relative flex-1 min-w-[200px]">
@@ -1750,17 +1723,17 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                 </div>
 
                 {/* Table */}
-                <div className="rounded-xl border border-border bg-card overflow-hidden">
+                <div className="rounded-xl border border-border bg-card">
                   {/* Header */}
-                  <div className="grid grid-cols-[minmax(0,1.8fr)_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)] gap-2 px-4 py-2.5 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <div className="grid grid-cols-[minmax(0,2fr)_60px_170px_minmax(0,1.4fr)_minmax(0,2fr)] gap-3 px-4 py-2.5 bg-muted/60 border-b border-border text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                     <span>Test Case</span>
                     <span className="text-center">Status</span>
                     <span>Failure Type</span>
                     <span>Cluster</span>
                     <span>Error / Reason</span>
                   </div>
-                  {/* Rows */}
-                  <div className="divide-y divide-border max-h-[600px] overflow-y-auto">
+                  {/* Rows — no overflow clip so dropdown escapes */}
+                  <div className="divide-y divide-border">
                     {filtered.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground">No test cases match your search.</div>
                     ) : (
@@ -1771,12 +1744,12 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                         const isEditing = tcEditingRow === key;
                         const isOverriddenTc = key in tcFailureTypeOverrides;
                         return (
-                          <div key={key} className="grid grid-cols-[minmax(0,1.8fr)_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)] gap-2 px-4 py-2.5 hover:bg-muted/30 transition-colors items-start">
+                          <div key={key} className="grid grid-cols-[minmax(0,2fr)_60px_170px_minmax(0,1.4fr)_minmax(0,2fr)] gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors items-start">
                             {/* Test name */}
                             <div className="min-w-0 pt-0.5">
-                              <p className="text-xs font-medium truncate" title={tc.name || "Unknown"}>{tc.name || "Unknown Test"}</p>
+                              <p className="text-xs font-medium break-words line-clamp-2" title={tc.name || "Unknown"}>{tc.name || "Unknown Test"}</p>
                               {tc.scenario && tc.scenario !== tc.name && (
-                                <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={tc.scenario}>{tc.scenario}</p>
+                                <p className="text-[10px] text-muted-foreground break-words line-clamp-2 mt-0.5" title={tc.scenario}>{tc.scenario}</p>
                               )}
                             </div>
                             {/* Status */}
@@ -1842,7 +1815,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                             </div>
                             {/* Cluster */}
                             <div className="min-w-0 pt-0.5">
-                              <p className="text-[10px] text-muted-foreground truncate" title={clusterLabel}>{clusterLabel}</p>
+                              <p className="text-[10px] text-muted-foreground break-words line-clamp-3" title={clusterLabel}>{clusterLabel}</p>
                             </div>
                             {/* Error */}
                             <div className="min-w-0 pt-0.5">
