@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Link2, Type, Upload, X, ClipboardPaste, Settings2, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import { fetchJiraIssue, getJiraStatus } from "../services/deepspeci.service";
 import type { JiraStatus, GenerationConfig } from "../types";
@@ -33,6 +34,7 @@ export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: Inpu
   const [jiraText, setJiraText] = useState("");
   const [showConfig, setShowConfig] = useState(false);
   const [showSamplePicker, setShowSamplePicker] = useState(false);
+  const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── Text from the active tab ───────────────────────────────────────────────
@@ -166,54 +168,86 @@ export function InputPanel({ onAnalyze, config, onConfigChange, disabled }: Inpu
 
       {/* Tab: File */}
       {activeTab === "file" && (
-        <div
-          className={cn(
-            "relative flex flex-col items-center justify-center min-h-[260px] rounded-xl border-2 border-dashed transition-colors cursor-pointer",
-            isDragging
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-primary/40 bg-card",
-          )}
-          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-
-          {fileName ? (
-            <div className="flex flex-col items-center gap-3">
-              <FileText className="w-10 h-10 text-primary" />
-              <p className="text-sm font-medium">{fileName}</p>
-              <p className="text-xs text-muted-foreground">
-                {fileText.length.toLocaleString()} characters extracted
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(e) => { e.stopPropagation(); clearFile(); }}
-                className="text-muted-foreground"
-              >
-                <X className="w-3 h-3 mr-1" />
-                Remove
-              </Button>
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+          </div>
+          {filePathMode ? (
+            <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+              <FilePathInput
+                onFileLoaded={(file) => readFile(file)}
+                placeholder="/path/to/requirements.pdf"
+                buttonLabel="Load"
+                disabled={disabled}
+              />
+              {fileName && (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm truncate">{fileName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {fileText.length.toLocaleString()} characters extracted
+                      </p>
+                    </div>
+                  </div>
+                  <button type="button" onClick={clearFile} className="text-muted-foreground hover:text-destructive transition-colors">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 text-center px-8">
-              <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
-                <Upload className="w-6 h-6 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Drop a file here or click to browse</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  PDF, DOCX, TXT, MD, PNG, JPG — text will be extracted automatically
-                </p>
-              </div>
+            <div
+              className={cn(
+                "relative flex flex-col items-center justify-center min-h-[260px] rounded-xl border-2 border-dashed transition-colors cursor-pointer",
+                isDragging
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:border-primary/40 bg-card",
+              )}
+              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+
+              {fileName ? (
+                <div className="flex flex-col items-center gap-3">
+                  <FileText className="w-10 h-10 text-primary" />
+                  <p className="text-sm font-medium">{fileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {fileText.length.toLocaleString()} characters extracted
+                  </p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); clearFile(); }}
+                    className="text-muted-foreground"
+                  >
+                    <X className="w-3 h-3 mr-1" />
+                    Remove
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 text-center px-8">
+                  <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Upload className="w-6 h-6 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">Drop a file here or click to browse</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      PDF, DOCX, TXT, MD, PNG, JPG — text will be extracted automatically
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

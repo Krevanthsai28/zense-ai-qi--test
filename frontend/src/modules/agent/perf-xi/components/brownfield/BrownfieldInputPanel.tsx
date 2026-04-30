@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,7 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
   const [file, setFile] = useState<File | undefined>();
   const [apm, setApm] = useState<BrownfieldApmConfig>({ tool: "elastic" });
   const [settings, setSettings] = useState<BrownfieldAnalysisSettings>(DEFAULT_SETTINGS);
+  const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canRun = sourceType === "file" ? !!file : !!apm.tool;
@@ -89,44 +91,79 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
 
         {sourceType === "file" ? (
           <div className="space-y-2">
-            <Label>Traffic log</Label>
-            {file ? (
-              <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm truncate">{file.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </p>
+            <div className="flex items-center justify-between">
+              <Label>Traffic log</Label>
+              <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} />
+            </div>
+            {filePathMode ? (
+              <div className="space-y-3">
+                <FilePathInput
+                  onFileLoaded={(f) => setFile(f)}
+                  placeholder="/path/to/traffic.csv"
+                  buttonLabel="Load"
+                />
+                {file && (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm truncate">{file.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {(file.size / 1024).toFixed(1)} KB
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFile(undefined)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFile(undefined)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-lg border-2 border-dashed border-border hover:border-pink-500/50 hover:bg-muted/30 transition-colors py-8 flex flex-col items-center gap-2"
-              >
-                <FileUp className="w-6 h-6 text-muted-foreground" />
-                <span className="text-sm font-medium">Click to upload traffic log</span>
-                <span className="text-xs text-muted-foreground">CSV, JSON, LOG</span>
-              </button>
+              <>
+                {file ? (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm truncate">{file.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {(file.size / 1024).toFixed(1)} KB
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFile(undefined)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full rounded-lg border-2 border-dashed border-border hover:border-pink-500/50 hover:bg-muted/30 transition-colors py-8 flex flex-col items-center gap-2"
+                  >
+                    <FileUp className="w-6 h-6 text-muted-foreground" />
+                    <span className="text-sm font-medium">Click to upload traffic log</span>
+                    <span className="text-xs text-muted-foreground">CSV, JSON, LOG</span>
+                  </button>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.json,.log,.txt"
+                  className="hidden"
+                  onChange={(e) => setFile(e.target.files?.[0])}
+                />
+              </>
             )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,.json,.log,.txt"
-              className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
           </div>
         ) : (
           <ApmConfigForm value={apm} onChange={setApm} />

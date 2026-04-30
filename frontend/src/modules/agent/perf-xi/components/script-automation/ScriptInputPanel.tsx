@@ -5,6 +5,7 @@ import { ArrowLeft, FileUp, Globe, Layers, Play, Terminal, X } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import type { ScriptAutomationConfig, ScriptInputKind, ScriptTool } from "../../types";
 
 interface ScriptInputPanelProps {
@@ -63,6 +64,7 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
   const [tool, setTool]               = useState<ScriptTool>("jmeter");
   const [file, setFile]               = useState<File | undefined>();
   const [fileError, setFileError]     = useState<string>("");
+  const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentKindDef = INPUT_KINDS.find((k) => k.id === inputKind)!;
@@ -74,14 +76,17 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [inputKind]);
 
+  const validateFileExtension = (fileName: string): boolean => {
+    const ext = "." + fileName.split(".").pop()?.toLowerCase();
+    const allowed = currentKindDef.accept.split(",").filter((s) => s.startsWith("."));
+    return allowed.length === 0 || allowed.includes(ext);
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
 
-    // Validate extension client-side as a quick guard
-    const ext = "." + selected.name.split(".").pop()?.toLowerCase();
-    const allowed = currentKindDef.accept.split(",").filter((s) => s.startsWith("."));
-    if (allowed.length > 0 && !allowed.includes(ext)) {
+    if (!validateFileExtension(selected.name)) {
       setFileError(`Not allowed for ${currentKindDef.title}. Accepted: ${currentKindDef.hint}`);
       setFile(undefined);
       e.target.value = "";
@@ -173,53 +178,95 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
 
         {/* File upload */}
         <div className="space-y-2">
-          <Label>Journey file</Label>
-          {file ? (
-            <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm truncate">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {(file.size / 1024).toFixed(1)} KB
-                  </p>
+          <div className="flex items-center justify-between">
+            <Label>Journey file</Label>
+            <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} />
+          </div>
+          {filePathMode ? (
+            <div className="space-y-3">
+              <FilePathInput
+                onFileLoaded={(f) => {
+                  if (!validateFileExtension(f.name)) {
+                    setFileError(`Not allowed for ${currentKindDef.title}. Accepted: ${currentKindDef.hint}`);
+                    return;
+                  }
+                  setFileError("");
+                  setFile(f);
+                }}
+                placeholder={`/path/to/journey.${currentKindDef.hint.trim().split(/\s+/)[0].replace('.', '')}`}
+                buttonLabel="Load"
+              />
+              {file && (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm truncate">{file.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRemoveFile}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleRemoveFile}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={`w-full rounded-lg border-2 border-dashed transition-colors py-8 flex flex-col items-center gap-2 ${
-                fileError
-                  ? "border-destructive/50 bg-destructive/5"
-                  : "border-border hover:border-pink-500/50 hover:bg-muted/30"
-              }`}
-            >
-              <FileUp className="w-6 h-6 text-muted-foreground" />
-              <span className="text-sm font-medium">Click to upload journey file</span>
-              <span className="text-xs text-muted-foreground font-mono">
-                {currentKindDef.hint}
-              </span>
-            </button>
+            <>
+              {file ? (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm truncate">{file.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRemoveFile}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`w-full rounded-lg border-2 border-dashed transition-colors py-8 flex flex-col items-center gap-2 ${
+                    fileError
+                      ? "border-destructive/50 bg-destructive/5"
+                      : "border-border hover:border-pink-500/50 hover:bg-muted/30"
+                  }`}
+                >
+                  <FileUp className="w-6 h-6 text-muted-foreground" />
+                  <span className="text-sm font-medium">Click to upload journey file</span>
+                  <span className="text-xs text-muted-foreground font-mono">
+                    {currentKindDef.hint}
+                  </span>
+                </button>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                accept={currentKindDef.accept}
+                onChange={handleFileChange}
+              />
+            </>
           )}
           {fileError && (
             <p className="text-xs text-destructive">{fileError}</p>
           )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            accept={currentKindDef.accept}
-            onChange={handleFileChange}
-          />
         </div>
 
         {/* Target tool */}

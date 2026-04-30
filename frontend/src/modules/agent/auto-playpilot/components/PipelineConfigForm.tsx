@@ -23,6 +23,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import type {
   Framework,
@@ -260,6 +261,7 @@ export function PipelineConfigForm({
   const [authMethod, setAuthMethod] = useState<"basic" | "sso">("basic");
   const [testDataFiles, setTestDataFiles] = useState<File[]>([]);
   const [testDataEnabled, setTestDataEnabled] = useState(false);
+  const [filePathMode, setFilePathMode] = useState(false);
   const [frameworkSource, setFrameworkSource] = useState<"generate" | "existing">("generate");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [pipelineEnabled, setPipelineEnabled] = useState(false);
@@ -712,35 +714,63 @@ export function PipelineConfigForm({
       {/* Test Data Files with Toggle */}
       <div className="rounded-xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <label className="text-sm font-medium">Test Data Files</label>
-          <button
-            type="button"
-            onClick={() => {
-              setTestDataEnabled(!testDataEnabled);
-              if (testDataEnabled) setTestDataFiles([]);
-            }}
-            disabled={disabled}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-              testDataEnabled ? "bg-primary" : "bg-muted"
-            } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                testDataEnabled ? "translate-x-4" : "translate-x-1"
-              }`}
-            />
-          </button>
+          <div className="flex items-center gap-3">
+            <label className="text-sm font-medium">Test Data Files</label>
+            <button
+              type="button"
+              onClick={() => {
+                setTestDataEnabled(!testDataEnabled);
+                if (testDataEnabled) setTestDataFiles([]);
+              }}
+              disabled={disabled}
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                testDataEnabled ? "bg-primary" : "bg-muted"
+              } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  testDataEnabled ? "translate-x-4" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+          {testDataEnabled && (
+            <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+          )}
         </div>
         {testDataEnabled && (
-          <UploadZone
-            files={testDataFiles}
-            accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
-            label=""
-            hint="JSON, CSV, XML, XLSX, YAML (optional)"
-            onAdd={(fl) => addFiles(setTestDataFiles, fl)}
-            onRemove={(i) => removeFile(setTestDataFiles, i)}
-            disabled={disabled}
-          />
+          filePathMode ? (
+            <div className="space-y-2">
+              <FilePathInput
+                onFileLoaded={(file) => setTestDataFiles((prev) => [...prev, file])}
+                placeholder="/path/to/test_data.json"
+                disabled={disabled}
+              />
+              {testDataFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                  {testDataFiles.map((f, i) => (
+                    <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
+                      <FileText className="w-3 h-3 text-primary shrink-0" />
+                      <span className="max-w-[160px] truncate">{f.name}</span>
+                      <button type="button" onClick={() => removeFile(setTestDataFiles, i)} className="text-muted-foreground hover:text-destructive transition-colors">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <UploadZone
+              files={testDataFiles}
+              accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
+              label=""
+              hint="JSON, CSV, XML, XLSX, YAML (optional)"
+              onAdd={(fl) => addFiles(setTestDataFiles, fl)}
+              onRemove={(i) => removeFile(setTestDataFiles, i)}
+              disabled={disabled}
+            />
+          )
         )}
       </div>
 
@@ -1247,15 +1277,38 @@ export function PipelineConfigForm({
             </div>
 
             {apiDocsEnabled && (
-              <UploadZone
-                files={apiDocFiles}
-                accept=".json,.yaml,.yml"
-                label="API Spec Files"
-                hint="OpenAPI, Swagger, or Postman Collection (JSON / YAML)"
-                onAdd={(fl) => addFiles(setApiDocFiles, fl)}
-                onRemove={(i) => removeFile(setApiDocFiles, i)}
-                disabled={disabled}
-              />
+              filePathMode ? (
+                <div className="space-y-2">
+                  <FilePathInput
+                    onFileLoaded={(file) => setApiDocFiles((prev) => [...prev, file])}
+                    placeholder="/path/to/openapi.json"
+                    disabled={disabled}
+                  />
+                  {apiDocFiles.length > 0 && (
+                    <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                      {apiDocFiles.map((f, i) => (
+                        <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
+                          <FileText className="w-3 h-3 text-primary shrink-0" />
+                          <span className="max-w-[160px] truncate">{f.name}</span>
+                          <button type="button" onClick={() => removeFile(setApiDocFiles, i)} className="text-muted-foreground hover:text-destructive transition-colors">
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <UploadZone
+                  files={apiDocFiles}
+                  accept=".json,.yaml,.yml"
+                  label="API Spec Files"
+                  hint="OpenAPI, Swagger, or Postman Collection (JSON / YAML)"
+                  onAdd={(fl) => addFiles(setApiDocFiles, fl)}
+                  onRemove={(i) => removeFile(setApiDocFiles, i)}
+                  disabled={disabled}
+                />
+              )
             )}
           </div>
         )}

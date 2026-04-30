@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FilePathInput, FilePathModeToggle } from '@/components/ui/file-path-input';
 import {
   Plus,
   RefreshCw,
@@ -381,6 +382,7 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState<{ file: string; success: boolean; message: string }[]>([]);
+  const [filePathMode, setFilePathMode] = useState(false);
 
   async function handleUpload() {
     if (files.length === 0) return;
@@ -405,32 +407,46 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Upload Files</CardTitle>
-        <CardDescription>
-          Upload documents to extract and index into the knowledge base.
-          Supports PDF, DOCX, Excel, Markdown, and text files.
-        </CardDescription>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle>Upload Files</CardTitle>
+            <CardDescription>
+              Upload documents to extract and index into the knowledge base.
+              Supports PDF, DOCX, Excel, Markdown, and text files.
+            </CardDescription>
+          </div>
+          <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} />
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div
-          className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            setFiles([...files, ...Array.from(e.dataTransfer.files)]);
-          }}
-          onClick={() => document.getElementById('file-input')?.click()}
-        >
-          <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-4" />
-          <p>Drag & drop files here, or click to browse</p>
-          <input
-            id="file-input"
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])}
-          />
-        </div>
+        {filePathMode ? (
+          <div className="space-y-3">
+            <FilePathInput
+              onFileLoaded={(file) => setFiles((prev) => [...prev, file])}
+              placeholder="/path/to/document.pdf"
+            />
+          </div>
+        ) : (
+          <div
+            className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              setFiles([...files, ...Array.from(e.dataTransfer.files)]);
+            }}
+            onClick={() => document.getElementById('file-input')?.click()}
+          >
+            <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-4" />
+            <p>Drag & drop files here, or click to browse</p>
+            <input
+              id="file-input"
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])}
+            />
+          </div>
+        )}
 
         {files.length > 0 && (
           <div className="space-y-2">

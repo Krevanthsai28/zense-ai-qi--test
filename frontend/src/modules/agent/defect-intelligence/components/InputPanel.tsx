@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Upload, X, AlertCircle, ClipboardPaste } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import { getFileType } from "../services/defect-intelligence.service";
 
@@ -19,6 +20,7 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
   const [dragOver, setDragOver] = useState(false);
   const [typeError, setTypeError] = useState<string | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
+  const [filePathMode, setFilePathMode] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const addFiles = (incoming: FileList | null) => {
@@ -158,7 +160,7 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
           })}
           <div
             className="flex items-center gap-2 px-4 py-2 cursor-pointer hover:bg-muted/50 transition-colors"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => !filePathMode && inputRef.current?.click()}
           >
             <Upload className="w-3.5 h-3.5 text-muted-foreground" />
             <span className="text-xs text-muted-foreground">Add more files</span>
