@@ -51,7 +51,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "accessibility-intelligence",
     ],
     domains: ["ecommerce", "food-delivery", "travel", "mcs"],
-    kbDomains: ["retail", "manufacturing", "global"],
+    kbDomains: ["mcs", "retail", "manufacturing", "global"],
   },
   hls: {
     id: "hls",
