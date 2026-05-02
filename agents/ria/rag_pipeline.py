@@ -113,10 +113,10 @@ async def _get_kb_project_ids(kb_api_url: str) -> list[str]:
                 _kb_projects_cache = data.get("projects", [])
                 _kb_projects_ts = now
                 logger.info(f"Cached {len(_kb_projects_cache)} KB projects")
-                return [p["id"] for p in _kb_projects_cache]
+                return [p.get("external_id") or p["id"] for p in _kb_projects_cache]
     except Exception as e:
         logger.debug(f"Failed to fetch KB projects: {e}")
-    return [p["id"] for p in _kb_projects_cache] if _kb_projects_cache else []
+    return [p.get("external_id") or p["id"] for p in _kb_projects_cache] if _kb_projects_cache else []
 
 # ── Intent Classification ─────────────────────────────────────────────────────
 
