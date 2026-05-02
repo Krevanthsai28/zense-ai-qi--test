@@ -342,7 +342,7 @@ export function SecureXiWorkspace() {
         </>
       )}
 
-      {/* Step 4: Error */
+      {/* Step 4: Error */}
       {step === "results" && status === "error" && (
         <div className="flex flex-col items-center justify-center py-16 space-y-4">
           <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
