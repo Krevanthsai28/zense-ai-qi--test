@@ -203,7 +203,10 @@ echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."
 cd "$AGENTS/auto-playpilot/autopilot-ui"
 npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed"
+echo "  ✓ Playwright browsers installed (auto-playpilot)"
+cd "$AGENTS/Accessibility"
+npx playwright install chromium 2>&1 | tail -1
+echo "  ✓ Playwright browsers installed (accessibility)"
 cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
