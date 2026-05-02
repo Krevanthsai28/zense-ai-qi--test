@@ -207,6 +207,16 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class LLMConfig(BaseModel):
+    """Frontend-sent LLM configuration (per-request)."""
+    provider_id: str = Field(..., description="LLM provider ID")
+    api_key: str = Field(..., description="API key")
+    model: str = Field(..., description="Chat model")
+    light_model: Optional[str] = Field(None, description="Lightweight model for RAG internals")
+    endpoint: Optional[str] = Field(None, description="Azure endpoint URL")
+    kb_domains: list[str] = Field(default_factory=list, description="KB domains to search")
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., description="User message")
     history: list[ChatMessage] = Field(default_factory=list, description="Conversation history")
@@ -215,6 +225,7 @@ class ChatRequest(BaseModel):
     project_context: Optional[str] = Field(None, description="Serialized project + pipeline + agent output data")
     model: Optional[str] = Field(None, description="Override LLM model")
     rag_mode: Optional[str] = Field("balanced", description="RAG mode: fast, balanced, or thorough")
+    llm_config: Optional[LLMConfig] = Field(None, description="Frontend-sent LLM config (takes priority over KB config)")
 
 
 class RAGSourceResponse(BaseModel):
@@ -433,10 +444,20 @@ async def health():
 @app.post("/api/ria/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     """Non-streaming chat endpoint with dynamic RAG."""
-    cfg = await get_llm_config()
+    if req.llm_config and req.llm_config.api_key:
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
+    else:
+        cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):
         return ChatResponse(
-            reply="I'm not fully set up yet — please configure an LLM provider on the Integrations page first!",
+            reply="I'm not fully set up yet — please configure ZenRia in Settings (LLM provider + model) first!",
             model_used="none",
         )
 
@@ -511,10 +532,22 @@ async def chat(req: ChatRequest):
 @app.post("/api/ria/chat/stream")
 async def chat_stream(req: ChatRequest):
     """Streaming chat endpoint with dynamic RAG. Sends SSE events including RAG metadata."""
-    cfg = await get_llm_config()
+    # ── Resolve LLM config: frontend-sent takes priority over KB-fetched ──
+    if req.llm_config and req.llm_config.api_key:
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
+        logger.info(f"Using frontend-sent LLM config: provider={cfg['provider']} model={cfg['default_model']}")
+    else:
+        cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):
         async def no_config():
-            yield f"data: {json.dumps({'type': 'chunk', 'content': 'I am not fully set up yet — please configure an LLM provider on the Integrations page first!'})}\n\n"
+            yield f"data: {json.dumps({'type': 'chunk', 'content': 'I am not fully set up yet — please configure ZenRia in Settings (LLM provider + model) first!'})}"
             yield f"data: {json.dumps({'type': 'done', 'model_used': 'none'})}\n\n"
         return StreamingResponse(no_config(), media_type="text/event-stream")
 

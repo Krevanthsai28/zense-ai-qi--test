@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import type { Project } from "../types";
 import { getProjects, deleteProject, saveProject } from "../services/project.service";
 import { logActivity } from "../services/activity.service";
@@ -55,8 +56,9 @@ const STATUS_COLORS = {
 function formatRelativeTime(dateStr: string) {
   const date = new Date(dateStr);
   const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startOfToday.getTime() - startOfDate.getTime()) / (1000 * 60 * 60 * 24));
 
   if (diffDays === 0) return "Today";
   if (diffDays === 1) return "Yesterday";
@@ -100,13 +102,26 @@ export function ProjectsTable() {
     setIsDeleting(true);
     deleteProject(projectToDelete.id);
     setProjects(getProjects());
+    toast.success("Project deleted", { description: `"${projectToDelete.name}" has been permanently removed.` });
     setDeleteDialogOpen(false);
     setProjectToDelete(null);
     setIsDeleting(false);
   };
 
   const handleCreateProject = async () => {
-    if (!newProjectName.trim()) return;
+    if (!newProjectName.trim()) {
+      toast.error("Project name is required");
+      return;
+    }
+    if (newProjectName.trim().length < 3) {
+      toast.error("Project name must be at least 3 characters");
+      return;
+    }
+    const existing = getProjects();
+    if (existing.some(p => p.name.toLowerCase() === newProjectName.trim().toLowerCase())) {
+      toast.error("A project with this name already exists");
+      return;
+    }
     setIsCreating(true);
     try {
       await new Promise((r) => setTimeout(r, 600));
@@ -124,6 +139,7 @@ export function ProjectsTable() {
         sectorId: sector ?? undefined,
       });
       logActivity(projectId, { type: "project_created", description: `Project "${newProjectName.trim()}" created` });
+      toast.success("Project created", { description: `"${newProjectName.trim()}" is ready to use.` });
       setCreateSuccess(true);
       await new Promise((r) => setTimeout(r, 400));
       setShowNewProjectModal(false);

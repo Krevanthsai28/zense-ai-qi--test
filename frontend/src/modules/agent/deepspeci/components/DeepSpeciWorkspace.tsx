@@ -157,7 +157,7 @@ export function DeepSpeciWorkspace() {
   }, []);
 
   const handleAnalyze = (text: string) => {
-    analyze(text, config);
+    analyze(text, { ...config, sector_hint: sectorConfig?.id });
   };
 
   const handleBackToProject = () => {

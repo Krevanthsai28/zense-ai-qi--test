@@ -296,9 +296,15 @@ class A4ScenarioDerivation(AgentBase):
 
             try:
                 payload = client.generate_json(system, user_msg)
-                raw = payload.get("scenario_blueprints", [])
+                # LLM may return a bare list instead of {"scenario_blueprints": [...]}
+                if isinstance(payload, list):
+                    raw = payload
+                else:
+                    raw = payload.get("scenario_blueprints", [])
                 if not isinstance(raw, list):
                     raw = []
+                # Filter out non-dict items (LLM sometimes returns strings)
+                raw = [item for item in raw if isinstance(item, dict)]
             except Exception as exc:
                 # Propagate the LLM error immediately — no offline fallback.
                 # The LLMClient already applied exponential-backoff retries for

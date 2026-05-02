@@ -5,6 +5,8 @@
  * Supports SSE streaming with RAG metadata events (intent, sources, stages).
  */
 
+import type { RiaLLMPayload } from "./ria-config.service";
+
 const RIA_API_URL = process.env.NEXT_PUBLIC_RIA_URL || "http://localhost:8010";
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
@@ -45,6 +47,7 @@ export interface RiaChatRequest {
   project_context?: string;
   model?: string;
   rag_mode?: RAGMode;
+  llm_config?: RiaLLMPayload;
 }
 
 /* ── Streaming Chat ────────────────────────────────────────────────────────── */

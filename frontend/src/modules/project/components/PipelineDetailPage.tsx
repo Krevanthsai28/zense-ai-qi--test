@@ -144,8 +144,11 @@ function formatDate(d: string) {
 }
 
 function formatRelative(d: string) {
-  const diff = Date.now() - new Date(d).getTime();
-  const days = Math.floor(diff / 86400000);
+  const date = new Date(d);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.round((startOfToday.getTime() - startOfDate.getTime()) / 86400000);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
@@ -579,7 +582,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             <p className="text-sm text-muted-foreground mt-1">Click &quot;Run Pipeline&quot; or &quot;Start&quot; on any capability to begin</p>
           </div>
         ) : (() => {
-          const ITEMS_PER_PAGE = 10;
+          const ITEMS_PER_PAGE = 5;
           let filtered = historySearch.trim()
             ? pipelineRuns.filter((r) => r.pipelineRunId.toLowerCase().includes(historySearch.trim().toLowerCase()))
             : pipelineRuns;

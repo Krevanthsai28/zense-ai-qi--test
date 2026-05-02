@@ -154,7 +154,10 @@ export function CaseGeniWorkspace() {
         providerId: defaults.providerId,
         llm_model: defaults.model,
         llm_temperature: defaults.temperature,
+        sector_hint: sectorConfig?.id,
       });
+    } else if (sectorConfig?.id && config.sector_hint !== sectorConfig.id) {
+      setConfig({ ...config, sector_hint: sectorConfig.id });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

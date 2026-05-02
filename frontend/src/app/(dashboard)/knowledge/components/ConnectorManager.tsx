@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from 'sonner';
 import { FilePathInput, FilePathModeToggle } from '@/components/ui/file-path-input';
 import {
   Plus,
@@ -92,6 +93,7 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
       setConnectors(data);
     } catch (error) {
       console.error('Failed to load connectors:', error);
+      toast.error('Failed to load connectors', { description: 'Knowledge service may be unavailable.' });
     } finally {
       setLoading(false);
     }
@@ -162,8 +164,17 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
                 <ConnectorCard
                   key={connector.id}
                   connector={connector}
-                  onSync={() => syncConnector(connector.id).then(loadConnectors)}
-                  onDelete={() => deleteConnector(connector.id).then(loadConnectors)}
+                  onSync={() => {
+                    toast.info('Syncing connector...', { description: connector.name });
+                    syncConnector(connector.id)
+                      .then(() => { toast.success('Sync complete', { description: connector.name }); loadConnectors(); })
+                      .catch(() => toast.error('Sync failed', { description: connector.name }));
+                  }}
+                  onDelete={() => {
+                    deleteConnector(connector.id)
+                      .then(() => { toast.success('Connector deleted', { description: connector.name }); loadConnectors(); })
+                      .catch(() => toast.error('Failed to delete connector'));
+                  }}
                 />
               ))}
             </div>
@@ -283,9 +294,11 @@ function AddConnectorDialog({
         name,
         credentials,
       });
+      toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
       onCreated();
     } catch (error) {
       console.error('Failed to create connector:', error);
+      toast.error('Failed to create connector', { description: error instanceof Error ? error.message : 'Please try again.' });
     } finally {
       setCreating(false);
     }

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderOpen, Save, Loader2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { PipelineBuilder } from "@/modules/project/components/PipelineBuilder";
 import type { Project, PipelineAgent } from "@/modules/project/types";
 import { getProjects, saveProject } from "../services/project.service";
@@ -42,7 +43,11 @@ export function ProjectEdit({ projectId }: ProjectEditProps) {
 
   const handleSaveProject = async () => {
     if (!projectName.trim() || !project) {
-      alert("Please enter a project name");
+      toast.error("Project name is required");
+      return;
+    }
+    if (projectName.trim().length < 3) {
+      toast.error("Project name must be at least 3 characters");
       return;
     }
 
@@ -76,7 +81,7 @@ export function ProjectEdit({ projectId }: ProjectEditProps) {
       router.push(`/projects/${projectId}`);
     } catch (error) {
       console.error("Error saving project:", error);
-      alert("Failed to save project. Please try again.");
+      toast.error("Failed to save project", { description: "Please try again." });
       setIsSaving(false);
     }
   };

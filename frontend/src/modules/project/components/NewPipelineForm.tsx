@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, GitBranch, Save, Loader2, CheckCircle2, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { PipelineBuilder } from "./PipelineBuilder";
 import type { PipelineAgent } from "../types";
 import { getProject, createPipeline } from "../services/project.service";
@@ -28,7 +29,18 @@ export function NewPipelineForm({ projectId }: NewPipelineFormProps) {
   }, [projectId]);
 
   const handleSave = async () => {
-    if (!pipelineName.trim()) return;
+    if (!pipelineName.trim()) {
+      toast.error("Pipeline name is required");
+      return;
+    }
+    if (pipelineName.trim().length < 3) {
+      toast.error("Pipeline name must be at least 3 characters");
+      return;
+    }
+    if (agents.length === 0) {
+      toast.error("Add at least one capability to the pipeline");
+      return;
+    }
     setIsSaving(true);
     try {
       await new Promise((r) => setTimeout(r, 600));
@@ -44,11 +56,13 @@ export function NewPipelineForm({ projectId }: NewPipelineFormProps) {
           pipelineName: pipeline.name,
           description: `Pipeline "${pipeline.name}" created with ${agents.length} capabilit${agents.length !== 1 ? "ies" : "y"}`,
         });
+        toast.success("Pipeline created", { description: `"${pipeline.name}" with ${agents.length} capabilities` });
         setSaveSuccess(true);
         await new Promise((r) => setTimeout(r, 400));
         router.push(`/projects/${projectId}/pipelines/${pipeline.id}`);
       }
     } catch {
+      toast.error("Failed to create pipeline");
       setIsSaving(false);
     }
   };

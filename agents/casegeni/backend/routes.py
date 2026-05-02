@@ -58,6 +58,8 @@ class GenerateRequest(BaseModel):
     llm_temperature: Optional[float] = None
     llm_provider: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Sector hint from frontend (e.g. 'bfsi', 'mcs', 'hls', 'tmt')
+    sector_hint: Optional[str] = None
     # Knowledge Base settings
     kb_enabled: bool = True
     kb_project_ids: List[str] = ["global"]
@@ -381,7 +383,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         # A2 — pass project_state into domain_context so A4 can access it
         a2 = A2DomainApp(base_dir)
         domain_analysis = a2.execute(
-            req.text, state["project_state"], state["state_driven_focus"])
+            req.text, state["project_state"], state["state_driven_focus"],
+            sector_hint=req.sector_hint or "",
+            llm_config=llm_config)
         state["domain_analysis"] = {
             **domain_analysis,
             "project_state": state["project_state"],  # A4 new code reads this

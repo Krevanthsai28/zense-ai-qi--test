@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, PipelineAgent } from "../types";
@@ -96,8 +97,9 @@ function formatDate(dateStr: string) {
 function formatRelativeTime(dateStr: string) {
   const date = new Date(dateStr);
   const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startOfToday.getTime() - startOfDate.getTime()) / (1000 * 60 * 60 * 24));
   if (diffDays === 0) return "Today";
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return `${diffDays} days ago`;
@@ -127,6 +129,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expandedPipelineRuns, setExpandedPipelineRuns] = useState<Set<string>>(new Set());
+  const [pipelineHistoryPage, setPipelineHistoryPage] = useState(1);
   const [activeTab, setActiveTab] = useState<"pipelines" | "traceability">("pipelines");
 
   // ── helpers ────────────────────────────────────────────────────────────────
@@ -211,6 +214,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   const handleDeleteProject = () => {
     setIsDeleting(true);
     deleteProject(projectId);
+    toast.success("Project deleted", { description: `"${project?.name}" has been permanently removed.` });
     router.push("/projects");
   };
 
@@ -660,9 +664,15 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
             <p className="text-muted-foreground">No pipeline runs yet</p>
             <p className="text-sm text-muted-foreground mt-1">Click &quot;Run Pipeline&quot; or &quot;Start&quot; on any capability to begin</p>
           </div>
-        ) : (
+        ) : (() => {
+          const HISTORY_PAGE_SIZE = 5;
+          const totalHistoryPages = Math.ceil(pipelineRuns.length / HISTORY_PAGE_SIZE);
+          const safeHistoryPage = Math.min(pipelineHistoryPage, totalHistoryPages);
+          const paginatedRuns = pipelineRuns.slice((safeHistoryPage - 1) * HISTORY_PAGE_SIZE, safeHistoryPage * HISTORY_PAGE_SIZE);
+          return (
+          <>
           <div className="divide-y divide-border">
-            {pipelineRuns.map((pipRun) => {
+            {paginatedRuns.map((pipRun) => {
               const isExpanded = expandedPipelineRuns.has(pipRun.pipelineRunId);
               const totalAgentRuns = Object.values(pipRun.agentRuns).reduce((sum, ids) => sum + ids.length, 0);
               const agentCount = Object.keys(pipRun.agentRuns).length;
@@ -679,6 +689,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                     if (pipelineData) {
                       setAgentOutputs(pipelineData.outputs);
                     }
+                    toast.success("Pipeline run deleted", { description: `Run ${pipRun.pipelineRunId} removed.` });
                   }
                 }
               };
@@ -829,7 +840,31 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
               );
             })}
           </div>
-        )}
+          {totalHistoryPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+              <span className="text-xs text-muted-foreground">Showing {(safeHistoryPage - 1) * HISTORY_PAGE_SIZE + 1}–{Math.min(safeHistoryPage * HISTORY_PAGE_SIZE, pipelineRuns.length)} of {pipelineRuns.length} runs</span>
+              <div className="flex items-center gap-1">
+                <button
+                  disabled={safeHistoryPage <= 1}
+                  onClick={() => setPipelineHistoryPage(p => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 text-xs rounded-md border border-border disabled:opacity-40 hover:bg-muted transition-colors"
+                >
+                  Previous
+                </button>
+                <span className="px-2 text-xs text-muted-foreground">Page {safeHistoryPage} of {totalHistoryPages}</span>
+                <button
+                  disabled={safeHistoryPage >= totalHistoryPages}
+                  onClick={() => setPipelineHistoryPage(p => Math.min(totalHistoryPages, p + 1))}
+                  className="px-2.5 py-1 text-xs rounded-md border border-border disabled:opacity-40 hover:bg-muted transition-colors"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+          </>
+          );
+        })()}
       </div>
 
       {/* ── Agent Execution History ── */}

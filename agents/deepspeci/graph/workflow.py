@@ -35,9 +35,12 @@ def route_after_threshold_check(state: DeepSpecState):
     
     Logic (config-driven):
     - If _pipeline_failed: END immediately (fail-fast)
-    - If score >= threshold: END (quality target achieved)
-    - If score < threshold AND attempts < max: CONTINUE (retry refinement)
-    - If score < threshold AND attempts >= max: END (max attempts reached)
+    - If gate_compliance_score >= threshold: END (quality target achieved)
+    - If gate_compliance_score < threshold AND attempts < max: CONTINUE (retry refinement)
+    - If gate_compliance_score < threshold AND attempts >= max: END (max attempts reached)
+    
+    NOTE: Uses gate_compliance_score (not blended overall_quality_score) to match
+    check_threshold_node logic. Blended score can mask unmet gate compliance.
     """
     # Fail-fast: if refinement failed, stop immediately
     if state.get("_pipeline_failed"):
@@ -49,21 +52,21 @@ def route_after_threshold_check(state: DeepSpecState):
     threshold = state.get("gate_compliance_threshold", ref_config.get("default_threshold", 80))
     max_attempts = state.get("max_refinement_attempts", ref_config.get("max_attempts", 2))
     current_attempt = state.get("current_refinement_attempt", 0)
-    overall_score = state.get("overall_quality_score", 0.0)
+    gate_compliance_score = state.get("gate_compliance_score") or state.get("overall_quality_score", 0.0)
     
-    threshold_met = overall_score >= threshold
+    threshold_met = gate_compliance_score >= threshold
     max_reached = current_attempt >= max_attempts
     
-    print(f"[Workflow Router] Score: {overall_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts}")
+    print(f"[Workflow Router] Gate Compliance: {gate_compliance_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts}")
     
     if threshold_met:
-        print(f"[Workflow Router] => END_PIPELINE (threshold met: {overall_score:.1f}% >= {threshold}%)")
+        print(f"[Workflow Router] => END_PIPELINE (threshold met: {gate_compliance_score:.1f}% >= {threshold}%)")
         return "end_pipeline"
     elif max_reached:
         print(f"[Workflow Router] => END_PIPELINE (max attempts reached: {current_attempt} >= {max_attempts})")
         return "end_pipeline"
     else:
-        print(f"[Workflow Router] => CONTINUE_REFINEMENT (score {overall_score:.1f}% < threshold {threshold}%)")
+        print(f"[Workflow Router] => CONTINUE_REFINEMENT (gate compliance {gate_compliance_score:.1f}% < threshold {threshold}%)")
         return "continue_refinement"
 
 def _parallel_quality_analysis(state: DeepSpecState) -> dict:

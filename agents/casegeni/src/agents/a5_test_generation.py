@@ -397,9 +397,17 @@ class A5TestGeneration(AgentBase):
                 if not meta["raw_preview"]:
                     meta["raw_preview"] = json.dumps(payload, ensure_ascii=False)[:1200]
 
-                improved = payload.get("test_cases", [])
+                # LLM may return a bare list instead of {"test_cases": [...]}
+                if isinstance(payload, list):
+                    improved = payload
+                else:
+                    improved = payload.get("test_cases", [])
                 if not isinstance(improved, list) or not improved:
                     raise ValueError(f"LLM returned no test cases for {story_id}/{ac_id}")
+                # Filter out non-dict items (LLM sometimes returns strings)
+                improved = [item for item in improved if isinstance(item, dict)]
+                if not improved:
+                    raise ValueError(f"LLM returned no valid test case objects for {story_id}/{ac_id}")
 
                 base_bp = grp_bps[0]
                 improved_out: list[dict] = []

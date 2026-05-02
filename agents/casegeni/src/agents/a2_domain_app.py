@@ -1,7 +1,9 @@
 from __future__ import annotations
+import json
 import re
 from collections import Counter
 from src.agents.base import AgentBase
+from src.llm.client import LLMClient
 
 # ── Keyword dictionaries for domain detection ─────────────────────
 # Aligned with DeepSpeci's domain_detector.py for consistent results.
@@ -17,7 +19,7 @@ _DOMAIN_KEYWORDS = {
     ],
     "financial_services": [
         "loan", "borrower", "credit score", "risk assessment", "interest rate",
-        "account", "transaction", "repayment", "mortgage", "deposit", "withdrawal",
+        "bank account", "transaction", "repayment", "mortgage", "deposit", "withdrawal",
         "banking", "fintech", "ledger", "debit", "credit", "wire transfer",
         "overdraft", "collateral", "amortization", "fico", "underwriting",
         "kyc", "aml", "anti-money laundering", "know your customer",
@@ -33,6 +35,9 @@ _DOMAIN_KEYWORDS = {
         "marketplace", "storefront", "coupon", "discount code", "product listing",
         "return policy", "refund", "payment processing", "merchant",
         "buy now", "price comparison", "customer review", "rating",
+        "ecommerce", "e-commerce", "login", "register", "forgot password",
+        "social login", "account", "orders", "order history", "cart",
+        "inventory", "product", "catalog", "price", "promo code",
     ],
     "telecom": [
         "subscriber", "sim card", "roaming", "bandwidth", "data plan",
@@ -114,13 +119,109 @@ def _detect_domain_by_keywords(text: str) -> tuple[str, float]:
     return best_domain, confidence
 
 
+# Sector → candidate domains for LLM-based detection (aligned with DeepSpeci)
+_SECTOR_PREFERRED_DOMAINS = {
+    "bfsi": ["financial_services", "insurance"],
+    "mcs": ["ecommerce_retail", "logistics_transportation"],
+    "hls": ["healthcare"],
+    "tmt": ["telecom", "gaming"],
+}
+
+_SECTOR_FALLBACK_DOMAIN = {
+    "bfsi": "financial_services",
+    "mcs": "ecommerce_retail",
+    "hls": "healthcare",
+    "tmt": "telecom",
+}
+
+
+def _resolve_domain_with_llm(
+    detected_domain: str,
+    keyword_confidence: float,
+    sector_hint: str,
+    text: str,
+    llm_config: dict,
+) -> str:
+    """Use LLM to detect the correct domain when sector hint is available.
+
+    Similar to DeepSpeci's resolve_domain_with_sector().
+    Falls back to sector default if LLM call fails.
+    """
+    preferred = _SECTOR_PREFERRED_DOMAINS.get(sector_hint, [])
+    fallback = _SECTOR_FALLBACK_DOMAIN.get(sector_hint)
+    if not fallback:
+        return detected_domain
+
+    candidate_domains = preferred + ["generic"]
+    domain_list = "\n".join(f"- {d}" for d in candidate_domains)
+
+    try:
+        client = LLMClient(
+            model=llm_config.get("model", ""),
+            api_key=llm_config.get("api_key", ""),
+            base_url=llm_config.get("base_url", ""),
+            temperature=0.1,
+            max_tokens=256,
+            use_json_format=llm_config.get("use_json_format", True),
+            provider=llm_config.get("provider", "google"),
+        )
+        if not client.is_configured():
+            print(f"[CaseGeni] A2 LLM not configured — using sector fallback '{fallback}'")
+            return fallback
+
+        system = "You are a domain classification expert. Return strict JSON only."
+        user_msg = (
+            f"Analyze the following document and determine which business domain it belongs to.\n\n"
+            f"Choose EXACTLY ONE from this list:\n{domain_list}\n\n"
+            f"Rules:\n"
+            f"- Pick the domain that best matches the document's business context.\n"
+            f"- Pick \"generic\" ONLY if the content has no clear connection to any specific domain.\n"
+            f"- Base your decision on the overall business intent, not just individual keywords.\n\n"
+            f"Return ONLY a JSON object: {{\"domain\": \"CHOSEN_DOMAIN\"}}\n\n"
+            f"Document:\n{text[:4000]}"
+        )
+
+        payload = client.generate_json(system, user_msg)
+        llm_domain = ""
+        if isinstance(payload, dict):
+            llm_domain = payload.get("domain", "").strip()
+
+        if llm_domain in candidate_domains:
+            print(f"[CaseGeni] A2 LLM domain detection: '{llm_domain}' (sector={sector_hint}, keyword='{detected_domain}'@{keyword_confidence:.2f})")
+            if llm_domain == "generic":
+                print(f"[CaseGeni] A2 LLM chose generic → using sector fallback '{fallback}'")
+                return fallback
+            return llm_domain
+        else:
+            print(f"[CaseGeni] A2 LLM returned '{llm_domain}' not in candidates — using fallback '{fallback}'")
+            return fallback
+
+    except Exception as e:
+        print(f"[CaseGeni] A2 LLM domain detection failed: {e} — using fallback '{fallback}'")
+        return fallback
+
+
 class A2DomainApp(AgentBase):
     def __init__(self, base_dir):
         super().__init__(base_dir, "A2 Domain and app - Offline.updated.json")
 
-    def execute(self, document_text: str, project_state: str, state_driven_focus: str) -> dict:
+    def execute(self, document_text: str, project_state: str, state_driven_focus: str,
+                sector_hint: str = "", llm_config: dict | None = None) -> dict:
         # ── Domain detection using DeepSpeci-aligned keyword matching ──
         detected_domain, confidence = _detect_domain_by_keywords(document_text)
+
+        # Use LLM to validate/override domain when sector hint is available
+        if sector_hint and llm_config:
+            detected_domain = _resolve_domain_with_llm(
+                detected_domain, confidence, sector_hint, document_text, llm_config)
+            confidence = max(confidence, 0.5)
+        elif sector_hint and sector_hint in _SECTOR_FALLBACK_DOMAIN:
+            # No LLM config — use simple sector fallback for ambiguous cases
+            sector_domain = _SECTOR_FALLBACK_DOMAIN[sector_hint]
+            if detected_domain != sector_domain and confidence < 0.6:
+                print(f"[CaseGeni] A2 sector override: {detected_domain} → {sector_domain} (sector={sector_hint}, confidence={confidence:.2f})")
+                detected_domain = sector_domain
+                confidence = max(confidence, 0.5)
 
         # Fall back to config-based detection if new keywords found nothing
         if detected_domain == "generic" and confidence == 0.0:

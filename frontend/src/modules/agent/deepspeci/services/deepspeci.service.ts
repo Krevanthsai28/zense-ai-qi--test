@@ -64,6 +64,8 @@ export function streamAnalysis(
         llm_provider: mappedProvider,
         gate_compliance_threshold: config?.gate_compliance_threshold ?? 80,
         max_refinement_attempts: config?.max_refinement_attempts ?? 2,
+        // Sector hint for domain detection
+        sector_hint: config?.sector_hint || undefined,
         // Knowledge Base settings - supports multiple KB selection
         kb_enabled: config?.kb_enabled ?? false,
         kb_project_ids: config?.kb_project_ids ?? [],

@@ -32,6 +32,8 @@ class ProcessRequest(BaseModel):
     eval_llm_api_key: Optional[str] = None
     eval_llm_provider: Optional[str] = None
     eval_llm_endpoint: Optional[str] = None
+    # Sector hint for domain detection (e.g. "bfsi", "mcs", "hls", "tmt")
+    sector_hint: Optional[str] = None
     # Knowledge Base integration - supports multiple KB selection
     kb_project_ids: Optional[list[str]] = ["global"]  # List of KB projects to query
     kb_enabled: bool = True  # Enable/disable KB context retrieval
@@ -431,6 +433,7 @@ def _run_pipeline_with_progress(
     eval_llm_api_key: str = None,
     eval_llm_endpoint: str = None,
     eval_llm_temperature: float = 0.1,
+    sector_hint: str = None,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
@@ -546,6 +549,8 @@ def _run_pipeline_with_progress(
         # Knowledge Base settings - array of project IDs
         "kb_project_ids": kb_project_ids or ["global"],
         "kb_enabled": kb_enabled,
+        # Sector hint for domain detection
+        "sector_hint": sector_hint or "",
     }
 
     t0 = time.time()
@@ -641,6 +646,7 @@ def process_document_stream(req: ProcessRequest):
                 "eval_llm_provider": req.eval_llm_provider if req.eval_llm_provider else None,
                 "eval_llm_api_key": req.eval_llm_api_key if req.eval_llm_api_key else None,
                 "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
+                "sector_hint": req.sector_hint,
                 **azure_kwargs,
                 **google_kwargs,
                 **openai_kwargs,

@@ -396,6 +396,8 @@ export interface GenerationConfig {
   kb_project_id: string;              // primary KB ID (for backward compat)
   kb_project_ids: string[];           // array of selected KB IDs (can include "global")
   kb_include_global: boolean;         // include global knowledge (standards, guidelines)
+  // Sector hint for domain detection
+  sector_hint?: string;               // e.g. "bfsi", "mcs", "hls", "tmt"
 }
 
 export interface KnowledgeBase {

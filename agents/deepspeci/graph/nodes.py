@@ -249,16 +249,22 @@ def classify_and_detect_node(state: DeepSpecState):
     t0 = time.time()
     text = state.get("extracted_text", "")
 
+    sector_hint = state.get("sector_hint", "")
+
     # ── Fast deterministic pre-check for user stories ────────────
     from agents.story_parser import is_user_story_document
     if is_user_story_document(text):
-        print("-> Document classified as User Stories (deterministic — no LLM call)")
-        # Use keyword-based domain detection instead of defaulting to General software
-        from agents.domain_detector import detect_domain_by_keywords
-        kw_domain, kw_confidence = detect_domain_by_keywords(text)
-        # Use keyword domain if we have any reasonable signal (lowered from 0.1 to 0.15)
-        domain = kw_domain if kw_confidence >= 0.15 else "General software"
-        print(f"   [Domain] Keyword domain for user stories: {domain} (confidence={kw_confidence:.2f})")
+        print("-> Document classified as User Stories (deterministic)")
+        if sector_hint:
+            # Use LLM with sector-scoped candidates for accurate domain detection
+            from agents.domain_detector import resolve_domain_with_sector
+            domain = resolve_domain_with_sector("", 0.0, sector_hint, text)
+        else:
+            # No sector hint — fall back to keyword detection
+            from agents.domain_detector import detect_domain_by_keywords
+            kw_domain, kw_confidence = detect_domain_by_keywords(text)
+            domain = kw_domain if kw_confidence >= 0.15 else "General software"
+        print(f"   [Domain] Domain for user stories: {domain} (sector={sector_hint or 'none'})")
         _log_timing("classify_and_detect (deterministic)", t0)
         return {
             "document_type": "User stories",
@@ -267,10 +273,14 @@ def classify_and_detect_node(state: DeepSpecState):
 
     print("-> Classifying Document & Detecting Domain (combined)...")
     result = classify_and_detect_domain(text)
+    domain = result.get("domain", "General software")
+    if sector_hint:
+        from agents.domain_detector import resolve_domain_with_sector
+        domain = resolve_domain_with_sector(domain, 0.0, sector_hint, text)
     _log_timing("classify_and_detect", t0)
     return {
         "document_type": result.get("document_type", "Other"),
-        "domain": result.get("domain", "General software"),
+        "domain": domain,
     }
 
 def store_embeddings_node(state: DeepSpecState):

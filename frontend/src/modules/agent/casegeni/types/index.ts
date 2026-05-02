@@ -268,6 +268,8 @@ export interface GenerateConfig {
   use_llm: true;
   llm_model: LLMModel;
   llm_temperature: number;
+  // Sector hint for domain detection
+  sector_hint?: string;
   // Knowledge Base settings
   kb_enabled: boolean;
   kb_project_ids: string[];

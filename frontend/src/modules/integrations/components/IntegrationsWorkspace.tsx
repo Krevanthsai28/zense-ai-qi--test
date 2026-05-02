@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { llmProviders, externalSources, sourceCategories } from "../data";
+import { toast } from "sonner";
 import type { LLMProvider, ExternalSource, ConnectedLLM, ConnectedSource, LLMProviderExtraConfig } from "../types";
 import {
   getConnectedLLMs,
@@ -360,12 +361,14 @@ export function IntegrationsWorkspace() {
   };
 
   const deleteLLM = (id: string) => {
+    const provider = connectedLLMs.find((l) => l.id === id);
     const updatedLLMs = connectedLLMs.filter((l) => l.id !== id);
     setConnectedLLMs(updatedLLMs);
     
     // Persist to localStorage
     saveConnectedLLMs(updatedLLMs);
     deleteLLMApiKey(id);
+    toast.success("Provider removed", { description: `${provider?.name || id} has been disconnected.` });
   };
 
   // ── Source handlers ─────────────────────────────────────────────────────────
@@ -405,6 +408,7 @@ export function IntegrationsWorkspace() {
     
     // Persist to localStorage
     saveConnectedSources(updatedSources);
+    toast.success(editingSource ? "Source updated" : "Source connected", { description: `${selectedSource.name} configured successfully.` });
     
     setSourceDialogOpen(false);
     setSelectedSource(null);
@@ -414,11 +418,13 @@ export function IntegrationsWorkspace() {
   };
 
   const deleteSource = (id: string) => {
+    const source = connectedSources.find((s) => s.id === id);
     const updatedSources = connectedSources.filter((s) => s.id !== id);
     setConnectedSources(updatedSources);
     
     // Persist to localStorage
     saveConnectedSources(updatedSources);
+    toast.success("Source removed", { description: `${source?.name || id} has been disconnected.` });
   };
 
   // ── Grouped external sources for picker ────────────────────────────────────
