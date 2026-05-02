@@ -336,6 +336,9 @@ class GoogleEmbeddingProvider(EmbeddingProvider):
         config = get_embedding_config()
         self.api_key = api_key or config["google_api_key"]
         self.model = model or config["google_model"] or "models/gemini-embedding-001"
+        # Ensure model has 'models/' prefix for the REST API URL
+        if self.model and not self.model.startswith("models/"):
+            self.model = f"models/{self.model}"
 
     async def _embed_one(self, client, text: str, task_type: str) -> List[float]:
         """Call Google Gemini embedding REST endpoint for a single text."""
