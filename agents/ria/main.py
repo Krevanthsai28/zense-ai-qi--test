@@ -552,7 +552,21 @@ async def chat_stream(req: ChatRequest):
         return StreamingResponse(no_config(), media_type="text/event-stream")
 
     model = req.model or cfg.get("default_model", "")
-    route = get_azure_route(cfg["endpoint"], cfg["api_key"], model)
+
+    # ── Build route: Google Gemini uses its own OpenAI-compatible endpoint ──
+    provider = cfg.get("provider", "").lower()
+    endpoint = cfg.get("endpoint", "")
+    if provider in ("gemini", "google") and not endpoint:
+        endpoint = "https://generativelanguage.googleapis.com/v1beta"
+    route = get_azure_route(endpoint, cfg["api_key"], model)
+    # Google Gemini uses Bearer auth + OpenAI-compatible path
+    if provider in ("gemini", "google") and "generativelanguage.googleapis.com" in route["url"]:
+        route["url"] = f"{endpoint.rstrip('/')}/openai/chat/completions"
+        route["headers"] = {
+            "Authorization": f"Bearer {cfg['api_key']}",
+            "Content-Type": "application/json",
+        }
+        route["family"] = "openai"
 
     # ── Run Dynamic RAG Pipeline (KB smart-retrieve → local fallback) ──
     rag_mode = _parse_rag_mode(req.rag_mode)
