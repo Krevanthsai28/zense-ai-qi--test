@@ -36,13 +36,17 @@ class Chunk:
         }
 
 
-def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
+def chunk_sections(sections: List[DocumentSection], domain: str = "generic") -> List[Chunk]:
     """
     Hybrid chunking strategy:
     1. Section-level chunks — full section text (for broad context queries)
     2. Paragraph-level chunks — individual paragraphs with overlap (for precise retrieval)
 
     Every chunk gets metadata: heading, page number, section number, document ID.
+
+    Args:
+        sections: List of DocumentSection objects to chunk.
+        domain: Detected business domain (for future domain-aware chunking).
     """
     chunks: List[Chunk] = []
     chunk_counter = 0

@@ -410,20 +410,27 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
       // Use proxy BFF for each file path
       for (const p of filePaths) {
         try {
-          await uploadFilePath(projectId, p);
-          newResults.push({ file: p.split('/').pop() || p, success: true, message: 'Uploaded successfully' });
+          const result = await uploadFilePath(projectId, p);
+          const fileName = p.split('/').pop() || p;
+          const chunks = (result as any).chunksStored ?? 0;
+          const skipped = (result as any).chunksSkipped ?? 0;
+          let msg = `Indexed ${chunks} chunk${chunks !== 1 ? 's' : ''} for search`;
+          if (skipped > 0) msg += ` (${skipped} duplicate${skipped !== 1 ? 's' : ''} skipped)`;
+          newResults.push({ file: fileName, success: true, message: msg });
         } catch (error) {
-          newResults.push({ file: p.split('/').pop() || p, success: false, message: String(error) });
+          newResults.push({ file: p.split('/').pop() || p, success: false, message: error instanceof Error ? error.message : String(error) });
         }
       }
       setFilePaths([]);
     } else {
       for (const file of files) {
         try {
-          await uploadFile(projectId, file);
-          newResults.push({ file: file.name, success: true, message: 'Uploaded successfully' });
+          const result = await uploadFile(projectId, file);
+          let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
+          if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
+          newResults.push({ file: file.name, success: true, message: msg });
         } catch (error) {
-          newResults.push({ file: file.name, success: false, message: String(error) });
+          newResults.push({ file: file.name, success: false, message: error instanceof Error ? error.message : String(error) });
         }
       }
       setFiles([]);
@@ -431,6 +438,17 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
 
     setResults(newResults);
     setUploading(false);
+
+    // Show summary toast
+    const successCount = newResults.filter(r => r.success).length;
+    const failCount = newResults.filter(r => !r.success).length;
+    if (failCount > 0 && successCount === 0) {
+      toast.error('Upload failed', { description: newResults.find(r => !r.success)?.message });
+    } else if (failCount > 0) {
+      toast.warning(`${successCount} uploaded, ${failCount} failed`, { description: 'Check results below for details.' });
+    } else {
+      toast.success(`${successCount} file${successCount !== 1 ? 's' : ''} uploaded`, { description: 'Documents chunked and indexed for search.' });
+    }
   }
 
   return (

@@ -242,6 +242,7 @@ class RetrieveRequest(BaseModel):
     filters: RetrieveFilters = Field(default_factory=RetrieveFilters)
     limit: int = Field(default=10, ge=1, le=100)
     include_global: bool = Field(default=True, description="Include global knowledge")
+    integration: Optional[IntegrationConfig] = Field(None, description="Embedding config override")
 
 
 class RetrieveItem(BaseModel):

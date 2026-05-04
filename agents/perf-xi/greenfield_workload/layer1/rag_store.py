@@ -8,13 +8,144 @@ If you previously used Ollama embeddings, wipe the ChromaDB collection first
 the new model.
 """
 
+import math
 import os
+import re
 import shutil
-from typing import List, Dict
+from typing import List, Dict, Tuple
 import chromadb
 from chromadb.utils import embedding_functions
 from layer1.chunker import Chunk
 from config.settings import CHROMA_PERSIST_DIR, COLLECTION_NAME, TOP_K_RESULTS
+
+
+# ── Domain keyword dictionaries ─────────────────────────────────────────────
+# Covers BFSI, TMT, HLS, MCS sectors and their sub-domains.
+
+_DOMAIN_KEYWORDS: Dict[str, List[str]] = {
+    # BFSI sector
+    "Banking / Fintech": [
+        "loan", "borrower", "credit score", "risk assessment", "interest rate",
+        "bank account", "transaction", "repayment", "mortgage", "deposit", "withdrawal",
+        "banking", "fintech", "ledger", "debit", "credit", "wire transfer",
+        "overdraft", "collateral", "amortization", "fico", "underwriting",
+        "kyc", "aml", "anti-money laundering", "know your customer",
+        "payment gateway", "clearing", "settlement", "forex", "currency",
+        "savings account", "checking account", "atm", "swift", "iban",
+        "credit card", "loan origination", "disbursement",
+        "transfer", "beneficiary", "balance", "payment", "fund",
+        "bank", "interest", "neft", "rtgs", "upi", "ifsc",
+    ],
+    "Insurance": [
+        "policy", "premium", "claim", "underwriting", "actuarial",
+        "beneficiary", "coverage", "deductible", "insured", "insurer",
+        "reinsurance", "endorsement", "rider", "exclusion", "policyholder",
+        "loss ratio", "adjuster", "subrogation", "indemnity", "annuity",
+        "liability", "peril", "renewal",
+    ],
+    # HLS sector
+    "Healthcare": [
+        "patient", "provider", "diagnosis", "clinical", "treatment",
+        "medical record", "ehr", "emr", "hipaa", "prescription", "dosage",
+        "pharmacy", "lab result", "vitals", "appointment", "referral",
+        "discharge", "icd", "cpt", "fhir", "hl7", "telehealth",
+        "insurance claim", "copay", "deductible", "prior authorization",
+        "prognosis", "symptom", "chronic", "acute care",
+    ],
+    # TMT sector
+    "Telecom": [
+        "subscriber", "sim card", "roaming", "bandwidth", "data plan",
+        "call record", "cdr", "network", "base station", "5g", "lte",
+        "mobile number", "portability", "voip", "telecom", "handset",
+        "prepaid", "postpaid", "recharge", "tariff", "carrier",
+    ],
+    "Gaming & Interactive Entertainment": [
+        "game", "player", "gameplay", "game mode", "multiplayer", "single player",
+        "matchmaking", "leaderboard", "score", "level", "quest", "mission",
+        "character", "avatar", "npc", "boss fight", "loot", "inventory",
+        "game engine", "unity", "unreal engine", "fps", "rpg", "mmorpg",
+        "esports", "tournament", "ranked", "competitive",
+        "lobby", "spawn", "respawn", "power-up", "health bar", "xp",
+        "experience points", "skill tree", "crafting", "in-game",
+        "microtransaction", "loot box", "season pass", "battle pass",
+        "co-op", "pvp", "pve", "clan", "guild", "raid",
+    ],
+    # MCS sector
+    "E-Commerce": [
+        "shopping cart", "checkout", "product catalog", "sku", "inventory",
+        "order fulfillment", "shipping", "wishlist", "add to cart",
+        "marketplace", "storefront", "coupon", "discount code", "product listing",
+        "return policy", "refund", "payment processing", "merchant",
+        "buy now", "price comparison", "customer review", "rating",
+        "ecommerce", "e-commerce", "online store", "order", "orders",
+        "guest checkout", "cart", "social login",
+    ],
+    "Logistics": [
+        "shipment", "warehouse", "freight", "supply chain", "delivery route",
+        "tracking number", "carrier", "last mile", "dispatch", "fleet",
+        "bill of lading", "customs", "container", "logistics",
+        "inventory management", "pick and pack", "distribution center",
+        "consignment", "manifest", "port", "3pl",
+    ],
+}
+
+# Map detected domain → sector label for logging
+_DOMAIN_TO_SECTOR = {
+    "Banking / Fintech": "BFSI",
+    "Insurance": "BFSI",
+    "Healthcare": "HLS",
+    "Telecom": "TMT",
+    "Gaming & Interactive Entertainment": "TMT",
+    "E-Commerce": "MCS",
+    "Logistics": "MCS",
+}
+
+
+def _keyword_score(text: str) -> Dict[str, float]:
+    """Score each domain by keyword frequency in the text."""
+    text_lower = text.lower()
+    scores: Dict[str, float] = {}
+    for domain, keywords in _DOMAIN_KEYWORDS.items():
+        hits = 0
+        for kw in keywords:
+            if " " in kw:
+                hits += len(re.findall(re.escape(kw), text_lower))
+            else:
+                hits += len(re.findall(r"\b" + re.escape(kw) + r"\b", text_lower))
+        if hits > 0:
+            scores[domain] = min(1.0, math.log10(hits + 1) / 2)
+    return scores
+
+
+def detect_domain(text: str) -> str:
+    """Detect business domain from arbitrary text using keyword analysis.
+
+    Returns a domain string (e.g. 'Banking / Fintech', 'Healthcare') or 'generic'.
+    Works without any LLM call — pure keyword-based, so it's provider-agnostic.
+    """
+    scores = _keyword_score(text)
+    if not scores:
+        return "generic"
+    best_domain = max(scores, key=scores.get)  # type: ignore[arg-type]
+    best_score = scores[best_domain]
+    if best_score < 0.15:
+        return "generic"
+    sector = _DOMAIN_TO_SECTOR.get(best_domain, "")
+    print(f"   [Domain] Detected: '{best_domain}' (sector={sector}, score={best_score:.3f})")
+    return best_domain
+
+
+def detect_domain_from_sections(sections) -> str:
+    """Detect domain from a list of DocumentSection objects.
+
+    Concatenates section content and runs keyword detection.
+    """
+    combined = " ".join(
+        getattr(s, "content", "") for s in (sections or [])
+    )[:50000]
+    if not combined.strip():
+        return "generic"
+    return detect_domain(combined)
 
 
 class RAGStore:
@@ -24,12 +155,15 @@ class RAGStore:
     ~20 MB model on first use from HuggingFace.  No Ollama required.
     """
 
-    def __init__(self, reset: bool = False):
+    def __init__(self, reset: bool = False, domain: str = "generic"):
         """Initialise the vector store.
 
         Args:
             reset: If True, delete the existing store and start fresh.
+            domain: Detected business domain (stored for downstream use).
         """
+        self._domain = domain
+
         if reset and os.path.exists(CHROMA_PERSIST_DIR):
             shutil.rmtree(CHROMA_PERSIST_DIR)
 

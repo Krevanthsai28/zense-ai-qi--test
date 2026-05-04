@@ -1,0 +1,108 @@
+{
+  "executive_summary": "==========================================================================================\n  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT\n==========================================================================================\n  Application        :  Credit Card Application Portal\n  Pattern            :  OTP Dependency Flow  (LOW confidence)\n  Secondary patterns  :  None at meaningful confidence\n------------------------------------------------------------------------------------------\n  WORKLOAD AT A GLANCE\n------------------------------------------------------------------------------------------\n  Monthly Visitors   :  100,000 - 500,000\n  Peak-Hour Users    :  333 - 2,500\n  Concurrent (peak)  :  375\n  System TPS (peak)  :  4.2\n  Campaign Burst TPS :  12.5  (2.0x - 3.0x uplift)\n------------------------------------------------------------------------------------------\n  MODEL CONFIDENCE\n------------------------------------------------------------------------------------------\n  Overall Rating     :  [ HIGH  ]  HIGH  (96%)\n  BRD Coverage       :  71%  of assumptions direct from BRD\n  Benchmark Defaults :  29%  of assumptions from industry benchmarks\n  Total Assumptions  :  17  (5 flagged for review)\n------------------------------------------------------------------------------------------\n  TEST STRATEGY\n------------------------------------------------------------------------------------------\n  Scenarios          :  5  test scenarios recommended\n  Est. Run Time      :  11.5 hours total execution\n------------------------------------------------------------------------------------------\n  >> Model ready for architect review and approval\n==========================================================================================\n",
+  "justification_narrative": "\n==========================================================================================\nWORKLOAD MODEL JUSTIFICATION\n==========================================================================================\n\nThe workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /\nRAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied\nwhere the BRD lacked explicit figures. The pattern 'OTP Dependency Flow' determined the\nhourly traffic distribution profile and transaction mix percentages.\n\n\nTraffic Distribution\n--------------------\n\nMonthly visitors: 100,000 to 500,000. Daily active visitors: 3,333 to 16,666. Peak-hour\nvisitors: 333 to 2,500. Peak hour modelled at hour N/A, reflecting the lunch and early-\nevening usage pattern typical of retail financial applications.\n\n\nVolumetric Assumptions\n----------------------\n\n  [VOL-001] Target uptime: 99.5  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-002] Planned maintenance window: 02:00 to 05:00  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-003] Planned maintenance day: Sundays  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-004] Page load time: 3  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-005] OTP delivery time: 3  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-006] Form step validation time: 1  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-007] Application submission response time: 5  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-008] Document upload time for 5 MB file: 8  |  Provenance: RAG_EXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n\nTPS and Concurrency\n-------------------\n\nSystem TPS — min: 0.1, avg: 0.9, peak: 4.2. Peak concurrent sessions: 212 to 375. Derived\nvia Little's Law from peak-hour arrival rate and average session duration in the\nassumption register.\n\n\nCampaign Burst Scenario\n-----------------------\n\nCampaign uplift multiplier: 2.0x to 3.0x above baseline traffic, based on observed\nemail/SMS campaign spikes for retail financial portals. Campaign peak TPS: 10.4 to 12.5.\n",
+  "confidence_section": "\n==========================================================================================\nMODEL CONFIDENCE ASSESSMENT\n==========================================================================================\n\nOverall model confidence: HIGH (96%). Weighted across seven extraction categories.\nVolumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and\nconcurrency calculations.\n\n71% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 29% from benchmark\ndefaults (BENCHMARKDEFAULT). No critical category cap was applied.\n\n\nSection Scores\n--------------\n\n  Category                 Score  Rating    Quality       Items      Wt\n  --------------------------------------------------------------------\n  userroles               100%  HIGH      GREEN             6     8%\n  journeys                 100%  HIGH      GREEN             3    12%\n  transactions             100%  HIGH      GREEN             5    15% ()\n  volumetrics              100%  HIGH      GREEN            12    28% ()\n  nfrs                     100%  HIGH      GREEN            12    22% ()\n  assumptions               55%  MEDIUM    AMBER            30    10%\n  dependencies             100%  HIGH      GREEN            24     5%\n  --------------------------------------------------------------------\n  OVERALL                   96%  HIGH\n  () Critical category — RED caps overall score at MEDIUM\n\n\nHigh Confidence\n---------------\n\nExtracted at high confidence, no additional input needed: user_roles, journeys,\ntransactions, volumetrics, nfrs, dependencies.\n\n\nMedium Confidence — Review Recommended\n--------------------------------------\n\nPartially extracted; validate benchmark defaults applied: assumptions.\n",
+  "benchmark_rationale": "\n==========================================================================================\nBENCHMARK DEFAULTS APPLIED\n==========================================================================================\n\n5 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARK_DEFAULT in the\nassumption register and require architect review.\n\nAMBER categories (partial BRD data): assumptions. Defaults supplement extracted values.\n\n\nDefault Register\n----------------\n\n  [ASM-001] Average Session Duration\n      Value      : 6 – 12 minutes\n      Confidence : MEDIUM\n      Source     : Benchmark: financial services application sessions\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Multi-step applications keep users\n      engaged longer than browse sessions. BRD had partial data for assumptions.\n\n  [ASM-002] Concurrent Sessions Ratio\n      Value      : 15% – 25% of hourly active users\n      Confidence : MEDIUM\n      Source     : Benchmark: Little's Law approximation for session overlap\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate\n      determines concurrency; 15–25% is typical. BRD had partial data for assumptions.\n\n  [ASM-003] OTP Retry Rate\n      Value      : 15% – 25% of OTP requests\n      Confidence : MEDIUM\n      Source     : Benchmark: mobile OTP flows with SMS delivery variance\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies OTP transaction\n      volume; plan for 1.25x multiplier. BRD had partial data for assumptions.\n\n  [ASM-004] Status Check Frequency per Applicant\n      Value      : 3 – 5 checks per submitted application\n      Confidence : LOW\n      Source     : Benchmark: post-submission behaviour for financial applications\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Applicants typically check twice in the\n      first day, then once per day for 2–3 days. BRD had partial data for assumptions.\n\n  [ASM-005] Mobile Channel Share\n      Value      : 60% – 70% mobile, 30% – 40% desktop\n      Confidence : MEDIUM\n      Source     : Benchmark: Indian financial services digital channels 2023–2024\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Mobile-first behaviour dominates;\n      desktop higher for complex form completion. BRD had partial data for assumptions.\n",
+  "llm_narrative": "This model is reasonable for a credit card application portal because the workload is dominated by short, user-driven interactions with a mandatory OTP verification step, which naturally limits transaction depth and creates a bursty but bounded request pattern. With 100,000 to 500,000 monthly visitors, the implied average traffic is modest, but financial application behavior is highly concentrated in business hours and campaign windows. Converting monthly visitors to peak-hour users yields 333 to 2,500 concurrent active users at the high end of the range, which is consistent with a consumer-facing acquisition funnel where only a fraction of visitors are simultaneously completing the application and OTP steps.\n\nThe peak system TPS of 4.16 is plausible when the application flow is modeled as a small number of backend transactions per active user, with OTP generation, validation, session state updates, and application persistence as the primary calls. The average system TPS of 0.9028 reflects the long idle periods between bursts, especially outside business hours. Peak concurrent sessions of 375 are also credible because OTP dependency introduces a wait state: many users remain connected while waiting for the code, but they are not continuously generating requests. This inflates session concurrency relative to TPS, which is typical for authentication-heavy flows.\n\nThe campaign TPS of 12.48 and uplift of 2.0x to 3.0x are reasonable for marketing-driven spikes, where paid media, email blasts, or partner referrals can temporarily triple the normal conversion rate. The model’s high confidence of 96% is justified if the assumptions are based on known funnel conversion rates, session duration, OTP retry behavior, and a conservative estimate of simultaneous active users. The five flagged assumptions likely include visitor-to-applicant conversion, peak-hour concentration, OTP completion time, retry frequency, and the number of backend calls per application step.\n\nBefore treating these figures as test targets, the architect must validate actual funnel analytics, expected campaign schedules, OTP provider latency and failure rates, session timeout settings, and whether the portal includes additional steps such as document upload, credit checks, or fraud screening. Those factors can materially change both TPS and concurrency, and they should be confirmed with product, marketing, and security stakeholders before load testing begins.",
+  "llm_assumptions_review": "Highest impact first.\n\nASM-001 Average Session Duration: Reasonable, but only as a rough default. Credit card applications often have long, interrupted sessions because users gather personal and financial data, compare offers, and may abandon and return. Risk if wrong: underestimating session length will understate concurrent load, memory pressure, open connections, and peak contention; overestimating will inflate capacity and hide efficiency issues. Validate with analytics from similar application funnels, pilot traffic, or UX timing data broken down by start-to-submit and resume behavior.\n\nASM-002 Concurrent Sessions Ratio: Reasonable as a starting point, but highly workload-dependent. For application portals, concurrency is driven more by campaign bursts, business hours, and abandonment/resume patterns than by a fixed percentage. Risk if wrong: this directly distorts peak concurrency, which is the main driver for sizing app servers, DB connections, cache, and OTP services. Validate using historical hourly active user data, peak-to-average ratios, and a load model that includes burst windows, not just a flat percentage.\n\nASM-005 Mobile Channel Share: Reasonable and likely conservative for a consumer credit card portal. Mobile traffic is often dominant, but desktop can still be significant for complex forms and document upload. Risk if wrong: if mobile share is higher than assumed, you may miss performance issues in mobile web rendering, slower networks, and device-specific retries; if lower, you may overinvest in mobile-specific tuning. Validate with web analytics, device fingerprinting, and channel split from comparable financial product journeys.\n\nASM-003 OTP Retry Rate: Reasonable only as a placeholder; the range is broad and can be materially wrong. OTP retries depend on SMS/email latency, carrier issues, user behavior, and fraud controls. Risk if wrong: underestimating retries hides load on OTP generation, delivery, verification, and session state; overestimating can overstate auth traffic and mask real bottlenecks elsewhere. Validate with production or pilot OTP metrics: send-to-verify success rate, resend rate, timeout rate, and failure reasons.\n\nASM-004 Status Check Frequency per Applicant: Plausible but low confidence and lower impact than the others unless the portal is heavily status-driven. Risk if wrong: it affects read traffic, cache hit rates, and background job pressure, but usually less than initial application and OTP flows. Validate with product telemetry, customer support logs, and any existing applicant tracking behavior; if unavailable, use a short user survey plus a controlled beta to measure actual polling or revisit frequency.",
+  "confidence_scores": {
+    "sections": {
+      "user_roles": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 6,
+        "minimum_expected": 1,
+        "weight": 0.08,
+        "description": "User role identification",
+        "critical": false
+      },
+      "journeys": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 3,
+        "minimum_expected": 1,
+        "weight": 0.12,
+        "description": "User journey mapping",
+        "critical": false
+      },
+      "transactions": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 5,
+        "minimum_expected": 3,
+        "weight": 0.15,
+        "description": "Business transaction catalogue",
+        "critical": true
+      },
+      "volumetrics": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 12,
+        "minimum_expected": 2,
+        "weight": 0.28,
+        "description": "Traffic and load volumetrics",
+        "critical": true
+      },
+      "nfrs": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 12,
+        "minimum_expected": 2,
+        "weight": 0.22,
+        "description": "Non-functional requirements/SLAs",
+        "critical": true
+      },
+      "assumptions": {
+        "score": 0.55,
+        "label": "MEDIUM",
+        "gap_quality": "AMBER",
+        "items_extracted": 30,
+        "minimum_expected": 1,
+        "weight": 0.1,
+        "description": "Business assumptions",
+        "critical": false
+      },
+      "dependencies": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 24,
+        "minimum_expected": 1,
+        "weight": 0.05,
+        "description": "External system dependencies",
+        "critical": false
+      }
+    },
+    "overall": {
+      "score": 0.955,
+      "label": "HIGH",
+      "brd_coverage_pct": 70.6,
+      "benchmark_defaults_pct": 29.4,
+      "critical_gap_present": false
+    }
+  },
+  "assumptions_register_ref": {
+    "total": 17,
+    "flagged_for_review": 5,
+    "by_provenance": {
+      "RAG_EXTRACTED": 12,
+      "BENCHMARK_DEFAULT": 5
+    }
+  },
+  "model_metadata": {
+    "primary_pattern": "OTP Dependency Flow",
+    "application_type": "Credit Card Application Portal",
+    "overall_confidence_label": "HIGH",
+    "overall_confidence_score": 0.955,
+    "brd_coverage_pct": 70.6,
+    "benchmark_defaults_pct": 29.4,
+    "llm_model_used": "gpt-5.4-mini",
+    "llm_enriched": true,
+    "generated_at": "2026-05-04 16:13:15"
+  }
+}

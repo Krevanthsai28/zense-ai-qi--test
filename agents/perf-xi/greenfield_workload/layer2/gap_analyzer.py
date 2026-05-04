@@ -146,10 +146,11 @@ def analyze_gaps(extraction_results: Dict[str, Dict]) -> Dict:
     return gap_report
 
 
-def save_gap_report(gap_report: Dict) -> str:
+def save_gap_report(gap_report: Dict, output_dir: str = None) -> str:
     """Save gap report to output directory."""
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    filepath = os.path.join(OUTPUT_DIR, "gap_analysis.json")
+    out_dir = output_dir or OUTPUT_DIR
+    os.makedirs(out_dir, exist_ok=True)
+    filepath = os.path.join(out_dir, "gap_analysis.json")
     with open(filepath, "w", encoding="utf-8") as f:
         json.dump(gap_report, f, indent=2, ensure_ascii=False)
     return filepath

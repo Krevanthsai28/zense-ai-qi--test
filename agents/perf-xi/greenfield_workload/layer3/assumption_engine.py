@@ -290,10 +290,14 @@ class AssumptionEngine:
         extraction_results: Dict,
         gap_report: Dict,
         architect_overrides: Optional[Dict[str, str]] = None,
+        output_dir: str = None,
+        domain: str = "generic",
     ):
         self.extraction_results = extraction_results
         self.gap_report = gap_report
         self.overrides = architect_overrides or {}
+        self._output_dir = output_dir
+        self._domain = domain
         self._register: List[Dict] = []
         self._id_counter: Dict[str, int] = {}
 
@@ -523,8 +527,9 @@ class AssumptionEngine:
 
     def save_register(self, register: Dict) -> str:
         """Save assumption register to output directory."""
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "assumption_register.json")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        filepath = os.path.join(out_dir, "assumption_register.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(register, f, indent=2, ensure_ascii=False)
         return filepath
@@ -535,8 +540,9 @@ class AssumptionEngine:
         Used by architects during the review phase.
         """
         flagged = self.get_flagged_for_review()
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "review_required.json")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        filepath = os.path.join(out_dir, "review_required.json")
         review_sheet = {
             "flagged_count": len(flagged),
             "instruction": (

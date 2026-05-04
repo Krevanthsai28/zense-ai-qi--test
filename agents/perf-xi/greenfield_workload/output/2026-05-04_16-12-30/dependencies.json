@@ -1,0 +1,210 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "SMS Gateway",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": "< 3 second delivery",
+      "impact_if_unavailable": "OTP delivery and status notification SMS will fail, blocking user verification and critical notifications",
+      "owner": "Third-party SMS provider"
+    },
+    {
+      "name": "Credit Bureau API",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": "Available during business hours",
+      "impact_if_unavailable": "Soft eligibility checks cannot be performed, delaying or preventing application assessment",
+      "owner": "Credit bureau provider"
+    },
+    {
+      "name": "CIBIL / TransUnion",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Fallback to Experian; retry 3x with exponential backoff",
+      "impact_if_unavailable": "Soft eligibility check fails over to alternate bureau; if all bureaus unavailable, eligibility assessment is blocked",
+      "owner": "TransUnion / CIBIL"
+    },
+    {
+      "name": "Experian",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Fallback to CRIF; retry 3x",
+      "impact_if_unavailable": "Secondary bureau unavailable; eligibility check falls back to CRIF, otherwise blocked",
+      "owner": "Experian"
+    },
+    {
+      "name": "UIDAI (Aadhaar eKYC)",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Queue for retry; V-CIP fallback for critical path",
+      "impact_if_unavailable": "Aadhaar eKYC cannot be completed; critical-path verification uses V-CIP fallback or is delayed",
+      "owner": "UIDAI"
+    },
+    {
+      "name": "NSDL (PAN Verify)",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Cache valid results 24hr; retry 3x",
+      "impact_if_unavailable": "PAN verification may be delayed or use cached results; application processing may be impacted",
+      "owner": "NSDL"
+    },
+    {
+      "name": "DigiLocker",
+      "type": "external system",
+      "protocol": "OAuth 2.0 REST",
+      "sla": "Manual upload fallback",
+      "impact_if_unavailable": "Document retrieval from DigiLocker fails and users must upload documents manually",
+      "owner": "DigiLocker"
+    },
+    {
+      "name": "Core Banking System",
+      "type": "external system",
+      "protocol": "REST API (internal)",
+      "sla": "Internal integration",
+      "impact_if_unavailable": "Existing customer lookup and application record sync will fail",
+      "owner": "Core banking system owner"
+    },
+    {
+      "name": "Core Banking System (CBS)",
+      "type": "external system",
+      "protocol": "MQ + REST",
+      "sla": "Async queue with guaranteed delivery; circuit breaker",
+      "impact_if_unavailable": "Application record synchronization and downstream processing may be delayed or fail until the queue recovers",
+      "owner": "Core banking system owner"
+    },
+    {
+      "name": "VISA / MasterCard",
+      "type": "external system",
+      "protocol": "ISO 8583 over HTTPS",
+      "sla": "Dual HSM; failover to secondary network endpoint",
+      "impact_if_unavailable": "Card network transactions cannot be processed until failover succeeds",
+      "owner": "Visa / Mastercard network"
+    },
+    {
+      "name": "RuPay / NPCI",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Secondary endpoint; retry with idempotency",
+      "impact_if_unavailable": "RuPay/NPCI payment or network interactions may fail over to secondary endpoint or be delayed",
+      "owner": "NPCI / RuPay"
+    },
+    {
+      "name": "Twilio / MSG91 (SMS)",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Dual provider; auto-switch on delivery failure",
+      "impact_if_unavailable": "SMS notifications and OTP delivery may fail until provider auto-switch occurs",
+      "owner": "Twilio / MSG91"
+    },
+    {
+      "name": "SendGrid / SES (Email)",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Failover to SES if SendGrid down; async queue",
+      "impact_if_unavailable": "Email notifications may be delayed or routed to SES fallback",
+      "owner": "SendGrid / Amazon SES"
+    },
+    {
+      "name": "Firebase (Push)",
+      "type": "external system",
+      "protocol": "HTTPS REST",
+      "sla": "Retry 3x; fallback to SMS for critical notifications",
+      "impact_if_unavailable": "Push notifications may fail and critical notifications will fall back to SMS",
+      "owner": "Firebase"
+    },
+    {
+      "name": "API Gateway",
+      "type": "internal platform component",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Backend microservices cannot be reached through the standard request path",
+      "owner": "Platform / application team"
+    },
+    {
+      "name": "Relational Database",
+      "type": "internal data layer",
+      "protocol": "SQL",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Transactional application data cannot be stored or retrieved",
+      "owner": "Application platform team"
+    },
+    {
+      "name": "Cache",
+      "type": "internal data layer",
+      "protocol": "In-memory cache access",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Performance degrades and cached reads are unavailable",
+      "owner": "Application platform team"
+    },
+    {
+      "name": "Object Storage",
+      "type": "internal data layer",
+      "protocol": "Object storage API",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Uploaded documents and stored objects cannot be persisted or retrieved",
+      "owner": "Application platform team"
+    },
+    {
+      "name": "Message Queue",
+      "type": "internal data layer",
+      "protocol": "Queue messaging",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Asynchronous processing and decoupled workflows will fail or be delayed",
+      "owner": "Application platform team"
+    },
+    {
+      "name": "Kafka",
+      "type": "internal integration platform",
+      "protocol": "Kafka events",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Asynchronous event processing and event-driven workflows will be disrupted",
+      "owner": "Platform / application team"
+    },
+    {
+      "name": "AWS",
+      "type": "cloud infrastructure",
+      "protocol": "Cloud platform",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Application hosting, scalability, and availability are impacted",
+      "owner": "AWS"
+    },
+    {
+      "name": "Istio",
+      "type": "internal service mesh",
+      "protocol": "mTLS / service mesh",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Service-to-service traffic management, circuit breaking, and observability are reduced",
+      "owner": "Platform team"
+    },
+    {
+      "name": "Envoy Proxy",
+      "type": "internal service mesh component",
+      "protocol": "mTLS / proxy",
+      "sla": "Not specified",
+      "impact_if_unavailable": "Service routing and proxy-based traffic control are impacted",
+      "owner": "Platform team"
+    },
+    {
+      "name": "PostgreSQL 16 (RDS Multi-AZ)",
+      "type": "internal database",
+      "protocol": "SQL",
+      "sla": "Multi-AZ",
+      "impact_if_unavailable": "Transactional data access for applications, customers, approvals, and audit logs is unavailable",
+      "owner": "Database/platform team"
+    }
+  ],
+  "chunks_retrieved": 7,
+  "source_sections": [
+    "7.1 Assumptions",
+    "4. Application Architecture",
+    "Table 14 (embedded in document)",
+    "Table 18 (embedded in document)",
+    "4.1 System Architecture Overview",
+    "4.3 Microservices Specification",
+    "Table 7 (embedded in document)"
+  ],
+  "avg_relevance": 0.404,
+  "llm_enriched": true
+}

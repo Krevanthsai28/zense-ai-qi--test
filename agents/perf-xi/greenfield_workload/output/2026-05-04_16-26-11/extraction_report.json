@@ -1,0 +1,653 @@
+{
+  "user_roles": {
+    "category": "user_roles",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Customer Initiation",
+        "description": "Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check; system returns eligible card variants based on initial data points.",
+        "channel": "Web/Mobile/Agent-assisted",
+        "behaviour": "pre-qualification check"
+      },
+      {
+        "name": "New Applicant",
+        "description": "Apply, upload documents, and track application status via web/mobile; can register/login via mobile OTP, complete form pages, save draft, resume, review entered data, submit application, and receive confirmation.",
+        "channel": "Web / Mobile",
+        "behaviour": "Apply, Upload Docs, Track Status",
+        "traffic_share": null
+      },
+      {
+        "name": "Existing Customer",
+        "description": "Pre-approved apply, upgrade, and manage applications via web/mobile.",
+        "channel": "Web / Mobile",
+        "behaviour": "Pre-approved Apply, Upgrade, Manage",
+        "traffic_share": null
+      },
+      {
+        "name": "Sales Agent",
+        "description": "Assisted application handling, lead management, and commission-related functions via agent portal.",
+        "channel": "Agent Portal",
+        "behaviour": "Assisted Apply, Lead Mgmt, Commission",
+        "traffic_share": null
+      },
+      {
+        "name": "Credit Analyst",
+        "description": "Reviews applications, approves or rejects, and performs overrides via admin console.",
+        "channel": "Admin Console",
+        "behaviour": "Review, Approve/Reject, Override",
+        "traffic_share": null
+      },
+      {
+        "name": "Operations Manager",
+        "description": "Manages queues, escalations, and reports via admin console.",
+        "channel": "Admin Console",
+        "behaviour": "Queue Mgmt, Escalations, Reports",
+        "traffic_share": null
+      }
+    ],
+    "chunks_retrieved": 6,
+    "source_sections": [
+      "5.4 Browser and Device Support",
+      "Table 5 (embedded in document)",
+      "3. User Journey Flow",
+      "8. Acceptance Criteria",
+      "3.3.1 New Application Workflow"
+    ],
+    "avg_relevance": 0.322,
+    "llm_enriched": true
+  },
+  "journeys": {
+    "category": "journeys",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "New Application Workflow",
+        "steps": [
+          "Customer Initiation pre qualification check web mobile agent",
+          "Application Capture multi step form auto save",
+          "Document Collection upload or DigiLocker pull OCR quality check",
+          "KYC Processing Aadhaar eKYC PAN verify Aadhaar PAN linkage liveness",
+          "Credit Bureau Pull CIBIL fetch parser score band mapping",
+          "Credit Decision auto approve manual referral decline",
+          "Manual Review if referred analyst workbench review",
+          "Card Issuance CBS integration card number limit reward program",
+          "Activation and Onboarding OTP activate welcome kit auto pay setup"
+        ],
+        "entry_point": "Customer Initiation pre qualification check web mobile agent",
+        "exit_point": "Activation and Onboarding OTP activate welcome kit auto pay setup",
+        "conversion_rate": "55%",
+        "avg_duration": null,
+        "drop_off_points": []
+      },
+      {
+        "name": "Existing Customer Upgrade Workflow",
+        "steps": [
+          "Login via Biometric SSO",
+          "Pre populated form from Customer Profile Service and CBS",
+          "KYC bypass if current within 2 years",
+          "Reduced bureau pull using existing customer logic",
+          "Credit Decision expedited with existing relationship data",
+          "Card Issuance and dispatch"
+        ],
+        "entry_point": "Login via Biometric SSO",
+        "exit_point": "Card Issuance and dispatch",
+        "conversion_rate": "25%",
+        "avg_duration": null,
+        "drop_off_points": []
+      },
+      {
+        "name": "Pre Approved Application Workflow",
+        "steps": [
+          "Offer Acceptance customer views pre approved offer banner",
+          "Consent capture and e Agreement via Aadhaar eSign",
+          "Immediate card issuance no document collection or bureau pull"
+        ],
+        "entry_point": "Offer Acceptance customer views pre approved offer banner",
+        "exit_point": "Immediate card issuance no document collection or bureau pull",
+        "conversion_rate": "20%",
+        "avg_duration": null,
+        "drop_off_points": []
+      }
+    ],
+    "chunks_retrieved": 4,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "3. User Journey Flow",
+      "Table 10 (embedded in document)",
+      "2.1 Page Inventory"
+    ],
+    "avg_relevance": 0.46,
+    "llm_enriched": true
+  },
+  "transactions": {
+    "category": "transactions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Upload Upload failure shows retry opt",
+        "type": "Write",
+        "description": "[Section: 2.2 Page-Level Requirements] System validates file format and size before upload Upload failure shows retry option; max 3 retries per document P-06: Review & Submit Read-only summary of all ",
+        "journey": "2.2 Page-Level Requirements"
+      },
+      {
+        "name": "Load OTP delivery",
+        "type": "Read",
+        "description": "[Section: Table 8 (embedded in document)] Metric | Target Page load time | < 3 seconds (95th percentile) OTP delivery | < 3 seconds from request Form step validation | < 1 second Application submissio",
+        "journey": "Table 8 (embedded in document)",
+        "expected_latency": "< 1 second"
+      },
+      {
+        "name": "Upload SMS",
+        "type": "Write",
+        "description": "[Section: 2.2 Page-Level Requirements] Shows expected processing timeline (5 business days) Triggers confirmation SMS and email to applicant Link to status tracking page (P-08) P-08: Application Statu",
+        "journey": "2.2 Page-Level Requirements"
+      },
+      {
+        "name": "Process Offer Acceptance with consent",
+        "type": "Write",
+        "description": "The workflow reduces to a 2-step process: (a) Offer Acceptance with consent, and (b) e-Agreement execution via Aadhaar eSign.",
+        "journey": "3.3.3 Pre-Approved Application Workflow"
+      }
+    ],
+    "chunks_retrieved": 6,
+    "source_sections": [
+      "3.3.3 Pre-Approved Application Workflow",
+      "2.2 Page-Level Requirements",
+      "Table 8 (embedded in document)",
+      "8.2 Clinical Encounter Flow",
+      "4.3 Microservices Specification"
+    ],
+    "avg_relevance": 0.407,
+    "llm_enriched": true
+  },
+  "dependencies": {
+    "category": "dependencies",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "SMS Gateway",
+        "type": "external system",
+        "protocol": "REST API",
+        "sla": "< 3 second delivery SLA",
+        "impact_if_unavailable": "OTP delivery and status notification SMS will fail, blocking user verification and related notifications",
+        "owner": "External SMS provider"
+      },
+      {
+        "name": "Credit Bureau API (CIBIL)",
+        "type": "external system",
+        "protocol": "REST API",
+        "sla": "Available during business hours for soft eligibility checks",
+        "impact_if_unavailable": "Soft eligibility checks cannot be performed, affecting application decisioning and eligibility assessment",
+        "owner": "Credit bureau provider"
+      },
+      {
+        "name": "Core Banking System",
+        "type": "external system",
+        "protocol": "REST API (internal)",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Existing customer lookup and application record sync will fail",
+        "owner": "Bank core banking team"
+      },
+      {
+        "name": "CIBIL / TransUnion",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Credit bureau lookup will fail; fallback to Experian is required",
+        "owner": "TransUnion"
+      },
+      {
+        "name": "Experian",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Credit bureau lookup fallback will fail; further fallback to CRIF is required",
+        "owner": "Experian"
+      },
+      {
+        "name": "UIDAI (Aadhaar eKYC)",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Aadhaar eKYC verification will fail; retry queue and V-CIP fallback may be needed for critical path",
+        "owner": "UIDAI"
+      },
+      {
+        "name": "NSDL (PAN Verify)",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "PAN verification will fail; cached valid results may be used for 24 hours or retries attempted",
+        "owner": "NSDL"
+      },
+      {
+        "name": "DigiLocker",
+        "type": "external system",
+        "protocol": "OAuth 2.0 REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Document retrieval from DigiLocker will fail; manual upload fallback will be used",
+        "owner": "DigiLocker"
+      },
+      {
+        "name": "Core Banking (CBS)",
+        "type": "external system",
+        "protocol": "MQ + REST",
+        "sla": "Guaranteed delivery via async queue; circuit breaker enabled",
+        "impact_if_unavailable": "Customer lookup and application record synchronization will be delayed or fail",
+        "owner": "Core Banking System owner"
+      },
+      {
+        "name": "VISA / MasterCard",
+        "type": "external system",
+        "protocol": "ISO 8583 over HTTPS",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Card network transactions will fail; secondary network endpoint and dual HSM are fallback controls",
+        "owner": "Card network provider"
+      },
+      {
+        "name": "RuPay / NPCI",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "RuPay/NPCI transactions will fail; secondary endpoint and idempotent retry are fallback controls",
+        "owner": "NPCI"
+      },
+      {
+        "name": "Twilio / MSG91 (SMS)",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "SMS delivery will fail; system will auto-switch to the dual provider on delivery failure",
+        "owner": "Twilio or MSG91"
+      },
+      {
+        "name": "SendGrid / SES (Email)",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Email notifications will fail; system will fail over to SES and use async queue",
+        "owner": "SendGrid or Amazon SES"
+      },
+      {
+        "name": "Firebase (Push)",
+        "type": "external system",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Push notifications will fail; retries will occur and critical notifications will fall back to SMS",
+        "owner": "Firebase"
+      },
+      {
+        "name": "API Gateway",
+        "type": "internal platform component",
+        "protocol": "REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Backend microservices cannot be reached through the standard frontend integration path",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Relational Database",
+        "type": "internal data store",
+        "protocol": "SQL",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Persistent application and service data storage will be unavailable",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Cache",
+        "type": "internal data store",
+        "protocol": "In-memory",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Cached reads and performance optimizations will be unavailable",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Object Storage",
+        "type": "internal data store",
+        "protocol": "Object storage API",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Document and file storage will be unavailable",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Message Queue",
+        "type": "internal messaging component",
+        "protocol": "Queue",
+        "sla": "Guaranteed delivery for async processing where configured",
+        "impact_if_unavailable": "Asynchronous processing and decoupled workflows will be disrupted",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Kafka",
+        "type": "internal messaging component",
+        "protocol": "Kafka events",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Asynchronous microservice communication will fail",
+        "owner": "Customer PM platform team"
+      },
+      {
+        "name": "Separate Backend System for Application Processing",
+        "type": "external system",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Post-submission application processing will be outside Customer PM scope and unavailable from this system",
+        "owner": "Separate backend system team"
+      }
+    ],
+    "chunks_retrieved": 5,
+    "source_sections": [
+      "7.1 Assumptions",
+      "4. Application Architecture",
+      "Table 18 (embedded in document)",
+      "4.3 Microservices Specification",
+      "Table 7 (embedded in document)"
+    ],
+    "avg_relevance": 0.443,
+    "llm_enriched": true
+  },
+  "volumetrics": {
+    "category": "volumetrics",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "metric": "Section: Table",
+        "value": "13",
+        "source": "Table 13 (embedded in document)",
+        "context": "[Section: Table 13 (embedded in document)] Spend Analytics | AI-categorized monthly spend analysis with interactive charts."
+      },
+      {
+        "metric": "Duplicate requests within",
+        "value": "24",
+        "source": "4.4 API Design Standards",
+        "context": "Duplicate requests within 24hr window return cached response."
+      },
+      {
+        "metric": "Section",
+        "value": "5.2",
+        "source": "5.2 Availability",
+        "context": "[Section: 5.2 Availability] Target uptime: 99.5% (measured monthly) Planned maintenance: Sundays 02:00 to 05:00"
+      },
+      {
+        "metric": "Supports co-browsing for remote assistance Customer",
+        "value": "360",
+        "source": "Table 12 (embedded in document)",
+        "context": "Supports co-browsing for remote assistance Customer 360 View | Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, "
+      }
+    ],
+    "chunks_retrieved": 6,
+    "source_sections": [
+      "4.4 API Design Standards",
+      "5.2 Availability",
+      "Table 8 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "Table 13 (embedded in document)"
+    ],
+    "avg_relevance": 0.323,
+    "llm_enriched": true
+  },
+  "nfrs": {
+    "category": "nfrs",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Page load time",
+        "category": "performance",
+        "target": "< 3 seconds (95th percentile)",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      },
+      {
+        "name": "OTP delivery",
+        "category": "performance",
+        "target": "< 3 seconds from request",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      },
+      {
+        "name": "Form step validation",
+        "category": "performance",
+        "target": "< 1 second",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      },
+      {
+        "name": "Application submission response",
+        "category": "performance",
+        "target": "< 5 seconds",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      },
+      {
+        "name": "Document upload (5 MB file)",
+        "category": "performance",
+        "target": "< 8 seconds",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      },
+      {
+        "name": "Status check response",
+        "category": "performance",
+        "target": "< 2 seconds",
+        "unit": "seconds",
+        "source_section": "Table 8 (embedded in document)"
+      }
+    ],
+    "chunks_retrieved": 3,
+    "source_sections": [
+      "2.3 Scope Definition",
+      "Table 8 (embedded in document)",
+      "5. Non-Functional Requirements (Technical)"
+    ],
+    "avg_relevance": 0.487,
+    "llm_enriched": true
+  },
+  "assumptions": {
+    "category": "assumptions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Target uptime",
+        "value": "99.5% measured monthly",
+        "rationale": "The availability section explicitly states the uptime target and measurement period, which constrains expected service reliability.",
+        "category": "operational"
+      },
+      {
+        "name": "Planned maintenance window",
+        "value": "Sundays 02:00 to 05:00",
+        "rationale": "The availability section defines a fixed maintenance window, indicating when downtime is acceptable.",
+        "category": "operational"
+      },
+      {
+        "name": "All 14 hospitals and 38 clinics will adopt PHMS within 18 months",
+        "value": "14 hospitals and 38 clinics within 18 months",
+        "rationale": "The assumptions section states the rollout adoption expectation across the full network and timeline.",
+        "category": "business"
+      },
+      {
+        "name": "Minimum internet connectivity at facilities",
+        "value": "50 Mbps guaranteed at all facilities",
+        "rationale": "The assumptions section specifies a minimum connectivity level required at every facility.",
+        "category": "technical"
+      },
+      {
+        "name": "Local PHMS coordinator per facility",
+        "value": "Each facility will designate a local PHMS coordinator",
+        "rationale": "The assumptions section requires each facility to assign a local coordinator, which is an organizational dependency.",
+        "category": "operational"
+      },
+      {
+        "name": "Existing HR and payroll systems remain in place",
+        "value": "Existing HR and payroll systems will not be replaced",
+        "rationale": "The assumptions section states that current HR and payroll systems will continue to exist, constraining integration scope.",
+        "category": "business"
+      },
+      {
+        "name": "Application status processing timeline",
+        "value": "5 business days",
+        "rationale": "The page-level requirements specify the expected processing timeline for application status, which is an operational expectation.",
+        "category": "operational"
+      },
+      {
+        "name": "Status tracking page availability",
+        "value": "Link to status tracking page (P-08)",
+        "rationale": "The requirements indicate that users are directed to a dedicated status tracking page, implying this page must exist and be accessible.",
+        "category": "functional"
+      },
+      {
+        "name": "Status access method",
+        "value": "User logs in with mobile + OTP",
+        "rationale": "The status page requirement specifies the authentication method used to view application status.",
+        "category": "security"
+      },
+      {
+        "name": "Status stages",
+        "value": "Submitted → Under Review → Approved / Declined → Card Dispatched",
+        "rationale": "The status page requirement defines the lifecycle states that the application status feature must support.",
+        "category": "functional"
+      },
+      {
+        "name": "Additional document handling",
+        "value": "If additional documents needed, shows upload prompt",
+        "rationale": "The status page requirement assumes a document upload flow is available when more information is requested.",
+        "category": "functional"
+      },
+      {
+        "name": "Status change notifications",
+        "value": "SMS/email sent on each status change",
+        "rationale": "The status page requirement states that notifications are triggered whenever the application status changes.",
+        "category": "functional"
+      },
+      {
+        "name": "Appointment booking channels",
+        "value": "Web and mobile app",
+        "rationale": "The appointment requirement assumes patients can access booking functions through both web and mobile channels.",
+        "category": "functional"
+      },
+      {
+        "name": "Appointment actions supported",
+        "value": "Book, reschedule, and cancel appointments",
+        "rationale": "The requirement explicitly defines the appointment lifecycle actions that must be supported.",
+        "category": "functional"
+      },
+      {
+        "name": "Reminder channels",
+        "value": "SMS and WhatsApp",
+        "rationale": "The reminder requirement specifies the communication channels to be used for automated reminders.",
+        "category": "functional"
+      },
+      {
+        "name": "Reminder timing",
+        "value": "24 hours and 2 hours before appointment",
+        "rationale": "The reminder requirement defines the exact timing for automated notifications.",
+        "category": "operational"
+      },
+      {
+        "name": "OPD token queue display",
+        "value": "Facility screens with real-time wait time estimate",
+        "rationale": "The queue display requirement assumes facility-based screens are available and can show live wait-time information.",
+        "category": "technical"
+      },
+      {
+        "name": "Cross-facility referral booking",
+        "value": "By treating doctor",
+        "rationale": "The referral booking requirement assumes doctors can initiate appointments across facilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Project kickoff timing",
+        "value": "May 2025",
+        "rationale": "The milestone table sets the planned date for BRD sign-off and project kickoff.",
+        "category": "project"
+      },
+      {
+        "name": "System design and architecture finalization timing",
+        "value": "Jun 2025",
+        "rationale": "The milestone table defines the target date for completing system design and architecture.",
+        "category": "project"
+      },
+      {
+        "name": "Core EHR and patient registration development timing",
+        "value": "Sep 2025",
+        "rationale": "The milestone table specifies when core EHR and patient registration development is expected to complete.",
+        "category": "project"
+      },
+      {
+        "name": "Pilot go-live scope",
+        "value": "2 hospitals",
+        "rationale": "The milestone table states the pilot go-live will cover two hospitals.",
+        "category": "project"
+      },
+      {
+        "name": "Pilot go-live timing",
+        "value": "Nov 2025",
+        "rationale": "The milestone table defines the target date for pilot go-live.",
+        "category": "project"
+      },
+      {
+        "name": "Billing, lab, and pharmacy integration timing",
+        "value": "Feb 2026",
+        "rationale": "The milestone table specifies the target date for integration work in phase 2.",
+        "category": "project"
+      },
+      {
+        "name": "Full network rollout scope",
+        "value": "14 hospitals and 38 clinics",
+        "rationale": "The milestone table defines the full rollout footprint across the network.",
+        "category": "project"
+      },
+      {
+        "name": "Full network rollout timing",
+        "value": "Jun 2026",
+        "rationale": "The milestone table specifies the target date for full network rollout.",
+        "category": "project"
+      },
+      {
+        "name": "Telemedicine and AI decision support timing",
+        "value": "Dec 2026",
+        "rationale": "The milestone table defines the target date for phase 3 innovation capabilities.",
+        "category": "project"
+      },
+      {
+        "name": "Employment type options",
+        "value": "Salaried, self-employed, professional",
+        "rationale": "The employment and income step lists the allowed employment type values.",
+        "category": "functional"
+      },
+      {
+        "name": "Company name auto-suggestion source",
+        "value": "Master list",
+        "rationale": "The employment and income step states that company names are auto-suggested from a master list.",
+        "category": "technical"
+      },
+      {
+        "name": "Company validation source",
+        "value": "Against master list",
+        "rationale": "The employment and income step requires company validation against a master list.",
+        "category": "technical"
+      },
+      {
+        "name": "Income threshold rule",
+        "value": "Income >= minimum threshold per card variant",
+        "rationale": "The employment and income step includes a rule that income must meet a minimum threshold depending on card variant.",
+        "category": "business"
+      },
+      {
+        "name": "Employment tenure rule",
+        "value": "Employment tenure >= 6 months",
+        "rationale": "The employment and income step specifies a minimum employment tenure requirement.",
+        "category": "business"
+      }
+    ],
+    "chunks_retrieved": 7,
+    "source_sections": [
+      "Table 5 (embedded in document)",
+      "5.2 Availability",
+      "2.2 Page-Level Requirements",
+      "3.3 Assumptions",
+      "Table 8 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "Table 7 (embedded in document)"
+    ],
+    "avg_relevance": 0.249,
+    "llm_enriched": true
+  }
+}

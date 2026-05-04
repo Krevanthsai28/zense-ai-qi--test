@@ -4,6 +4,14 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
+# ── --tesseract-only flag: install only Tesseract and exit ──────────
+TESSERACT_ONLY=false
+for arg in "$@"; do
+  if [[ "$arg" == "--tesseract-only" ]]; then
+    TESSERACT_ONLY=true
+  fi
+done
+
 # Windows: use plain commands — user ensures python/pip/uvicorn are on PATH.
 # Mac/Linux: use venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
@@ -104,22 +112,79 @@ check_prereqs() {
     exit 1
   fi
 
-  # ── Tesseract (optional — DeepSpeci OCR) ──
-  if ! command -v tesseract &>/dev/null; then
-    echo ""
-    echo "⚠ tesseract not found (optional — needed by DeepSpeci OCR)."
-    echo "  Install with: brew install tesseract  (macOS)"
-    echo "             or: sudo apt install tesseract-ocr  (Linux)"
-    echo "             or: https://github.com/UB-Mannheim/tesseract/wiki  (Windows)"
-  else
+  echo ""
+}
+
+# ── Tesseract OCR installation ─────────────────────────────────────────────
+# Required by Knowledge Base for extracting text from images inside PDFs.
+install_tesseract() {
+  echo ""
+  echo "▶ Checking Tesseract OCR..."
+
+  if command -v tesseract &>/dev/null; then
     echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1)"
+    return 0
   fi
 
-  echo ""
+  echo "  Tesseract not found — installing..."
+
+  if [[ "$OSTYPE" == darwin* ]]; then
+    # macOS
+    if command -v brew &>/dev/null; then
+      brew install tesseract
+    else
+      echo "  ✗ Homebrew not found. Install Homebrew first:"
+      echo "    /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+      echo "  Then re-run: ./install.sh"
+      return 1
+    fi
+  elif [[ "$OSTYPE" == linux* ]]; then
+    # Linux (Debian/Ubuntu)
+    if command -v apt-get &>/dev/null; then
+      sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+    elif command -v dnf &>/dev/null; then
+      sudo dnf install -y tesseract tesseract-langpack-eng
+    elif command -v pacman &>/dev/null; then
+      sudo pacman -S --noconfirm tesseract tesseract-data-eng
+    else
+      echo "  ✗ Could not detect package manager. Install Tesseract manually:"
+      echo "    https://tesseract-ocr.github.io/tessdoc/Installation.html"
+      return 1
+    fi
+  elif [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+    # Windows
+    if command -v winget &>/dev/null; then
+      winget install --id UB-Mannheim.TesseractOCR --accept-source-agreements --accept-package-agreements
+    else
+      echo "  ✗ Auto-install not available on Windows without winget."
+      echo "    Download from: https://github.com/UB-Mannheim/tesseract/wiki"
+      echo "    After installing, add Tesseract to PATH and re-run."
+      return 1
+    fi
+  fi
+
+  # Verify installation
+  if command -v tesseract &>/dev/null; then
+    echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1) — installed successfully"
+  else
+    echo "  ✗ Tesseract installation failed. Install manually and re-run."
+    echo "    https://tesseract-ocr.github.io/tessdoc/Installation.html"
+    return 1
+  fi
 }
 
 echo "Checking prerequisites..."
 check_prereqs
+
+# ── Tesseract OCR ─────────────────────────────────────────────────────────
+# Install before Python packages so pytesseract can bind to it.
+install_tesseract
+
+if $TESSERACT_ONLY; then
+  echo ""
+  echo "  ✓ Tesseract-only install complete."
+  exit 0
+fi
 
 # ── Helper: Python package install ───────────────────────────────────────────
 install_python() {

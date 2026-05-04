@@ -8,10 +8,11 @@ Supports per-request configuration via integration settings.
 import hashlib
 import os
 import threading
+import contextvars
 from typing import List, Optional, Dict, Any
 from abc import ABC, abstractmethod
 
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 
 from core.config import settings
 
@@ -30,8 +31,20 @@ except ImportError:
     pass
 
 
-# ── Thread-local storage for per-request configuration ─────────────
-# Allows frontend integration settings to override default provider
+# ── Context-var storage for per-request configuration ──────────────
+# contextvars work correctly across async/await boundaries (unlike threading.local)
+_ctx_override_provider: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_override_provider', default=None)
+_ctx_azure_endpoint: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_azure_endpoint', default=None)
+_ctx_azure_api_key: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_azure_api_key', default=None)
+_ctx_azure_model: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_azure_model', default=None)
+_ctx_google_api_key: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_google_api_key', default=None)
+_ctx_google_model: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_google_model', default=None)
+_ctx_ollama_host: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_ollama_host', default=None)
+_ctx_ollama_model: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_ollama_model', default=None)
+_ctx_cached_provider: contextvars.ContextVar[Optional[Any]] = contextvars.ContextVar('_ctx_cached_provider', default=None)
+_ctx_cached_provider_name: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar('_ctx_cached_provider_name', default=None)
+
+# Keep _thread_local for legacy compatibility (non-async code paths)
 _thread_local = threading.local()
 
 
@@ -49,40 +62,58 @@ def set_embedding_config(
     
     This allows the frontend to override the default embedding provider
     via integration settings, similar to how agents handle LLM config.
+    Uses contextvars to survive across async/await boundaries.
     """
-    _thread_local.override_provider = provider
-    _thread_local.azure_endpoint = azure_endpoint
-    _thread_local.azure_api_key = azure_api_key
-    _thread_local.azure_model = azure_model
-    _thread_local.google_api_key = google_api_key
-    _thread_local.google_model = google_model
-    _thread_local.ollama_host = ollama_host
-    _thread_local.ollama_model = ollama_model
+    _ctx_override_provider.set(provider)
+    _ctx_azure_endpoint.set(azure_endpoint)
+    _ctx_azure_api_key.set(azure_api_key)
+    _ctx_azure_model.set(azure_model)
+    _ctx_google_api_key.set(google_api_key)
+    _ctx_google_model.set(google_model)
+    _ctx_ollama_host.set(ollama_host)
+    _ctx_ollama_model.set(ollama_model)
+    # Clear cached provider so it gets recreated with new config
+    _ctx_cached_provider.set(None)
+    _ctx_cached_provider_name.set(None)
     
     if provider:
         print(f"[Embedding Config] Per-request override: provider={provider}")
+
+
+def clear_embedding_config():
+    """Clear per-request embedding configuration."""
+    _ctx_override_provider.set(None)
+    _ctx_azure_endpoint.set(None)
+    _ctx_azure_api_key.set(None)
+    _ctx_azure_model.set(None)
+    _ctx_google_api_key.set(None)
+    _ctx_google_model.set(None)
+    _ctx_ollama_host.set(None)
+    _ctx_ollama_model.set(None)
+    _ctx_cached_provider.set(None)
+    _ctx_cached_provider_name.set(None)
 
 
 def get_embedding_config() -> Dict[str, Any]:
     """Get current embedding configuration.
 
     Priority order:
-      1. Thread-local per-request override (set by API route from frontend's integration field)
+      1. ContextVar per-request override (set by API route from frontend's integration field)
       2. DB config (from llm_configurations table — synced from Integrations page)
       3. .env fallback
     """
-    # ── 1. Thread-local overrides (per-request from frontend) ─────
-    tl_provider = getattr(_thread_local, 'override_provider', None)
+    # ── 1. ContextVar overrides (per-request from frontend) ───────
+    tl_provider = _ctx_override_provider.get()
     if tl_provider:
         return {
             "provider": tl_provider,
-            "azure_endpoint": getattr(_thread_local, 'azure_endpoint', None) or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
-            "azure_api_key": getattr(_thread_local, 'azure_api_key', None) or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
-            "azure_model": getattr(_thread_local, 'azure_model', None) or settings.AZURE_EMBEDDING_MODEL,
-            "google_api_key": getattr(_thread_local, 'google_api_key', None) or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
-            "google_model": getattr(_thread_local, 'google_model', None) or settings.GOOGLE_EMBEDDING_MODEL,
-            "ollama_host": getattr(_thread_local, 'ollama_host', None) or settings.OLLAMA_HOST,
-            "ollama_model": getattr(_thread_local, 'ollama_model', None) or settings.OLLAMA_MODEL,
+            "azure_endpoint": _ctx_azure_endpoint.get() or settings.AZURE_EMBEDDING_ENDPOINT or settings.AZURE_OPENAI_ENDPOINT,
+            "azure_api_key": _ctx_azure_api_key.get() or settings.AZURE_EMBEDDING_API_KEY or settings.AZURE_OPENAI_API_KEY,
+            "azure_model": _ctx_azure_model.get() or settings.AZURE_EMBEDDING_MODEL,
+            "google_api_key": _ctx_google_api_key.get() or settings.GOOGLE_EMBEDDING_API_KEY or settings.GOOGLE_API_KEY,
+            "google_model": _ctx_google_model.get() or settings.GOOGLE_EMBEDDING_MODEL,
+            "ollama_host": _ctx_ollama_host.get() or settings.OLLAMA_HOST,
+            "ollama_model": _ctx_ollama_model.get() or settings.OLLAMA_MODEL,
         }
 
     # ── 2. DB config (synced from Integrations page) ──────────────
@@ -216,21 +247,9 @@ def invalidate_db_config_cache():
     EmbeddingService._default_provider_name = None
 
 
-def clear_embedding_config():
-    """Clear per-request embedding configuration."""
-    _thread_local.override_provider = None
-    _thread_local.azure_endpoint = None
-    _thread_local.azure_api_key = None
-    _thread_local.azure_model = None
-    _thread_local.google_api_key = None
-    _thread_local.google_model = None
-    _thread_local.ollama_host = None
-    _thread_local.ollama_model = None
-
-
 def get_active_provider() -> str:
     """Get the active embedding provider name (DB-aware)."""
-    override = getattr(_thread_local, 'override_provider', None)
+    override = _ctx_override_provider.get()
     if override:
         return override.lower()
     # Check DB config (may override .env provider)
@@ -303,20 +322,39 @@ class AzureEmbeddingProvider(EmbeddingProvider):
             self._is_foundry = False
             print(f"[Embedding] Azure OpenAI mode: endpoint={self.endpoint}, verify_ssl={verify_ssl}")
     
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_not_exception_type(Exception),  # Will be narrowed below
+        reraise=True,
+    )
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
         """Generate embeddings using Azure OpenAI."""
-        # Batch process in chunks of 16 (Azure limit)
+        from openai import BadRequestError
+
+        # Safety: truncate texts exceeding Azure token limit (~8191 tokens ≈ 30k chars)
+        MAX_CHARS = 30000
+        truncated_texts = [t[:MAX_CHARS] if len(t) > MAX_CHARS else t for t in texts]
+
+        # Batch process in chunks of 2048 (Azure OpenAI API limit per request)
         all_embeddings = []
-        batch_size = 16
+        batch_size = 2048
         
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i:i + batch_size]
-            response = await self.client.embeddings.create(
-                model=self.model,
-                input=batch,
-            )
-            all_embeddings.extend([e.embedding for e in response.data])
+        for i in range(0, len(truncated_texts), batch_size):
+            batch = truncated_texts[i:i + batch_size]
+            try:
+                response = await self.client.embeddings.create(
+                    model=self.model,
+                    input=batch,
+                )
+                all_embeddings.extend([e.embedding for e in response.data])
+            except BadRequestError as e:
+                # Don't retry on 400 — the model is likely not deployed or input is invalid
+                raise ValueError(
+                    f"Embedding failed (Azure 400): model '{self.model}' may not be deployed "
+                    f"on endpoint '{self.endpoint}'. Verify that this embedding model is "
+                    f"deployed in your Azure OpenAI resource. Original error: {e}"
+                ) from e
         
         return all_embeddings
     
@@ -353,17 +391,42 @@ class GoogleEmbeddingProvider(EmbeddingProvider):
         data = resp.json()
         return data["embedding"]["values"]
 
+    _BATCH_EMBED_URL = "https://generativelanguage.googleapis.com/v1beta/{model}:batchEmbedContents"
+
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Generate embeddings using Google Gemini REST API."""
+        """Generate embeddings using Google Gemini batch REST API (up to 100 per call)."""
         import httpx
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        BATCH_SIZE = 100  # Google API limit per batchEmbedContents call
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
             all_embeddings = []
-            for text in texts:
-                embedding = await self._embed_one(client, text, "RETRIEVAL_DOCUMENT")
-                all_embeddings.append(embedding)
+            for i in range(0, len(texts), BATCH_SIZE):
+                batch = texts[i:i + BATCH_SIZE]
+                embeddings = await self._embed_batch(client, batch, "RETRIEVAL_DOCUMENT")
+                all_embeddings.extend(embeddings)
         return all_embeddings
+
+    async def _embed_batch(self, client, texts: List[str], task_type: str) -> List[List[float]]:
+        """Call Google Gemini batchEmbedContents for multiple texts at once."""
+        url = self._BATCH_EMBED_URL.format(model=self.model)
+        requests_payload = [
+            {
+                "model": self.model,
+                "content": {"parts": [{"text": text}]},
+                "taskType": task_type,
+            }
+            for text in texts
+        ]
+        resp = await client.post(
+            url,
+            json={"requests": requests_payload},
+            params={"key": self.api_key},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return [item["values"] for item in data["embeddings"]]
 
     async def embed_query(self, text: str) -> List[float]:
         """Generate embedding for a single query using REST API."""
@@ -441,32 +504,42 @@ class EmbeddingService:
             return GoogleEmbeddingProvider(**kwargs)
     
     def _get_active_provider(self) -> EmbeddingProvider:
-        """Get the active provider (thread-local override or DB-configured default)."""
-        override_provider = getattr(_thread_local, 'override_provider', None)
+        """Get the active provider (contextvar override or DB-configured default)."""
+        override_provider = _ctx_override_provider.get()
         
         if override_provider:
-            # Create a new provider with thread-local config — pass only relevant kwargs
+            # Cache the override provider on the contextvar to avoid recreating
+            # it on every embed_texts() call within the same request.
+            cached = _ctx_cached_provider.get()
+            cached_name = _ctx_cached_provider_name.get()
+            if cached and cached_name == override_provider.lower():
+                return cached
+            
             config = get_embedding_config()
             provider_name = override_provider.lower()
             
             if provider_name == "azure":
-                return AzureEmbeddingProvider(
+                provider = AzureEmbeddingProvider(
                     endpoint=config.get("azure_endpoint"),
                     api_key=config.get("azure_api_key"),
                     model=config.get("azure_model"),
                 )
             elif provider_name == "google":
-                return GoogleEmbeddingProvider(
+                provider = GoogleEmbeddingProvider(
                     api_key=config.get("google_api_key"),
                     model=config.get("google_model"),
                 )
             elif provider_name == "ollama":
-                return OllamaEmbeddingProvider(
+                provider = OllamaEmbeddingProvider(
                     host=config.get("ollama_host"),
                     model=config.get("ollama_model"),
                 )
             else:
-                return self._create_provider(provider_name)
+                provider = self._create_provider(provider_name)
+            
+            _ctx_cached_provider.set(provider)
+            _ctx_cached_provider_name.set(provider_name)
+            return provider
         
         # Lazy-init default provider using DB-aware config
         config = get_embedding_config()
