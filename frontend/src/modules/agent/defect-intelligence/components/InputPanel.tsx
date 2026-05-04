@@ -72,54 +72,80 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
 
   return (
     <div className="space-y-4">
-      {/* Drop zone */}
-      <div
-        className={cn(
-          "relative flex flex-col items-center justify-center min-h-[200px] rounded-xl border-2 border-dashed transition-colors",
-          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
-          dragOver
-            ? "border-primary bg-primary/5"
-            : "border-border hover:border-primary/40 bg-card",
-        )}
-        onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={disabled ? undefined : handleDrop}
-        onClick={() => !disabled && inputRef.current?.click()}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={ACCEPTED_EXTENSIONS}
-          className="hidden"
-          disabled={disabled}
-          onChange={(e) => addFiles(e.target.files)}
-        />
-        <div className="flex flex-col items-center gap-3 text-center px-8">
-          <div className="w-14 h-14 rounded-full bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center">
-            <Upload className="w-6 h-6 text-rose-600 dark:text-rose-400" />
-          </div>
+      {/* Filepath mode toggle */}
+      <div className="flex items-center justify-end">
+        <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+      </div>
+
+      {/* File input area */}
+      {filePathMode ? (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
           <div>
-            <p className="text-sm font-medium">
-              Drop execution report files here or click to browse
-            </p>
+            <p className="text-sm font-medium">Enter local file path</p>
             <p className="text-xs text-muted-foreground mt-1">{ACCEPTED_LABEL}</p>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              loadSampleReport();
+          <FilePathInput
+            onFileLoaded={(file) => {
+              if (!getFileType(file)) {
+                setTypeError(`Unsupported file type: ${file.name}`);
+                return;
+              }
+              setTypeError(null);
+              setFiles((prev) => [...prev, file]);
             }}
-            disabled={disabled || loadingSample}
-            className="mt-1 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-          >
-            <ClipboardPaste className="w-4 h-4 mr-1.5" />
-            {loadingSample ? "Loading…" : "Load Sample Report"}
-          </Button>
+            placeholder="/path/to/test_report.html"
+            disabled={disabled}
+          />
         </div>
-      </div>
+      ) : (
+        <div
+          className={cn(
+            "relative flex flex-col items-center justify-center min-h-[200px] rounded-xl border-2 border-dashed transition-colors",
+            disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+            dragOver
+              ? "border-primary bg-primary/5"
+              : "border-border hover:border-primary/40 bg-card",
+          )}
+          onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={disabled ? undefined : handleDrop}
+          onClick={() => !disabled && inputRef.current?.click()}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED_EXTENSIONS}
+            className="hidden"
+            disabled={disabled}
+            onChange={(e) => addFiles(e.target.files)}
+          />
+          <div className="flex flex-col items-center gap-3 text-center px-8">
+            <div className="w-14 h-14 rounded-full bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center">
+              <Upload className="w-6 h-6 text-rose-600 dark:text-rose-400" />
+            </div>
+            <div>
+              <p className="text-sm font-medium">
+                Drop execution report files here or click to browse
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">{ACCEPTED_LABEL}</p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                loadSampleReport();
+              }}
+              disabled={disabled || loadingSample}
+              className="mt-1 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+            >
+              <ClipboardPaste className="w-4 h-4 mr-1.5" />
+              {loadingSample ? "Loading…" : "Load Sample Report"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Type error */}
       {typeError && (
