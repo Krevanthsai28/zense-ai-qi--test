@@ -57,6 +57,9 @@ class AnalyzeRequest(BaseModel):
     eval_llm_api_key: Optional[str] = None
     eval_llm_provider: Optional[str] = None
     eval_llm_endpoint: Optional[str] = None
+    # Knowledge Base context (optional)
+    kb_enabled: bool = False
+    kb_project_ids: Optional[List[str]] = None
 
 
 # ── LLM config builder (matches CaseGeni pattern) ─────────────────
@@ -389,6 +392,20 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
         emit(*stages[0], detail=f"{len(parsed['parsed_files'])} files, {parsed['total_rows']} rows")
         if check_cancel(): return
 
+        # ── Knowledge Base context (optional) ──
+        kb_context = ""
+        if req.kb_enabled and req.kb_project_ids:
+            try:
+                from backend.tools.knowledge_client import retrieve_defect_kb_context
+                kb_context = retrieve_defect_kb_context(
+                    project_ids=req.kb_project_ids,
+                    enabled=req.kb_enabled,
+                    file_summary=parsed.get("file_summary", ""),
+                )
+            except Exception as e:
+                print(f"[DefectIntel] KB context retrieval failed (non-fatal): {e}")
+                kb_context = ""
+
         # A2 — Failure clustering (LLM — uses eval model for scoring)
         a2 = A2FailureClusterer()
         def _a2_progress(detail: str):
@@ -398,6 +415,7 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
                 parsed["parsed_files"], parsed["file_summary"],
                 parsed["total_rows"], eval_llm_config,
                 on_progress=_a2_progress,
+                kb_context=kb_context,
             )
         except RuntimeError:
             fallback = _build_fallback_llm_config(eval_llm_config)
@@ -406,6 +424,7 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
                     parsed["parsed_files"], parsed["file_summary"],
                     parsed["total_rows"], fallback,
                     on_progress=_a2_progress,
+                    kb_context=kb_context,
                 )
             else:
                 raise

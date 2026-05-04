@@ -15,11 +15,15 @@ export interface AnalysisConfig {
   llm_model?: string;
   llm_temperature?: number;
   providerId?: string;
+  kb_enabled?: boolean;
+  kb_project_ids?: string[];
 }
 
 export const DEFAULT_CONFIG: AnalysisConfig = {
   llm_model: "gemini-2.5-flash",
   llm_temperature: 0.3,
+  kb_enabled: false,
+  kb_project_ids: [],
 };
 
 // ─── SSE Event Types ──────────────────────────────────────────────────────────

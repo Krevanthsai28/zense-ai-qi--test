@@ -1,25 +1,42 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, Brain } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
+import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import type { KnowledgeBase } from "@/components/knowledge";
+import { cn } from "@/lib/utils";
 import { useDefectIntelligence } from "../hooks/use-defect-intelligence";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
 import { getAgentIcon } from "../../agent-icons";
+import { fetchKBProjects } from "../services/defect-intelligence.service";
 import type { AnalysisConfig, AnalysisResult } from "../types";
 import { DEFAULT_CONFIG } from "../types";
+
+const fetchKbForSelector = async (): Promise<KnowledgeBase[]> => {
+  const projects = await fetchKBProjects();
+  return projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    domain: p.domain,
+    document_count: p.document_count ?? 0,
+  }));
+};
 
 export function DefectIntelligenceWorkspace() {
   const { status, progress, result, error, run, cancel, reset } = useDefectIntelligence();
   const { Icon, gradient } = getAgentIcon("defect-intelligence");
   const [showSettings, setShowSettings] = useState(false);
+  const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [config, setConfig] = useState<AnalysisConfig>(DEFAULT_CONFIG);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const knowledgeRef = useRef<HTMLDivElement>(null);
 
   // LLM config state using shared picker
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(
@@ -32,14 +49,24 @@ export function DefectIntelligenceWorkspace() {
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setShowSettings(false);
       }
+      if (knowledgeRef.current && !knowledgeRef.current.contains(event.target as Node)) {
+        setShowKnowledgePanel(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const handleAnalyse = (files: File[]) => {
-    run(files, { ...config, llm_model: llmPicker.model, llm_temperature: llmPicker.temperature, providerId: llmPicker.providerId });
+    run(files, {
+      ...config,
+      llm_model: llmPicker.model,
+      llm_temperature: llmPicker.temperature,
+      providerId: llmPicker.providerId,
+    });
   };
+
+  const kbProjectIds = config.kb_project_ids ?? [];
 
   return (
     <div className="space-y-6">
@@ -62,13 +89,74 @@ export function DefectIntelligenceWorkspace() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Knowledge Context Popover — mirrors DeepSpeci pattern */}
+          {status === "idle" && (
+            <div className="relative" ref={knowledgeRef}>
+              <Button
+                variant={showKnowledgePanel ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => {
+                  setShowKnowledgePanel(!showKnowledgePanel);
+                  if (showSettings) setShowSettings(false);
+                }}
+                className={cn(
+                  "gap-1.5 group/kb",
+                  kbProjectIds.length > 0 && "border-purple-500/50 hover:border-purple-400"
+                )}
+              >
+                <Brain className={cn(
+                  "w-3.5 h-3.5 transition-colors",
+                  showKnowledgePanel
+                    ? "text-purple-300"
+                    : kbProjectIds.length > 0
+                      ? "text-purple-500 group-hover/kb:text-purple-300"
+                      : "text-muted-foreground group-hover/kb:text-foreground"
+                )} />
+                <span className="hidden sm:inline">Knowledge</span>
+                {kbProjectIds.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
+                    {kbProjectIds.length}
+                  </span>
+                )}
+                <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
+              </Button>
+
+              {showKnowledgePanel && (
+                <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Brain className="w-4 h-4 text-purple-500" />
+                    <span className="text-sm font-medium">Knowledge Settings</span>
+                  </div>
+                  <KnowledgeBaseMultiSelect
+                    selectedIds={kbProjectIds}
+                    onChange={(ids) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        kb_project_ids: ids,
+                        kb_enabled: ids.length > 0,
+                      }))
+                    }
+                    disabled={false}
+                    fetchProjects={fetchKbForSelector}
+                  />
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    Selected knowledge bases bias clustering and root-cause analysis with known defect patterns.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
           {status === "idle" ? (
             <div className="relative" ref={settingsRef}>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setShowSettings(!showSettings)}
+                onClick={() => {
+                  setShowSettings(!showSettings);
+                  if (showKnowledgePanel) setShowKnowledgePanel(false);
+                }}
                 className="gap-1.5"
               >
                 <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />

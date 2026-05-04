@@ -298,6 +298,8 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [tcSearch, setTcSearch] = useState<string>("");
   const [tcEditingRow, setTcEditingRow] = useState<string | null>(null);
   const [expandedTcRows, setExpandedTcRows] = useState<Set<string>>(new Set());
+  const [drillView, setDrillView] = useState<"cluster" | "testcase">("cluster");
+  const [expandedDrillClusters, setExpandedDrillClusters] = useState<Set<string>>(new Set());
   const reclassifyRef = useRef<HTMLDivElement>(null);
   const tcReclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
@@ -398,6 +400,23 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
       showToast(res.error || "Jira push failed", "error");
     }
   };
+
+  // Build a single-test-case defect payload using the parent cluster's
+  // root cause / suggested fix as context. Shape mirrors what
+  // copyDefectToClipboard / pushDefectToJira already accept.
+  const buildTestCaseDefect = (
+    tc: { name: string; status?: string; error?: string; scenario?: string },
+    parentCluster: any,
+    overrideCategory?: string,
+  ) => ({
+    label: tc.name || "Unknown Test",
+    rootCause: parentCluster?.rootCause || "",
+    suggestedFix: parentCluster?.suggestedFix || "",
+    impactLevel: parentCluster?.impactLevel || "Medium",
+    issueCategory: overrideCategory || parentCluster?.issueCategory || parentCluster?.category || "Other",
+    count: 1,
+    testCases: [{ name: tc.name }],
+  });
 
   const handleFeedback = (itemId: string, isPositive: boolean) => {
     setFeedback((prev) => ({ ...prev, [itemId]: isPositive ? "up" : "down" }));
@@ -1248,6 +1267,77 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         </div>
         ` : ''}
         
+        ${failureClusters.length > 0 ? `
+        <!-- Cluster View — primary failure-drill-down view -->
+        <div class="card" style="overflow:visible;">
+          <details open>
+            <summary style="list-style:none;cursor:pointer;padding:0;">
+              <div class="card-header" style="user-select:none;">
+                <div class="icon" style="background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 100%);color:white;">🔬</div>
+                <h2 style="flex:1;">Failure Clusters — Cluster View (${failureClusters.length})</h2>
+                <span class="collapse-chevron" style="font-size:0.85rem;color:var(--gray-500);margin-left:8px;transition:transform 0.2s;">▼</span>
+              </div>
+            </summary>
+            <div class="card-body">
+              <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Failures grouped by cluster — expand each cluster to see member test cases. Click a cluster header to toggle.</p>
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                ${failureClusters.map((cluster: any, cIdx: number) => {
+                  const cat = cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized');
+                  const cc = getHtmlCategoryColor(cat);
+                  const sev = (cluster.impactLevel || 'Medium');
+                  const tcs = cluster.testCases || [];
+                  return `
+                  <details ${cIdx === 0 ? 'open' : ''} style="border:1px solid var(--gray-200);border-radius:12px;overflow:hidden;background:white;">
+                    <summary style="list-style:none;cursor:pointer;padding:14px 16px;display:flex;align-items:center;gap:10px;background:var(--gray-50);">
+                      <span class="row-chevron" style="font-size:0.7rem;color:#9ca3af;transition:transform 0.15s;">&#9660;</span>
+                      <strong style="flex:1;font-size:0.95rem;color:var(--gray-800);">${cleanMd(cluster.label || `Cluster ${cIdx + 1}`)}</strong>
+                      <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:0.7rem;font-weight:600;background:${cc.bg};color:${cc.text};border:1px solid ${cc.border};">
+                        <span style="width:6px;height:6px;border-radius:50%;background:${cc.dot};"></span>
+                        ${cat}
+                      </span>
+                      <span class="badge badge-${sev.toLowerCase()}" style="margin-left:0;">${sev}</span>
+                      <span style="font-size:0.78rem;color:var(--gray-500);font-weight:500;">${cluster.count ?? tcs.length} test${(cluster.count ?? tcs.length) === 1 ? '' : 's'}${typeof cluster.percentOfFailures === 'number' && cluster.percentOfFailures > 0 ? ` · ${cluster.percentOfFailures}% of failures` : ''}</span>
+                    </summary>
+                    <div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px;">
+                      ${cluster.rootCause ? `
+                      <div>
+                        <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;">Root Cause</div>
+                        <div style="background:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;border-radius:0 8px 8px 0;font-size:0.88rem;color:#374151;line-height:1.6;">${cleanMd(cluster.rootCause)}</div>
+                      </div>` : ''}
+                      ${cluster.suggestedFix ? `
+                      <div>
+                        <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;display:flex;align-items:center;gap:4px;"><span>✨</span> AI-Suggested Fix</div>
+                        <div style="background:linear-gradient(to right,#f0fdf4,#ecfdf5);border-left:4px solid #22c55e;padding:12px 16px;border-radius:0 8px 8px 0;font-size:0.88rem;color:#374151;line-height:1.6;">${cleanMd(cluster.suggestedFix)}</div>
+                      </div>` : ''}
+                      ${tcs.length > 0 ? `
+                      <div>
+                        <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:8px;">Affected Test Cases (${tcs.length})</div>
+                        <div style="border:1px solid var(--gray-200);border-radius:8px;overflow:hidden;">
+                          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 90px;gap:12px;padding:8px 12px;background:var(--gray-50);font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--gray-500);border-bottom:1px solid var(--gray-200);">
+                            <div>Test Case</div>
+                            <div>Error / Reason</div>
+                            <div>Status</div>
+                          </div>
+                          ${tcs.map((tc: any) => `
+                          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 90px;gap:12px;padding:10px 12px;border-bottom:1px solid var(--gray-100);align-items:start;">
+                            <div style="min-width:0;">
+                              <div style="font-size:0.83rem;font-weight:600;color:var(--gray-800);line-height:1.4;word-break:break-word;">${cleanMd(tc.name || 'Unknown')}</div>
+                              ${tc.scenario && tc.scenario !== tc.name ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${cleanMd(tc.scenario)}</div>` : ''}
+                            </div>
+                            <div style="font-size:0.8rem;color:var(--danger);word-break:break-word;line-height:1.5;">${tc.error ? cleanMd(tc.error) : '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</div>
+                            <div><span class="badge badge-${(tc.status || 'Failed').toLowerCase()}">${tc.status || 'Failed'}</span></div>
+                          </div>`).join('')}
+                        </div>
+                      </div>` : ''}
+                    </div>
+                  </details>`;
+                }).join('')}
+              </div>
+            </div>
+          </details>
+        </div>
+        ` : ''}
+
         ${(() => {
           const allTc = failureClusters.flatMap((cluster: any) =>
             (cluster.testCases || []).map((tc: any) => ({ tc, cluster }))
@@ -1260,7 +1350,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             <summary style="list-style:none;cursor:pointer;padding:0;">
               <div class="card-header" style="user-select:none;">
                 <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
-                <h2 style="flex:1;">All Failures — Drill-Down (${allTc.length})</h2>
+                <h2 style="flex:1;">All Failures — Test Case View (${allTc.length})</h2>
                 <span class="collapse-chevron" style="font-size:0.85rem;color:var(--gray-500);margin-left:8px;transition:transform 0.2s;">▼</span>
               </div>
             </summary>
@@ -1786,6 +1876,234 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
       {/* ── Failure Drill-Down Tab ──────────────────────────────────── */}
       {tab === "testcases" && (
         <div className="space-y-4">
+          {/* View toggle: Cluster (default) vs flat Test Case */}
+          {(analysis?.failureClusters?.length ?? 0) > 0 && (
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="inline-flex p-1 rounded-lg border border-border bg-card text-sm font-medium">
+                <button
+                  onClick={() => setDrillView("cluster")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors",
+                    drillView === "cluster"
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Cluster View
+                  <span className="text-[10px] tabular-nums opacity-70">
+                    ({analysis?.failureClusters?.length ?? 0})
+                  </span>
+                </button>
+                <button
+                  onClick={() => setDrillView("testcase")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors",
+                    drillView === "testcase"
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  Test Case View
+                  <span className="text-[10px] tabular-nums opacity-70">
+                    ({allTestCases.length})
+                  </span>
+                </button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {drillView === "cluster"
+                  ? "Grouped by failure cluster — expand to see member test cases"
+                  : "Flat view across all clusters"}
+              </p>
+            </div>
+          )}
+
+          {/* Cluster View */}
+          {drillView === "cluster" && (analysis?.failureClusters?.length ?? 0) > 0 && (
+            <div className="space-y-3">
+              {(analysis?.failureClusters ?? []).map((cluster: any, cIdx: number) => {
+                const clusterId = cluster.id || `cluster-${cIdx}`;
+                const isExpanded = expandedDrillClusters.has(clusterId);
+                const effCategory = getEffectiveCategory(cluster);
+                const effSeverity = getEffectiveSeverity(cluster);
+                const cc = getCategoryColor(effCategory);
+                const tcList: any[] = cluster.testCases ?? [];
+                const isCopying = copiedId === clusterId;
+                const isPushing = jiraPushing === clusterId;
+                return (
+                  <div key={clusterId} className="rounded-xl border border-border bg-card overflow-hidden">
+                    {/* Cluster header */}
+                    <div
+                      className="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors"
+                      onClick={() => setExpandedDrillClusters((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(clusterId)) next.delete(clusterId); else next.add(clusterId);
+                        return next;
+                      })}
+                    >
+                      {isExpanded
+                        ? <ChevronUp className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
+                        : <ChevronDown className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-semibold break-words">
+                            {cluster.label || `Cluster ${cIdx + 1}`}
+                          </p>
+                          <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border", cc.bg, cc.text, "border-current/20")}>
+                            <span className={cn("w-1.5 h-1.5 rounded-full", cc.dot)} />
+                            {effCategory}
+                          </span>
+                          <span className={cn("inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium", getImpactColor(effSeverity))}>
+                            {effSeverity}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground tabular-nums">
+                            {cluster.count ?? tcList.length} test{(cluster.count ?? tcList.length) === 1 ? "" : "s"}
+                          </span>
+                          {typeof cluster.percentOfFailures === "number" && cluster.percentOfFailures > 0 && (
+                            <span className="text-[10px] text-muted-foreground tabular-nums">
+                              · {cluster.percentOfFailures}% of failures
+                            </span>
+                          )}
+                        </div>
+                        {cluster.rootCause && !isExpanded && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                            {cleanMd(cluster.rootCause)}
+                          </p>
+                        )}
+                      </div>
+                      {/* Cluster-level copy / Jira */}
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => handleCopyDefect(cluster as Record<string, unknown>, clusterId)}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
+                            isCopying
+                              ? "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800"
+                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                          title="Copy defect template to clipboard"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span className="hidden sm:inline">{isCopying ? "Copied" : "Copy"}</span>
+                        </button>
+                        <button
+                          onClick={() => handlePushToJira(cluster as Record<string, unknown>, clusterId)}
+                          disabled={isPushing}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
+                            isPushing
+                              ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
+                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                          title="Push defect to Jira"
+                        >
+                          <Ticket className="w-3 h-3" />
+                          <span className="hidden sm:inline">{isPushing ? "Pushing…" : "Jira"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Cluster expanded body */}
+                    {isExpanded && (
+                      <div className="border-t border-border bg-muted/20 px-4 py-4 space-y-4">
+                        {/* Root cause */}
+                        {cluster.rootCause && (
+                          <div>
+                            <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">Root Cause</p>
+                            <p className="text-sm bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-3 rounded-r-lg">
+                              {cleanMd(cluster.rootCause)}
+                            </p>
+                          </div>
+                        )}
+                        {/* Suggested fix */}
+                        {cluster.suggestedFix && (
+                          <div>
+                            <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                              <span>✨</span> AI-Suggested Fix
+                            </p>
+                            <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border-l-4 border-green-500 p-3 rounded-r-lg">
+                              <p className="text-sm">{cleanMd(cluster.suggestedFix)}</p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Nested test cases */}
+                        {tcList.length > 0 && (
+                          <div>
+                            <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1.5">
+                              Affected Test Cases ({tcList.length})
+                            </p>
+                            <div className="rounded-lg border border-border bg-card divide-y divide-border">
+                              {tcList.map((tc: any, tIdx: number) => {
+                                const tcKey = `${clusterId}-tc-${tIdx}`;
+                                const isTcCopying = copiedId === tcKey;
+                                const isTcPushing = jiraPushing === tcKey;
+                                const tcDefect = buildTestCaseDefect(tc, cluster, effCategory);
+                                return (
+                                  <div key={tcKey} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-3 px-3 py-2.5 items-start">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-medium break-words" title={tc.name}>{tc.name || "Unknown Test"}</p>
+                                      {tc.scenario && tc.scenario !== tc.name && (
+                                        <p className="text-[10px] text-muted-foreground break-words line-clamp-2 mt-0.5">{tc.scenario}</p>
+                                      )}
+                                    </div>
+                                    <div className="min-w-0">
+                                      {tc.error ? (
+                                        <ClampedErrorText
+                                          error={tc.error}
+                                          errorKey={`cluster-tc-${tcKey}`}
+                                          expandedErrors={expandedErrors}
+                                          setExpandedErrors={setExpandedErrors}
+                                        />
+                                      ) : (
+                                        <p className="text-xs text-muted-foreground italic">—</p>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        onClick={() => handleCopyDefect(tcDefect as unknown as Record<string, unknown>, tcKey)}
+                                        className={cn(
+                                          "inline-flex items-center justify-center w-7 h-7 rounded-md border transition-colors",
+                                          isTcCopying
+                                            ? "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800"
+                                            : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                                        )}
+                                        title={isTcCopying ? "Copied" : "Copy defect for this test case"}
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        onClick={() => handlePushToJira(tcDefect as unknown as Record<string, unknown>, tcKey)}
+                                        disabled={isTcPushing}
+                                        className={cn(
+                                          "inline-flex items-center justify-center w-7 h-7 rounded-md border transition-colors",
+                                          isTcPushing
+                                            ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
+                                            : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                                        )}
+                                        title={isTcPushing ? "Pushing to Jira…" : "Push this test case to Jira"}
+                                      >
+                                        <Ticket className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Test Case View — flat list (gated) */}
+          {drillView === "testcase" && (
+          <>
           {allTestCases.length === 0 ? (
             <div className="rounded-xl border border-border bg-card p-8 text-center">
               <p className="text-muted-foreground">No individual test case data available. Test cases are extracted from failure clusters.</p>
@@ -2020,9 +2338,46 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                       </div>
                                     )}
                                   </div>
-                                  {isOverriddenTc && (
-                                    <span className="text-[10px] text-blue-600 dark:text-blue-400 italic ml-auto">Human reviewed</span>
+                  {isOverriddenTc && (
+                                    <span className="text-[10px] text-blue-600 dark:text-blue-400 italic">Human reviewed</span>
                                   )}
+                                  {/* Copy / Jira for this single test case */}
+                                  {(() => {
+                                    const tcDefect = buildTestCaseDefect(tc, { rootCause, suggestedFix, impactLevel, issueCategory: effFt }, effFt);
+                                    const isTcCopying = copiedId === key;
+                                    const isTcPushing = jiraPushing === key;
+                                    return (
+                                      <div className="flex items-center gap-1 ml-auto">
+                                        <button
+                                          onClick={() => handleCopyDefect(tcDefect as unknown as Record<string, unknown>, key)}
+                                          className={cn(
+                                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
+                                            isTcCopying
+                                              ? "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800"
+                                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                                          )}
+                                          title="Copy defect template for this test case"
+                                        >
+                                          <Copy className="w-3 h-3" />
+                                          {isTcCopying ? "Copied" : "Copy"}
+                                        </button>
+                                        <button
+                                          onClick={() => handlePushToJira(tcDefect as unknown as Record<string, unknown>, key)}
+                                          disabled={isTcPushing}
+                                          className={cn(
+                                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
+                                            isTcPushing
+                                              ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
+                                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                                          )}
+                                          title="Push this test case to Jira"
+                                        >
+                                          <Ticket className="w-3 h-3" />
+                                          {isTcPushing ? "Pushing…" : "Jira"}
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             )}
@@ -2044,6 +2399,8 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
               </>
             );
           })()}
+          </>
+          )}
         </div>
       )}
 

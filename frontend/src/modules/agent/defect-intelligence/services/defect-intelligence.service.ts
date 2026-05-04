@@ -80,24 +80,34 @@ export function streamAnalyze(
         : undefined;
       const isEvalAzure = evalConfig?.providerId === "azure-foundry";
 
+      const requestBody = {
+        files,
+        llm_model: config?.llm_model || llmConfig?.model || "gemini-2.5-flash",
+        llm_api_key: llmConfig?.apiKey ?? "",
+        llm_temperature: config?.llm_temperature ?? 0.3,
+        llm_provider: mappedProvider,
+        ...(isAzure && llmConfig?.endpoint && { llm_endpoint: llmConfig.endpoint }),
+        // Evaluation model override (for severity scoring)
+        ...(evalConfig && {
+          eval_llm_provider: evalProvider,
+          eval_llm_model: evalConfig.model,
+          eval_llm_api_key: evalConfig.apiKey,
+          ...(isEvalAzure && evalConfig.endpoint && { eval_llm_endpoint: evalConfig.endpoint }),
+        }),
+        // Knowledge Base selection
+        kb_enabled: config?.kb_enabled ?? false,
+        kb_project_ids: config?.kb_project_ids ?? [],
+      };
+
+      console.log("[DefectIntel] Sending config:", {
+        kb_enabled: requestBody.kb_enabled,
+        kb_project_ids: requestBody.kb_project_ids,
+      });
+
       const response = await fetch(`${BASE_URL}/analyze/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          files,
-          llm_model: config?.llm_model || llmConfig?.model || "gemini-2.5-flash",
-          llm_api_key: llmConfig?.apiKey ?? "",
-          llm_temperature: config?.llm_temperature ?? 0.3,
-          llm_provider: mappedProvider,
-          ...(isAzure && llmConfig?.endpoint && { llm_endpoint: llmConfig.endpoint }),
-          // Evaluation model override (for severity scoring)
-          ...(evalConfig && {
-            eval_llm_provider: evalProvider,
-            eval_llm_model: evalConfig.model,
-            eval_llm_api_key: evalConfig.apiKey,
-            ...(isEvalAzure && evalConfig.endpoint && { eval_llm_endpoint: evalConfig.endpoint }),
-          }),
-        }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 

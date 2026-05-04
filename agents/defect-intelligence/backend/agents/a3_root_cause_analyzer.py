@@ -10,6 +10,80 @@ import re
 from backend.llm_client import LLMClient
 
 
+# ── Text cleaners (defensive — enforce terse output even if LLM ignored prompt) ──
+
+_MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_MD_ITALIC = re.compile(r"(?<!\w)\*(.+?)\*(?!\w)")
+_INLINE_ENUM = re.compile(r"\s*\((\d+)\)\s+")
+_REPEATED_LABELS = re.compile(
+    r"\s*(?:—\s*)?(?:\*\*)?(?:Why|Expected Impact|Effort|Impact|Rationale)(?:\*\*)?\s*:\s*",
+    re.IGNORECASE,
+)
+
+
+def _strip_markdown_emphasis(text: str) -> str:
+    if not text:
+        return text
+    text = _MD_BOLD.sub(r"\1", text)
+    text = _MD_ITALIC.sub(r"\1", text)
+    return text
+
+
+def _strip_bracketed(text: str) -> str:
+    """Strip surrounding [brackets] from a category label."""
+    if not text:
+        return text
+    return re.sub(r"^\s*\[(.+?)\]\s*$", r"\1", text.strip())
+
+
+def _first_sentence(text: str, max_chars: int) -> str:
+    """Return the first complete sentence, or text trimmed to max_chars at a word boundary."""
+    if not text or len(text) <= max_chars:
+        return text
+    # Try sentence boundary first
+    m = re.search(r"[.!?](?:\s|$)", text[: max_chars + 80])
+    if m and m.end() <= max_chars + 80:
+        return text[: m.end()].strip()
+    # Fallback: word boundary
+    cut = text[:max_chars].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
+
+
+def _clean_text(text: str, max_chars: int = 280) -> str:
+    """Normalise LLM-generated prose into terse, plain text.
+
+    - Strips markdown emphasis (** **, * *)
+    - Strips repeated rhetorical labels ("Why:", "Expected Impact:", "Effort:")
+    - Removes leading dash/asterisk bullet markers
+    - Replaces semicolon-joined run-on sentences with periods
+    - Removes inline (1)(2)(3) enumeration markers
+    - Trims to first sentence (or word boundary) when over max_chars
+    """
+    if not text:
+        return text
+    s = str(text).strip()
+    # Drop leading bullet markers
+    s = re.sub(r"^\s*[-*•]\s+", "", s)
+    s = _strip_markdown_emphasis(s)
+    s = _REPEATED_LABELS.sub(" ", s)
+    s = _INLINE_ENUM.sub(" ", s)
+    # Convert " — " separators followed by labels to periods
+    s = re.sub(r"\s+—\s+", " — ", s)
+    # Replace semicolons that join sentences with periods
+    s = re.sub(r"\s*;\s+", ". ", s)
+    # Collapse repeated whitespace
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    # Trim trailing fragments like "—" or "."
+    s = re.sub(r"[\s—–\-]+$", "", s).strip()
+    return _first_sentence(s, max_chars)
+
+
+def _clean_category(value: str) -> str:
+    if not value:
+        return "Other"
+    return _strip_markdown_emphasis(_strip_bracketed(value)).strip() or "Other"
+
+
 def _parse_summary(text: str) -> dict:
     """Extract execution summary numbers from section A."""
     summary = {"total": 0, "passed": 0, "failed": 0, "blocked": 0, "pass_rate": 0.0, "observation": ""}
@@ -73,10 +147,10 @@ def _parse_categories(text: str) -> list[dict]:
     pattern = r"\|\s*(Script Issue|Application Bug|Data Issue|Environment Issue|Other)\s*\|\s*(\d+)\s*\|\s*([\d.]+)%?\s*\|\s*([^|]+)\|"
     for m in re.finditer(pattern, text, re.IGNORECASE):
         categories.append({
-            "category": m.group(1).strip(),
+            "category": _clean_category(m.group(1)),
             "count": int(m.group(2)),
             "percentage": float(m.group(3)),
-            "description": m.group(4).strip(),
+            "description": _clean_text(m.group(4), max_chars=160),
         })
     return categories
 
@@ -101,20 +175,20 @@ def _parse_clusters(text: str) -> list[dict]:
         for line in block.split("\n"):
             line = line.strip()
             if line.startswith("CLUSTER:"):
-                cluster["name"] = line.split(":", 1)[1].strip()
+                cluster["name"] = _clean_text(line.split(":", 1)[1], max_chars=140)
             elif line.startswith("ROOT CAUSE:"):
-                cluster["root_cause"] = line.split(":", 1)[1].strip()
+                cluster["root_cause"] = _clean_text(line.split(":", 1)[1], max_chars=240)
             elif line.startswith("CATEGORY:"):
-                cluster["category"] = line.split(":", 1)[1].strip()
+                cluster["category"] = _clean_category(line.split(":", 1)[1])
             elif line.startswith("SEVERITY:"):
-                cluster["severity"] = line.split(":", 1)[1].strip()
+                cluster["severity"] = _strip_markdown_emphasis(line.split(":", 1)[1]).strip() or "Medium"
             elif line.startswith("AFFECTED COUNT:"):
                 try:
                     cluster["affected_count"] = int(re.search(r"\d+", line).group())
                 except Exception:
                     pass
             elif line.startswith("RECOMMENDED FIX:"):
-                cluster["recommended_fix"] = line.split(":", 1)[1].strip()
+                cluster["recommended_fix"] = _clean_text(line.split(":", 1)[1], max_chars=240)
             elif line.startswith("- ") and cluster["name"]:
                 # Test case line — may include error info after " — ", " : ", or " | "
                 tc_raw = line[2:].strip()
@@ -160,7 +234,7 @@ def _needs_category_review(cluster: dict) -> bool:
 
 def _parse_test_case_line(line: str) -> dict:
     """Parse a test case line into {name, status, error, scenario}.
-    
+
     Handles formats like:
       - TC_001 — Login page timeout error
       - TC_001: ElementNotFoundException on LoginButton
@@ -169,7 +243,7 @@ def _parse_test_case_line(line: str) -> dict:
       - TC_001
     """
     tc: dict = {"name": line, "status": "Failed", "error": "", "scenario": ""}
-    
+
     # Try splitting by common delimiters
     for sep in (" — ", " - ", " : ", " | "):
         if sep in line:
@@ -177,7 +251,7 @@ def _parse_test_case_line(line: str) -> dict:
             tc["name"] = parts[0].strip()
             tc["error"] = parts[1].strip()
             break
-    
+
     # Handle "(Failed)" or "(Error)" annotation in name
     m = re.match(r"^(.+?)\s*\((Failed|Error|Blocked|Skipped)\)\s*[-:]?\s*(.*)", tc["name"], re.IGNORECASE)
     if m:
@@ -185,7 +259,10 @@ def _parse_test_case_line(line: str) -> dict:
         tc["status"] = m.group(2).strip()
         if m.group(3):
             tc["error"] = m.group(3).strip() or tc["error"]
-    
+
+    # Normalise — keep names compact and errors short and human-readable
+    tc["name"] = _strip_markdown_emphasis(tc["name"]).strip()
+    tc["error"] = _clean_text(tc["error"], max_chars=180)
     return tc
 
 
@@ -215,8 +292,8 @@ def _parse_error_patterns(text: str) -> list[dict]:
     return patterns
 
 
-def _parse_section(text: str, header_pattern: str) -> list[str]:
-    """Extract bullet points under a markdown section header."""
+def _parse_section(text: str, header_pattern: str, max_chars: int = 220) -> list[str]:
+    """Extract bullet points under a markdown section header — cleaned and trimmed."""
     items = []
     m = re.search(header_pattern, text, re.IGNORECASE)
     if not m:
@@ -227,7 +304,9 @@ def _parse_section(text: str, header_pattern: str) -> list[str]:
         if line.startswith("## ") or line.startswith("### ") and items:
             break
         if line.startswith("- "):
-            items.append(line[2:].strip())
+            cleaned = _clean_text(line[2:], max_chars=max_chars)
+            if cleaned:
+                items.append(cleaned)
     return items
 
 

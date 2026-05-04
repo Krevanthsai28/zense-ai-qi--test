@@ -11,13 +11,26 @@ from backend.llm_client import LLMClient
 
 # Sanitization is now centralized in LLMClient._sanitize()
 # to avoid duplicate processing on large content
-SYSTEM_PROMPT = """You are a Senior Defect Intelligence & Root Cause Analysis (RCA) Agent 
-working in enterprise-scale Agile software testing. You are expert at analysing 
+SYSTEM_PROMPT = """You are a Senior Defect Intelligence & Root Cause Analysis (RCA) Agent
+working in enterprise-scale Agile software testing. You are expert at analysing
 test execution reports and clustering failures by their root cause.
 
-Your task: Given test execution data, identify and cluster ALL failed test cases 
-by their root cause. Be granular — e.g., separate "Element Not Found - LoginButton" 
-from "Element Not Found - SearchField". Each cluster must list EVERY affected test case."""
+Your task: Given test execution data, identify and cluster ALL failed test cases
+by their root cause. Be granular — e.g., separate "Element Not Found - LoginButton"
+from "Element Not Found - SearchField". Each cluster must list EVERY affected test case.
+
+WRITING STYLE — STRICT, NON-NEGOTIABLE:
+- Be terse. A QA engineer reads this in 5 seconds and pastes it into Jira.
+- Plain prose. NO markdown bold (**...**), NO bracketed labels like [Script Issue]
+  (write "Script Issue" plainly), NO enumerated lists inside a sentence
+  ("(1) ... (2) ... (3) ..." is forbidden — each step gets its own line).
+- NO multi-clause sentences chained with semicolons. Use short sentences.
+- ROOT CAUSE: ONE sentence, max ~25 words. State the cause, not the symptom.
+- RECOMMENDED FIX: ONE imperative sentence, max ~25 words. Command-form ("Add…",
+  "Verify…", "Replace…"). No "Why:" / "Expected Impact:" / "Effort:" labels.
+- Per-test-case error: short phrase, max ~15 words. Just the failure essence.
+- Recommendations under E (Quick Wins / Sprint Focus / Medium Term): ONE imperative
+  sentence per item, max ~20 words. No bold labels, no rationale prose."""
 
 USER_PROMPT_TEMPLATE = """Analyse the following test execution data and cluster all failures.
 
@@ -56,16 +69,16 @@ OUTPUT FORMAT (use these exact markers):
 For each cluster use these EXACT markers:
 
 ---CLUSTER START---
-CLUSTER: <descriptive name>
-ROOT CAUSE: <specific root cause>
-CATEGORY: <Script Issue|Application Bug|Data Issue|Environment Issue|Other>
+CLUSTER: <short descriptive name, no markdown bold>
+ROOT CAUSE: <ONE plain sentence, max 25 words. No bold, no semicolons, no enumerated lists>
+CATEGORY: <one of: Script Issue | Application Bug | Data Issue | Environment Issue | Other — written plainly, no brackets>
 SEVERITY: <Critical|High|Medium|Low>
 AFFECTED COUNT: <number>
 AFFECTED TEST CASES:
-- <test case name/ID> — <brief error reason or failure message>
-- <test case name/ID> — <brief error reason or failure message>
+- <test case name/ID> — <short failure essence, max 15 words>
+- <test case name/ID> — <short failure essence, max 15 words>
 ... (list ALL affected test cases, each with its specific error after the — separator)
-RECOMMENDED FIX: <brief fix recommendation>
+RECOMMENDED FIX: <ONE imperative sentence, max 25 words. No "Why:" / "Effort:" labels>
 ---CLUSTER END---
 
 ## C) COMMON ERROR CHECKPOINTS
@@ -82,12 +95,13 @@ RECOMMENDED FIX: <brief fix recommendation>
 - <hotspot>
 
 ## E) RECOMMENDATIONS
+Each item: ONE imperative sentence, max ~20 words. No "Why:" / "Expected Impact:" / "Effort:" labels. No markdown bold.
 ### Quick Wins (0–2 days)
-- <recommendation>
+- <imperative recommendation, one sentence>
 ### Sprint Focus (1–2 sprints)
-- <recommendation>
+- <imperative recommendation, one sentence>
 ### Medium Term (1–3 months)
-- <recommendation>
+- <imperative recommendation, one sentence>
 
 ## F) EVIDENCE POINTERS
 - <evidence reference>
@@ -172,7 +186,8 @@ class A2FailureClusterer:
 
     def execute(self, parsed_files: list[dict], file_summary: str,
                 total_rows: int, llm_config: dict,
-                on_progress: "callable | None" = None) -> dict:
+                on_progress: "callable | None" = None,
+                kb_context: str = "") -> dict:
         """
         Returns:
             {raw_analysis: str, cluster_count: int}
@@ -180,15 +195,23 @@ class A2FailureClusterer:
         If the input exceeds the model's context window, it is split into
         chunks, each chunk is analysed separately, then a final merge pass
         combines the partial results into one unified report.
+
+        Args:
+            kb_context: Optional `<known_defect_patterns>` block from the
+                Knowledge Base. Prepended to the user prompt to bias
+                category and root-cause assignment toward known patterns.
         """
         model = llm_config.get("model", "")
         max_chars = _max_data_chars(model)
+        # Reserve room for the KB context inside the data budget
+        if kb_context:
+            max_chars = max(max_chars - len(kb_context) - 200, 20_000)
 
         # Combine all parsed text
         test_data = "\n\n".join(
             f"### File: {pf['name']}\n{pf['text']}" for pf in parsed_files
         )
-        
+
         # NOTE: Sanitization is now handled by LLMClient.generate()
         # Do NOT sanitize here to avoid double-processing large content
 
@@ -197,12 +220,13 @@ class A2FailureClusterer:
 
         print(f"[A2] test_data={len(test_data):,} chars (after sanitization), "
               f"max_chars={max_chars:,} (model={model}, "
-              f"ctx={_get_context_window(model):,} tokens)")
+              f"ctx={_get_context_window(model):,} tokens)"
+              f"{', kb_context=' + str(len(kb_context)) + ' chars' if kb_context else ''}")
 
         # ── Single-pass: fits in context ────────────────────────
         if len(test_data) <= max_chars:
             return self._single_pass(client, file_summary, total_rows,
-                                     test_data, temperature)
+                                     test_data, temperature, kb_context)
 
         # ── Multi-chunk: split → analyse each → merge ──────────
         print(f"[A2] Input ({len(test_data):,} chars) exceeds single-call limit "
@@ -224,6 +248,8 @@ class A2FailureClusterer:
                 total_rows=f"~{total_rows} total (this is chunk {i}/{len(chunks)})",
                 test_data=chunk,
             )
+            if kb_context:
+                user_prompt = f"{kb_context}\n\n{user_prompt}"
             raw = client.generate(
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=user_prompt,
@@ -290,13 +316,16 @@ class A2FailureClusterer:
     # ── Helpers ──────────────────────────────────────────────────
 
     def _single_pass(self, client: LLMClient, file_summary: str,
-                     total_rows: int, test_data: str, temperature: float) -> dict:
+                     total_rows: int, test_data: str, temperature: float,
+                     kb_context: str = "") -> dict:
         """Normal single-call analysis when data fits in context."""
         user_prompt = USER_PROMPT_TEMPLATE.format(
             file_summary=file_summary,
             total_rows=total_rows,
             test_data=test_data,
         )
+        if kb_context:
+            user_prompt = f"{kb_context}\n\n{user_prompt}"
 
         raw = client.generate(
             system_prompt=SYSTEM_PROMPT,
