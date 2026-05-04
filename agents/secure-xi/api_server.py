@@ -385,7 +385,7 @@ def bulk_save_kb_items(request: KBBulkSaveRequest) -> Dict[str, Any]:
         response = httpx.post(
             f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
             json=payload,
-            timeout=30
+            timeout=300
         )
         
         if response.status_code == 404:

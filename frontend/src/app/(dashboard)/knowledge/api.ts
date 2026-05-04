@@ -32,7 +32,7 @@ const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
 // the KB backend's IntegrationConfig format so embeddings use the
 // same provider/key configured in the Integrations page.
 
-function buildEmbeddingIntegration(): Record<string, string> | null {
+export function buildEmbeddingIntegration(): Record<string, string> | null {
   if (typeof window === 'undefined') return null;
   try {
     const providers = getConfiguredLLMProviders();
@@ -236,10 +236,21 @@ export async function testConnection(
 
 // ── File Upload ───────────────────────────────────────────────────
 
+export interface UploadResult {
+  success: boolean;
+  externalId: string;
+  title: string;
+  contentType: string;
+  contentLength: number;
+  chunksStored: number;
+  chunksSkipped: number;
+  totalChunks: number;
+}
+
 export async function uploadFile(
   projectId: string,
   file: File
-): Promise<{ success: boolean; externalId: string; title: string }> {
+): Promise<UploadResult> {
   const formData = new FormData();
   formData.append('file', file);
 
@@ -262,7 +273,17 @@ export async function uploadFile(
     throw new Error(error.detail);
   }
 
-  return response.json();
+  const data = await response.json();
+  return {
+    success: data.success,
+    externalId: data.external_id,
+    title: data.title,
+    contentType: data.content_type,
+    contentLength: data.content_length,
+    chunksStored: data.chunks_stored ?? 0,
+    chunksSkipped: data.chunks_skipped ?? 0,
+    totalChunks: data.total_chunks ?? 1,
+  };
 }
 
 /**

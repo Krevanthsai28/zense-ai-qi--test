@@ -1,0 +1,104 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer Initiation pre qualification check via web mobile or agent",
+        "Application Capture multi step form with auto save",
+        "Document Collection upload or DigiLocker pull with OCR quality check",
+        "KYC Processing Aadhaar eKYC PAN verify Aadhaar PAN linkage and liveness",
+        "Credit Bureau Pull CIBIL fetch parser and score band mapping",
+        "Credit Decision auto approve manual referral or decline",
+        "Manual Review if referred analyst workbench review",
+        "Card Issuance CBS integration card number limit and reward program",
+        "Activation and Onboarding OTP activate welcome kit and auto pay setup"
+      ],
+      "entry_point": "Customer Initiation pre qualification check via web mobile or agent",
+      "exit_point": "Activation and Onboarding OTP activate welcome kit and auto pay setup",
+      "conversion_rate": "55%",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Pre qualification check",
+        "Application Capture",
+        "Document Collection",
+        "KYC Processing",
+        "Credit Bureau Pull",
+        "Credit Decision",
+        "Manual Review",
+        "Card Issuance",
+        "Activation and Onboarding"
+      ]
+    },
+    {
+      "name": "Existing Customer Upgrade Workflow",
+      "steps": [
+        "Login via Biometric or SSO",
+        "Pre populated form from Customer Profile Service and CBS",
+        "KYC bypass if current within 2 years",
+        "Reduced bureau pull using existing customer logic",
+        "Credit Decision expedited with existing relationship data",
+        "Card Issuance and dispatch"
+      ],
+      "entry_point": "Login via Biometric or SSO",
+      "exit_point": "Card Issuance and dispatch",
+      "conversion_rate": "25%",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Login via Biometric or SSO",
+        "Pre populated form",
+        "KYC bypass",
+        "Reduced bureau pull",
+        "Credit Decision",
+        "Card Issuance and dispatch"
+      ]
+    },
+    {
+      "name": "Pre Approved Application Workflow",
+      "steps": [
+        "Offer Acceptance customer views pre approved offer banner",
+        "Consent capture and e Agreement via Aadhaar eSign",
+        "Immediate card issuance no document collection or bureau pull"
+      ],
+      "entry_point": "Offer Acceptance customer views pre approved offer banner",
+      "exit_point": "Immediate card issuance no document collection or bureau pull",
+      "conversion_rate": "20%",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Offer Acceptance",
+        "Consent capture and e Agreement",
+        "Immediate card issuance"
+      ]
+    },
+    {
+      "name": "Application Status Tracking",
+      "steps": [
+        "View Status Dashboard showing Submitted Under Review KYC Pending Credit Check Approved Card Dispatch and Activated",
+        "Receive Stage Notifications by push SMS or email at each stage transition",
+        "Review estimated time to next stage"
+      ],
+      "entry_point": "Status Dashboard",
+      "exit_point": "Activated status reached",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Submitted",
+        "Under Review",
+        "KYC Pending",
+        "Credit Check",
+        "Approved",
+        "Card Dispatch"
+      ]
+    }
+  ],
+  "chunks_retrieved": 4,
+  "source_sections": [
+    "3.3.1 New Application Workflow",
+    "3. User Journey Flow",
+    "Table 10 (embedded in document)",
+    "2.1 Page Inventory"
+  ],
+  "avg_relevance": 0.46,
+  "llm_enriched": true
+}

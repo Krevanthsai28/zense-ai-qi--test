@@ -17,6 +17,7 @@ import hashlib
 
 from db import get_db, DataSource, ConnectorType as DBConnectorType, Project, KnowledgeItem, AgentSource, ContentType as DBContentType
 from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
+from core.chunking import ContentChunker
 from connectors import (
     JiraConnector,
     ConfluenceConnector,
@@ -365,55 +366,124 @@ async def upload_file(
     try:
         await handler.connect()
 
-        # Process file — extract text content
+        # Process file — extract text content (including OCR for images in PDFs)
         content_item = await handler.process_file_stream(
             file.file,
             file.filename or "uploaded_file",
             file.content_type,
         )
 
-        # Persist to the knowledge DB so Explorer and keyword search can see it
-        content_hash = hashlib.sha256(content_item.content.encode("utf-8")).hexdigest()
+        if not content_item.content or not content_item.content.strip():
+            # Check if file has embedded images (e.g., EMF diagrams in docx)
+            filename = file.filename or "uploaded_file"
+            suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            has_images = False
+            if suffix == "docx":
+                import zipfile as zf_mod
+                try:
+                    file.file.seek(0)
+                    with zf_mod.ZipFile(file.file, 'r') as zf_check:
+                        has_images = any(
+                            n.startswith("word/media/") for n in zf_check.namelist()
+                        )
+                except Exception:
+                    pass
 
-        # Skip if already ingested (same content hash in same project)
-        existing = await db.execute(
-            select(KnowledgeItem).where(
-                KnowledgeItem.project_id == project.id,
-                KnowledgeItem.content_hash == content_hash,
-            )
+            if has_images:
+                # Store with filename-based description so it's at least discoverable
+                content_item.content = (
+                    f"[Diagram/Image document: {filename}]\n"
+                    f"This document contains embedded images/diagrams that could not be "
+                    f"converted to text. The file likely contains architectural diagrams, "
+                    f"flowcharts, or visual documentation.\n"
+                    f"Original filename: {filename}"
+                )
+                content_item.title = filename.rsplit(".", 1)[0] if "." in filename else filename
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No text content could be extracted from this file. If it's a scanned PDF, ensure Tesseract OCR is installed."
+                )
+
+        # Chunk the document for optimal RAG retrieval
+        chunker = ContentChunker()
+        chunks = chunker.chunk_text(
+            content_item.content,
+            content_type=content_item.content_type,
+            metadata={"source_file": file.filename},
         )
-        existing_item = existing.scalar_one_or_none()
 
-        if not existing_item:
-            content_type_map = {
-                "requirement": DBContentType.REQUIREMENT,
-                "test_case": DBContentType.TEST_CASE,
-                "user_story": DBContentType.USER_STORY,
-                "documentation": DBContentType.DOCUMENTATION,
-            }
-            db_content_type = content_type_map.get(content_item.content_type, DBContentType.DOCUMENTATION)
-
-            # Attempt to generate an embedding; save without one if it fails
-            embedding = None
-            try:
-                embeddings = await embedding_service.embed_texts([content_item.content])
-                embedding = embeddings[0]
-            except Exception as embed_err:
-                print(f"[Upload] Embedding failed (saving without): {embed_err}")
-
-            knowledge_item = KnowledgeItem(
-                project_id=project.id,
-                agent_source=AgentSource.MANUAL,
-                content_type=db_content_type,
-                title=content_item.title,
-                content=content_item.content,
-                content_hash=content_hash,
-                embedding=embedding,
-                external_id=content_item.external_id,
-                metadata_=content_item.metadata,
+        if not chunks:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Document could not be split into chunks."
             )
-            db.add(knowledge_item)
-            await db.commit()
+
+        # Map content type
+        content_type_map = {
+            "requirement": DBContentType.REQUIREMENT,
+            "test_case": DBContentType.TEST_CASE,
+            "user_story": DBContentType.USER_STORY,
+            "documentation": DBContentType.DOCUMENTATION,
+        }
+        db_content_type = content_type_map.get(content_item.content_type, DBContentType.DOCUMENTATION)
+
+        # Process each chunk: dedup → batch embed → store
+        chunks_stored = 0
+        chunks_skipped = 0
+        total_chunks = len(chunks)
+
+        # Phase 1: Dedup check — collect chunks that need embedding
+        chunks_to_embed = []  # (index, chunk_content, chunk_hash)
+
+        for i, chunk_data in enumerate(chunks):
+            chunk_content = chunk_data["content"]
+            chunk_hash = hashlib.sha256(chunk_content.encode("utf-8")).hexdigest()
+
+            # Skip if already ingested (same content hash in same project)
+            existing = await db.execute(
+                select(KnowledgeItem).where(
+                    KnowledgeItem.project_id == project.id,
+                    KnowledgeItem.content_hash == chunk_hash,
+                )
+            )
+            if existing.scalar_one_or_none():
+                chunks_skipped += 1
+                continue
+
+            chunks_to_embed.append((i, chunk_content, chunk_hash))
+
+        # Phase 2: Batch embed all chunks at once
+        if chunks_to_embed:
+            texts_to_embed = [chunk_content for (_, chunk_content, _) in chunks_to_embed]
+            embeddings = await embedding_service.embed_texts(texts_to_embed)
+
+            # Phase 3: Store items with their embeddings
+            for embed_idx, (i, chunk_content, chunk_hash) in enumerate(chunks_to_embed):
+                chunk_title = content_item.title
+                if total_chunks > 1:
+                    chunk_title = f"{content_item.title} [{i + 1}/{total_chunks}]"
+
+                knowledge_item = KnowledgeItem(
+                    project_id=project.id,
+                    agent_source=AgentSource.MANUAL,
+                    content_type=db_content_type,
+                    title=chunk_title,
+                    content=chunk_content,
+                    content_hash=chunk_hash,
+                    embedding=embeddings[embed_idx],
+                    external_id=f"{content_item.external_id}:chunk:{i}",
+                    metadata_={
+                        **(content_item.metadata or {}),
+                        "parent_file": file.filename,
+                        "chunk_index": i,
+                        "total_chunks": total_chunks,
+                    },
+                )
+                db.add(knowledge_item)
+                chunks_stored += 1
+
+        await db.commit()
 
         return {
             "success": True,
@@ -421,6 +491,9 @@ async def upload_file(
             "title": content_item.title,
             "content_type": content_item.content_type,
             "content_length": len(content_item.content),
+            "chunks_stored": chunks_stored,
+            "chunks_skipped": chunks_skipped,
+            "total_chunks": total_chunks,
         }
 
     except Exception as e:

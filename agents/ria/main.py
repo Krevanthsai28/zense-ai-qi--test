@@ -215,6 +215,11 @@ class LLMConfig(BaseModel):
     light_model: Optional[str] = Field(None, description="Lightweight model for RAG internals")
     endpoint: Optional[str] = Field(None, description="Azure endpoint URL")
     kb_domains: list[str] = Field(default_factory=list, description="KB domains to search")
+    # Embedding config forwarded from frontend — ensures retrieval uses same vector space
+    embedding_provider: Optional[str] = Field(None, description="Embedding provider (azure, google, ollama)")
+    embedding_api_key: Optional[str] = Field(None, description="Embedding API key")
+    embedding_model: Optional[str] = Field(None, description="Embedding model name/deployment")
+    embedding_endpoint: Optional[str] = Field(None, description="Embedding endpoint URL (Azure)")
 
 
 class ChatRequest(BaseModel):
@@ -252,6 +257,7 @@ async def _try_kb_smart_retrieve(
     project_id: Optional[str],
     conversation_history: list[dict],
     rag_mode: RAGMode,
+    llm_config: Optional[LLMConfig] = None,
 ) -> Optional[RAGResult]:
     """Try the Knowledge Base /api/smart-retrieve endpoint.
     Returns a RAGResult on success, None on failure (caller falls back to local pipeline).
@@ -266,6 +272,22 @@ async def _try_kb_smart_retrieve(
             "limit": 10,
             "include_global": True,
         }
+        # Forward embedding config so KB queries use the same vector space as stored items
+        if llm_config and llm_config.embedding_provider:
+            integration: dict = {"embedding_provider": llm_config.embedding_provider}
+            if llm_config.embedding_provider == "azure":
+                if llm_config.embedding_api_key:
+                    integration["azure_api_key"] = llm_config.embedding_api_key
+                if llm_config.embedding_model:
+                    integration["azure_model"] = llm_config.embedding_model
+                if llm_config.embedding_endpoint:
+                    integration["azure_endpoint"] = llm_config.embedding_endpoint
+            elif llm_config.embedding_provider == "google":
+                if llm_config.embedding_api_key:
+                    integration["google_api_key"] = llm_config.embedding_api_key
+                if llm_config.embedding_model:
+                    integration["google_model"] = llm_config.embedding_model
+            payload["integration"] = integration
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(f"{KB_API_URL}/api/smart-retrieve", json=payload)
             if resp.status_code != 200:
@@ -314,11 +336,12 @@ async def _run_dynamic_rag(
     project_id: Optional[str],
     conversation_history: list[dict],
     rag_mode: RAGMode,
+    llm_config: Optional[LLMConfig] = None,
 ) -> RAGResult:
     """Try KB smart-retrieve first, fall back to local pipeline."""
     # Try centralized KB endpoint first
     result = await _try_kb_smart_retrieve(
-        query, page_context, project_id, conversation_history, rag_mode,
+        query, page_context, project_id, conversation_history, rag_mode, llm_config,
     )
     if result is not None:
         return result
@@ -478,6 +501,7 @@ async def chat(req: ChatRequest):
         project_id=req.project_id,
         conversation_history=conversation_history,
         rag_mode=rag_mode,
+        llm_config=req.llm_config,
     )
 
     # ── Build prompt & call main LLM ──
@@ -578,6 +602,7 @@ async def chat_stream(req: ChatRequest):
         project_id=req.project_id,
         conversation_history=conversation_history,
         rag_mode=rag_mode,
+        llm_config=req.llm_config,
     )
 
     system = _build_system_prompt(req, rag_result)

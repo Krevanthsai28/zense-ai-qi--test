@@ -6,6 +6,7 @@
  */
 
 import { getConfiguredLLMProviders, getLLMApiKey, getLLMModel, getLLMExtraConfig } from "@/modules/integrations/services/integration.service";
+import { buildEmbeddingIntegration } from "@/app/(dashboard)/knowledge/api";
 import { getSectorConfig } from "@/modules/sector";
 import type { SectorId } from "@/modules/sector";
 
@@ -33,6 +34,11 @@ export interface RiaLLMPayload {
   light_model?: string;
   endpoint?: string;
   kb_domains: string[];
+  /** Embedding provider config — ensures retrieval uses same vector space as stored items */
+  embedding_provider?: string;
+  embedding_api_key?: string;
+  embedding_model?: string;
+  embedding_endpoint?: string;
 }
 
 /* ── Persistence ───────────────────────────────────────────────────────────── */
@@ -106,6 +112,9 @@ export function buildRiaLLMPayload(): RiaLLMPayload | null {
 
   const extra = getLLMExtraConfig(config.providerId);
 
+  // Include embedding config so ZenRia queries KB in the same vector space items were stored
+  const emb = buildEmbeddingIntegration();
+
   return {
     provider_id: config.providerId,
     api_key: apiKey,
@@ -113,6 +122,10 @@ export function buildRiaLLMPayload(): RiaLLMPayload | null {
     light_model: config.lightModel || undefined,
     endpoint: extra?.endpoint || undefined,
     kb_domains: config.kbDomains || [],
+    embedding_provider: emb?.embedding_provider || undefined,
+    embedding_api_key: emb?.azure_api_key || emb?.google_api_key || undefined,
+    embedding_model: emb?.azure_model || emb?.google_model || undefined,
+    embedding_endpoint: emb?.azure_endpoint || undefined,
   };
 }
 

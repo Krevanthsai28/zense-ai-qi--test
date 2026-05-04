@@ -1,0 +1,115 @@
+{
+  "summary": {
+    "total_categories": 7,
+    "green": 6,
+    "amber": 1,
+    "red": 0,
+    "overall_completeness": "PARTIAL — review AMBER categories",
+    "completeness_score": 92.9
+  },
+  "categories": {
+    "user_roles": {
+      "quality": "GREEN",
+      "items_extracted": 5,
+      "minimum_expected": 1,
+      "chunks_retrieved": 6,
+      "avg_relevance": 0.322,
+      "source_sections": [
+        "5.4 Browser and Device Support",
+        "Table 5 (embedded in document)",
+        "3. User Journey Flow",
+        "8. Acceptance Criteria",
+        "3.3.1 New Application Workflow"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "journeys": {
+      "quality": "GREEN",
+      "items_extracted": 4,
+      "minimum_expected": 1,
+      "chunks_retrieved": 4,
+      "avg_relevance": 0.46,
+      "source_sections": [
+        "3.3.1 New Application Workflow",
+        "3. User Journey Flow",
+        "Table 10 (embedded in document)",
+        "2.1 Page Inventory"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "transactions": {
+      "quality": "GREEN",
+      "items_extracted": 24,
+      "minimum_expected": 3,
+      "chunks_retrieved": 6,
+      "avg_relevance": 0.407,
+      "source_sections": [
+        "3.3.3 Pre-Approved Application Workflow",
+        "2.2 Page-Level Requirements",
+        "Table 8 (embedded in document)",
+        "8.2 Clinical Encounter Flow",
+        "4.3 Microservices Specification"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "dependencies": {
+      "quality": "GREEN",
+      "items_extracted": 12,
+      "minimum_expected": 1,
+      "chunks_retrieved": 5,
+      "avg_relevance": 0.443,
+      "source_sections": [
+        "7.1 Assumptions",
+        "4. Application Architecture",
+        "Table 18 (embedded in document)",
+        "4.3 Microservices Specification",
+        "Table 7 (embedded in document)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "volumetrics": {
+      "quality": "GREEN",
+      "items_extracted": 8,
+      "minimum_expected": 2,
+      "chunks_retrieved": 6,
+      "avg_relevance": 0.323,
+      "source_sections": [
+        "4.4 API Design Standards",
+        "5.2 Availability",
+        "Table 8 (embedded in document)",
+        "Table 12 (embedded in document)",
+        "Table 13 (embedded in document)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "nfrs": {
+      "quality": "GREEN",
+      "items_extracted": 6,
+      "minimum_expected": 2,
+      "chunks_retrieved": 3,
+      "avg_relevance": 0.487,
+      "source_sections": [
+        "2.3 Scope Definition",
+        "Table 8 (embedded in document)",
+        "5. Non-Functional Requirements (Technical)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "assumptions": {
+      "quality": "AMBER",
+      "items_extracted": 19,
+      "minimum_expected": 1,
+      "chunks_retrieved": 6,
+      "avg_relevance": 0.248,
+      "source_sections": [
+        "Table 5 (embedded in document)",
+        "5.2 Availability",
+        "2.2 Page-Level Requirements",
+        "Table 8 (embedded in document)",
+        "Table 13 (embedded in document)",
+        "Table 7 (embedded in document)"
+      ],
+      "action": "Partial data found for assumptions. Flag for manual review. Apply benchmark defaults for missing values. Route to Assumption Management Engine with provenance marked as 'partial extraction'."
+    }
+  }
+}

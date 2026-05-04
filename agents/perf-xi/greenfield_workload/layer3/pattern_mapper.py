@@ -540,8 +540,9 @@ class PatternMapper:
             workload characteristics, and rationale
     """
 
-    def __init__(self, extraction_results: Dict):
+    def __init__(self, extraction_results: Dict, output_dir: str = None):
         self.extraction_results = extraction_results
+        self._output_dir = output_dir
         self.corpus = _extract_text_corpus(extraction_results)
 
     def run(self) -> Dict:
@@ -629,8 +630,9 @@ class PatternMapper:
 
     def save_report(self, report: Dict) -> str:
         """Save pattern report to output directory."""
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "pattern_report.json")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        filepath = os.path.join(out_dir, "pattern_report.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, ensure_ascii=False)
         return filepath

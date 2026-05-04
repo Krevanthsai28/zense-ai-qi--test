@@ -803,7 +803,7 @@ def bulk_save_kb_items(request: _KBBulkSaveRequest):
         resp = httpx.post(
             f"{KB_SERVICE_URL}/api/projects/{request.project_id}/items/bulk",
             json=payload,
-            timeout=60,
+            timeout=300,
         )
         if resp.status_code == 404:
             return {"error": f"Project '{request.project_id}' not found"}

@@ -18,6 +18,7 @@ the calling agent — just change the URL.
 
 import json
 import logging
+import re
 import time
 from enum import Enum
 from typing import List, Optional, Dict, Any
@@ -463,6 +464,57 @@ def _dedup_sources(a: List[SmartRetrieveSource], b: List[SmartRetrieveSource]) -
     return merged
 
 
+# Pattern to detect item IDs in queries (e.g., TC00041, US-001, ST1, REQ-123)
+_ID_PATTERN = re.compile(
+    r'\b(TC\d{3,}|US[-_]?\d{1,}|ST\d{1,}|REQ[-_]?\d{1,}|BUG[-_]?\d{1,}|DEF[-_]?\d{1,})\b',
+    re.IGNORECASE,
+)
+
+
+async def _do_id_lookup(
+    db: AsyncSession,
+    query: str,
+    project_id: Optional[str],
+) -> List[SmartRetrieveSource]:
+    """Extract IDs from the query and do exact external_id lookup."""
+    ids = _ID_PATTERN.findall(query)
+    if not ids:
+        return []
+
+    # Normalise IDs (uppercase)
+    ids = [i.upper() for i in ids]
+
+    q = select(KnowledgeItem).where(
+        func.upper(KnowledgeItem.external_id).in_(ids)
+    )
+
+    # Scope to project if given
+    if project_id:
+        proj_result = await db.execute(select(Project).where(Project.external_id == project_id))
+        project = proj_result.scalar_one_or_none()
+        if project:
+            q = q.where(KnowledgeItem.project_id == project.id)
+
+    result = await db.execute(q)
+    items = result.scalars().all()
+
+    return [
+        SmartRetrieveSource(
+            id=str(item.id),
+            title=item.title,
+            content=item.content,
+            content_type=item.content_type.value,
+            agent_source=item.agent_source.value,
+            external_id=item.external_id,
+            external_url=item.external_url,
+            similarity_score=1.0,  # Exact match → max score
+            relevance_score=1.0,
+            metadata=item.metadata_ or {},
+        )
+        for item in items
+    ]
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Strategy
 # ═══════════════════════════════════════════════════════════════════════════
@@ -471,7 +523,7 @@ def _determine_strategy(intent: IntentEnum, mode: RAGModeEnum, page_context: Opt
     """Return dynamic config for retrieval."""
     cfg = {
         "limit": req_limit,
-        "min_score": 0.5,
+        "min_score": 0.4,
         "do_rewrite": True,
         "do_rerank": False,
         "do_multihop": False,
@@ -497,7 +549,7 @@ def _determine_strategy(intent: IntentEnum, mode: RAGModeEnum, page_context: Opt
 
     if intent in (IntentEnum.PROJECT_QUESTION, IntentEnum.AGENT_QUESTION):
         cfg["limit"] = min(req_limit, 6)
-        cfg["min_score"] = 0.5
+        cfg["min_score"] = 0.35
         cfg["do_rerank"] = True
 
     # Page → agent source filtering
@@ -545,6 +597,10 @@ async def smart_retrieve(
             azure_endpoint=request.integration.azure_endpoint,
             azure_api_key=request.integration.azure_api_key,
             azure_model=request.integration.azure_model,
+            google_api_key=request.integration.google_api_key,
+            google_model=request.integration.google_model,
+            ollama_host=request.integration.ollama_host,
+            ollama_model=request.integration.ollama_model,
         )
 
     try:
@@ -600,6 +656,12 @@ async def _run_pipeline(
         agent_sources = [s.value for s in req.filters.agent_source]
     content_types = [t.value for t in req.filters.content_type] if req.filters.content_type else None
 
+    # ── 2b. Exact ID Lookup ──
+    # If the query contains identifiers (TC00041, US-001, etc.), look them up directly.
+    id_sources = await _do_id_lookup(db, req.query, req.project_id)
+    if id_sources:
+        stages.append("id_lookup")
+
     # ── 3. Query Rewriting ──
     search_query = req.query
     rewritten_query = None
@@ -625,6 +687,9 @@ async def _run_pipeline(
         agent_sources, content_types, strat["limit"],
     )
     sources = _dedup_sources(vector_sources, keyword_sources)
+    # Merge ID-based exact matches (highest priority)
+    if id_sources:
+        sources = _dedup_sources(id_sources, sources)
     total_retrieved = len(sources)
 
     # ── 5. Re-Rank ──

@@ -193,9 +193,12 @@ class WorkloadEngine:
     every number is fully traceable to its source.
     """
 
-    def __init__(self, assumption_register: Dict, pattern_report: Dict):
+    def __init__(self, assumption_register: Dict, pattern_report: Dict, output_dir: str = None, extraction_results: Dict = None, domain: str = "generic"):
         self.assumptions: List[Dict] = assumption_register.get("assumptions", [])
         self.pattern_report = pattern_report
+        self._output_dir = output_dir
+        self._extraction_results = extraction_results
+        self._domain = domain
         self.primary_pattern_id: str = (
             pattern_report.get("primary_pattern", {}) or {}
         ).get("pattern_id", "default")
@@ -570,8 +573,9 @@ class WorkloadEngine:
         return workload_model
 
     def save_model(self, model: Dict) -> str:
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "workload_model.json")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        filepath = os.path.join(out_dir, "workload_model.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(model, f, indent=2, ensure_ascii=False)
         return filepath

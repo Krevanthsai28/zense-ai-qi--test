@@ -646,9 +646,10 @@ class ExtractionEngine:
          the rule-based output using the raw retrieved chunks as context
     """
 
-    def __init__(self, rag_store: RAGStore, llm_client: LLMClient = None):
+    def __init__(self, rag_store: RAGStore, llm_client: LLMClient = None, output_dir: str = None):
         self.rag = rag_store
         self.llm = llm_client or LLMClient()
+        self._output_dir = output_dir
         if not self.llm.is_available():
             raise LLMNotConfiguredError(
                 "Anthropic API key is required. "
@@ -721,18 +722,19 @@ class ExtractionEngine:
         return results
 
     def save_results(self, results: Dict[str, Dict]):
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
 
         for category, result in results.items():
-            filepath = os.path.join(OUTPUT_DIR, f"{category}.json")
+            filepath = os.path.join(out_dir, f"{category}.json")
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(result, f, indent=2, ensure_ascii=False)
 
-        combined_path = os.path.join(OUTPUT_DIR, "extraction_report.json")
+        combined_path = os.path.join(out_dir, "extraction_report.json")
         with open(combined_path, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, ensure_ascii=False)
 
-        summary_path = os.path.join(OUTPUT_DIR, "extraction_summary.txt")
+        summary_path = os.path.join(out_dir, "extraction_summary.txt")
         with open(summary_path, "w", encoding="utf-8") as f:
             f.write("=" * 70 + "\n")
             f.write("GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)\n")

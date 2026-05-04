@@ -261,7 +261,7 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
             response = httpx.post(
                 f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
                 json=payload,
-                timeout=30,  # Longer timeout for bulk operations
+                timeout=300,  # Large batches embed all items; 32+ items can take minutes
                 verify=verify_ssl
             )
         except httpx.RequestError as e:
