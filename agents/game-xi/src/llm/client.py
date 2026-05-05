@@ -287,6 +287,34 @@ class LLMClient:
                 log.error("[call#%d] FAILED in %.1fs: %s", call_id, time.time() - t0, exc)
                 raise
 
+        # ── Direct Anthropic Claude (api.anthropic.com) ──
+        if self.provider == "claude":
+            url = f"{self.base_url}/messages"
+            combined_prompt = f"{system_prompt}\n\n{user_prompt}"
+            dynamic_max = self._get_dynamic_max_tokens(combined_prompt)
+            headers = {
+                "Content-Type": "application/json",
+                "x-api-key": self.api_key,
+                "anthropic-version": "2023-06-01",
+            }
+            body_claude: dict = {
+                "model": self.model,
+                "system": system_prompt + ("\n\nIMPORTANT: Your entire response must be valid JSON only, with no markdown fences or extra text." if self.use_json_format else ""),
+                "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": self.temperature,
+                "max_tokens": dynamic_max,
+            }
+            log.info("[call#%d] POST %s | model=%s provider=claude", call_id, url, self.model)
+            try:
+                raw = self._post_with_retry(url, headers, body_claude)
+                parts = [b["text"] for b in raw.get("content", []) if b.get("type") == "text"]
+                content = "\n".join(parts)
+                log.info("[call#%d] OK in %.1fs", call_id, time.time() - t0)
+                return self._extract_json(content) if self.use_json_format else content
+            except Exception as exc:
+                log.error("[call#%d] FAILED in %.1fs: %s", call_id, time.time() - t0, exc)
+                raise
+
         # ── Standard OpenAI-compatible path ──
         url = f"{self.base_url}/chat/completions"
         if self.api_version:

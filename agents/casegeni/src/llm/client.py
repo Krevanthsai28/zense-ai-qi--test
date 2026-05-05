@@ -404,6 +404,59 @@ class LLMClient:
     # Finish reasons that may be transient and worth retrying
     _TRANSIENT_FINISH_REASONS = {"error"}
 
+    def _generate_claude(self, system_prompt: str, user_prompt: str) -> str:
+        """Direct Anthropic Claude Messages API call (api.anthropic.com)."""
+        import urllib.request as _ur
+        import ssl as _ssl
+
+        ssl_ctx = _ssl.create_default_context(cafile=certifi.where()) if _SSL_VERIFY else _ssl._create_unverified_context()  # noqa: SLF001
+
+        url = f"{self.base_url}/messages"
+        combined_prompt = f"{system_prompt}\n\n{user_prompt}"
+        dynamic_max = self._get_dynamic_max_tokens(combined_prompt)
+
+        hdrs = {
+            "Content-Type": "application/json",
+            "x-api-key": self.api_key,
+            "anthropic-version": "2023-06-01",
+        }
+        body = {
+            "model": self.model,
+            "system": system_prompt + "\n\nIMPORTANT: Your entire response must be valid JSON only, with no markdown fences or extra text.",
+            "messages": [{"role": "user", "content": user_prompt}],
+            "temperature": self.temperature,
+            "max_tokens": dynamic_max,
+        }
+
+        print(
+            f"\n[LLM CALL] provider=claude (Anthropic Messages API)  model={self.model}\n"
+            f"           url={url}\n"
+            f"           temperature={self.temperature}  max_tokens={dynamic_max}  timeout={self.timeout}s"
+        )
+
+        last_exc: Exception | None = None
+        for attempt in range(self._MAX_RETRIES + 1):
+            req = _ur.Request(url, data=json.dumps(body).encode(), headers=hdrs, method="POST")
+            try:
+                with _ur.urlopen(req, timeout=self.timeout, context=ssl_ctx) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    parts = [b["text"] for b in data.get("content", []) if b.get("type") == "text"]
+                    return "\n".join(parts)
+            except error.HTTPError as exc:
+                last_exc = exc
+                if exc.code in (429, 529) and attempt < self._MAX_RETRIES:
+                    wait = min(self._INITIAL_BACKOFF * (2 ** attempt), self._MAX_BACKOFF)
+                    wait += random.uniform(0, self._JITTER_MAX)
+                    print(f"[LLMClient] Claude {exc.code} on attempt {attempt + 1}, retrying in {wait:.1f}s...")
+                    time.sleep(wait)
+                    continue
+                body_text = exc.read().decode("utf-8", errors="ignore")
+                raise RuntimeError(f"Anthropic API error (HTTP {exc.code}): {body_text[:800]}") from exc
+            except Exception as exc:
+                raise RuntimeError(f"Anthropic request failed: {exc}") from exc
+
+        raise RuntimeError(f"Anthropic request failed after {self._MAX_RETRIES + 1} attempts: {last_exc}")
+
     def _generate_foundry(self, system_prompt: str, user_prompt: str) -> str:
         """Azure AI Foundry / Azure OpenAI with automatic per-endpoint routing.
 
@@ -569,6 +622,20 @@ class LLMClient:
                     return json.loads(repaired)
                 raise ValueError(
                     f"Azure AI Foundry returned non-JSON response (model={self.model}): {json_text[:400]}"
+                )
+
+        # ── Anthropic Claude (direct API) ──
+        if self.provider == "claude":
+            raw = self._generate_claude(system_prompt, user_prompt)
+            json_text = self._extract_balanced_json(raw)
+            try:
+                return json.loads(json_text)
+            except json.JSONDecodeError:
+                repaired = self._repair_truncated_json(raw)
+                if repaired:
+                    return json.loads(repaired)
+                raise ValueError(
+                    f"Anthropic Claude returned non-JSON response (model={self.model}): {json_text[:400]}"
                 )
 
         # When use_json_format is False (e.g. Ollama/LM Studio without

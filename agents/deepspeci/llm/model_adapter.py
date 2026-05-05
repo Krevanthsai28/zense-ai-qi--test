@@ -24,6 +24,11 @@ from llm.openai_client import (
     OpenAIOverloadedError,
     set_openai_api_key,
 )
+from llm.anthropic_client import (
+    generate_response as anthropic_generate,
+    AnthropicOverloadedError,
+    set_anthropic_api_key,
+)
 from config.model_config import (
     LLM_PROVIDER,
     OLLAMA_MODEL,
@@ -123,6 +128,7 @@ def clear_frontend_model():
     _thread_local.frontend_model = None
     _thread_local.frontend_temperature = None
     _thread_local.use_google = False
+    _thread_local.use_anthropic = False
     clear_azure_config()
     clear_openai_config()
     _thread_local.frontend_model = None
@@ -272,6 +278,8 @@ def get_active_provider() -> str:
     """
     if getattr(_thread_local, 'use_azure', False):
         return getattr(_thread_local, 'azure_provider', 'azure_foundry')
+    if getattr(_thread_local, 'use_anthropic', False):
+        return 'claude'
     if getattr(_thread_local, 'use_openai', False):
         return 'openai'
     if getattr(_thread_local, 'use_google', False):
@@ -1428,6 +1436,7 @@ def generate_eval_response(prompt: str, model_config: dict = None) -> str:
     saved_use_google = getattr(_thread_local, 'use_google', False)
     saved_use_openai = getattr(_thread_local, 'use_openai', False)
     saved_use_azure = getattr(_thread_local, 'use_azure', False)
+    saved_use_anthropic = getattr(_thread_local, 'use_anthropic', False)
     saved_azure_endpoint = getattr(_thread_local, 'azure_endpoint', None)
     saved_azure_api_key = getattr(_thread_local, 'azure_api_key', None)
     saved_azure_provider = getattr(_thread_local, 'azure_provider', None)
@@ -1461,6 +1470,13 @@ def generate_eval_response(prompt: str, model_config: dict = None) -> str:
                 api_key=eval_api_key,
                 provider=eval_provider,
             )
+        elif eval_provider in {'claude', 'anthropic'}:
+            clear_google_provider()
+            clear_openai_config()
+            clear_azure_config()
+            _thread_local.use_anthropic = True
+            if eval_api_key:
+                set_anthropic_api_key(eval_api_key)
         print(f"   [EVAL LLM] Switching to eval model: {eval_model}")
         return generate_response(prompt, model_config)
     finally:
@@ -1470,6 +1486,7 @@ def generate_eval_response(prompt: str, model_config: dict = None) -> str:
         _thread_local.use_google = saved_use_google
         _thread_local.use_openai = saved_use_openai
         _thread_local.use_azure = saved_use_azure
+        _thread_local.use_anthropic = saved_use_anthropic
         _thread_local.azure_endpoint = saved_azure_endpoint
         _thread_local.azure_api_key = saved_azure_api_key
         _thread_local.azure_provider = saved_azure_provider
@@ -1622,6 +1639,37 @@ def generate_response(prompt: str, model_config: dict = None) -> str:
         except Exception as e:
             print(f"   [FAILURE] Task={task or '-'} OpenAI error: {e}")
             return f"Error: OpenAI request failed — {e}"
+
+    # ── Anthropic (Claude) dispatch ───────────────────────────────────────────
+    if active_provider in ('claude', 'anthropic'):
+        effective_predict = num_predict or calculate_dynamic_max_tokens(
+            prompt=prompt,
+            model=primary_model,
+            task=task,
+        )
+        prompt = safe_prepare_prompt(
+            prompt,
+            max_context_tokens=get_model_context_limit(primary_model),
+            reserved_output_tokens=effective_predict,
+        )
+        try:
+            response = anthropic_generate(
+                prompt,
+                model=primary_model,
+                temperature=temperature,
+                num_predict=effective_predict,
+            )
+            if is_valid_response(response):
+                print(f"   [SUCCESS] Task={task or '-'} completed with Anthropic ({primary_model})")
+                return response
+            err_preview = response[:120] if response else "(empty)"
+            return f"Error: Invalid Anthropic response — {err_preview}"
+        except AnthropicOverloadedError as e:
+            print(f"   [OVERLOAD] Task={task or '-'} Anthropic rate-limited: {e}")
+            return f"Error: Anthropic rate-limited — {e}"
+        except Exception as e:
+            print(f"   [FAILURE] Task={task or '-'} Anthropic error: {e}")
+            return f"Error: Anthropic request failed — {e}"
 
     # ── Google / Ollama dispatch with fallback chain ──────────────
 

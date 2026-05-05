@@ -229,7 +229,7 @@ export function getEvaluationLLMConfig(): {
           endpoint: preferredEntry.endpoint,
         };
       }
-      return null;
+      // Preferred provider has no eval model — fall through to search all providers
     }
 
     const llms = getConnectedLLMs();

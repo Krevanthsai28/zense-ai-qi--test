@@ -239,6 +239,27 @@ def _build_llm_config(req: GenerateRequest) -> dict:
             "auth_value": f"Bearer {api_key}",
         }
 
+    # ── Anthropic Claude (api.anthropic.com) ──
+    if req.llm_provider in ("claude", "anthropic"):
+        api_key = (req.llm_api_key or "").strip() or os.getenv("ANTHROPIC_API_KEY", "") or os.getenv("CLAUDE_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "Anthropic API key not configured. Please add an API key in the "
+                "Integrations page (Claude provider) or set ANTHROPIC_API_KEY in agents/.env."
+            )
+        model = (req.llm_model or "").strip() or "claude-sonnet-4-20250514"
+        temperature = req.llm_temperature if req.llm_temperature is not None else 1.0
+        print(f"[CaseGeni] Using Anthropic Claude: model={model}")
+        return {
+            "provider": "claude",
+            "model": model,
+            "api_key": api_key,
+            "base_url": "https://api.anthropic.com/v1",
+            "temperature": temperature,
+            "max_tokens": 16384,
+            "use_json_format": True,
+        }
+
     # ── Google Gemini — from frontend or .env ──
     api_key = (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", "")
     if not api_key:
