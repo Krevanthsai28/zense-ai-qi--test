@@ -1988,18 +1988,12 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                           <span className="hidden sm:inline">{isCopying ? "Copied" : "Copy"}</span>
                         </button>
                         <button
-                          onClick={() => handlePushToJira(cluster as Record<string, unknown>, clusterId)}
-                          disabled={isPushing}
-                          className={cn(
-                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
-                            isPushing
-                              ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
-                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
-                          )}
-                          title="Push defect to Jira"
+                          disabled
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border border-border bg-muted/50 text-muted-foreground/50 cursor-not-allowed opacity-50"
+                          title="Jira integration is not available"
                         >
                           <Ticket className="w-3 h-3" />
-                          <span className="hidden sm:inline">{isPushing ? "Pushing…" : "Jira"}</span>
+                          <span className="hidden sm:inline">Jira</span>
                         </button>
                       </div>
                     </div>
@@ -2074,15 +2068,9 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                         <Copy className="w-3 h-3" />
                                       </button>
                                       <button
-                                        onClick={() => handlePushToJira(tcDefect as unknown as Record<string, unknown>, tcKey)}
-                                        disabled={isTcPushing}
-                                        className={cn(
-                                          "inline-flex items-center justify-center w-7 h-7 rounded-md border transition-colors",
-                                          isTcPushing
-                                            ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
-                                            : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
-                                        )}
-                                        title={isTcPushing ? "Pushing to Jira…" : "Push this test case to Jira"}
+                                        disabled
+                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-muted/50 text-muted-foreground/50 cursor-not-allowed opacity-50"
+                                        title="Jira integration is not available"
                                       >
                                         <Ticket className="w-3 h-3" />
                                       </button>
@@ -2362,18 +2350,12 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                           {isTcCopying ? "Copied" : "Copy"}
                                         </button>
                                         <button
-                                          onClick={() => handlePushToJira(tcDefect as unknown as Record<string, unknown>, key)}
-                                          disabled={isTcPushing}
-                                          className={cn(
-                                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border transition-colors",
-                                            isTcPushing
-                                              ? "bg-blue-50 text-blue-600 border-blue-200 cursor-wait"
-                                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
-                                          )}
-                                          title="Push this test case to Jira"
+                                          disabled
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border border-border bg-muted/50 text-muted-foreground/50 cursor-not-allowed opacity-50"
+                                          title="Jira integration is not available"
                                         >
                                           <Ticket className="w-3 h-3" />
-                                          {isTcPushing ? "Pushing…" : "Jira"}
+                                          Jira
                                         </button>
                                       </div>
                                     );
