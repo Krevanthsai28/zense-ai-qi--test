@@ -220,7 +220,12 @@ class A5TestGeneration(AgentBase):
         """
         title    = (merged.get("title") or "").lower()
         expected = (merged.get("expected_result") or "").lower()
-        steps    = " ".join(merged.get("steps") or []).lower()
+        raw_steps = merged.get("steps") or []
+        # LLM sometimes returns steps as list of dicts instead of strings
+        steps = " ".join(
+            s if isinstance(s, str) else (s.get("step") or s.get("description") or str(s))
+            for s in raw_steps
+        ).lower()
         combined = f"{title} {expected} {steps}"
         tags: set[str] = set(merged.get("execution_tags") or [])
 
@@ -451,9 +456,19 @@ class A5TestGeneration(AgentBase):
                     offline_tc["source"] = "offline_rules"
                     out.append(offline_tc)
             except Exception as exc:
-                # Propagate other LLM errors immediately (transient errors already
-                # exhausted retries in LLMClient before reaching here).
-                raise RuntimeError(f"LLM failed for {story_id}/{ac_id}: {exc}") from exc
+                # Per-AC resilience: if one AC fails, fall back to offline for
+                # that AC and continue processing the rest. This prevents a
+                # single transient LLM error from killing the entire pipeline.
+                print(f"[CaseGeni] A5 LLM error on {story_id}/{ac_id}: {exc} — using offline fallback for this AC.")
+                meta.setdefault("failed_acs", []).append({"story_id": story_id, "ac_id": ac_id, "error": str(exc)[:200]})
+                for bp in grp_bps:
+                    offline_tc = self._offline_generate_one(bp)
+                    offline_tc["story_id"] = story_id
+                    offline_tc["ac_id"] = ac_id
+                    offline_tc["story_title"] = grp_bps[0]["story_title"]
+                    offline_tc["ac_text"] = grp_bps[0]["ac_text"]
+                    offline_tc["source"] = "offline_rules"
+                    out.append(offline_tc)
 
             completed += 1
             if progress_callback:
