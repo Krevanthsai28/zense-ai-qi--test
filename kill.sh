@@ -35,13 +35,13 @@ kill_port 8009 "Knowledge Base"
 kill_port 8010 "RIA Assistant"
 kill_port 8011 "Defect Intelligence"
 
-# PostgreSQL Docker container is persistent infrastructure — leave it running.
-# Use 'make kill-db' or 'docker stop zenseai-knowledge-db' to stop it manually.
-if command -v docker &> /dev/null; then
-  if docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-    echo "  PostgreSQL (Docker) — left running (persistent)"
+# PostgreSQL Podman container is persistent infrastructure — leave it running.
+# Use 'make kill-db' or 'podman stop zenseai-knowledge-db' to stop it manually.
+if command -v podman &> /dev/null; then
+  if podman ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
+    echo "  PostgreSQL (Podman) — left running (persistent)"
   else
-    echo "  PostgreSQL (Docker) — not running"
+    echo "  PostgreSQL (Podman) — not running"
   fi
 fi
 

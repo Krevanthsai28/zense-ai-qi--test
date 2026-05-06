@@ -32,8 +32,8 @@ graph TB
         end
 
         subgraph DataStores["Data Stores"]
-            subgraph DockerContainers["Docker Containers"]
-                PG["🐘 PostgreSQL 16<br/>+ pgvector extension<br/>Port 5432<br/>DB: zenseai_knowledge"]
+            subgraph PodmanContainers["Podman Containers"]
+                PG["🐘 PostgreSQL 16<br/>+ pgvector extension<br/>Port 5433<br/>DB: zenseai_knowledge"]
             end
             FAISS["📂 FAISS<br/>(Local File Index)"]
             Chroma["🟣 ChromaDB<br/>(In-memory / Persistent)"]
@@ -112,7 +112,7 @@ graph TB
     classDef python fill:#306998,stroke:#FFD43B,color:#fff
     classDef node fill:#68a063,stroke:#3c873a,color:#fff
     classDef datastore fill:#f59e0b,stroke:#d97706,color:#000
-    classDef docker fill:#2496ed,stroke:#1a6dbf,color:#fff
+    classDef podman fill:#892ca0,stroke:#6b1d80,color:#fff
     classDef external fill:#8b5cf6,stroke:#6d28d9,color:#fff
     classDef user fill:#6b7280,stroke:#374151,color:#fff
 
@@ -120,7 +120,7 @@ graph TB
     class DS,CG,SX,GX,PX,KB,RIA python
     class AP,MCP,OA,AC node
     class FAISS,Chroma,ES,FS datastore
-    class PG docker
+    class PG podman
     class Gemini,OpenAI,Azure,Claude,Ollama,Jira,MCPAT external
     class Browser user
 ```
@@ -139,13 +139,13 @@ graph TB
 | **Accessibility** | 8005 | Node.js 18+ | Playwright + axe-core, file-based reports |
 | **Game-Xi** | 8006 | Python 3.10+ (venv) | Stateless |
 | **Perf-Xi** | 8008 | Python 3.10+ (venv) | ChromaDB + optional Elasticsearch |
-| **Knowledge Base** | 8009 | Python 3.10+ (venv) | Requires Docker PostgreSQL 16 + pgvector |
+| **Knowledge Base** | 8009 | Python 3.10+ (venv) | Requires Podman PostgreSQL 16 + pgvector |
 | **RIA** | 8010 | Python 3.10+ (venv) | Stateless, calls Knowledge Base |
-| **PostgreSQL** | 5432 | Docker container | `pgvector/pgvector:pg16`, volume: `pgdata` |
+| **PostgreSQL** | 5433 | Podman container | `pgvector/pgvector:pg16`, volume: `pgdata` |
 
 ## Infrastructure Requirements
 
-- **Docker 20+** — PostgreSQL + pgvector container
+- **Podman 4.0+** — PostgreSQL + pgvector container
 - **Python 3.10+** — 7 agents, each with isolated `.venv`
 - **Node.js 18+** — frontend + 3 Node agents
 - **Playwright browsers** — Auto-PlayPilot & Accessibility (`npx playwright install`)

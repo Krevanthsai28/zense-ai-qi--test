@@ -1,9 +1,9 @@
-# ZenseAI Knowledge Base - Docker Compose
-# Usage: docker compose up -d
+# ZenseAI Knowledge Base - Podman Compose
+# Usage: podman-compose up -d  (or: podman compose up -d)
 
 services:
   knowledge-db:
-    image: pgvector/pgvector:pg16
+    image: docker.io/pgvector/pgvector:pg16
     container_name: zenseai-knowledge-db
     restart: unless-stopped
     environment:

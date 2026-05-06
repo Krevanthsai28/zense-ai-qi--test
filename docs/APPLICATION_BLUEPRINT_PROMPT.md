@@ -139,7 +139,7 @@ zenseai-qi/
 ├── dev.sh                             # Start all services
 ├── kill.sh                            # Stop all services
 ├── install.sh                         # First-time setup
-├── docker-compose.yml                 # PostgreSQL + pgvector
+├── podman-compose.yml                 # PostgreSQL + pgvector (Podman)
 └── Makefile                           # `make dev`, `make kill`
 ```
 

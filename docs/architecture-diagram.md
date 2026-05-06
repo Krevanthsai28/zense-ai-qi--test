@@ -25,7 +25,7 @@ graph LR
     end
 
     subgraph DataStores["Data Stores"]
-        PG["PostgreSQL 16<br/>+ pgvector<br/>(Docker · :5432)"]
+        PG["PostgreSQL 16<br/>+ pgvector<br/>(Podman · :5433)"]
         FAISS["FAISS<br/>(Local File Index)"]
         Chroma["ChromaDB<br/>(In-memory / Disk)"]
         ES["Elasticsearch 8.x<br/>(Optional)"]
@@ -103,13 +103,13 @@ graph LR
 | **Accessibility** | 8005 | Node.js 18+ | Playwright + axe-core, file-based reports |
 | **Game-Xi** | 8006 | Python 3.10+ (venv) | Stateless |
 | **Perf-Xi** | 8008 | Python 3.10+ (venv) | ChromaDB + optional Elasticsearch |
-| **Knowledge Base** | 8009 | Python 3.10+ (venv) | Requires Docker PostgreSQL 16 + pgvector |
+| **Knowledge Base** | 8009 | Python 3.10+ (venv) | Requires Podman PostgreSQL 16 + pgvector |
 | **RIA** | 8010 | Python 3.10+ (venv) | Stateless, calls Knowledge Base |
-| **PostgreSQL** | 5432 | Docker container | `pgvector/pgvector:pg16`, volume: `pgdata` |
+| **PostgreSQL** | 5433 | Podman container | `pgvector/pgvector:pg16`, volume: `pgdata` |
 
 ## Infrastructure Requirements
 
-- **Docker 20+** — PostgreSQL + pgvector container
+- **Podman 4.0+** — PostgreSQL + pgvector container
 - **Python 3.10+** — 7 agents, each with isolated `.venv`
 - **Node.js 18+** — frontend + 3 Node agents
 - **Playwright browsers** — Auto-PlayPilot & Accessibility (`npx playwright install`)

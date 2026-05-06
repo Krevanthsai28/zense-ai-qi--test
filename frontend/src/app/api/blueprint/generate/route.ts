@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
     const parts: string[] = [`# Infrastructure & DevOps\n`];
     let fc = 0;
     const infraFiles: [string, string, string][] = [
-      ["docker-compose.yml", "yaml", "Docker Compose"],
+      ["podman-compose.yml", "yaml", "Podman Compose"],
       ["Makefile", "makefile", "Makefile"],
       ["dev.sh", "bash", "Dev Script"],
       ["install.sh", "bash", "Install Script"],
@@ -297,8 +297,8 @@ export async function POST(request: NextRequest) {
       const c = await readSafe(path.join(ROOT, file));
       if (c) { parts.push(fileBlock(label, file, c, lang, max)); fc++; }
     }
-    const kbCompose = await readSafe(path.join(ROOT, "agents/knowledge/docker-compose.yml"));
-    if (kbCompose) { parts.push(fileBlock("Knowledge DB Docker", "agents/knowledge/docker-compose.yml", kbCompose, "yaml", max)); fc++; }
+    const kbCompose = await readSafe(path.join(ROOT, "agents/knowledge/podman-compose.yml"));
+    if (kbCompose) { parts.push(fileBlock("Knowledge DB Podman", "agents/knowledge/podman-compose.yml", kbCompose, "yaml", max)); fc++; }
     const envEx = await readSafe(path.join(ROOT, "agents/.env.example"));
     if (envEx) { parts.push(fileBlock("Environment Variables Template", "agents/.env.example", envEx, "bash", 999999)); fc++; }
 

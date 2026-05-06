@@ -97,13 +97,13 @@ check_prereqs() {
     echo "  ✓ npm $(npm --version)"
   fi
 
-  # ── Docker (optional) ──
-  if ! command -v docker &>/dev/null; then
-    echo "⚠ docker not found (optional — required only for Knowledge Base agent)."
-    echo "  Install with: brew install --cask docker  (macOS)"
-    echo "             or: https://docs.docker.com/get-docker/"
+  # ── Podman (optional) ──
+  if ! command -v podman &>/dev/null; then
+    echo "⚠ podman not found (optional — required only for Knowledge Base agent)."
+    echo "  Install with: brew install podman  (macOS)"
+    echo "             or: https://podman.io/docs/installation"
   else
-    echo "  ✓ docker $(docker --version | sed 's/,.*//')"
+    echo "  ✓ podman $(podman --version)"
   fi
 
   if [[ $missing -eq 1 ]]; then
@@ -254,7 +254,7 @@ install_python "perf-xi" "$AGENTS/perf-xi"
 
 # 11. Knowledge Base (Python — RAG service with pgvector)
 #    Shared knowledge service for all agents with vector similarity search.
-#    Requires PostgreSQL with pgvector extension (see docker-compose.yml).
+#    Requires PostgreSQL with pgvector extension (see podman-compose.yml).
 install_python "knowledge" "$AGENTS/knowledge"
 
 # 12. Defect Intelligence (Python FastAPI)
@@ -306,17 +306,17 @@ copy_env_example "$AGENTS/auto-playpilot/autopilot-ui"      "agents/auto-playpil
 copy_env_example "$AGENTS/deepspeci"                        "agents/deepspeci"
 copy_env_example "$AGENTS/secure-xi"                        "agents/secure-xi"
 
-# ── Knowledge Base Docker data setup ──────────────────────────────────────────
+# ── Knowledge Base Podman data setup ──────────────────────────────────────────
 echo ""
-if ! command -v docker &>/dev/null; then
-  echo "⚠ [knowledge] Docker not found — skipping Knowledge Base setup."
-  echo "  Install Docker and re-run install.sh to enable the Knowledge Base agent."
+if ! command -v podman &>/dev/null; then
+  echo "⚠ [knowledge] Podman not found — skipping Knowledge Base setup."
+  echo "  Install Podman and re-run install.sh to enable the Knowledge Base agent."
 else
   echo "▶ [knowledge] Starting PostgreSQL container..."
-  bash "$AGENTS/knowledge/docker-setup.sh" start
+  bash "$AGENTS/knowledge/podman-setup.sh" start
 
   knowledge_db_initialized="$(
-    docker exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
+    podman exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
       "SELECT EXISTS (
          SELECT 1
          FROM information_schema.tables
@@ -333,7 +333,7 @@ else
     echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
   else
     echo "▶ [knowledge] Restoring knowledge backup..."
-    bash "$AGENTS/knowledge/docker-setup.sh" restore
+    bash "$AGENTS/knowledge/podman-setup.sh" restore
     echo "  ✓ [knowledge] Knowledge data restored"
   fi
 fi

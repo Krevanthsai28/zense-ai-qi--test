@@ -1,15 +1,15 @@
-# Run ZenseAI.QI Without Docker (Use System PostgreSQL)
+# Run ZenseAI.QI Without Podman (Use System PostgreSQL)
 
-This guide shows the simplest way to run this repo **without Docker** by installing PostgreSQL directly on your machine and starting the Knowledge Base service manually.
+This guide shows the simplest way to run this repo **without Podman** by installing PostgreSQL directly on your machine and starting the Knowledge Base service manually.
 
-This is intended for developers who **do not have Docker installed**.
+This is intended for developers who **do not have Podman installed**.
 
-## What changes when Docker is not available?
+## What changes when Podman is not available?
 
 - `make install` still works for Python and Node dependencies.
 - `make dev` still starts most services.
-- The **Knowledge Base** service is the only part that normally depends on Docker, because it needs PostgreSQL + `pgvector`.
-- Without Docker, you will:
+- The **Knowledge Base** service is the only part that normally depends on Podman, because it needs PostgreSQL + `pgvector`.
+- Without Podman, you will:
   1. install PostgreSQL on the system,
   2. install `pgvector`,
   3. create the Knowledge Base database manually,
@@ -200,17 +200,17 @@ Run the normal installer:
 make install
 ```
 
-What happens without Docker:
+What happens without Podman:
 
 - Python/Node dependencies are installed normally
-- the installer skips Docker-based Knowledge Base DB setup
+- the installer skips Podman-based Knowledge Base DB setup
 - this is expected
 
 ---
 
 ## 7. Start the Knowledge Base service manually
 
-Because `dev.sh` skips the Knowledge Base service when Docker is not present, start it manually in a separate terminal.
+Because `dev.sh` skips the Knowledge Base service when Podman is not present, start it manually in a separate terminal.
 
 ### Terminal 1: Knowledge Base
 
@@ -237,7 +237,7 @@ make dev
 
 Notes:
 
-- `make dev` will still print that Knowledge Base normally requires Docker
+- `make dev` will still print that Knowledge Base normally requires Podman
 - that is okay because you already started the KB manually in Terminal 1
 - the rest of the services can now connect to `http://localhost:8009`
 
@@ -278,7 +278,7 @@ curl -I http://localhost:3000
 
 ---
 
-## 10. Daily workflow without Docker
+## 10. Daily workflow without Podman
 
 After one-time setup, your normal workflow becomes:
 
@@ -319,7 +319,7 @@ Install `pgvector`, restart PostgreSQL, then run:
 psql -h localhost -p 5432 -U zenseai -d zenseai_knowledge -c "CREATE EXTENSION IF NOT EXISTS vector;"
 ```
 
-## `make dev` says Knowledge Base needs Docker
+## `make dev` says Knowledge Base needs Podman
 
 That message comes from the current script logic.
 It does **not** block you if the KB is already running manually on port `8009`.
@@ -346,9 +346,9 @@ If you are behind a corporate proxy or SSL inspection layer, you may also need t
 
 For this repo:
 
-- **Docker is still the most reproducible team setup**
-- **System PostgreSQL is a valid local fallback** if Docker is unavailable
-- The simplest no-Docker path is exactly what this guide describes: keep the app unchanged and run only PostgreSQL + the Knowledge Base manually
+- **Podman is still the most reproducible team setup**
+- **System PostgreSQL is a valid local fallback** if Podman is unavailable
+- The simplest no-Podman path is exactly what this guide describes: keep the app unchanged and run only PostgreSQL + the Knowledge Base manually
 
 ---
 
