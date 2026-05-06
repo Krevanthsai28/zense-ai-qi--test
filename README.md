@@ -58,9 +58,9 @@ Secure-Xi, Accessibility Intelligence, and Perf-Xi run independently with no ups
 | **Python** | 3.10+ | `brew install python` (macOS) · [python.org](https://python.org) |
 | **Node.js** | 18+ | `brew install node` (macOS) · [nodejs.org](https://nodejs.org) |
 | **npm** | 9+ | Included with Node.js |
-| **Docker** | 20+ | [docker.com/get-docker](https://docker.com/get-docker) |
+| **Podman** | 4.0+ | `brew install podman` (macOS) · [podman.io](https://podman.io/docs/installation) |
 
-> **Note:** Docker is required for the Knowledge Base (RAG) feature, which uses PostgreSQL with the pgvector extension for vector storage.
+> **Note:** Podman is required for the Knowledge Base (RAG) feature, which uses PostgreSQL with the pgvector extension for vector storage.
 
 ### Optional
 
@@ -108,7 +108,7 @@ This will:
 - Install Node.js dependencies for the frontend and Node-based agents
 - Create Python virtual environments (`.venv/`) for each Python agent and install their packages
 - Install Playwright browser binaries (Chromium)
-- Start the PostgreSQL Docker container for the Knowledge Base
+- Start the PostgreSQL Podman container for the Knowledge Base
 - Restore the Knowledge Base database if needed
 
 ### 4. Start all services
@@ -131,7 +131,7 @@ This starts all 10+ services in the foreground. You'll see prefixed log output f
 | Game-Xi | http://localhost:8006 |
 | Perf-Xi | http://localhost:8008 |
 | Knowledge Base | http://localhost:8009 |
-| PostgreSQL (pgvector) | localhost:5432 (Docker) |
+| PostgreSQL (pgvector) | localhost:5433 (Podman) |
 
 Press `Ctrl+C` to stop all services.
 
@@ -143,7 +143,7 @@ If any services are still running in the background (e.g., from a previous sessi
 make kill
 ```
 
-This kills all processes on the agent ports (3000, 8000–8009) and stops the PostgreSQL Docker container.
+This kills all processes on the agent ports (3000, 8000–8009) and stops the PostgreSQL Podman container.
 
 ## Project Structure
 
@@ -170,7 +170,7 @@ This kills all processes on the agent ports (3000, 8000–8009) and stops the Po
 ├── dev.sh                  # Service launcher (make dev)
 ├── kill.sh                 # Service killer (make kill)
 ├── Makefile                # Convenience commands
-└── docker-compose.yml      # Docker services
+└── podman-compose.yml      # Podman services
 ```
 
 ## Tech Stack
@@ -181,15 +181,15 @@ This kills all processes on the agent ports (3000, 8000–8009) and stops the Po
 
 **LLM Providers:** Google Gemini · OpenAI · Anthropic Claude · Azure AI Foundry · Meta Llama · Mistral · Cohere · Ollama
 
-**Infrastructure:** PostgreSQL + pgvector · Docker · FAISS
+**Infrastructure:** PostgreSQL + pgvector · Podman · FAISS
 
 ## Make Commands
 
 | Command | Description |
 |---------|-------------|
-| `make install` | Install all dependencies (Python venvs, npm packages, Playwright, Docker DB) |
+| `make install` | Install all dependencies (Python venvs, npm packages, Playwright, Podman DB) |
 | `make dev` | Start all services (frontend + all agents + PostgreSQL) |
-| `make kill` | Kill all running services and stop Docker containers |
+| `make kill` | Kill all running services and stop Podman containers |
 
 ## License
 

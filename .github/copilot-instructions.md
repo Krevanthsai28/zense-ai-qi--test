@@ -15,7 +15,7 @@ npm run lint         # ESLint (flat config, eslint.config.mjs)
 
 ```bash
 ./install.sh         # First-time setup: creates Python venvs + npm installs + Playwright browsers + PostgreSQL
-make dev             # Or: bash dev.sh — starts all 10+ services + Docker PostgreSQL
+make dev             # Or: bash dev.sh — starts all 10+ services + Podman PostgreSQL
 bash kill.sh         # Kill all running services
 ```
 
@@ -36,7 +36,7 @@ cd agents/secure-xi && .venv/bin/uvicorn api_server:app --host 0.0.0.0 --port 80
 # Perf-Xi (port 8008)
 cd agents/perf-xi && .venv/bin/uvicorn api_server:app --host 0.0.0.0 --port 8008 --reload
 
-# Knowledge Base (port 8009) — requires Docker PostgreSQL with pgvector
+# Knowledge Base (port 8009) — requires Podman PostgreSQL with pgvector
 cd agents/knowledge && .venv/bin/uvicorn main:app --host 0.0.0.0 --port 8009 --reload
 ```
 

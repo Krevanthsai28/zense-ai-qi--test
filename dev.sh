@@ -27,7 +27,7 @@ echo "  Secure-Xi                 → http://localhost:8004"
 echo "  Accessibility             → http://localhost:8005"
 echo "  Game-Xi                   → http://localhost:8006"
 echo "  Perf-Xi API               → http://localhost:8008"
-echo "  Knowledge Base            → http://localhost:8009  (requires Docker)"
+echo "  Knowledge Base            → http://localhost:8009  (requires Podman)"
 echo "  Defect Intelligence       → http://localhost:8011"
 echo "  RIA Assistant             → http://localhost:8010"
 echo ""
@@ -81,16 +81,16 @@ cd "$AGENTS/perf-xi"
 $UVICORN api_server:app --host 0.0.0.0 --port 8008 --reload 2>&1 | sed 's/^/[perfxi-api]    /' &
 
 # ── 10. Knowledge Base — RAG Service (FastAPI — port 8009) ─────────────────
-# Requires Docker (PostgreSQL with pgvector). Skipped with a warning if Docker is absent.
-if ! command -v docker &>/dev/null; then
-  echo "[knowledge]     ⚠ Docker not found — Knowledge Base agent skipped."
-  echo "[knowledge]       Install Docker and re-run to enable this service."
+# Requires Podman (PostgreSQL with pgvector). Skipped with a warning if Podman is absent.
+if ! command -v podman &>/dev/null; then
+  echo "[knowledge]     ⚠ Podman not found — Knowledge Base agent skipped."
+  echo "[knowledge]       Install Podman and re-run to enable this service."
 else
   echo "[knowledge]     Ensuring PostgreSQL container is ready..."
-  bash "$AGENTS/knowledge/docker-setup.sh" start 2>&1 | sed 's/^/[knowledge]     /'
+  bash "$AGENTS/knowledge/podman-setup.sh" start 2>&1 | sed 's/^/[knowledge]     /'
   # Poll until PostgreSQL accepts connections (handles already-running containers too)
   for i in {1..30}; do
-    if docker exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; then
+    if podman exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; then
       break
     fi
     sleep 1

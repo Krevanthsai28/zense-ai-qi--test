@@ -251,7 +251,7 @@ draw_arrow((8.25, 5.3), (21, 4.2), colors['external'], lw=1.5, curved=True)
 draw_layer(0.3, 0.3, 23.4, 1.8, 'INFRASTRUCTURE')
 
 infra_items = [
-    ('Docker', 'Containers', 2),
+    ('Podman', 'Containers', 2),
     ('dev.sh', 'Orchestrate', 5.5),
     ('.env', 'Config', 8.5),
     ('Python venv', 'Isolation', 11.5),

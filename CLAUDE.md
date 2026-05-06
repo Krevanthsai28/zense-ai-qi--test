@@ -86,7 +86,7 @@ Before running ZenseAI.QI, ensure you have the following installed:
 | **Python** | 3.10+ | `brew install python` (macOS) or [python.org](https://python.org) |
 | **Node.js** | 18+ | `brew install node` (macOS) or [nodejs.org](https://nodejs.org) |
 | **npm** | 9+ | Included with Node.js |
-| **Docker** | 20+ | [docker.com/get-docker](https://docker.com/get-docker) |
+| **Podman** | 4.0+ | `brew install podman` (macOS) or [podman.io](https://podman.io/docs/installation) |
 
 ### Optional
 | Tool | Purpose | Installation |
@@ -115,7 +115,7 @@ cd zense_ai_qi_v33
 cp agents/deepspeci/.env.example agents/.env
 # Edit agents/.env with your API keys
 
-# 4. Start all services (includes Docker PostgreSQL for Knowledge Base)
+# 4. Start all services (includes Podman PostgreSQL for Knowledge Base)
 ./dev.sh
 
 # 5. Open browser
@@ -139,7 +139,7 @@ make dev          # or: bash dev.sh
 #   Game-Xi                   → http://localhost:8006
 #   Perf-Xi API               → http://localhost:8008
 #   Knowledge Base (RAG)      → http://localhost:8009
-#   PostgreSQL (pgvector)     → localhost:5432 (Docker)
+#   PostgreSQL (pgvector)     → localhost:5433 (Podman)
 ```
 
 ---
