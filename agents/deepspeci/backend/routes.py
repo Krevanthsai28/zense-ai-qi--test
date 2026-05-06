@@ -345,9 +345,14 @@ def _format_api_response(final_state: dict) -> dict:
     }
     """
     from config.gate_config import compute_status
+    from graph.nodes import normalize_story
 
     result = dict(final_state)
 
+    # Normalize user_stories to ensure acceptance_criteria are properly split
+    raw_stories = result.get("user_stories", [])
+    if isinstance(raw_stories, list):
+        result["user_stories"] = [normalize_story(s) for s in raw_stories]
     threshold = final_state.get("gate_compliance_threshold", 80)
     overall_score = final_state.get("llm_post_score") or final_state.get("overall_quality_score", 0.0)
     overall_status = compute_status(overall_score, threshold)
@@ -386,7 +391,7 @@ def _format_api_response(final_state: dict) -> dict:
     checklist_score = final_state.get("checklist_score", 0.0)
     
     # Use initial_blended_pre_score for display (the blended score from first analysis)
-    # This ensures pre and post use the same scoring formula (60% penalty + 30% gates + 10% checklist)
+    # This ensures pre and post use the same scoring formula (40% penalty + 20% LLM-judge + 30% gates + 10% checklist)
     llm_pre_score = final_state.get("initial_blended_pre_score") or final_state.get("llm_pre_score", 0.0)
     
     # Get the blended post score for validation
@@ -408,6 +413,16 @@ def _format_api_response(final_state: dict) -> dict:
     result["gates"] = gates_response
     result["traceability"] = traceability_response
     result["llm_pre_score"] = round(llm_pre_score, 1)  # Initial blended pre-score for frontend display
+
+    # LLM-as-a-Judge confidence score (optional secondary signal)
+    llm_judge = final_state.get("llm_judge_result")
+    if llm_judge and llm_judge.get("success"):
+        result["llm_judge"] = {
+            "confidence_score": llm_judge.get("confidence_score"),
+            "reasoning": llm_judge.get("reasoning", ""),
+            "dimensions": llm_judge.get("dimensions", {}),
+            "latency_ms": llm_judge.get("latency_ms", 0),
+        }
 
     return result
 

@@ -322,8 +322,18 @@ def _reconcile_gap_via_llm(
         _add_fallback_gap_cluster(structured, gap, known_failed)
 
 
-def _add_fallback_gap_cluster(structured: dict, gap: int, known_failed: int) -> None:
-    """Last-resort fallback: add an unclustered bucket if LLM reconciliation fails."""
+def _add_fallback_gap_cluster(structured: dict, gap: int, known_failed: int,
+                              unclustered_tests: list | None = None) -> None:
+    """Last-resort fallback: add an unclustered bucket if LLM reconciliation fails.
+    
+    When unclustered_tests is provided, includes individual test case details
+    so the frontend can render an expandable list with search/filter.
+    """
+    # Limit to actual gap count
+    test_cases = []
+    if unclustered_tests:
+        test_cases = unclustered_tests[:gap]  # Cap at gap count
+    
     structured["clusters"].append({
         "name": "Unclustered / Unanalysed Failures",
         "root_cause": f"{gap} failed test(s) could not be automatically clustered. "
@@ -331,9 +341,11 @@ def _add_fallback_gap_cluster(structured: dict, gap: int, known_failed: int) -> 
         "category": "Other",
         "severity": "Medium",
         "affected_count": gap,
-        "affected_test_cases": [],
-        "recommended_fix": "Review these failures manually to identify root causes.",
+        "affected_test_cases": test_cases,
+        "recommended_fix": "Review these failures manually to identify root causes. "
+                           "Use the test list below to assign tests to existing clusters or create new ones.",
         "needs_review": True,
+        "is_unclustered": True,
         "percent_of_failures": round(gap / known_failed * 100, 1) if known_failed else 0,
         "percent_of_total": round(gap / structured["summary"].get("total", 1) * 100, 1),
     })
@@ -460,9 +472,30 @@ def _run_staged(req: AnalyzeRequest, q: "queue.Queue[str | None]",
         clustered_total = sum(c.get("affected_count", 0) for c in structured["clusters"])
         gap = known_failed - clustered_total
         if gap > 0 and known_failed > 0:
+            # Extract individual failed test names to populate unclustered bucket
+            from backend.agents.a1_file_parser import extract_failed_test_names
+            all_failed_names = []
+            for pf in parsed.get("parsed_files", []):
+                all_failed_names.extend(extract_failed_test_names(pf.get("text", "")))
+
+            # Compute which tests are already clustered
+            clustered_names = set()
+            for c in structured["clusters"]:
+                for tc in c.get("affected_test_cases", []):
+                    if isinstance(tc, dict):
+                        clustered_names.add(tc.get("name", "").lower().strip())
+                    elif isinstance(tc, str):
+                        clustered_names.add(tc.lower().strip())
+
+            # Filter to unclustered only
+            unclustered_tests = [
+                t for t in all_failed_names
+                if t.get("name", "").lower().strip() not in clustered_names
+            ]
+
             print(f"[Pipeline] Cluster gap: {clustered_total} clustered vs {known_failed} failed "
-                  f"({gap} unclustered) — adding remainder cluster (fast path, no LLM)")
-            _add_fallback_gap_cluster(structured, gap, known_failed)
+                  f"({gap} unclustered) — {len(unclustered_tests)} named tests identified")
+            _add_fallback_gap_cluster(structured, gap, known_failed, unclustered_tests)
         elif gap < 0 and known_failed > 0:
             # LLM over-counted — adjust proportionally (math, not understanding)
             print(f"[Pipeline] Clusters over-counted: {clustered_total} > {known_failed}, "

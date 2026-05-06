@@ -368,6 +368,146 @@ def _count_from_table_status_column(text: str) -> dict | None:
 # _count_from_summary_blocks removed — LLM handles all format understanding now
 
 
+def extract_failed_test_names(text: str) -> list[dict]:
+    """Extract individual failed test case names and errors from parsed report text.
+
+    Scans markdown table rows for test cases with failed/error status and returns
+    structured data: [{name, error, status}].
+
+    This is used to identify which specific tests are "unclustered" when the
+    clustering agent misses some failures.
+    """
+    failed_tests: list[dict] = []
+    seen_names: set[str] = set()
+    lines = text.split("\n")
+
+    # --- Pass 1: Parse markdown tables (supports multiple tables) ---
+    status_col_idx = -1
+    name_col_idx = -1
+    error_col_idx = -1
+    header_found = False
+    in_separator = False
+
+    STATUS_HEADERS = {"status", "result", "test status", "execution status",
+                      "run status", "test result", "outcome", "state",
+                      "pass/fail", "pass / fail", "p/f"}
+    NAME_HEADERS = {"test case", "test name", "name", "test case name",
+                    "test case id", "tc name", "scenario", "title",
+                    "test scenario", "test_case_name", "testcase",
+                    "test id", "tc id", "test", "description", "tc",
+                    "test case description", "test description"}
+    ERROR_HEADERS = {"error", "error message", "failure reason", "reason",
+                     "error_message", "defect", "remarks", "comment",
+                     "failure", "failure message", "error details",
+                     "root cause", "comments", "observation"}
+    FAIL_VALUES = {"fail", "failed", "failure", "error", "broken",
+                   "✗", "❌", "✘", "x", "not passed", "blocked",
+                   "defect", "bug", "ko", "nok", "not ok"}
+
+    total_data_rows = 0
+    skipped_status_values: dict[str, int] = {}
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            # Reset table context when we leave a table block
+            if header_found and stripped and not stripped.startswith("<!--"):
+                header_found = False
+                status_col_idx = -1
+                name_col_idx = -1
+                error_col_idx = -1
+            continue
+        cells = [c.strip() for c in stripped.split("|")]
+        if cells and cells[0] == "":
+            cells = cells[1:]
+        if cells and cells[-1] == "":
+            cells = cells[:-1]
+        if not cells:
+            continue
+
+        # Skip separator rows (|---|---|---|)
+        if all(c.strip().replace("-", "").replace(":", "") == "" for c in cells):
+            in_separator = True
+            continue
+
+        # Detect header row (re-detect for each new table)
+        if not header_found:
+            found_status = False
+            for idx, cell in enumerate(cells):
+                cl = cell.lower().strip()
+                if cl in STATUS_HEADERS:
+                    status_col_idx = idx
+                    found_status = True
+                elif cl in NAME_HEADERS:
+                    name_col_idx = idx
+                elif cl in ERROR_HEADERS:
+                    error_col_idx = idx
+            if found_status:
+                header_found = True
+            elif in_separator:
+                # Previous row was separator, this might be data without explicit
+                # status header — skip
+                in_separator = False
+            continue
+
+        in_separator = False
+
+        # Extract failed test cases
+        if status_col_idx >= 0 and status_col_idx < len(cells):
+            total_data_rows += 1
+            val = cells[status_col_idx].strip().lower()
+            if val in FAIL_VALUES:
+                name = ""
+                error = ""
+                if name_col_idx >= 0 and name_col_idx < len(cells):
+                    name = cells[name_col_idx].strip()
+                elif len(cells) > 0 and status_col_idx != 0:
+                    # Fallback: use first column as name
+                    name = cells[0].strip()
+                elif len(cells) > 1:
+                    # Try second column if status is first
+                    name = cells[1].strip() if status_col_idx == 0 else cells[0].strip()
+                if error_col_idx >= 0 and error_col_idx < len(cells):
+                    error = cells[error_col_idx].strip()
+                if name and name.lower() not in seen_names:
+                    seen_names.add(name.lower())
+                    failed_tests.append({
+                        "name": name,
+                        "error": error,
+                        "status": "Failed",
+                    })
+            elif val and val not in ("pass", "passed", "success", "ok", "✓", "✔",
+                                      "skip", "skipped", "n/a", "not run", "not executed",
+                                      "---", ""):
+                skipped_status_values[val] = skipped_status_values.get(val, 0) + 1
+
+    # --- Pass 2: Playwright-style lines: "  ✗ test name (duration)" ---
+    pw_fail_re = re.compile(r'^\s*[✗❌✘]\s+(.+?)(?:\s+\(\d+[\.\d]*\s*[ms]+\))?\s*$')
+    for line in lines:
+        m = pw_fail_re.match(line)
+        if m:
+            name = m.group(1).strip()
+            if name and name.lower() not in seen_names:
+                seen_names.add(name.lower())
+                failed_tests.append({"name": name, "error": "", "status": "Failed"})
+
+    # --- Pass 3: Numbered list style "1. TC_Name - Failed" ---
+    numbered_re = re.compile(r'^\s*\d+[\.\)]\s+(.+?)\s*[-–—:]\s*(fail|failed|error|broken|❌)', re.IGNORECASE)
+    for line in lines:
+        m = numbered_re.match(line)
+        if m:
+            name = m.group(1).strip()
+            if name and name.lower() not in seen_names:
+                seen_names.add(name.lower())
+                failed_tests.append({"name": name, "error": "", "status": "Failed"})
+
+    print(f"[A1] Extracted {len(failed_tests)} individual failed test names "
+          f"(scanned {total_data_rows} data rows)")
+    if skipped_status_values:
+        print(f"[A1] Unrecognized status values: {dict(list(skipped_status_values.items())[:10])}")
+    return failed_tests
+
+
 class A1FileParser:
     """Parses uploaded files into normalised text content."""
 

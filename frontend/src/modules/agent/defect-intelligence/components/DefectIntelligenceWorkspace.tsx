@@ -249,6 +249,7 @@ export function DefectIntelligenceWorkspace() {
                 category: c.category,
                 issueCategory: c.category,
                 needsReview: c.needs_review ?? false,
+                isUnclustered: c.is_unclustered ?? false,
                 testCases,
                 suggestedFix: c.recommended_fix,
                 examples: [],
