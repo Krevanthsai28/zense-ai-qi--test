@@ -1,0 +1,1265 @@
+{
+  "user_roles": {
+    "category": "user_roles",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Customer Initiation",
+        "description": "Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check. System returns eligible card variants based on initial data points.",
+        "channel": "web/mobile/agent-assisted",
+        "behaviour": "check"
+      },
+      {
+        "name": "Applicant",
+        "description": "Applicant",
+        "channel": "PostgreSQL",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Application",
+        "description": "Application",
+        "channel": "PostgreSQL",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Compliance Officer",
+        "description": "Compliance Officer",
+        "channel": "Admin Console",
+        "behaviour": "General user"
+      },
+      {
+        "name": "System Admin",
+        "description": "System Admin",
+        "channel": "Admin Console",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Document Re-upload",
+        "description": "If documents are rejected (blur, mismatch, expired), applicant receives specific rejection reason with re-upload capability",
+        "channel": "Applicant",
+        "behaviour": "upload"
+      },
+      {
+        "name": "Chat Support Widget",
+        "description": "Contextual chatbot (AI-assisted) with seamless human agent escalation. Aware of application context and stage",
+        "channel": "Applicant",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Application Timeline",
+        "description": "Chronological audit trail of all actions, status changes, and communications for the application",
+        "channel": "Admin, Compliance",
+        "behaviour": "General user"
+      },
+      {
+        "name": "New Applicant",
+        "description": "Apply, Upload Docs, Track Status",
+        "channel": "Web / Mobile",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Existing Customer",
+        "description": "Pre-approved Apply, Upgrade, Manage",
+        "channel": "Web / Mobile",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Sales Agent",
+        "description": "Assisted Apply, Lead Mgmt, Commission",
+        "channel": "Agent Portal",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Credit Analyst",
+        "description": "Review, Approve/Reject, Override",
+        "channel": "Admin Console",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Operations Manager",
+        "description": "Queue Mgmt, Escalations, Reports",
+        "channel": "Admin Console",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Customer",
+        "description": "Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, and cross-sell propensity score",
+        "behaviour": "view"
+      },
+      {
+        "name": "Campaign Manager",
+        "description": "Pre-built campaign templates for targeted outreach. Integration with dialer for telecalling campaigns. Response tracking and conversion attribution",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Chief Technology Officer",
+        "description": "[Name]",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Chief Risk Officer",
+        "description": "[Name]",
+        "behaviour": "General user"
+      },
+      {
+        "name": "The",
+        "description": "The existing customer master data in CBS is of sufficient quality for pre-approved offer generation (minimum: PAN, mobile, email, product holding data).",
+        "channel": "app",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Lead Management",
+        "description": "Inbound and outbound lead tracking with source attribution, disposition codes, follow-up scheduling, and conversion analytics per agent",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Assisted Application",
+        "description": "Agent-initiated application flow with screen-sharing capability. Pre-populates fields from CRM/CBS for existing customers. Supports co-browsing for remote assistance",
+        "channel": "Agent Portal",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Hero Section",
+        "description": "Dynamic card showcase with interactive 3D card visuals, rotating offers based on user segment (new/existing/pre-approved)",
+        "channel": "app",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Quick Eligibility Check",
+        "description": "Real-time pre-qualification widget. User enters mobile number and DOB; system fetches CIBIL pre-check and returns eligible card variants within 30 seconds",
+        "channel": "mobile",
+        "behaviour": "check"
+      },
+      {
+        "name": "Limit Management",
+        "description": "View available/utilized limits. Request temporary/permanent limit enhancement (auto-decision for eligible customers). Set sub-limits by category",
+        "channel": "Web, Mobile",
+        "behaviour": "view"
+      },
+      {
+        "name": "Video",
+        "description": "Video KYC (V-CIP) | RBI-compliant Video-based Customer Identification Process for cases requiring enhanced due diligence. Scheduled or instant video call with geo-tagging | V-CIP platform with WebRTC,",
+        "channel": "Web",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Employment & Income",
+        "description": "Employment Type (salaried/self-employed/professional), Company Name (auto-suggest from master), Designation, Department, Work Email, Office Address, Monthly Gross Income, Annual Income, Years in Current Job, Total Work Experience",
+        "channel": "Application workflow",
+        "behaviour": "capture"
+      },
+      {
+        "name": "KYCRecord",
+        "description": "kyc_id, applicant_id, kyc_type (aadhaar/pan/vcip), status, verified_at, verifier, confidence_score, raw_response",
+        "channel": "PostgreSQL",
+        "behaviour": "record"
+      },
+      {
+        "name": "Card",
+        "description": "card_id, application_id, card_number_hash, card_product_id, limit, status, issued_at, activated_at, expiry",
+        "channel": "PostgreSQL",
+        "behaviour": "record"
+      },
+      {
+        "name": "AuditTrail",
+        "description": "audit_id, entity_type, entity_id, action, actor, actor_role, timestamp, before_state, after_state, ip_address",
+        "channel": "Elasticsearch",
+        "behaviour": "audit"
+      },
+      {
+        "name": "Application",
+        "description": "application_id, applicant_id, card_product_id, status, stage, submitted_at, decided_at, channel, source",
+        "channel": "PostgreSQL",
+        "behaviour": "record"
+      },
+      {
+        "name": "Applicant",
+        "description": "applicant_id, customer_id (if existing), pan, aadhaar_hash, name, dob, email, mobile, address, employment, income",
+        "channel": "PostgreSQL",
+        "behaviour": "record"
+      },
+      {
+        "name": "Persona",
+        "description": "New Applicant | Web / Mobile | Apply, Upload Docs, Track Status | OTP + Email",
+        "channel": "Web / Mobile",
+        "behaviour": "apply"
+      },
+      {
+        "name": "Persona",
+        "description": "Existing Customer | Web / Mobile | Pre-approved Apply, Upgrade, Manage | Biometric / SSO",
+        "channel": "Web / Mobile",
+        "behaviour": "apply"
+      },
+      {
+        "name": "Persona",
+        "description": "Sales Agent | Agent Portal | Assisted Apply, Lead Mgmt, Commission | LDAP / AD + MFA",
+        "channel": "Agent Portal",
+        "behaviour": "assisted apply"
+      },
+      {
+        "name": "Persona",
+        "description": "Credit Analyst | Admin Console | Review, Approve/Reject, Override | LDAP / AD + MFA",
+        "channel": "Admin Console",
+        "behaviour": "review"
+      },
+      {
+        "name": "Persona",
+        "description": "Operations Manager | Admin Console | Queue Mgmt, Escalations, Reports | LDAP / AD + MFA",
+        "channel": "Admin Console",
+        "behaviour": "manage"
+      }
+    ],
+    "chunks_retrieved": 20,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "Table 5 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "6.2 Assumptions",
+      "Table 16 (embedded in document)",
+      "Table 19 (embedded in document)",
+      "Table 10 (embedded in document)",
+      "Table 7 (embedded in document)",
+      "Table 6 (embedded in document)",
+      "Table 8 (embedded in document)",
+      "Table 17 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "Table 3 (embedded in document)"
+    ],
+    "avg_relevance": 0.271,
+    "llm_enriched": true
+  },
+  "journeys": {
+    "category": "journeys",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "New Application Workflow",
+        "steps": [
+          "Customer initiation",
+          "Application capture",
+          "Document collection",
+          "Credit decision",
+          "Manual review if applicable"
+        ],
+        "entry_point": "Applicant accesses the portal web mobile or agent assisted and completes the pre qualification check",
+        "exit_point": "Application approved declined or routed for manual review",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Pre qualification check",
+          "Form submission",
+          "Document upload",
+          "Credit decision",
+          "Manual review"
+        ]
+      },
+      {
+        "name": "Status Dashboard",
+        "steps": [
+          "View application progress",
+          "Track stage transitions",
+          "Monitor current status"
+        ],
+        "entry_point": "Applicant agent or admin opens the status dashboard",
+        "exit_point": "Application reaches activated status",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Submitted",
+          "Under review",
+          "KYC pending",
+          "Credit check",
+          "Approved",
+          "Card dispatch"
+        ]
+      },
+      {
+        "name": "Document Re upload",
+        "steps": [
+          "Receive document rejection reason",
+          "Re upload rejected documents",
+          "Resubmit documents for review"
+        ],
+        "entry_point": "Applicant receives a document rejection notification",
+        "exit_point": "Documents accepted or application proceeds",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Document rejection",
+          "Re upload submission",
+          "Document quality check"
+        ]
+      },
+      {
+        "name": "Chat Support Widget",
+        "steps": [
+          "Open chat support widget",
+          "Receive contextual chatbot assistance",
+          "Escalate to human agent if needed"
+        ],
+        "entry_point": "Applicant opens the chat support widget during the application process",
+        "exit_point": "Issue resolved or escalated to human agent",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Chat initiation",
+          "Bot resolution",
+          "Agent escalation"
+        ]
+      },
+      {
+        "name": "Estimated Delivery Tracker",
+        "steps": [
+          "View card dispatch status",
+          "Track courier shipment",
+          "Monitor real time GPS tracking"
+        ],
+        "entry_point": "Applicant accesses post approval delivery tracking",
+        "exit_point": "Card delivered and tracking completed",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Card dispatch",
+          "Courier handoff",
+          "In transit",
+          "Delivery"
+        ]
+      },
+      {
+        "name": "Lead Management",
+        "steps": [
+          "Track inbound leads",
+          "Track outbound leads",
+          "Attribute lead source",
+          "Assign disposition codes",
+          "Schedule follow up",
+          "Analyze conversion"
+        ],
+        "entry_point": "Lead enters the lead management process",
+        "exit_point": "Lead converted or closed",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Lead capture",
+          "Disposition",
+          "Follow up",
+          "Conversion"
+        ]
+      },
+      {
+        "name": "Assisted Application",
+        "steps": [
+          "Agent initiates application",
+          "Share screen with customer",
+          "Pre populate fields from CRM or CBS",
+          "Co browse for remote assistance"
+        ],
+        "entry_point": "Agent starts an assisted application",
+        "exit_point": "Application submitted or handed off",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Agent initiation",
+          "Field pre population",
+          "Co browsing",
+          "Submission"
+        ]
+      },
+      {
+        "name": "Customer 360 View",
+        "steps": [
+          "View customer relationship data",
+          "Review transaction history",
+          "Review interaction logs",
+          "Review complaint history",
+          "Review cross sell propensity score"
+        ],
+        "entry_point": "Agent or admin opens the customer 360 view",
+        "exit_point": "Customer profile reviewed",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Data retrieval",
+          "Profile review"
+        ]
+      },
+      {
+        "name": "Commission Tracker",
+        "steps": [
+          "Track card activation",
+          "Calculate commission in real time",
+          "Apply tiered incentive structure",
+          "Monitor monthly or quarterly targets",
+          "View leaderboard"
+        ],
+        "entry_point": "Card activation occurs",
+        "exit_point": "Commission recorded and reported",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Approval",
+          "Activation",
+          "Target tracking"
+        ]
+      },
+      {
+        "name": "Escalation Queue",
+        "steps": [
+          "Identify cases requiring supervisor intervention",
+          "Tag SLA",
+          "Trigger automatic escalation",
+          "Route case to supervisor"
+        ],
+        "entry_point": "Case meets escalation criteria",
+        "exit_point": "Supervisor reviews case",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Policy deviation",
+          "VIP application",
+          "Complaint linked application",
+          "SLA breach"
+        ]
+      },
+      {
+        "name": "Campaign Manager",
+        "steps": [
+          "Select campaign template",
+          "Launch targeted outreach",
+          "Integrate with dialer",
+          "Track responses",
+          "Attribute conversions"
+        ],
+        "entry_point": "Campaign is created or launched",
+        "exit_point": "Response tracked or conversion attributed",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Campaign launch",
+          "Outreach response",
+          "Conversion attribution"
+        ]
+      }
+    ],
+    "chunks_retrieved": 13,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "Table 12 (embedded in document)",
+      "3.2 Application Pages & Modules",
+      "Table 10 (embedded in document)",
+      "Table 7 (embedded in document)",
+      "Table 6 (embedded in document)",
+      "Table 11 (embedded in document)",
+      "2.1 Project Overview",
+      "8. Glossary"
+    ],
+    "avg_relevance": 0.293,
+    "llm_enriched": true
+  },
+  "transactions": {
+    "category": "transactions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Process Offer Acceptance with consent",
+        "type": "Write",
+        "journey": "3.3.3 Pre-Approved Application Workflow",
+        "expected_latency": "",
+        "description": "Offer Acceptance with consent as the first step in the pre-approved application workflow; followed by e-Agreement execution via Aadhaar eSign. Card issuance is triggered immediately upon acceptance with no additional document collection or bureau pull required."
+      },
+      {
+        "name": "Login",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Tutorial walkthrough on first login as part of activation and onboarding."
+      },
+      {
+        "name": "Save every 30 seconds",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Application capture includes auto-save every 30 seconds with session persistence to resume within 48 hours."
+      },
+      {
+        "name": "Upload Digi Locker pull of mandatory",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Document collection includes upload or Digi Locker pull of mandatory documents."
+      },
+      {
+        "name": "Check blur",
+        "type": "Read",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Quality check automatically triggered for uploaded documents, including blur, completeness, and expiry checks."
+      },
+      {
+        "name": "Upload If documents are rejected",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "",
+        "description": "Document re-upload capability when documents are rejected for blur, mismatch, or expired status, with specific rejection reason provided to the applicant."
+      },
+      {
+        "name": "Check",
+        "type": "Read",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Quality check automatically triggered for uploaded documents, including blur, completeness, and expiry checks."
+      },
+      {
+        "name": "Upload PAN Card Image",
+        "type": "Write",
+        "journey": "Table 7 (embedded in document)",
+        "expected_latency": "",
+        "description": "Document upload step includes PAN Card Image, Aadhaar (front + back), Income Proof (salary slip / ITR / Form 16), Address Proof, and Photograph (live capture or upload)."
+      },
+      {
+        "name": "Upload GET",
+        "type": "Write",
+        "journey": "Table 15 (embedded in document)",
+        "expected_latency": "",
+        "description": "Credit Decision Engine API endpoints listed in the BRD include POST /evaluate, GET /decision, POST /override, and GET /policy-rules."
+      },
+      {
+        "name": "Execute e-Agreement via Aadhaar eSign",
+        "type": "Write",
+        "journey": "3.3.3 Pre-Approved Application Workflow",
+        "expected_latency": "",
+        "description": "The pre-approved application workflow includes e-Agreement execution via Aadhaar eSign after offer acceptance with consent."
+      },
+      {
+        "name": "Trigger Card Issuance",
+        "type": "Write",
+        "journey": "3.3.3 Pre-Approved Application Workflow",
+        "expected_latency": "",
+        "description": "Card issuance is triggered immediately upon offer acceptance with no additional document collection or bureau pull required."
+      },
+      {
+        "name": "Submit New Application",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "New application workflow includes multi-step form submission with real-time field validation, auto-save, and session persistence."
+      },
+      {
+        "name": "Activate Card via OTP",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Customer receives card and activates via OTP as part of activation and onboarding."
+      },
+      {
+        "name": "Capture Auto-pay Preferences",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Activation and onboarding captures auto-pay preferences."
+      },
+      {
+        "name": "Capture Notification Preferences",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Activation and onboarding captures notification preferences."
+      },
+      {
+        "name": "Dispatch Physical Card",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Physical card is dispatched via logistics partner after card issuance."
+      },
+      {
+        "name": "Generate Card Number",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Approved application triggers card number generation via CBS integration."
+      },
+      {
+        "name": "Assign Limit",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Approved application triggers limit assignment via CBS integration."
+      },
+      {
+        "name": "Link Reward Program",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Approved application triggers reward program linking via CBS integration."
+      },
+      {
+        "name": "Pull Documents from DigiLocker",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Document collection supports Digi Locker pull of mandatory documents."
+      },
+      {
+        "name": "Extract Document Data via OCR",
+        "type": "Write",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "OCR engine extracts data from collected documents and cross-validates against form entries."
+      },
+      {
+        "name": "Perform Document Quality Check",
+        "type": "Read",
+        "journey": "3.3.1 New Application Workflow",
+        "expected_latency": "",
+        "description": "Quality check is auto triggered for documents to assess blur, completeness, and expiry."
+      },
+      {
+        "name": "Generate Pre-Approved Offers",
+        "type": "Write",
+        "journey": "3.3.3 Pre-Approved Application Workflow",
+        "expected_latency": "",
+        "description": "Pre-approved offers are generated batch-wise by the Credit Decision Engine based on existing customer behavior, bureau refresh, and internal scoring."
+      },
+      {
+        "name": "Capture Offer Opt-in",
+        "type": "Write",
+        "journey": "Table 13 (embedded in document)",
+        "expected_latency": "",
+        "description": "Offers & Promotions include offer opt-in tracking for personalized offers, cashback activations, merchant tie-ups, and festive offers."
+      },
+      {
+        "name": "View Application Timeline",
+        "type": "Read",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "",
+        "description": "Application Timeline provides a chronological audit trail of all actions, status changes, and communications for the application."
+      },
+      {
+        "name": "Open Chat Support Widget",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "",
+        "description": "Chat Support Widget provides a contextual chatbot with seamless human agent escalation and awareness of application context and stage."
+      }
+    ],
+    "chunks_retrieved": 19,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "4.3 Microservices Specification",
+      "6.2 Assumptions",
+      "Table 14 (embedded in document)",
+      "2.2 Business Objectives",
+      "Table 19 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "Table 10 (embedded in document)",
+      "Table 7 (embedded in document)",
+      "Table 8 (embedded in document)",
+      "3.3.3 Pre-Approved Application Workflow",
+      "Table 13 (embedded in document)"
+    ],
+    "avg_relevance": 0.305,
+    "llm_enriched": true
+  },
+  "dependencies": {
+    "category": "dependencies",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Otp",
+        "type": "external system dependency",
+        "protocol": "OTP",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Card activation cannot be completed via OTP-based flow",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Core Banking",
+        "type": "external system dependency",
+        "protocol": "MQ + REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "End-to-end integration with core banking systems is blocked, affecting account creation, limit management, and application processing",
+        "owner": "Core Banking Solution (CBS)"
+      },
+      {
+        "name": "Credit Information Bureau",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Credit bureau checks and eligibility assessment cannot be completed",
+        "owner": "CIBIL / TransUnion"
+      },
+      {
+        "name": "Credit Bureau",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Credit bureau integration for real-time eligibility assessment and instant decisioning is unavailable",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Partner API",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "CIBIL / TransUnion bureau integration cannot proceed",
+        "owner": "TransUnion"
+      },
+      {
+        "name": "System",
+        "type": "external system dependency",
+        "protocol": "AWS",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Application deployment and runtime environment unavailable",
+        "owner": "AWS"
+      },
+      {
+        "name": "Integration",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Integration layer dependencies cannot be resolved",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Level System",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "High-level system architecture dependency unavailable",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Backend Service",
+        "type": "external system dependency",
+        "protocol": "Kafka",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Backend service communication and event processing may be impacted",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Core Banking System",
+        "type": "external system dependency",
+        "protocol": "MQ + REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Account creation and limit management integrations cannot function",
+        "owner": "CBS"
+      },
+      {
+        "name": "Credit bureau partnerships and API",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Credit bureau integrations cannot be developed or executed",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Email",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Email notifications and customer communications may fail",
+        "owner": "SendGrid / SES"
+      },
+      {
+        "name": "UIDAI and NSDL API",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "eKYC and PAN verification cannot be completed",
+        "owner": "UIDAI / NSDL"
+      },
+      {
+        "name": "Third-Party",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Test environments for bureau, KYC, CBS, and payment network integrations may be unavailable",
+        "owner": "Not specified"
+      },
+      {
+        "name": "Crm",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Pre-population of customer data from CRM/CBS cannot occur",
+        "owner": "CRM/CBS"
+      },
+      {
+        "name": "Queue",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Escalation queue processing for supervisor intervention may be impacted",
+        "owner": "Not specified"
+      },
+      {
+        "name": "REST API",
+        "type": "external system dependency",
+        "protocol": "REST",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Synchronous microservice communication may be impacted",
+        "owner": "Not specified"
+      },
+      {
+        "name": "OpenAPI",
+        "type": "external system dependency",
+        "protocol": "Not specified",
+        "sla": "Not specified",
+        "impact_if_unavailable": "API documentation standards may not be available",
+        "owner": "Not specified"
+      },
+      {
+        "name": "UI API Gateway",
+        "type": "external system dependency",
+        "protocol": "Kafka",
+        "sla": "Not specified",
+        "impact_if_unavailable": "Frontend/API gateway integration and event flow may be impacted",
+        "owner": "AWS"
+      },
+      {
+        "name": "Api",
+        "type": "external system dependency",
+        "protocol": "API",
+        "sla": "Not specified",
+        "impact_if_unavailable": "API contract versioning and integration governance may be impacted",
+        "owner": "Not specified"
+      },
+      {
+        "name": "CIBIL / TransUnion",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Retry 3x with exponential backoff; fallback to Experian",
+        "impact_if_unavailable": "Credit bureau lookup and eligibility assessment may be delayed or unavailable",
+        "owner": "TransUnion"
+      },
+      {
+        "name": "Experian",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Retry 3x; fallback to CRIF",
+        "impact_if_unavailable": "Alternative credit bureau lookup unavailable if primary bureau fails",
+        "owner": "Experian"
+      },
+      {
+        "name": "UIDAI (Aadhaar eKYC)",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Queue for retry; V-CIP fallback for critical path",
+        "impact_if_unavailable": "Digital identity verification and eKYC processing cannot be completed",
+        "owner": "UIDAI"
+      },
+      {
+        "name": "NSDL (PAN Verify)",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Cache valid results 24hr; retry 3x",
+        "impact_if_unavailable": "PAN verification cannot be completed",
+        "owner": "NSDL"
+      },
+      {
+        "name": "DigiLocker",
+        "type": "external system dependency",
+        "protocol": "OAuth 2.0 REST",
+        "sla": "Manual upload fallback",
+        "impact_if_unavailable": "Document retrieval from DigiLocker unavailable, requiring manual upload",
+        "owner": "DigiLocker"
+      },
+      {
+        "name": "VISA / MasterCard",
+        "type": "external system dependency",
+        "protocol": "ISO 8583 over HTTPS",
+        "sla": "Dual HSM; failover to secondary network endpoint",
+        "impact_if_unavailable": "Card network processing for issuance and transactions may be unavailable",
+        "owner": "VISA / MasterCard"
+      },
+      {
+        "name": "RuPay / NPCI",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Secondary endpoint; retry with idempotency",
+        "impact_if_unavailable": "RuPay card network processing may be unavailable",
+        "owner": "NPCI"
+      },
+      {
+        "name": "Twilio / MSG91 (SMS)",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Dual provider; auto-switch on delivery failure",
+        "impact_if_unavailable": "SMS notifications and OTP delivery may fail",
+        "owner": "Twilio / MSG91"
+      },
+      {
+        "name": "SendGrid / SES (Email)",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Failover to SES if SendGrid down; async queue",
+        "impact_if_unavailable": "Email notifications may fail",
+        "owner": "SendGrid / SES"
+      },
+      {
+        "name": "Firebase (Push)",
+        "type": "external system dependency",
+        "protocol": "HTTPS REST",
+        "sla": "Retry 3x; fallback to SMS for critical notifications",
+        "impact_if_unavailable": "Push notifications may fail",
+        "owner": "Firebase"
+      }
+    ],
+    "chunks_retrieved": 16,
+    "source_sections": [
+      "Table 18 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "4.3 Microservices Specification",
+      "6.2 Assumptions",
+      "4.4 API Design Standards",
+      "Table 14 (embedded in document)",
+      "2.2 Business Objectives",
+      "4.1 System Architecture Overview",
+      "Table 19 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "2.1 Project Overview",
+      "4.8 DevOps & Deployment",
+      "Table 22 (embedded in document)"
+    ],
+    "avg_relevance": 0.35,
+    "llm_enriched": true
+  },
+  "volumetrics": {
+    "category": "volumetrics",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "metric": "Section: Table",
+        "value": "13",
+        "unit": "table number",
+        "source_section": "Table 13 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Customer 360 View",
+        "value": "360",
+        "unit": "view name number",
+        "source_section": "Table 12 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Application Capture auto-save interval",
+        "value": "30",
+        "unit": "seconds",
+        "source_section": "3.3.1 New Application Workflow",
+        "confidence": "high"
+      },
+      {
+        "metric": "Duplicate requests cache window",
+        "value": "24",
+        "unit": "hours",
+        "source_section": "4.4 API Design Standards",
+        "confidence": "high"
+      },
+      {
+        "metric": "Peak campaign surge handling target",
+        "value": "10",
+        "unit": "x",
+        "source_section": "Table 19 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "monthly spend analysis",
+        "value": "monthly",
+        "unit": "frequency",
+        "source_section": "Table 13 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "monthly EMI projections",
+        "value": "monthly",
+        "unit": "frequency",
+        "source_section": "Table 6 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "monthly/quarterly targets",
+        "value": "monthly/quarterly",
+        "unit": "frequency",
+        "source_section": "Table 12 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "resume within",
+        "value": "48",
+        "unit": "hours",
+        "source_section": "3.3.1 New Application Workflow",
+        "confidence": "high"
+      }
+    ],
+    "chunks_retrieved": 16,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "Table 12 (embedded in document)",
+      "4.4 API Design Standards",
+      "6.2 Assumptions",
+      "Table 14 (embedded in document)",
+      "Table 21 (embedded in document)",
+      "2.3 Scope Definition",
+      "Table 15 (embedded in document)",
+      "Table 19 (embedded in document)",
+      "Table 10 (embedded in document)",
+      "Table 6 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "4.8 DevOps & Deployment"
+    ],
+    "avg_relevance": 0.244,
+    "llm_enriched": true
+  },
+  "nfrs": {
+    "category": "nfrs",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Session timeout",
+        "category": "security",
+        "target": "15 min",
+        "unit": "min",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Data Encryption – Transit",
+        "category": "security",
+        "target": "TLS 1.3 for all external communication; mTLS between microservices via Istio service mesh",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Data Encryption – At Rest",
+        "category": "security",
+        "target": "AES-256 encryption for all databases; AWS KMS with automatic rotation every 90 days",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Field-Level Encryption",
+        "category": "security",
+        "target": "PAN, Aadhaar, card number encrypted at application level using HSM-backed keys before database storage",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Tokenization",
+        "category": "security",
+        "target": "Card numbers tokenized using PCI-compliant tokenization vault; de-tokenization only in PCI zone with audit",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Access Control",
+        "category": "security",
+        "target": "RBAC with Okta for internal users; Cognito for customers; MFA enforced for all admin access",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "API Security",
+        "category": "security",
+        "target": "OAuth 2.0 + JWT; API Gateway WAF rules; input validation and SQL injection prevention; CORS policy enforcement",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Logging & Monitoring",
+        "category": "security",
+        "target": "Centralized SIEM (ELK + CloudWatch); all access logged with immutable audit trail; anomaly detection alerts",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Vulnerability Management",
+        "category": "security",
+        "target": "Automated SAST (SonarQube), DAST (OWASP ZAP) in CI/CD; quarterly VAPT by external auditor; bug bounty program",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Network Security",
+        "category": "security",
+        "target": "VPC segmentation with private subnets; security groups with least-privilege; no direct internet access for data layer",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "DLP",
+        "category": "security",
+        "target": "Data Loss Prevention policies on all outbound channels; masking of PII in logs and non-production environments",
+        "unit": "implementation",
+        "source_section": "Table 17 (embedded in document)"
+      },
+      {
+        "name": "Rate Limiting",
+        "category": "scalability",
+        "target": "Per-client rate limits enforced at API Gateway; burst allowance with token bucket algorithm; rate limit headers in all responses",
+        "unit": "implementation",
+        "source_section": "4.4 API Design Standards"
+      },
+      {
+        "name": "Pagination",
+        "category": "scalability",
+        "target": "Cursor-based pagination for list endpoints; standard query params ?cursor=xyz&limit=20; total count available via HEAD request",
+        "unit": "implementation",
+        "source_section": "4.4 API Design Standards"
+      },
+      {
+        "name": "Idempotency",
+        "category": "availability",
+        "target": "POST/PUT requests support idempotency via X-Idempotency-Key header; duplicate requests within 24hr window return cached response",
+        "unit": "implementation",
+        "source_section": "4.4 API Design Standards"
+      },
+      {
+        "name": "Scalability",
+        "category": "scalability",
+        "target": "System must support horizontal scaling of each microservice independently; auto-scaling based on request rate and resource utilization; handle 10x surge during peak campaign periods without architectural changes",
+        "unit": "target",
+        "source_section": "Table 19 (embedded in document)"
+      },
+      {
+        "name": "Availability",
+        "category": "availability",
+        "target": "Multi-AZ deployment with no single point of failure; all stateful services must have active-passive or active-active redundancy; automated health checks and self-healing via Kubernetes",
+        "unit": "implementation",
+        "source_section": "Table 19 (embedded in document)"
+      }
+    ],
+    "chunks_retrieved": 10,
+    "source_sections": [
+      "4.4 API Design Standards",
+      "5. Non-Functional Requirements (Technical)",
+      "Table 21 (embedded in document)",
+      "Table 19 (embedded in document)",
+      "2.3 Scope Definition",
+      "Table 17 (embedded in document)",
+      "Table 22 (embedded in document)"
+    ],
+    "avg_relevance": 0.355,
+    "llm_enriched": true
+  },
+  "assumptions": {
+    "category": "assumptions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Application Queue auto-assignment logic",
+        "value": "Configurable work queues with auto-assignment based on analyst workload, skill matrix, and application complexity scoring; supports priority override",
+        "rationale": "Directly stated in Table 11 under Application Queue functionality.",
+        "category": "planning"
+      },
+      {
+        "name": "Eligible card variant determination",
+        "value": "System returns eligible card variants based on initial data points",
+        "rationale": "Directly stated in the New Application Workflow under Customer Initiation.",
+        "category": "technical"
+      },
+      {
+        "name": "EMI Calculator Widget",
+        "value": "Interactive calculator showing monthly EMI projections based on balance transfer amount and tenure selection; inputs include amount, tenure, interest rate, and processing fee",
+        "rationale": "Directly stated in Table 6 embedded in the document.",
+        "category": "operational"
+      },
+      {
+        "name": "Manual Review Workbench unified review view",
+        "value": "Comprehensive review screen showing application data, bureau report, KYC results, income verification, risk flags, and policy overrides in a single unified view",
+        "rationale": "Directly stated in Table 11 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "System Configuration parameters",
+        "value": "Application parameter management for product rules, bureau thresholds, fee structures, reward mappings, notification templates, and workflow routing rules",
+        "rationale": "Directly stated in Table 11 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "MIS & Reports Console",
+        "value": "Configurable report builder with pre-defined templates for daily pipeline, approval rates, TAT distribution, channel-wise performance, and bureau utilization",
+        "rationale": "Directly stated in Table 11 and not present in the rule-based items.",
+        "category": "reporting"
+      },
+      {
+        "name": "Application processing scope",
+        "value": "Customer CC XPM is eligible for real-time application processing",
+        "rationale": "Directly stated in Section 3.2 and not present in the rule-based items.",
+        "category": "scope"
+      },
+      {
+        "name": "Status Dashboard stages",
+        "value": "Visual pipeline showing application progress across stages: Submitted → Under Review → KYC Pending → Credit Check → Approved → Card Dispatch → Activated",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "Stage Notifications",
+        "value": "Automated push/SMS/email notifications at each stage transition with estimated time to next stage",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "Document Re-upload",
+        "value": "If documents are rejected due to blur, mismatch, or expiry, applicant receives specific rejection reason with re-upload capability",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "Chat Support Widget",
+        "value": "Contextual chatbot with seamless human agent escalation, aware of application context and stage",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "functional"
+      },
+      {
+        "name": "Application Timeline",
+        "value": "Chronological audit trail of all actions, status changes, and communications for the application",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "compliance"
+      },
+      {
+        "name": "Estimated Delivery Tracker",
+        "value": "Post-approval card dispatch tracking with courier integration for India Post, BlueDart, and DTDC, including real-time GPS tracking of card shipment",
+        "rationale": "Directly stated in Table 10 and not present in the rule-based items.",
+        "category": "tracking"
+      },
+      {
+        "name": "Bureau API downtime mitigation",
+        "value": "Multi-bureau fallback, async retry queue, and offline mode for partial processing",
+        "rationale": "Directly stated in Risk R-001 and not present in the rule-based items.",
+        "category": "risk"
+      },
+      {
+        "name": "PCI-DSS audit mitigation",
+        "value": "Engage PCI QSA during design phase and perform pre-audit assessment at architecture stage",
+        "rationale": "Directly stated in Risk R-002 and not present in the rule-based items.",
+        "category": "risk"
+      },
+      {
+        "name": "Employment and income validation rules",
+        "value": "Company validation against master list, income >= minimum threshold per card variant, employment tenure >= 6 months",
+        "rationale": "Directly stated in Table 7 and not present in the rule-based items.",
+        "category": "business_rule"
+      }
+    ],
+    "chunks_retrieved": 19,
+    "source_sections": [
+      "3.3.1 New Application Workflow",
+      "Table 12 (embedded in document)",
+      "6.2 Assumptions",
+      "4.4 API Design Standards",
+      "5. Non-Functional Requirements (Technical)",
+      "Table 21 (embedded in document)",
+      "Table 2 (embedded in document)",
+      "3.2 Application Pages & Modules",
+      "Table 10 (embedded in document)",
+      "Table 7 (embedded in document)",
+      "Table 6 (embedded in document)",
+      "Table 11 (embedded in document)",
+      "Table 13 (embedded in document)"
+    ],
+    "avg_relevance": 0.195,
+    "llm_enriched": true
+  }
+}

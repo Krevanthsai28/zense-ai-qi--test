@@ -1,0 +1,129 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Peak Traffic",
+      "value": "peak traffic events",
+      "unit": "events",
+      "source_section": "2.2 Business Objectives",
+      "confidence": 0.93
+    },
+    {
+      "metric": "Concurrent Users",
+      "value": "10 million",
+      "unit": "users",
+      "source_section": "4.1 System Architecture Overview",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Monthly Active Users",
+      "value": "5 million",
+      "unit": "MAU",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Peak Concurrent Users",
+      "value": "10 million",
+      "unit": "users",
+      "source_section": "Table 17 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Section: Table",
+      "value": "21",
+      "unit": "table",
+      "source_section": "Table 21 (embedded in document)",
+      "confidence": 0.2
+    },
+    {
+      "metric": "Platform Uptime",
+      "value": "99.99%",
+      "unit": "SLA",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Gross Merchandise Value",
+      "value": "$500M",
+      "unit": "annualized",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Cart Conversion Rate",
+      "value": "3.5%",
+      "unit": "target",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Page Load Time (Web)",
+      "value": "< 2 seconds",
+      "unit": "P95",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Order Fulfillment Rate",
+      "value": "98%",
+      "unit": "target",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Net Promoter Score (NPS)",
+      "value": "65",
+      "unit": "target",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Web Page Load (LCP)",
+      "value": "< 2.5 seconds",
+      "unit": "P95 globally",
+      "source_section": "Table 17 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "API Response Time",
+      "value": "< 200ms",
+      "unit": "P99",
+      "source_section": "Table 17 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Checkout Latency",
+      "value": "< 3 seconds",
+      "unit": "end-to-end",
+      "source_section": "Table 17 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Closed Beta Sellers",
+      "value": "500",
+      "unit": "sellers",
+      "source_section": "Table 21 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Scale to MAU",
+      "value": "5M",
+      "unit": "MAU",
+      "source_section": "Table 21 (embedded in document)",
+      "confidence": 0.99
+    }
+  ],
+  "chunks_retrieved": 9,
+  "source_sections": [
+    "Table 17 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 21 (embedded in document)",
+    "2.2 Business Objectives",
+    "Table 7 (embedded in document)",
+    "4.1 System Architecture Overview"
+  ],
+  "avg_relevance": 0.277,
+  "llm_enriched": true
+}

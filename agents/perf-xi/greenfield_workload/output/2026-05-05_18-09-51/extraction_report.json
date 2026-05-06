@@ -1,0 +1,1504 @@
+{
+  "user_roles": {
+    "category": "user_roles",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Registered Customer",
+        "description": "Web / Mobile | Full Shopping, Order Tracking, Reviews, Loyalty | OTP + Email / Biometric",
+        "channel": "Web / Mobile",
+        "behaviour": "Full Shopping, Order Tracking, Reviews, Loyalty"
+      },
+      {
+        "name": "Prime/Premium Member",
+        "description": "Web / Mobile | Early Access, Free Shipping, Exclusive Deals | Biometric / SSO",
+        "channel": "Web / Mobile",
+        "behaviour": "Early Access, Free Shipping, Exclusive Deals"
+      },
+      {
+        "name": "Product Owner / Business Analyst",
+        "description": "Requirements, prioritization, stakeholder alignment, acceptance criteria",
+        "behaviour": "Requirements, prioritization, stakeholder alignment, acceptance criteria",
+        "traffic_share": "2"
+      },
+      {
+        "name": "Frontend Engineers (React/React Native)",
+        "description": "Web app, iOS/Android app, seller portal, admin console",
+        "behaviour": "Web app, iOS/Android app, seller portal, admin console",
+        "traffic_share": "8"
+      },
+      {
+        "name": "Chief Technology Officer",
+        "description": "Role listed in approval/sign-off table",
+        "behaviour": "Approval/sign-off"
+      },
+      {
+        "name": "Section",
+        "description": "Customer Account & Profile",
+        "behaviour": "Section marker"
+      },
+      {
+        "name": "Monthly Active Users",
+        "description": "Unique users who engage with the platform at least once in a calendar month",
+        "behaviour": "Metric definition"
+      },
+      {
+        "name": "Search",
+        "description": "Search result personalization based on user purchase history and behavior",
+        "behaviour": "Search result personalization based on user purchase history and behavior"
+      },
+      {
+        "name": "Support Agent",
+        "description": "Unified ticket view, order lookup, refund/replacement authorization, escalation workflows, CSAT tracking",
+        "channel": "Customer Support Console",
+        "behaviour": "Unified ticket view, order lookup, refund/replacement authorization, escalation workflows, CSAT tracking"
+      },
+      {
+        "name": "Marketing Manager",
+        "description": "Banner management, campaign builder, push notification composer, email automation, coupon engine, A/B testing",
+        "channel": "Marketing Console",
+        "behaviour": "Banner management, campaign builder, push notification composer, email automation, coupon engine, A/B testing"
+      },
+      {
+        "name": "Design Lead",
+        "description": "UX/UI Design Lead | Design | User Experience Review",
+        "behaviour": "User Experience Review"
+      },
+      {
+        "name": "Security Officer",
+        "description": "InfoSec | Security & Compliance Review",
+        "behaviour": "Security & Compliance Review"
+      },
+      {
+        "name": "Hero Banner",
+        "description": "Dynamic hero banners with personalized content based on user behavior, location, and season. Auto-rotating with manual swipe on mobile. | Image URL, CTA link, Expiry, Target segment",
+        "channel": "mobile",
+        "behaviour": "Dynamic hero banners with personalized content based on user behavior, location, and season. Auto-rotating with manual swipe on mobile."
+      },
+      {
+        "name": "Zen Prime Membership",
+        "description": "Subscription management, benefits tracker, renewal",
+        "behaviour": "Subscription management, benefits tracker, renewal"
+      },
+      {
+        "name": "Guest Shopper",
+        "description": "Web / Mobile | Browse, Search, View Products, Add to Wishlist | None / Social Login",
+        "channel": "Web / Mobile",
+        "behaviour": "Browse, Search, View Products, Add to Wishlist"
+      },
+      {
+        "name": "Seller / Vendor",
+        "description": "Seller Portal | Product Listing, Inventory, Orders, Payouts, Analytics | LDAP / AD + MFA",
+        "channel": "Seller Portal",
+        "behaviour": "Product Listing, Inventory, Orders, Payouts, Analytics"
+      },
+      {
+        "name": "ML / Data Engineers",
+        "description": "Recommendation engine, fraud model, pricing AI, search relevance",
+        "traffic_share": "4"
+      },
+      {
+        "name": "DevOps / Platform Engineers",
+        "description": "EKS setup, CI/CD pipelines, monitoring, security, cost optimization",
+        "traffic_share": "4"
+      },
+      {
+        "name": "QA Engineers",
+        "description": "Test strategy, automation (Selenium/Appium/Playwright), performance testing",
+        "traffic_share": "6"
+      },
+      {
+        "name": "UX/UI Designers",
+        "description": "Design system, wireframes, prototypes, usability testing, accessibility",
+        "traffic_share": "4"
+      },
+      {
+        "name": "Security Engineer",
+        "description": "Pen testing, SAST/DAST, compliance controls, vulnerability management",
+        "traffic_share": "2"
+      },
+      {
+        "name": "Solution Architect / Cloud Architect",
+        "description": "AWS architecture design, microservices design, tech stack decisions",
+        "traffic_share": "2"
+      },
+      {
+        "name": "Backend Engineers (Java/Node/Python)",
+        "description": "Microservices development, API design, integrations, event-driven flows",
+        "traffic_share": "12"
+      },
+      {
+        "name": "Head of Digital Products",
+        "description": "Role listed in approval/sign-off table",
+        "behaviour": "Approval/sign-off"
+      },
+      {
+        "name": "Head of Operations",
+        "description": "Role listed in approval/sign-off table",
+        "behaviour": "Approval/sign-off"
+      },
+      {
+        "name": "Head of Marketing",
+        "description": "Role listed in approval/sign-off table",
+        "behaviour": "Approval/sign-off"
+      },
+      {
+        "name": "Loyalty & Zen Coins",
+        "description": "Balance, earn history, redeem for discount, tier status (Silver/Gold/Platinum)",
+        "behaviour": "Balance, earn history, redeem for discount, tier status"
+      },
+      {
+        "name": "Notification Preferences",
+        "description": "Email, SMS, Push — per category and frequency controls",
+        "behaviour": "Preference management"
+      },
+      {
+        "name": "Privacy Centre",
+        "description": "Data download request, account deletion, marketing opt-out, cookie preferences",
+        "behaviour": "Privacy and account controls"
+      },
+      {
+        "name": "Visual search",
+        "description": "Upload image to find similar products (powered by AWS Rekognition)",
+        "behaviour": "Upload image to find similar products"
+      },
+      {
+        "name": "Voice search",
+        "description": "Voice search via device microphone on mobile",
+        "channel": "mobile",
+        "behaviour": "Voice search via device microphone on mobile"
+      },
+      {
+        "name": "Zero-result page handling",
+        "description": "Alternative suggestions and related category navigation",
+        "behaviour": "Alternative suggestions and related category navigation"
+      }
+    ],
+    "chunks_retrieved": 14,
+    "source_sections": [
+      "Table 3 (embedded in document)",
+      "Table 17 (embedded in document)",
+      "Table 6 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "Table 23 (embedded in document)",
+      "Table 7 (embedded in document)",
+      "2.2 Business Objectives",
+      "3.2.6 Customer Account & Profile",
+      "3.2.5 Search & Filtering Engine",
+      "Table 4 (embedded in document)",
+      "Table 22 (embedded in document)"
+    ],
+    "avg_relevance": 0.266,
+    "llm_enriched": true
+  },
+  "journeys": {
+    "category": "journeys",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Customer Purchase Workflow",
+        "steps": [
+          "Customer browses via home page search category navigation or direct URL",
+          "Customer views PDP checks reviews compares variants and reads seller details",
+          "Customer adds items applies coupons and reviews grouped cart by delivery date",
+          "Customer selects delivery address and speed and chooses payment method",
+          "Payment gateway processes transaction and 3DS OTP authentication if required",
+          "Order created in system inventory deducted seller notified and confirmation sent",
+          "Seller packs and ships or Zen Fulfillment picks and packs tracking number generated",
+          "Last mile partner delivers GPS tracking active and delivery confirmation via OTP or photo",
+          "Review prompt triggered loyalty points credited and return window opens 7 to 30 days by category"
+        ],
+        "entry_point": "Home page search category navigation or direct URL",
+        "exit_point": "Return window opens 7 to 30 days by category",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Product evaluation",
+          "Cart building",
+          "Checkout initiation",
+          "Payment processing",
+          "Delivery"
+        ]
+      },
+      {
+        "name": "Return and Refund Workflow",
+        "steps": [
+          "Customer selects item reason code and condition and uploads photos if required",
+          "System validates return window policy by category and seller and condition requirement",
+          "Customer selects available pickup slot and logistics partner notified",
+          "Delivery agent picks up item and digital acknowledgment captured",
+          "Item inspected at returns center or seller premises and disposition determined",
+          "Approved refund routed to original payment method or Zen Wallet instant",
+          "Return cost allocated per seller policy and deducted from next payout cycle"
+        ],
+        "entry_point": "Customer selects item reason code and condition",
+        "exit_point": "Seller settlement deducted from next payout cycle",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Eligibility check",
+          "Pickup scheduling",
+          "Quality inspection",
+          "Refund processing"
+        ]
+      },
+      {
+        "name": "Seller Order Fulfillment Workflow",
+        "steps": [
+          "Seller portal alert via push email SMS and order appears in pending queue",
+          "Seller confirms packing prints packing slip and shipping label",
+          "AWB generated via integrated shipping partner and dispatch confirmation in portal",
+          "Shipment tracked via logistics aggregator API and status synced to customer tracker",
+          "Delivery event received from logistics and order marked delivered and review prompt triggered",
+          "If return initiated pickup scheduled item quality check and refund processed"
+        ],
+        "entry_point": "Seller portal alert via push email SMS",
+        "exit_point": "Order marked delivered or return processed",
+        "conversion_rate": "",
+        "avg_duration": "",
+        "drop_off_points": [
+          "Packing",
+          "Dispatch",
+          "Tracking",
+          "Return handling"
+        ]
+      }
+    ],
+    "chunks_retrieved": 13,
+    "source_sections": [
+      "3.3.1 Customer Purchase Workflow",
+      "Table 10 (embedded in document)",
+      "3.3.3 Return & Refund Workflow",
+      "Table 11 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "Table 9 (embedded in document)",
+      "2.2 Business Objectives",
+      "Table 7 (embedded in document)",
+      "3.3.2 Seller Order Fulfillment Workflow",
+      "3.2.5 Search & Filtering Engine"
+    ],
+    "avg_relevance": 0.296,
+    "llm_enriched": true
+  },
+  "transactions": {
+    "category": "transactions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Download invoice",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Customer downloads invoice PDF from Order Dashboard; GST-compliant invoice auto-generation and PDF download are supported."
+      },
+      {
+        "name": "Upload pickup scheduling",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Self-service return initiation includes reason codes, photo upload, and pickup scheduling."
+      },
+      {
+        "name": "Download PDF",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "GST-compliant invoice auto-generation with PDF download."
+      },
+      {
+        "name": "Search URL Product Evaluation",
+        "type": "Read",
+        "journey": "3.3.1 Customer Purchase Workflow",
+        "expected_latency": "N/A",
+        "description": "Customer discovery and product evaluation via home page, search, category navigation, direct URL, PDP views, reviews, variant comparison, and seller details."
+      },
+      {
+        "name": "Check refund processed",
+        "type": "Read",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Return handling includes pickup scheduling, item quality check, and refund processing."
+      },
+      {
+        "name": "Save Stock check",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Cart Review step includes item list, quantity adjust, remove, save for later, gift wrap, promo code, order summary, and delivery group display; validations include stock check, coupon validation, and minimum order value."
+      },
+      {
+        "name": "Login Google",
+        "type": "Write",
+        "journey": "Table 18 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Social login supports Google, Apple, and Facebook OAuth for customer registration/login."
+      },
+      {
+        "name": "Check System validates return window",
+        "type": "Read",
+        "journey": "3.3.3 Return & Refund Workflow",
+        "expected_latency": "N/A",
+        "description": "Return initiation eligibility check validates return window and policy before proceeding."
+      },
+      {
+        "name": "Load RTO",
+        "type": "Read",
+        "journey": "Table 23 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "No direct BRD evidence found in the provided chunks for this item."
+      },
+      {
+        "name": "Upload CSV",
+        "type": "Write",
+        "journey": "Table 11 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Bulk product upload via CSV/Excel is described for product catalog management."
+      },
+      {
+        "name": "Browse products",
+        "type": "Read",
+        "journey": "3.3.1 Customer Purchase Workflow",
+        "expected_latency": "N/A",
+        "description": "Customer browses via home page, search, category navigation, or direct URL."
+      },
+      {
+        "name": "View product details page",
+        "type": "Read",
+        "journey": "3.3.1 Customer Purchase Workflow",
+        "expected_latency": "N/A",
+        "description": "Customer views PDP, checks reviews, compares variants, and reads seller details."
+      },
+      {
+        "name": "Add items to cart",
+        "type": "Write",
+        "journey": "3.3.1 Customer Purchase Workflow",
+        "expected_latency": "N/A",
+        "description": "Customer adds items during cart building."
+      },
+      {
+        "name": "Apply coupons",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Cart Review includes promo code application with coupon validation."
+      },
+      {
+        "name": "Select delivery address",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Checkout address step includes address book, add new, PIN lookup, select saved address, set default, delivery instructions, and multiple address split."
+      },
+      {
+        "name": "Select delivery speed",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Delivery Options step includes Standard, Express, and Same-Day speed options."
+      },
+      {
+        "name": "Process payment",
+        "type": "Write",
+        "journey": "3.3.1 Customer Purchase Workflow",
+        "expected_latency": "N/A",
+        "description": "Payment gateway processes transaction during payment processing."
+      },
+      {
+        "name": "Authenticate payment with 3DS or OTP",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Payment validations include 3DS auth and OTP verification."
+      },
+      {
+        "name": "Order confirmation",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Order Confirmation step includes order ID, itemized summary, estimated delivery, invoice download, loyalty points earned, and cross-sell."
+      },
+      {
+        "name": "Track order status",
+        "type": "Read",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Real-Time Tracking provides live order status pipeline with map-based delivery tracking and milestone notifications."
+      },
+      {
+        "name": "Initiate return",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Self-service return initiation with reason codes and photo upload."
+      },
+      {
+        "name": "Request refund to original payment or wallet",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Return & Refund supports refund to original payment or wallet."
+      },
+      {
+        "name": "Cancel order",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Cancellation supports pre-shipment cancellation with instant refund and post-shipment cancellation triggering return workflow."
+      },
+      {
+        "name": "Generate invoice",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Invoice Management includes GST-compliant invoice auto-generation and business invoice with GSTIN."
+      },
+      {
+        "name": "Download invoice PDF",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Invoice Management supports PDF download."
+      },
+      {
+        "name": "Submit product review",
+        "type": "Write",
+        "journey": "Table 10 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Review Prompts request post-delivery rating for product and delivery experience, with photo review option."
+      },
+      {
+        "name": "Confirm packing",
+        "type": "Write",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Seller confirms packing and prints packing slip and shipping label."
+      },
+      {
+        "name": "Generate AWB",
+        "type": "Write",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "AWB is generated via integrated shipping partner during dispatch."
+      },
+      {
+        "name": "Track shipment",
+        "type": "Read",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Shipment is tracked via logistics aggregator API and status is synced to customer tracker."
+      },
+      {
+        "name": "Mark order delivered",
+        "type": "Write",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Delivery event received from logistics marks order as delivered and triggers review prompt."
+      },
+      {
+        "name": "Schedule pickup",
+        "type": "Write",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Return handling includes pickup scheduling."
+      },
+      {
+        "name": "Perform item quality check",
+        "type": "Read",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Return handling includes item quality check before refund processing."
+      },
+      {
+        "name": "Process refund",
+        "type": "Write",
+        "journey": "3.3.2 Seller Order Fulfillment Workflow",
+        "expected_latency": "N/A",
+        "description": "Return handling includes refund processing."
+      },
+      {
+        "name": "Validate serviceable PIN",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Address step validations include serviceable PIN validation."
+      },
+      {
+        "name": "Validate GST address",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Address step validations include GST address for business."
+      },
+      {
+        "name": "Check slot availability",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Delivery Options validations include slot availability."
+      },
+      {
+        "name": "Enforce cut-off time",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Delivery Options validations include cut-off time enforcement."
+      },
+      {
+        "name": "Validate payment success",
+        "type": "Read",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Order Confirmation validations include payment success confirmation."
+      },
+      {
+        "name": "Deduct inventory",
+        "type": "Write",
+        "journey": "Table 9 (embedded in document)",
+        "expected_latency": "N/A",
+        "description": "Order Confirmation validations include inventory deduction."
+      }
+    ],
+    "chunks_retrieved": 14,
+    "source_sections": [
+      "3.3.1 Customer Purchase Workflow",
+      "Table 10 (embedded in document)",
+      "3.3.3 Return & Refund Workflow",
+      "Table 11 (embedded in document)",
+      "Table 9 (embedded in document)",
+      "2.2 Business Objectives",
+      "3.3.2 Seller Order Fulfillment Workflow",
+      "Table 18 (embedded in document)",
+      "Table 23 (embedded in document)"
+    ],
+    "avg_relevance": 0.341,
+    "llm_enriched": true
+  },
+  "dependencies": {
+    "category": "dependencies",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Integration",
+        "type": "integration layer",
+        "protocol": "REST API",
+        "sla": "circuit breakers on all external API calls; configurable fallback responses",
+        "impact_if_unavailable": "external integrations may fail; provider swap and fallback handling are affected",
+        "owner": "Integration Architecture / Platform Team"
+      },
+      {
+        "name": "Payment",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS Level 1 compliant payment processing; tokenization required",
+        "impact_if_unavailable": "card payments cannot be processed; payment card data must not be stored on Zen servers",
+        "owner": "Payment Gateway Provider"
+      },
+      {
+        "name": "Method Payment Gateway",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS compliant payment processing",
+        "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+        "owner": "Stripe / Razorpay / PayPal"
+      },
+      {
+        "name": "Amazon Web Service",
+        "type": "cloud infrastructure",
+        "protocol": "AWS services",
+        "sla": "multi-region active-active deployment; sub-50ms latency globally",
+        "impact_if_unavailable": "platform deployment, scaling, storage, routing, and security services are unavailable",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "System",
+        "type": "platform infrastructure",
+        "protocol": "TLS 1.3 / AWS KMS / Route 53",
+        "sla": "10 million concurrent users at peak; auto-scaling; multi-region fault tolerance",
+        "impact_if_unavailable": "traffic surges may cause service degradation or outage",
+        "owner": "Zen-Digital-App Platform Team"
+      },
+      {
+        "name": "MFA System",
+        "type": "authentication service",
+        "protocol": "MFA",
+        "sla": "mandatory for all admin and seller portal users",
+        "impact_if_unavailable": "admin and seller portal access is blocked",
+        "owner": "Identity and Access Management"
+      },
+      {
+        "name": "Third-Party",
+        "type": "external dependency",
+        "protocol": "not specified",
+        "sla": "99.99% uptime",
+        "impact_if_unavailable": "third-party dependent functions may be unavailable",
+        "owner": "External Third-Party Provider"
+      },
+      {
+        "name": "REST API",
+        "type": "integration protocol",
+        "protocol": "REST",
+        "sla": "not specified",
+        "impact_if_unavailable": "synchronous microservice communication may fail",
+        "owner": "Microservices Platform Team"
+      },
+      {
+        "name": "Service",
+        "type": "application service",
+        "protocol": "Helm / EKS",
+        "sla": "independently deployable services on EKS",
+        "impact_if_unavailable": "service deployment and runtime availability may be affected",
+        "owner": "Application Service Team"
+      },
+      {
+        "name": "AI Service",
+        "type": "ai/ml service",
+        "protocol": "Kafka",
+        "sla": "not specified",
+        "impact_if_unavailable": "recommendation engine, fraud ML, pricing AI, NLP search, and visual search may be impacted",
+        "owner": "AWS SageMaker / AI Services"
+      },
+      {
+        "name": "Api",
+        "type": "api standard",
+        "protocol": "HTTP",
+        "sla": "idempotency support for POST/PUT via X-Idempotency-Key",
+        "impact_if_unavailable": "duplicate request handling may be unreliable",
+        "owner": "API Platform Team"
+      },
+      {
+        "name": "Stripe",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS compliant payment processing",
+        "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+        "owner": "Stripe"
+      },
+      {
+        "name": "Razorpay",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS compliant payment processing",
+        "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+        "owner": "Razorpay"
+      },
+      {
+        "name": "PayPal",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS compliant payment processing",
+        "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+        "owner": "PayPal"
+      },
+      {
+        "name": "Affirm",
+        "type": "BNPL provider",
+        "protocol": "SDK + REST API",
+        "sla": "not specified",
+        "impact_if_unavailable": "BNPL checkout options may be unavailable",
+        "owner": "Affirm"
+      },
+      {
+        "name": "Afterpay",
+        "type": "BNPL provider",
+        "protocol": "SDK + REST API",
+        "sla": "not specified",
+        "impact_if_unavailable": "BNPL checkout options may be unavailable",
+        "owner": "Afterpay"
+      },
+      {
+        "name": "ZestMoney",
+        "type": "BNPL provider",
+        "protocol": "SDK + REST API",
+        "sla": "not specified",
+        "impact_if_unavailable": "BNPL checkout options may be unavailable",
+        "owner": "ZestMoney"
+      },
+      {
+        "name": "ShipRocket",
+        "type": "logistics aggregator",
+        "protocol": "REST API + Webhook",
+        "sla": "not specified",
+        "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+        "owner": "ShipRocket"
+      },
+      {
+        "name": "EasyShip",
+        "type": "logistics aggregator",
+        "protocol": "REST API + Webhook",
+        "sla": "not specified",
+        "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+        "owner": "EasyShip"
+      },
+      {
+        "name": "Delhivery",
+        "type": "logistics aggregator",
+        "protocol": "REST API + Webhook",
+        "sla": "not specified",
+        "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+        "owner": "Delhivery"
+      },
+      {
+        "name": "AWS SNS",
+        "type": "sms gateway",
+        "protocol": "REST API",
+        "sla": "not specified",
+        "impact_if_unavailable": "OTP, transactional SMS, and alerts may fail",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "Twilio",
+        "type": "sms gateway",
+        "protocol": "REST API",
+        "sla": "not specified",
+        "impact_if_unavailable": "OTP, transactional SMS, and alerts may fail",
+        "owner": "Twilio"
+      },
+      {
+        "name": "HashiCorp Vault",
+        "type": "secrets management",
+        "protocol": "Vault",
+        "sla": "dynamic secret rotation",
+        "impact_if_unavailable": "integration credentials cannot be securely stored or rotated",
+        "owner": "HashiCorp"
+      },
+      {
+        "name": "Grafana",
+        "type": "monitoring dashboard",
+        "protocol": "not specified",
+        "sla": "per-provider error rate, latency, and availability tracking",
+        "impact_if_unavailable": "integration health visibility is reduced",
+        "owner": "Monitoring / Observability Team"
+      },
+      {
+        "name": "SQS",
+        "type": "message queue",
+        "protocol": "SQS",
+        "sla": "DLQ for failed asynchronous integration events with automated retry and alerting",
+        "impact_if_unavailable": "failed async integration events may not be retried or alerted on",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "AWS KMS",
+        "type": "encryption key management",
+        "protocol": "AWS KMS",
+        "sla": "all data at rest encrypted via AWS KMS",
+        "impact_if_unavailable": "data-at-rest encryption and key management are impacted",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "Route 53",
+        "type": "dns / traffic routing",
+        "protocol": "DNS",
+        "sla": "multi-region geo-routing",
+        "impact_if_unavailable": "global traffic routing and failover are impacted",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "AWS GuardDuty",
+        "type": "security monitoring",
+        "protocol": "AWS service",
+        "sla": "continuous threat intelligence and anomaly detection",
+        "impact_if_unavailable": "security threat detection is reduced",
+        "owner": "Amazon Web Services"
+      },
+      {
+        "name": "PCI-DSS compliant payment gateway",
+        "type": "payment gateway",
+        "protocol": "REST API + Webhook",
+        "sla": "PCI-DSS Level 1 compliance",
+        "impact_if_unavailable": "payment card data cannot be tokenized and processed",
+        "owner": "Payment Gateway Provider"
+      }
+    ],
+    "chunks_retrieved": 14,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "6.2 Integration Architecture Principles",
+      "5.2 Security Requirements",
+      "Table 6 (embedded in document)",
+      "Table 9 (embedded in document)",
+      "4.3 Microservices Specification",
+      "2.2 Business Objectives",
+      "Table 18 (embedded in document)",
+      "4.5 API Design Standards",
+      "Table 13 (embedded in document)",
+      "4.1 System Architecture Overview"
+    ],
+    "avg_relevance": 0.349,
+    "llm_enriched": true
+  },
+  "volumetrics": {
+    "category": "volumetrics",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "metric": "Peak Traffic",
+        "value": "peak traffic events",
+        "unit": "events",
+        "source_section": "2.2 Business Objectives",
+        "confidence": 0.93
+      },
+      {
+        "metric": "Concurrent Users",
+        "value": "10 million",
+        "unit": "users",
+        "source_section": "4.1 System Architecture Overview",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Monthly Active Users",
+        "value": "5 million",
+        "unit": "MAU",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Peak Concurrent Users",
+        "value": "10 million",
+        "unit": "users",
+        "source_section": "Table 17 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Section: Table",
+        "value": "21",
+        "unit": "table",
+        "source_section": "Table 21 (embedded in document)",
+        "confidence": 0.2
+      },
+      {
+        "metric": "Platform Uptime",
+        "value": "99.99%",
+        "unit": "SLA",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Gross Merchandise Value",
+        "value": "$500M",
+        "unit": "annualized",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Cart Conversion Rate",
+        "value": "3.5%",
+        "unit": "target",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Page Load Time (Web)",
+        "value": "< 2 seconds",
+        "unit": "P95",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Order Fulfillment Rate",
+        "value": "98%",
+        "unit": "target",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Net Promoter Score (NPS)",
+        "value": "65",
+        "unit": "target",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Web Page Load (LCP)",
+        "value": "< 2.5 seconds",
+        "unit": "P95 globally",
+        "source_section": "Table 17 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "API Response Time",
+        "value": "< 200ms",
+        "unit": "P99",
+        "source_section": "Table 17 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Checkout Latency",
+        "value": "< 3 seconds",
+        "unit": "end-to-end",
+        "source_section": "Table 17 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Closed Beta Sellers",
+        "value": "500",
+        "unit": "sellers",
+        "source_section": "Table 21 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Scale to MAU",
+        "value": "5M",
+        "unit": "MAU",
+        "source_section": "Table 21 (embedded in document)",
+        "confidence": 0.99
+      }
+    ],
+    "chunks_retrieved": 9,
+    "source_sections": [
+      "Table 17 (embedded in document)",
+      "Table 5 (embedded in document)",
+      "Table 21 (embedded in document)",
+      "2.2 Business Objectives",
+      "Table 7 (embedded in document)",
+      "4.1 System Architecture Overview"
+    ],
+    "avg_relevance": 0.277,
+    "llm_enriched": true
+  },
+  "nfrs": {
+    "category": "nfrs",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Design for uptime SLA",
+        "category": "availability",
+        "target": "99.99%",
+        "unit": "uptime SLA",
+        "source_section": "2.2 Business Objectives"
+      },
+      {
+        "name": "Security requirements for admin and seller portal users",
+        "category": "security",
+        "target": "MFA mandatory for all admin and seller portal users",
+        "unit": "users",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Web Page Load (LCP)",
+        "category": "performance",
+        "target": "< 2.5",
+        "unit": "seconds (P95 globally)",
+        "source_section": "Table 17"
+      },
+      {
+        "name": "Multi-region active-active deployment latency",
+        "category": "performance",
+        "target": "< 50",
+        "unit": "ms globally",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "Platform uptime",
+        "category": "availability",
+        "target": "99.99%",
+        "unit": "uptime SLA",
+        "source_section": "2.2 Business Objectives"
+      },
+      {
+        "name": "Auto-scaling to handle peak traffic events",
+        "category": "scalability",
+        "target": "peak traffic events (sale days, festive seasons)",
+        "unit": "events",
+        "source_section": "2.2 Business Objectives"
+      },
+      {
+        "name": "Support multi-currency, multi-language, and multi-region deployment from Day 1",
+        "category": "scalability",
+        "target": "Day 1",
+        "unit": "deployment readiness",
+        "source_section": "2.2 Business Objectives"
+      },
+      {
+        "name": "Payment card data tokenization",
+        "category": "security",
+        "target": "PCI-DSS compliant payment gateway",
+        "unit": "payment card data",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Customer OTP authentication expiry",
+        "category": "security",
+        "target": "10",
+        "unit": "minutes",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Customer OTP authentication lockout",
+        "category": "security",
+        "target": "5",
+        "unit": "attempts",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "OWASP Top 10 vulnerability mitigation",
+        "category": "security",
+        "target": "enforced in all code reviews and CI/CD pipelines",
+        "unit": "process controls",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "AWS GuardDuty enabled",
+        "category": "security",
+        "target": "continuous threat intelligence and anomaly detection",
+        "unit": "security monitoring",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "AWS WAF managed rule groups",
+        "category": "security",
+        "target": "protecting against SQL injection, XSS, and bot attacks",
+        "unit": "web application protection",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "JWT token expiry",
+        "category": "security",
+        "target": "15",
+        "unit": "minutes",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Refresh token rotation",
+        "category": "security",
+        "target": "on each use",
+        "unit": "token lifecycle",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Customer PII encryption at field level",
+        "category": "security",
+        "target": "AWS KMS customer-managed keys",
+        "unit": "PII fields",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Vulnerability scanning in CI pipeline",
+        "category": "security",
+        "target": "Snyk, Trivy for containers, SonarQube for code quality",
+        "unit": "CI pipeline",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "Incident response SLA for critical security events",
+        "category": "availability",
+        "target": "4",
+        "unit": "hours",
+        "source_section": "5.2 Security Requirements"
+      },
+      {
+        "name": "API Response Time",
+        "category": "performance",
+        "target": "< 200",
+        "unit": "ms (P99) for read APIs",
+        "source_section": "Table 17"
+      },
+      {
+        "name": "Checkout Latency",
+        "category": "performance",
+        "target": "< 3",
+        "unit": "seconds end-to-end",
+        "source_section": "Table 17"
+      },
+      {
+        "name": "Peak Concurrent Users",
+        "category": "scalability",
+        "target": "10 million",
+        "unit": "simultaneous users",
+        "source_section": "Table 17"
+      },
+      {
+        "name": "Handle 10 million concurrent users at peak",
+        "category": "scalability",
+        "target": "10 million",
+        "unit": "concurrent users",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "Zero manual intervention during traffic surges",
+        "category": "scalability",
+        "target": "zero manual intervention",
+        "unit": "operational intervention",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "Data in transit encryption",
+        "category": "security",
+        "target": "TLS 1.3",
+        "unit": "encryption standard",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "Data at rest encryption",
+        "category": "security",
+        "target": "AWS KMS",
+        "unit": "encryption standard",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "Multi-region active-active deployment",
+        "category": "availability",
+        "target": "Route 53 geo-routing",
+        "unit": "deployment architecture",
+        "source_section": "4.1 System Architecture Overview"
+      },
+      {
+        "name": "URI-based API versioning",
+        "category": "performance",
+        "target": "/api/v1/products",
+        "unit": "API versioning",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "Breaking changes require a new version",
+        "category": "performance",
+        "target": "new version",
+        "unit": "API versioning",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "Non-breaking changes backward compatibility",
+        "category": "performance",
+        "target": "backward compatible",
+        "unit": "API compatibility",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "OAuth 2.0 authentication",
+        "category": "security",
+        "target": "JWT bearer tokens issued by AWS Cognito or Okta",
+        "unit": "authentication",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "Token expiry",
+        "category": "security",
+        "target": "15",
+        "unit": "minutes",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "Refresh tokens in HttpOnly cookies",
+        "category": "security",
+        "target": "HttpOnly cookies",
+        "unit": "token storage",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "RBAC enforced at API Gateway",
+        "category": "security",
+        "target": "API Gateway",
+        "unit": "authorization control",
+        "source_section": "4.5 API Design Standards"
+      },
+      {
+        "name": "Fine-grained ABAC at service level",
+        "category": "security",
+        "target": "data security",
+        "unit": "authorization control",
+        "source_section": "4.5 API Design Standards"
+      }
+    ],
+    "chunks_retrieved": 13,
+    "source_sections": [
+      "Table 17 (embedded in document)",
+      "5.2 Security Requirements",
+      "6.2 Integration Architecture Principles",
+      "2.2 Business Objectives",
+      "Table 20 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "4.5 API Design Standards",
+      "Table 13 (embedded in document)",
+      "4.1 System Architecture Overview"
+    ],
+    "avg_relevance": 0.342,
+    "llm_enriched": true
+  },
+  "assumptions": {
+    "category": "assumptions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "AWB / RBAC / CQRS glossary entry",
+        "value": "AWB | Air Waybill — shipment tracking number generated by the logistics carrier; RBAC | Role-Based Access Control — permission system where access is granted based on user roles; CQRS | Command Query Responsibility Segregation",
+        "rationale": "The rule-based item references Table 23 glossary content; the BRD chunk explicitly defines these terms in the embedded glossary section.",
+        "category": "technical"
+      },
+      {
+        "name": "Page load performance target",
+        "value": "< 2 seconds",
+        "rationale": "The rule-based item value is explicitly stated in Table 5 as the performance target.",
+        "category": "planning"
+      },
+      {
+        "name": "Payment gateway final selection pending",
+        "value": "Stripe vs Razorpay primary",
+        "rationale": "Table 24 states payment gateway final selection is pending commercial negotiation.",
+        "category": "assumption"
+      },
+      {
+        "name": "Logistics SLA minimum on-time delivery",
+        "value": "98% on-time delivery required",
+        "rationale": "Table 24 states logistics aggregator SLA terms are under review with a minimum 98% on-time delivery requirement.",
+        "category": "constraint"
+      },
+      {
+        "name": "Multi-currency support scope",
+        "value": "USD, EUR, GBP",
+        "rationale": "Table 24 states multi-currency support for USD, EUR, and GBP, with FX rate provider selection pending.",
+        "category": "assumption"
+      },
+      {
+        "name": "Physical store POS integration deferred",
+        "value": "Phase 2; excluded from this BRD",
+        "rationale": "Table 24 explicitly says POS integration is deferred to Phase 2 and excluded from the current BRD.",
+        "category": "scope"
+      },
+      {
+        "name": "ML training platform assumption",
+        "value": "AWS SageMaker",
+        "rationale": "Table 24 states ML models are assumed to leverage AWS SageMaker, with in-house feasibility TBD.",
+        "category": "technical"
+      },
+      {
+        "name": "Accessibility audit vendor procurement",
+        "value": "WCAG 2.1 AA audit vendor procurement in progress",
+        "rationale": "Table 24 states accessibility testing vendor procurement is in progress for WCAG 2.1 AA audit.",
+        "category": "compliance"
+      },
+      {
+        "name": "Architecture decision tracking",
+        "value": "ADRs maintained in Confluence for all major technical decisions",
+        "rationale": "Section 8.3 explicitly states ADRs are maintained in Confluence.",
+        "category": "process"
+      },
+      {
+        "name": "Return initiation inputs",
+        "value": "Customer selects item, reason code, and condition; photos uploaded if required",
+        "rationale": "Section 3.3.3 explicitly defines the return initiation workflow inputs.",
+        "category": "functional"
+      },
+      {
+        "name": "Return eligibility checks",
+        "value": "Return window, policy by category and seller, condition requirement",
+        "rationale": "Section 3.3.3 explicitly states the system validates these return eligibility criteria.",
+        "category": "functional"
+      },
+      {
+        "name": "Pickup scheduling for returns",
+        "value": "Customer selects available pickup slot; logistics partner notified",
+        "rationale": "Section 3.3.3 explicitly includes pickup scheduling and logistics partner notification.",
+        "category": "functional"
+      },
+      {
+        "name": "Item pickup acknowledgment",
+        "value": "Digital acknowledgment captured",
+        "rationale": "Section 3.3.3 explicitly states digital acknowledgment is captured at pickup.",
+        "category": "functional"
+      },
+      {
+        "name": "Quality inspection location",
+        "value": "Returns center or seller premises",
+        "rationale": "Section 3.3.3 explicitly states inspection occurs at returns center or seller premises.",
+        "category": "functional"
+      },
+      {
+        "name": "Order dashboard capabilities",
+        "value": "Status filter for Active/Delivered/Cancelled/Returned; quick reorder; download invoice",
+        "rationale": "Table 10 explicitly lists these order dashboard features.",
+        "category": "functional"
+      },
+      {
+        "name": "Real-time tracking capabilities",
+        "value": "Live order status pipeline with map-based delivery tracking; push/SMS/Email notifications at each milestone",
+        "rationale": "Table 10 explicitly lists these real-time tracking features.",
+        "category": "functional"
+      },
+      {
+        "name": "Return and refund capabilities",
+        "value": "Self-service return initiation with reason codes, photo upload, pickup scheduling, and refund to original payment or wallet",
+        "rationale": "Table 10 explicitly lists the return and refund feature set.",
+        "category": "functional"
+      },
+      {
+        "name": "Cancellation behavior",
+        "value": "Pre-shipment cancellation with instant refund; post-shipment cancellation triggers return workflow",
+        "rationale": "Table 10 explicitly defines cancellation behavior.",
+        "category": "functional"
+      },
+      {
+        "name": "Invoice management requirements",
+        "value": "GST-compliant invoice auto-generation; PDF download; business invoice with GSTIN; credit note for returns",
+        "rationale": "Table 10 explicitly lists invoice management requirements.",
+        "category": "functional"
+      },
+      {
+        "name": "Review prompt features",
+        "value": "Post-delivery rating request with product and delivery experience rating; photo review option; verified purchase badge",
+        "rationale": "Table 10 explicitly lists review prompt features.",
+        "category": "functional"
+      },
+      {
+        "name": "Seller registration requirements",
+        "value": "Business details, GST/Tax registration, bank account, KYC documents, store name and branding; verification within 24 hours",
+        "rationale": "Table 11 explicitly lists seller registration functionality and verification timing.",
+        "category": "functional"
+      },
+      {
+        "name": "Product catalog capabilities",
+        "value": "Bulk product upload (CSV/Excel), individual listing form with rich content editor, variant management, image upload up to 9 images, attribute mapping to category templates",
+        "rationale": "Table 11 explicitly lists product catalog capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Inventory management capabilities",
+        "value": "SKU-level stock tracking, low stock alerts, warehouse allocation (Zen Fulfillment / Self-Ship), bulk stock update, stock-out prediction alerts",
+        "rationale": "Table 11 explicitly lists inventory management capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Pricing and promotions capabilities",
+        "value": "Competitive pricing dashboard, automated repricing rules, promotional price scheduling, deal participation (Flash Sales, Clearance), coupon creation",
+        "rationale": "Table 11 explicitly lists pricing and promotions capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Order management capabilities",
+        "value": "Order queue by fulfillment method, packing slip generation, AWB printing, shipping partner integration, dispatch confirmation, SLA tracking",
+        "rationale": "Table 11 explicitly lists order management capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Returns and disputes capabilities",
+        "value": "Incoming return management, dispute filing for fraudulent returns, resolution workflow with category team, refund deduction management",
+        "rationale": "Table 11 explicitly lists returns and disputes capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Payouts and finance capabilities",
+        "value": "7-day payment cycle dashboard, payout breakdowns, TDS certificates, settlement reports, bank account management",
+        "rationale": "Table 11 explicitly lists payouts and finance capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Performance analytics capabilities",
+        "value": "Sales trend, conversion rates, buy-box win rate, customer rating score, fulfillment SLA compliance, return rate, category rank",
+        "rationale": "Table 11 explicitly lists performance analytics capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Advertising capabilities",
+        "value": "Sponsored product ads, brand campaigns, keyword bidding, budget management, ACOS/ROAS reporting, ad performance dashboard",
+        "rationale": "Table 11 explicitly lists advertising capabilities.",
+        "category": "functional"
+      },
+      {
+        "name": "Phase 1 foundation timeline",
+        "value": "Month 1–3",
+        "rationale": "Table 21 explicitly states the timeline for Phase 1 – Foundation.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 1 foundation deliverables",
+        "value": "Architecture design, AWS setup, auth, user management, product catalog, search MVP",
+        "rationale": "Table 21 explicitly lists Phase 1 deliverables.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 1 milestone",
+        "value": "Internal Alpha Release",
+        "rationale": "Table 21 explicitly states the milestone for Phase 1.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 2 core commerce timeline",
+        "value": "Month 4–6",
+        "rationale": "Table 21 explicitly states the timeline for Phase 2 – Core Commerce.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 2 core commerce deliverables",
+        "value": "Cart, checkout, payment, order management, seller onboarding, logistics integration",
+        "rationale": "Table 21 explicitly lists Phase 2 deliverables.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 2 milestone",
+        "value": "Closed Beta (500 sellers)",
+        "rationale": "Table 21 explicitly states the milestone for Phase 2.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 3 platform features timeline",
+        "value": "Month 7–9",
+        "rationale": "Table 21 explicitly states the timeline for Phase 3 – Platform Features.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 3 platform features deliverables",
+        "value": "Recommendations AI, loyalty program, reviews, mobile apps (iOS/Android), admin console",
+        "rationale": "Table 21 explicitly lists Phase 3 deliverables.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 3 milestone",
+        "value": "Open Beta Launch",
+        "rationale": "Table 21 explicitly states the milestone for Phase 3.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 4 scale and growth timeline",
+        "value": "Month 10–12",
+        "rationale": "Table 21 explicitly states the timeline for Phase 4 – Scale & Growth.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 4 scale and growth deliverables",
+        "value": "Advertising platform, advanced analytics, performance tuning, multi-region, BNPL",
+        "rationale": "Table 21 explicitly lists Phase 4 deliverables.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 4 milestone",
+        "value": "Full Public Launch",
+        "rationale": "Table 21 explicitly states the milestone for Phase 4.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 5 optimization timeline",
+        "value": "Month 13–18",
+        "rationale": "Table 21 explicitly states the timeline for Phase 5 – Optimization.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 5 optimization deliverables",
+        "value": "ML pricing engine, visual search, international expansion, Phase 2 features (POS, B2B)",
+        "rationale": "Table 21 explicitly lists Phase 5 deliverables.",
+        "category": "planning"
+      },
+      {
+        "name": "Phase 5 milestone",
+        "value": "Scale to 5M MAU",
+        "rationale": "Table 21 explicitly states the milestone for Phase 5.",
+        "category": "planning"
+      }
+    ],
+    "chunks_retrieved": 16,
+    "source_sections": [
+      "Table 10 (embedded in document)",
+      "3.3.3 Return & Refund Workflow",
+      "6.2 Integration Architecture Principles",
+      "Table 11 (embedded in document)",
+      "Table 5 (embedded in document)",
+      "Table 8 (embedded in document)",
+      "Table 21 (embedded in document)",
+      "2.2 Business Objectives",
+      "Table 23 (embedded in document)",
+      "3.3.2 Seller Order Fulfillment Workflow",
+      "8.3 Development Methodology",
+      "Table 24 (embedded in document)"
+    ],
+    "avg_relevance": 0.214,
+    "llm_enriched": true
+  }
+}

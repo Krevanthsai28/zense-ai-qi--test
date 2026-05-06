@@ -1,0 +1,113 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Patient Registration Flow",
+      "steps": [
+        "Patient arrives at facility or visits mobile app",
+        "System checks for existing PHID via biometric or mobile number lookup",
+        "If new registration form with consent PHID generated demographic data captured",
+        "If existing identity verified EHR displayed to attending staff",
+        "Appointment assigned and OPD token generated"
+      ],
+      "entry_point": "Patient arrives at facility or visits mobile app",
+      "exit_point": "Appointment assigned and OPD token generated",
+      "conversion_rate": "Not stated",
+      "avg_duration": "Not stated",
+      "drop_off_points": [
+        "Existing PHID not found",
+        "Consent not provided",
+        "Identity verification failure"
+      ]
+    },
+    {
+      "name": "Clinical Encounter Flow",
+      "steps": [
+        "Doctor reviews EHR and records consultation notes using structured templates",
+        "Lab and radiology orders raised digitally and auto routed to respective departments",
+        "Results auto attached to EHR doctor notified clinical decision recorded",
+        "E prescription generated and sent to pharmacy and patient app simultaneously",
+        "Encounter closed billing auto initiated from all service items"
+      ],
+      "entry_point": "Doctor reviews EHR",
+      "exit_point": "Billing auto initiated from all service items",
+      "conversion_rate": "Not stated",
+      "avg_duration": "Not stated",
+      "drop_off_points": [
+        "Orders not raised digitally",
+        "Results delayed or not attached",
+        "Doctor notification not received",
+        "Prescription not generated"
+      ]
+    },
+    {
+      "name": "Billing and Discharge Flow",
+      "steps": [
+        "Bill consolidated from OPD IPD charges pharmacy labs procedures",
+        "For insurance patients pre auth submission TPA approval bill adjustment",
+        "Payment received cash UPI card insurance GST invoice generated",
+        "Discharge summary auto generated sent to patient app and email"
+      ],
+      "entry_point": "Bill consolidation from OPD IPD charges pharmacy labs procedures",
+      "exit_point": "Discharge summary sent to patient app and email",
+      "conversion_rate": "Not stated",
+      "avg_duration": "Not stated",
+      "drop_off_points": [
+        "Pre auth pending",
+        "TPA approval denied",
+        "Payment not received",
+        "Invoice generation failure"
+      ]
+    },
+    {
+      "name": "Appointment Booking Reschedule Cancel",
+      "steps": [
+        "Patient books appointment via web or mobile app",
+        "Patient reschedules appointment via web or mobile app",
+        "Patient cancels appointment via web or mobile app",
+        "Automated reminders sent 24 hours and 2 hours before appointment",
+        "OPD token queue display shows real time wait time estimate"
+      ],
+      "entry_point": "Patient books appointment via web or mobile app",
+      "exit_point": "Appointment confirmed or updated",
+      "conversion_rate": "Not stated",
+      "avg_duration": "Not stated",
+      "drop_off_points": [
+        "Booking not completed",
+        "Reminder not delivered",
+        "Queue display not updated"
+      ]
+    },
+    {
+      "name": "Cross Facility Referral Appointment Booking",
+      "steps": [
+        "Treating doctor creates cross facility referral appointment booking",
+        "Appointment routed to receiving facility",
+        "Patient attends referred appointment"
+      ],
+      "entry_point": "Treating doctor creates cross facility referral appointment booking",
+      "exit_point": "Patient attends referred appointment",
+      "conversion_rate": "Not stated",
+      "avg_duration": "Not stated",
+      "drop_off_points": [
+        "Referral not created",
+        "Routing failure",
+        "Patient no show"
+      ]
+    }
+  ],
+  "chunks_retrieved": 8,
+  "source_sections": [
+    "Introduction",
+    "Table 10 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "8.1 Patient Registration Flow",
+    "8.2 Clinical Encounter Flow",
+    "8.3 Billing & Discharge Flow",
+    "Table 9 (embedded in document)",
+    "Table 13 (embedded in document)"
+  ],
+  "avg_relevance": 0.246,
+  "llm_enriched": true
+}

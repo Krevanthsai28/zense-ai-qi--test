@@ -1,0 +1,198 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Process Offer Acceptance with consent",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Offer Acceptance with consent as the first step in the pre-approved application workflow; followed by e-Agreement execution via Aadhaar eSign. Card issuance is triggered immediately upon acceptance with no additional document collection or bureau pull required."
+    },
+    {
+      "name": "Login",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Tutorial walkthrough on first login during activation and onboarding. Customer receives card and activates via OTP; welcome kit (digital) is sent."
+    },
+    {
+      "name": "Save every 30 seconds",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "30 seconds",
+      "description": "Application capture includes auto-save every 30 seconds with session persistence allowing resume within 48 hours."
+    },
+    {
+      "name": "Upload Digi Locker pull of mandatory",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Document collection supports upload or Digi Locker pull of mandatory documents."
+    },
+    {
+      "name": "Check blur",
+      "type": "Read",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Quality check for blur as part of document validation; completeness and expiry are also auto-triggered checks."
+    },
+    {
+      "name": "Upload If documents are rejected",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Document re-upload capability when documents are rejected for blur, mismatch, or expired status, with specific rejection reason shown to the applicant."
+    },
+    {
+      "name": "Check",
+      "type": "Read",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Real-time field validation during multi-step application capture with session persistence and encrypted form data."
+    },
+    {
+      "name": "Upload PAN Card Image",
+      "type": "Write",
+      "journey": "Table 7 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Document upload step includes PAN Card Image, Aadhaar (front + back), Income Proof, Address Proof, and Photograph."
+    },
+    {
+      "name": "Upload GET",
+      "type": "Read",
+      "journey": "Table 15 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Credit Decision Engine API listing includes GET /decision and GET /policy-rules alongside POST /evaluate and POST /override."
+    },
+    {
+      "name": "Execute Aadhaar eSign e-Agreement",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "N/A",
+      "description": "The pre-approved workflow includes e-Agreement execution via Aadhaar eSign after offer acceptance with consent."
+    },
+    {
+      "name": "Issue Card",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Card issuance is triggered immediately upon offer acceptance in the pre-approved application workflow."
+    },
+    {
+      "name": "Capture Application",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Multi-step form submission with real-time field validation, auto-save every 30 seconds, and session persistence for up to 48 hours."
+    },
+    {
+      "name": "Collect Documents",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Document collection via upload or Digi Locker pull of mandatory documents."
+    },
+    {
+      "name": "Perform OCR and Cross-Validation",
+      "type": "Read",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "OCR engine extracts data from documents and cross-validates against form entries."
+    },
+    {
+      "name": "Perform Document Quality Check",
+      "type": "Read",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Quality checks for blur, completeness, and expiry are auto triggered on uploaded documents."
+    },
+    {
+      "name": "Activate Card via OTP",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Customer activates the card via OTP during activation and onboarding."
+    },
+    {
+      "name": "Send Welcome Kit",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Digital welcome kit is sent during activation and onboarding."
+    },
+    {
+      "name": "Capture Auto-pay and Notification Preferences",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Auto-pay and notification preferences are captured during activation and onboarding."
+    },
+    {
+      "name": "Generate Pre-Approved Offers",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Pre-approved offers are generated batch-wise by the Credit Decision Engine based on existing customer behavior, bureau refresh, and internal scoring."
+    },
+    {
+      "name": "Pull Bureau Refresh",
+      "type": "Read",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Bureau refresh is used as an input for pre-approved offer generation."
+    },
+    {
+      "name": "Link Reward Program",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "During card issuance, the reward program is linked after card number generation and limit assignment."
+    },
+    {
+      "name": "Dispatch Physical Card",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "N/A",
+      "description": "Physical card is dispatched via logistics partner after issuance."
+    },
+    {
+      "name": "Generate Application Timeline",
+      "type": "Read",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Chronological audit trail of all actions, status changes, and communications for the application."
+    },
+    {
+      "name": "Open Chat Support Widget",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Contextual chatbot with seamless human agent escalation, aware of application context and stage."
+    },
+    {
+      "name": "Track Offer Opt-in",
+      "type": "Read",
+      "journey": "Table 13 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Personalized offers include cashback activations, merchant tie-ups, festive offers, and offer opt-in tracking."
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "4.3 Microservices Specification",
+    "Table 19 (embedded in document)",
+    "2.2 Business Objectives",
+    "Table 7 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 15 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "3.3.3 Pre-Approved Application Workflow",
+    "3.3.1 New Application Workflow",
+    "Table 8 (embedded in document)",
+    "6.2 Assumptions"
+  ],
+  "avg_relevance": 0.305,
+  "llm_enriched": true
+}

@@ -1,0 +1,52 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Phase 1 milestone count",
+      "value": "3",
+      "rationale": "Table 13 lists three Phase 1 milestones: BRD Sign-off & Project Kickoff, System Design & Architecture Finalization, and Core EHR & Patient Registration Module Dev.",
+      "category": "assumption"
+    },
+    {
+      "name": "All 14 hospitals and 38 clinics will adopt PHMS within 18 months",
+      "value": "All 14 hospitals and 38 clinics will adopt PHMS within 18 months",
+      "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+      "category": "assumption"
+    },
+    {
+      "name": "Internet connectivity minimum",
+      "value": "50 Mbps",
+      "rationale": "Explicitly stated under Section 3.3 Assumptions as guaranteed at all facilities.",
+      "category": "assumption"
+    },
+    {
+      "name": "Each facility will designate a local PHMS coordinator",
+      "value": "Each facility will designate a local PHMS coordinator",
+      "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+      "category": "assumption"
+    },
+    {
+      "name": "Existing HR and payroll systems will not be replaced",
+      "value": "Existing HR and payroll systems will not be replaced",
+      "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+      "category": "assumption"
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "Table 10 (embedded in document)",
+    "Introduction",
+    "3.3 Assumptions",
+    "Table 15 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "Table 2 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 1 (embedded in document)"
+  ],
+  "avg_relevance": 0.197,
+  "llm_enriched": true
+}

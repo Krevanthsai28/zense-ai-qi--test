@@ -1,0 +1,303 @@
+{
+  "scenarios": [
+    {
+      "scenario_id": "SCN-001",
+      "name": "Baseline Load Test",
+      "type": "baseline",
+      "objective": "Establish baseline response times and resource utilisation under average daytime load. Confirm the system meets SLA targets under normal operating conditions.",
+      "load_basis": "avg",
+      "concurrency_basis": "mid",
+      "duration_minutes": 60,
+      "ramp_up_override": 15,
+      "criticality": 5,
+      "rationale": "Baseline must be established before any other test is meaningful. Validates that the system functions correctly under representative load and provides the reference point for all subsequent comparisons.",
+      "entry_criteria": [
+        "All services deployed and smoke-tested",
+        "Test data seeded for all personas",
+        "Monitoring and APM agents active"
+      ],
+      "exit_criteria": [
+        "60-minute run completed without errors > 1%",
+        "p95 response times within NFR targets",
+        "No memory leaks detected over run duration"
+      ],
+      "pattern_relevance": [
+        "acquisition_funnel",
+        "multi_step_onboarding",
+        "default"
+      ],
+      "workload_profile": {
+        "target_tps": 0.9,
+        "target_concurrent_users": 212,
+        "ramp_up_minutes": 15,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-002",
+      "name": "Peak Load Test",
+      "type": "peak",
+      "objective": "Validate system behaviour under peak-hour load. Confirm SLA targets are maintained at the highest expected normal traffic level.",
+      "load_basis": "peak",
+      "concurrency_basis": "high",
+      "duration_minutes": 60,
+      "criticality": 5,
+      "rationale": "Peak-hour load represents the highest sustained traffic the system must handle in normal operation. Failure here directly impacts revenue and customer experience during the busiest periods.",
+      "entry_criteria": [
+        "Baseline test passed",
+        "Infrastructure scaled to production spec",
+        "Database at representative data volume"
+      ],
+      "exit_criteria": [
+        "60-minute peak run completed",
+        "p95 latency within NFR targets throughout",
+        "Error rate < 0.5%",
+        "No circuit breakers triggered"
+      ],
+      "pattern_relevance": [
+        "acquisition_funnel",
+        "multi_step_onboarding",
+        "default"
+      ],
+      "workload_profile": {
+        "target_tps": 4.86,
+        "target_concurrent_users": 375,
+        "ramp_up_minutes": 6,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-003",
+      "name": "Campaign Burst Test",
+      "type": "campaign_burst",
+      "objective": "Validate system behaviour under sudden campaign-driven traffic spike. Confirm auto-scaling response time, queue depth management, and graceful degradation under burst load.",
+      "load_basis": "campaign",
+      "concurrency_basis": "campaign_high",
+      "duration_minutes": 120,
+      "criticality": 5,
+      "rationale": "Campaign emails and SMS drops cause near-simultaneous arrival of a large user cohort. This is the most likely cause of production outage for an acquisition portal. The system must either scale fast enough or queue gracefully.",
+      "entry_criteria": [
+        "Peak load test passed",
+        "Auto-scaling policies configured",
+        "Rate limiting and queue depth limits set"
+      ],
+      "exit_criteria": [
+        "System handles campaign burst without total failure",
+        "Recovery to normal latency within 15 minutes of burst peak",
+        "No data loss or corruption during burst"
+      ],
+      "pattern_relevance": [
+        "acquisition_funnel",
+        "multi_step_onboarding"
+      ],
+      "workload_profile": {
+        "target_tps": 24.3,
+        "target_concurrent_users": 1875,
+        "ramp_up_minutes": 12,
+        "sustain_minutes": 120,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-004",
+      "name": "Submission Critical Path Test",
+      "type": "critical_path",
+      "objective": "Isolate and stress-test the end-to-end application submission journey at peak concurrency. Confirm that the most business-critical path meets latency and reliability targets under concurrent submission load.",
+      "load_basis": "peak",
+      "concurrency_basis": "high",
+      "duration_minutes": 45,
+      "criticality": 5,
+      "rationale": "Application submission is the primary revenue-generating transaction. Drop-off or failure at this step has direct financial impact. Must be tested in isolation to identify bottlenecks in the critical path.",
+      "entry_criteria": [
+        "Full submission journey scripted end-to-end",
+        "All external dependencies (OTP, credit bureau) mocked with SLA-compliant responses",
+        "Database write throughput benchmarked"
+      ],
+      "exit_criteria": [
+        "Submit transaction p95 latency within NFR target",
+        "Zero data loss on concurrent submissions",
+        "Idempotency confirmed (duplicate submit handled correctly)"
+      ],
+      "pattern_relevance": [
+        "acquisition_funnel",
+        "multi_step_onboarding"
+      ],
+      "workload_profile": {
+        "target_tps": 4.86,
+        "target_concurrent_users": 375,
+        "ramp_up_minutes": 5,
+        "sustain_minutes": 45,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-005",
+      "name": "OTP Dependency Stress Test",
+      "type": "dependency_stress",
+      "objective": "Stress the OTP send/verify/resend flow under peak concurrent verification attempts. Identify retry storm behaviour, gateway saturation points, and timeout cascade risks.",
+      "load_basis": "peak",
+      "concurrency_basis": "high",
+      "duration_minutes": 30,
+      "criticality": 4,
+      "rationale": "OTP verification is a synchronous external dependency in the critical path. Gateway latency directly causes user abandonment. Retry storms (users clicking resend) can amplify load 1.25x–1.5x above baseline OTP volume.",
+      "entry_criteria": [
+        "SMS gateway mock configured with variable latency profiles",
+        "OTP retry logic confirmed in application code",
+        "Timeout thresholds set per NFR"
+      ],
+      "exit_criteria": [
+        "OTP delivery p95 within SLA target",
+        "Retry amplification stays below 1.3x",
+        "No timeout cascade to application submission layer"
+      ],
+      "pattern_relevance": [
+        "otp_dependency_flow",
+        "acquisition_funnel",
+        "multi_step_onboarding"
+      ],
+      "workload_profile": {
+        "target_tps": 4.86,
+        "target_concurrent_users": 375,
+        "ramp_up_minutes": 5,
+        "sustain_minutes": 30,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-008",
+      "name": "Dependency Degradation Test",
+      "type": "chaos_dependency",
+      "objective": "Inject latency and failure into external dependencies (credit bureau, OTP gateway, document storage) and confirm the application degrades gracefully with appropriate fallback behaviour.",
+      "load_basis": "avg",
+      "concurrency_basis": "mid",
+      "duration_minutes": 60,
+      "criticality": 4,
+      "rationale": "External dependencies are outside the team's control. The system must handle degraded dependency performance without cascading failure. Timeout settings, circuit breakers, and fallback messages must be verified.",
+      "entry_criteria": [
+        "Fault injection framework available (e.g. Toxiproxy, Chaos Monkey)",
+        "Circuit breaker thresholds configured",
+        "Fallback user messages defined for each dependency"
+      ],
+      "exit_criteria": [
+        "Application remains available when any single dependency degrades",
+        "Circuit breaker triggers correctly at threshold",
+        "User-facing error messages shown (not raw exceptions)",
+        "Recovery confirmed when dependency returns to health"
+      ],
+      "pattern_relevance": [
+        "otp_dependency_flow",
+        "acquisition_funnel",
+        "document_upload_flow",
+        "payment_flow"
+      ],
+      "workload_profile": {
+        "target_tps": 0.9,
+        "target_concurrent_users": 212,
+        "ramp_up_minutes": 6,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    },
+    {
+      "scenario_id": "SCN-007",
+      "name": "Endurance / Soak Test",
+      "type": "endurance",
+      "objective": "Run sustained average load for an extended period to detect memory leaks, connection pool exhaustion, thread growth, and gradual performance degradation.",
+      "load_basis": "avg",
+      "concurrency_basis": "mid",
+      "duration_minutes": 480,
+      "criticality": 3,
+      "rationale": "Short-duration tests miss slow resource leaks. An 8-hour soak at average load is sufficient to surface memory growth, connection leaks, and GC pressure that would cause a production incident within a week.",
+      "entry_criteria": [
+        "Baseline and peak tests passed",
+        "JVM/runtime metrics collection enabled",
+        "Connection pool monitoring active"
+      ],
+      "exit_criteria": [
+        "8-hour run completed without manual intervention",
+        "Response times stable (no upward drift > 10%)",
+        "Heap / memory growth < 5% over run duration",
+        "No connection pool exhaustion warnings"
+      ],
+      "pattern_relevance": [
+        "acquisition_funnel",
+        "multi_step_onboarding",
+        "default"
+      ],
+      "workload_profile": {
+        "target_tps": 0.9,
+        "target_concurrent_users": 212,
+        "ramp_up_minutes": 48,
+        "sustain_minutes": 480,
+        "ramp_down_minutes": 5
+      },
+      "critical_transactions": [
+        "Offer Acceptance with consent",
+        "Login",
+        "Auto-save application form"
+      ],
+      "pattern_basis": "status_tracking_flow"
+    }
+  ],
+  "summary": {
+    "total_scenarios": 7,
+    "by_type": {
+      "baseline": 1,
+      "peak": 1,
+      "campaign_burst": 1,
+      "critical_path": 1,
+      "dependency_stress": 1,
+      "chaos_dependency": 1,
+      "endurance": 1
+    },
+    "recommended_execution_order": [
+      "SCN-001",
+      "SCN-002",
+      "SCN-003",
+      "SCN-004",
+      "SCN-005",
+      "SCN-008",
+      "SCN-007"
+    ],
+    "estimated_total_duration_hours": 14.2,
+    "primary_pattern_basis": "status_tracking_flow"
+  }
+}

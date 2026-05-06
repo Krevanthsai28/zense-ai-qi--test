@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 10
+  Avg Relevance:    0.2
+  Source Sections:  Table 8 (embedded in document), Table 12 (embedded in document), 3.2 Out of Scope, Table 3 (embedded in document), Table 4 (embedded in document)
+  Items Extracted:  12
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 8
+  Avg Relevance:    0.246
+  Source Sections:  8.3 Billing & Discharge Flow, Table 8 (embedded in document), Table 9 (embedded in document), 8.2 Clinical Encounter Flow, Table 13 (embedded in document)
+  Items Extracted:  3
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 12
+  Avg Relevance:    0.239
+  Source Sections:  8.3 Billing & Discharge Flow, Table 12 (embedded in document), Table 2 (embedded in document), 2. Executive Summary, Table 5 (embedded in document)
+  Items Extracted:  7
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.247
+  Source Sections:  8.3 Billing & Discharge Flow, Table 12 (embedded in document), Table 9 (embedded in document), 3.2 Out of Scope, Table 15 (embedded in document)
+  Items Extracted:  14
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 9
+  Avg Relevance:    0.151
+  Source Sections:  Table 15 (embedded in document), 2. Executive Summary, 3.3 Assumptions, Table 6 (embedded in document), Table 13 (embedded in document)
+  Items Extracted:  2
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 9
+  Avg Relevance:    0.255
+  Source Sections:  Table 8 (embedded in document), Table 12 (embedded in document), 2. Executive Summary, 3.3 Assumptions, 3.1 In Scope
+  Items Extracted:  7
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 12
+  Avg Relevance:    0.197
+  Source Sections:  Table 1 (embedded in document), Table 8 (embedded in document), Table 9 (embedded in document), Table 2 (embedded in document), Table 15 (embedded in document)
+  Items Extracted:  5
+

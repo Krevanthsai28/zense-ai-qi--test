@@ -1,0 +1,121 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Process Offer Acceptance with consent",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "The workflow reduces to a 2-step process: (a) Offer Acceptance with consent, and (b) e-Agreement execution via Aadhaar eSign."
+    },
+    {
+      "name": "e-Agreement execution via Aadhaar eSign",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "The workflow reduces to a 2-step process: (a) Offer Acceptance with consent, and (b) e-Agreement execution via Aadhaar eSign."
+    },
+    {
+      "name": "Card issuance",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Card issuance is triggered immediately upon acceptance with no additional document collection or bureau pull required."
+    },
+    {
+      "name": "Login",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Tutorial walkthrough on first login."
+    },
+    {
+      "name": "Save every 30 seconds",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Application Capture: Multi-step form submission with real-time field validation, auto-save (every 30 seconds), and session persistence (resume within 48 hours)"
+    },
+    {
+      "name": "Upload Digi Locker pull of mandatory",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Document Collection: Upload or Digi Locker pull of mandatory documents."
+    },
+    {
+      "name": "Check blur",
+      "type": "Read",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Quality check (blur, completeness, expiry) auto triggered."
+    },
+    {
+      "name": "Application submission",
+      "type": "Write",
+      "journey": "Data Consistency",
+      "expected_latency": "Unknown",
+      "description": "Strong consistency for financial transactions (application submission, card issuance, limit changes)."
+    },
+    {
+      "name": "Generate pre-approved offers",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Pre-approved offers are generated batch-wise by the Credit Decision Engine based on existing customer behavior, bureau refresh, and internal scoring."
+    },
+    {
+      "name": "Activate card",
+      "type": "Write",
+      "journey": "3.3.1 New Application Workflow",
+      "expected_latency": "Unknown",
+      "description": "Customer receives card and activates via OTP."
+    },
+    {
+      "name": "Document re-upload",
+      "type": "Write",
+      "journey": "Table 10",
+      "expected_latency": "Unknown",
+      "description": "If documents are rejected (blur, mismatch, expired), applicant receives specific rejection reason with re-upload capability"
+    },
+    {
+      "name": "Chat support",
+      "type": "Read",
+      "journey": "Table 10",
+      "expected_latency": "Unknown",
+      "description": "Contextual chatbot (AI-assisted) with seamless human agent escalation."
+    },
+    {
+      "name": "Application timeline",
+      "type": "Read",
+      "journey": "Table 10",
+      "expected_latency": "Unknown",
+      "description": "Chronological audit trail of all actions, status changes, and communications for the application"
+    },
+    {
+      "name": "Offer opt-in tracking",
+      "type": "Write",
+      "journey": "Table 13",
+      "expected_latency": "Unknown",
+      "description": "Personalized offers based on spend pattern and segment."
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "Table 15 (embedded in document)",
+    "3.3.3 Pre-Approved Application Workflow",
+    "Table 8 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "4.3 Microservices Specification",
+    "6.2 Assumptions",
+    "Table 13 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "2.2 Business Objectives"
+  ],
+  "avg_relevance": 0.305,
+  "llm_enriched": true
+}

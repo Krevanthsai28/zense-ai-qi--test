@@ -1,0 +1,240 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-04-29 15:23:36
+Application : E-Commerce Platform
+Pattern     : Multi-Step Onboarding Flow
+Confidence  : HIGH (93%)
+LLM Model   : gpt-5.4-mini
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  E-Commerce Platform
+  Pattern            :  Multi-Step Onboarding Flow  (LOW confidence)
+  Secondary patterns  :  None at meaningful confidence
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  1,000 - 20,000
+  Peak-Hour Users    :  5 - 166
+  Concurrent (peak)  :  62
+  System TPS (peak)  :  0.3
+  Campaign Burst TPS :  0.8  (2.0x - 3.0x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (93%)
+  BRD Coverage       :  95%  of assumptions direct from BRD
+  Benchmark Defaults :  5%  of assumptions from industry benchmarks
+  Total Assumptions  :  93  (5 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  7  test scenarios recommended
+  Est. Run Time      :  13.8 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Multi-Step Onboarding Flow' determined
+the hourly traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 1,000 to 20,000. Daily active visitors: 33 to 666. Peak-hour visitors: 5
+to 166. Peak hour modelled at hour N/A, reflecting the lunch and early-evening usage
+pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Concurrent Users: 5000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Performance Test Load Profiles and Execution Strategy: 5  |  Provenance:
+  RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] Peak Load: 7000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-004] Throughput: 4.5  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-005] Section: 5.1  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-006] Concurrent Users: 5000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-007] Peak Load Users: 7000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-008] Concurrent Users: 5000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.0, avg: 0.0, peak: 0.3. Peak concurrent sessions: 31 to 62. Derived
+via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 2.0x to 3.0x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 0.7 to 0.8.
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (93%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+95% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 5% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                85%  HIGH      AMBER            14     8%
+  journeys                  85%  HIGH      AMBER             4    12%
+  transactions              85%  HIGH      AMBER            27    15% ()
+  volumetrics              100%  HIGH      GREEN            20    28% ()
+  nfrs                     100%  HIGH      GREEN            28    22% ()
+  assumptions               85%  HIGH      AMBER            35    10%
+  dependencies             100%  HIGH      GREEN            23     5%
+  --------------------------------------------------------------------
+  OVERALL                   93%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, assumptions, dependencies.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+5 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): userroles, journeys, transactions, assumptions.
+Defaults supplement extracted values.
+
+
+Default Register
+----------------
+
+  [ASM-001] Average Session Duration
+      Value      : 15 – 30 minutes
+      Confidence : MEDIUM
+      Source     : Benchmark: enterprise admin / SaaS management platform session analysis
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a enterprise
+      admin / SaaS management platform based on workflow complexity. BRD had partial data
+      for assumptions.
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency. BRD had partial data for assumptions.
+
+  [ASM-003] Retry Rate
+      Value      : 10% – 20% of initial requests
+      Confidence : MEDIUM
+      Source     : Benchmark: enterprise admin / SaaS management platform transactional
+      retry patterns
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;
+      plan for 1.2x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Repeat Engagement Frequency
+      Value      : 2 – 4 return visits per active task
+      Confidence : LOW
+      Source     : Benchmark: enterprise admin / SaaS management platform post-action
+      return behaviour
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress
+      after initiating a workflow. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 10% – 25% mobile, 75% – 90% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: enterprise admin / SaaS management platform device
+      distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a enterprise admin /
+      SaaS management platform based on typical user demographics. BRD had partial data
+      for assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 7. Estimated total run time: 13.8 hours. Pattern basis: multisteponboarding.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                 0.03        31     60  **
+  SCN-002    Peak Load Test                     Peak                     0.28        62     60  
+  SCN-003    Campaign Burst Test                Campaign Burst           0.84       186    120  
+  SCN-004    Submission Critical Path Test      Critical Path            0.28        62     45  
+  SCN-005    OTP Dependency Stress Test         Dependency Stress        0.28        62     30   
+  SCN-006    Document Upload Concurrency Test   Concurrency              0.28        31     30   
+  SCN-007    Endurance / Soak Test              Endurance                0.03        31    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+This performance model is reasonable for an e-commerce platform because a multi-step onboarding flow typically produces low average transaction volume but concentrated bursts during account creation, checkout setup, or first-time user registration. A monthly visitor range of 1,000 to 20,000 is consistent with a greenfield or early-stage platform, and the derived peak-hour user range of 5 to 166 reflects the fact that only a small fraction of monthly traffic is active at any one time. The peak system TPS of 0.28 and average system TPS of 0.0316 are plausible because onboarding flows are usually dominated by a few discrete actions per user, such as page loads, form submissions, validation calls, and confirmation steps, rather than continuous chatty interaction. At this scale, the system is expected to spend most of its time idle, with short bursts of activity when users progress through the flow.
+
+The peak concurrent sessions value of 62 is also credible. In a multi-step flow, users remain active across several screens, so concurrency is driven more by session duration than by raw arrival rate. If the average onboarding session lasts several minutes and traffic is unevenly distributed across the hour, a concurrency level in the tens rather than the hundreds is appropriate. The campaign TPS of 0.84 and uplift of 2.0x to 3.0x are reasonable because marketing events, email pushes, or product launches can temporarily multiply baseline traffic without changing the underlying user journey. A threefold uplift on a low baseline still produces a modest absolute load, which aligns with the stated peak figures.
+
+The key assumptions behind these numbers are that each onboarding session generates only a small number of backend transactions, that traffic is concentrated in business hours or campaign windows, and that the platform is not yet subject to heavy bot activity, retries, or abandoned-session churn. The high confidence score of 93% is justified only if the visitor estimates, session length, and step count were derived from a comparable product or a validated business forecast.
+
+Before using these figures as test targets, the architect must validate the actual onboarding step count, average session duration, conversion and abandonment rates, campaign amplification behavior, and the ratio of authenticated to anonymous traffic. It is also important to confirm whether any hidden dependencies, such as identity verification, payment authorization, or third-party email services, will materially increase TPS beyond the current model.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+For an e-commerce platform, the highest-impact assumption here is ASM-002. A concurrent sessions ratio of 15% to 25% of hourly active users is often reasonable for consumer retail traffic, but it can be too low for flash sales, promotions, or peak browsing periods and too high for short-burst transactional traffic. If wrong, it directly distorts concurrency, thread pool sizing, cache pressure, database connection demand, and autoscaling thresholds. The architect should validate it against analytics data showing active users versus simultaneous sessions by hour, then test peak-event scenarios separately from normal traffic.
+
+ASM-005 is also important. A mobile share of 10% to 25% is usually not reasonable for modern e-commerce unless the business is strongly desktop-oriented or B2B. Many retail sites see mobile as the majority channel. If wrong, it affects page weight, API latency tolerance, frontend rendering, device-specific error rates, and capacity planning for mobile-heavy traffic patterns. Validate it using real device analytics, segmented by channel, geography, and campaign source, and confirm whether the benchmark is meant to represent all traffic or only a specific customer segment.
+
+ASM-003 is moderately reasonable as a generic default, but 10% to 20% retry rate is often high unless the system or network is already unstable. In e-commerce, retries can come from payment gateways, inventory checks, or transient API failures, but they should not be assumed broadly. If wrong, it inflates backend load and can hide real reliability problems. Validate by reviewing production logs for client retries, gateway retries, and timeout-driven replays, then separate user retries from automated retry logic.
+
+ASM-001 is generally reasonable. Session duration of 15 to 30 minutes fits browsing and cart-building behavior, though it varies by product type and purchase complexity. If wrong, it mainly affects session concurrency and abandonment modeling. Validate with analytics session data and compare by device and funnel stage.
+
+ASM-004 is the weakest assumption. Repeat engagement frequency of 2 to 4 return visits per active task is highly variable and often not stable enough for a benchmark default. If wrong, it can badly skew funnel duration, cache reuse, and workload mix. Validate it only from journey analytics for specific tasks such as cart recovery, checkout completion, and order tracking.

@@ -1,0 +1,87 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Section: Table",
+      "value": "13",
+      "unit": "table number",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Customer 360 View",
+      "value": "360",
+      "unit": "view name number",
+      "source_section": "Table 12 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Application Capture auto-save interval",
+      "value": "30",
+      "unit": "seconds",
+      "source_section": "3.3.1 New Application Workflow",
+      "confidence": "high"
+    },
+    {
+      "metric": "Duplicate requests cache window",
+      "value": "24",
+      "unit": "hours",
+      "source_section": "4.4 API Design Standards",
+      "confidence": "high"
+    },
+    {
+      "metric": "Peak campaign surge handling target",
+      "value": "10",
+      "unit": "x",
+      "source_section": "Table 19 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "monthly spend analysis",
+      "value": "monthly",
+      "unit": "frequency",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "monthly EMI projections",
+      "value": "monthly",
+      "unit": "frequency",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "monthly/quarterly targets",
+      "value": "monthly/quarterly",
+      "unit": "frequency",
+      "source_section": "Table 12 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "resume within",
+      "value": "48",
+      "unit": "hours",
+      "source_section": "3.3.1 New Application Workflow",
+      "confidence": "high"
+    }
+  ],
+  "chunks_retrieved": 16,
+  "source_sections": [
+    "3.3.1 New Application Workflow",
+    "Table 12 (embedded in document)",
+    "4.4 API Design Standards",
+    "6.2 Assumptions",
+    "Table 14 (embedded in document)",
+    "Table 21 (embedded in document)",
+    "2.3 Scope Definition",
+    "Table 15 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "4.8 DevOps & Deployment"
+  ],
+  "avg_relevance": 0.244,
+  "llm_enriched": true
+}

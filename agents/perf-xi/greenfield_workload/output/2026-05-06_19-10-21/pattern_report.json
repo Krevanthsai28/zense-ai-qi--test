@@ -1,0 +1,179 @@
+{
+  "primary_pattern": {
+    "pattern_id": "payment_flow",
+    "pattern_name": "Payment Flow",
+    "description": "Checkout and payment processing with external payment gateway dependencies. Strict latency SLAs at payment step; failure handling and retry behaviour critical.",
+    "confidence": 0.289,
+    "confidence_label": "MEDIUM",
+    "evidence": {
+      "journey_keywords": [
+        "checkout",
+        "pay"
+      ],
+      "transaction_keywords": [
+        "payment gateway",
+        "payment confirmation"
+      ],
+      "dependency_keywords": [
+        "payment gateway"
+      ]
+    },
+    "rationale": "Pattern 'Payment Flow' scored 28.9% confidence. 2 'journey' signals matched (checkout, pay); 2 'transaction' signals matched (payment gateway, payment confirmation); 1 'dependency' signals matched (payment gateway)",
+    "workload_characteristics": {
+      "traffic_shape": "Sharp transaction peaks; timeout-driven retry spikes",
+      "read_write_ratio": "20% read, 80% write",
+      "peak_behaviour": "Festival/campaign payment surges",
+      "concurrency_profile": "High contention at payment step; strict ordering",
+      "critical_transactions": [
+        "Initiate payment",
+        "Gateway callback",
+        "Confirmation write"
+      ],
+      "bottleneck_risk": "Gateway latency directly degrades user experience"
+    }
+  },
+  "secondary_patterns": [],
+  "all_matches": [
+    {
+      "pattern_id": "payment_flow",
+      "pattern_name": "Payment Flow",
+      "description": "Checkout and payment processing with external payment gateway dependencies. Strict latency SLAs at payment step; failure handling and retry behaviour critical.",
+      "confidence": 0.289,
+      "confidence_label": "MEDIUM",
+      "evidence": {
+        "journey_keywords": [
+          "checkout",
+          "pay"
+        ],
+        "transaction_keywords": [
+          "payment gateway",
+          "payment confirmation"
+        ],
+        "dependency_keywords": [
+          "payment gateway"
+        ]
+      },
+      "rationale": "Pattern 'Payment Flow' scored 28.9% confidence. 2 'journey' signals matched (checkout, pay); 2 'transaction' signals matched (payment gateway, payment confirmation); 1 'dependency' signals matched (payment gateway)",
+      "workload_characteristics": {
+        "traffic_shape": "Sharp transaction peaks; timeout-driven retry spikes",
+        "read_write_ratio": "20% read, 80% write",
+        "peak_behaviour": "Festival/campaign payment surges",
+        "concurrency_profile": "High contention at payment step; strict ordering",
+        "critical_transactions": [
+          "Initiate payment",
+          "Gateway callback",
+          "Confirmation write"
+        ],
+        "bottleneck_risk": "Gateway latency directly degrades user experience"
+      }
+    },
+    {
+      "pattern_id": "search_heavy_portal",
+      "pattern_name": "Search-Heavy Portal",
+      "description": "Catalogue browsing with search, filter, and sort operations. Search index performance is the primary bottleneck. High read throughput with low write frequency.",
+      "confidence": 0.175,
+      "confidence_label": "LOW",
+      "evidence": {
+        "journey_keywords": [
+          "browse",
+          "catalogue"
+        ],
+        "transaction_keywords": [
+          "search"
+        ],
+        "persona_keywords": [],
+        "dependency_keywords": []
+      },
+      "rationale": "Pattern 'Search-Heavy Portal' scored 17.5% confidence. 2 'journey' signals matched (browse, catalogue); 1 'transaction' signals matched (search)",
+      "workload_characteristics": {
+        "traffic_shape": "Sustained high read; spikes on promotions",
+        "read_write_ratio": "95% read, 5% write",
+        "peak_behaviour": "Traffic surge on campaign launch or product release",
+        "concurrency_profile": "Very high concurrent readers; low writer contention",
+        "critical_transactions": [
+          "Search query",
+          "Product detail load"
+        ],
+        "bottleneck_risk": "Search index under concurrent complex queries"
+      }
+    },
+    {
+      "pattern_id": "status_tracking_flow",
+      "pattern_name": "Status Tracking Flow",
+      "description": "Post-submission status polling by users awaiting outcomes. Creates sustained, repetitive read load after submission peaks. Polling frequency drives concurrency.",
+      "confidence": 0.15,
+      "confidence_label": "LOW",
+      "evidence": {
+        "journey_keywords": [
+          "status",
+          "track",
+          "notification"
+        ],
+        "transaction_keywords": [],
+        "persona_keywords": [],
+        "dependency_keywords": []
+      },
+      "rationale": "Pattern 'Status Tracking Flow' scored 15.0% confidence. 3 'journey' signals matched (status, track, notification)",
+      "workload_characteristics": {
+        "traffic_shape": "Sustained background polling; spikes at outcome events",
+        "read_write_ratio": "90% read, 10% write",
+        "peak_behaviour": "Status spike when bulk decisions are released",
+        "concurrency_profile": "Moderate sustained; high on notification trigger",
+        "critical_transactions": [
+          "Status query",
+          "Notification dispatch"
+        ],
+        "bottleneck_risk": "Database read throughput under polling storms"
+      }
+    },
+    {
+      "pattern_id": "otp_dependency_flow",
+      "pattern_name": "OTP Dependency Flow",
+      "description": "Flows with synchronous OTP verification steps introducing external dependency latency. OTP timeout/retry behaviour creates load spikes and drop-off risk at verification stages.",
+      "confidence": 0.098,
+      "confidence_label": "LOW",
+      "evidence": {
+        "journey_keywords": [
+          "sms"
+        ],
+        "transaction_keywords": [],
+        "dependency_keywords": [
+          "otp service"
+        ]
+      },
+      "rationale": "Pattern 'OTP Dependency Flow' scored 9.8% confidence. 1 'journey' signals matched (sms); 1 'dependency' signals matched (otp service)",
+      "workload_characteristics": {
+        "traffic_shape": "Spiky at OTP request and retry windows",
+        "read_write_ratio": "30% read, 70% write",
+        "peak_behaviour": "Retry storms if gateway is slow; timeout cascades",
+        "concurrency_profile": "Short-lived transactions; high burst at auth step",
+        "critical_transactions": [
+          "OTP send",
+          "OTP verify",
+          "OTP resend"
+        ],
+        "bottleneck_risk": "SMS gateway SLA directly impacts user journey completion"
+      }
+    }
+  ],
+  "application_type": "E-Commerce Platform",
+  "application_type_confidence": 0.75,
+  "application_type_keywords": [
+    "product catalogue",
+    "checkout",
+    "order",
+    "delivery",
+    "payment gateway",
+    "add to cart"
+  ],
+  "summary": {
+    "total_patterns_evaluated": 7,
+    "patterns_matched": 4,
+    "primary_pattern_name": "Payment Flow",
+    "primary_confidence": 0.289,
+    "primary_confidence_label": "MEDIUM",
+    "secondary_pattern_names": [],
+    "classification_note": "Primary classification: Payment Flow (28.9%).",
+    "application_type": "E-Commerce Platform"
+  }
+}

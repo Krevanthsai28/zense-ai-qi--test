@@ -1,0 +1,228 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer initiation",
+        "Application capture",
+        "Document collection",
+        "Credit decision",
+        "Manual review if applicable"
+      ],
+      "entry_point": "Applicant accesses the portal web mobile or agent assisted and completes the pre qualification check",
+      "exit_point": "Application approved declined or routed for manual review",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Pre qualification check",
+        "Form submission",
+        "Document upload",
+        "Credit decision",
+        "Manual review"
+      ]
+    },
+    {
+      "name": "Status Dashboard",
+      "steps": [
+        "View application progress",
+        "Track stage transitions",
+        "Monitor current status"
+      ],
+      "entry_point": "Applicant agent or admin opens the status dashboard",
+      "exit_point": "Application reaches activated status",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Submitted",
+        "Under review",
+        "KYC pending",
+        "Credit check",
+        "Approved",
+        "Card dispatch"
+      ]
+    },
+    {
+      "name": "Document Re upload",
+      "steps": [
+        "Receive document rejection reason",
+        "Re upload rejected documents",
+        "Resubmit documents for review"
+      ],
+      "entry_point": "Applicant receives a document rejection notification",
+      "exit_point": "Documents accepted or application proceeds",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Document rejection",
+        "Re upload submission",
+        "Document quality check"
+      ]
+    },
+    {
+      "name": "Chat Support Widget",
+      "steps": [
+        "Open chat support widget",
+        "Receive contextual chatbot assistance",
+        "Escalate to human agent if needed"
+      ],
+      "entry_point": "Applicant opens the chat support widget during the application process",
+      "exit_point": "Issue resolved or escalated to human agent",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Chat initiation",
+        "Bot resolution",
+        "Agent escalation"
+      ]
+    },
+    {
+      "name": "Estimated Delivery Tracker",
+      "steps": [
+        "View card dispatch status",
+        "Track courier shipment",
+        "Monitor real time GPS tracking"
+      ],
+      "entry_point": "Applicant accesses post approval delivery tracking",
+      "exit_point": "Card delivered and tracking completed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Card dispatch",
+        "Courier handoff",
+        "In transit",
+        "Delivery"
+      ]
+    },
+    {
+      "name": "Lead Management",
+      "steps": [
+        "Track inbound leads",
+        "Track outbound leads",
+        "Attribute lead source",
+        "Assign disposition codes",
+        "Schedule follow up",
+        "Analyze conversion"
+      ],
+      "entry_point": "Lead enters the lead management process",
+      "exit_point": "Lead converted or closed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Lead capture",
+        "Disposition",
+        "Follow up",
+        "Conversion"
+      ]
+    },
+    {
+      "name": "Assisted Application",
+      "steps": [
+        "Agent initiates application",
+        "Share screen with customer",
+        "Pre populate fields from CRM or CBS",
+        "Co browse for remote assistance"
+      ],
+      "entry_point": "Agent starts an assisted application",
+      "exit_point": "Application submitted or handed off",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Agent initiation",
+        "Field pre population",
+        "Co browsing",
+        "Submission"
+      ]
+    },
+    {
+      "name": "Customer 360 View",
+      "steps": [
+        "View customer relationship data",
+        "Review transaction history",
+        "Review interaction logs",
+        "Review complaint history",
+        "Review cross sell propensity score"
+      ],
+      "entry_point": "Agent or admin opens the customer 360 view",
+      "exit_point": "Customer profile reviewed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Data retrieval",
+        "Profile review"
+      ]
+    },
+    {
+      "name": "Commission Tracker",
+      "steps": [
+        "Track card activation",
+        "Calculate commission in real time",
+        "Apply tiered incentive structure",
+        "Monitor monthly or quarterly targets",
+        "View leaderboard"
+      ],
+      "entry_point": "Card activation occurs",
+      "exit_point": "Commission recorded and reported",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Approval",
+        "Activation",
+        "Target tracking"
+      ]
+    },
+    {
+      "name": "Escalation Queue",
+      "steps": [
+        "Identify cases requiring supervisor intervention",
+        "Tag SLA",
+        "Trigger automatic escalation",
+        "Route case to supervisor"
+      ],
+      "entry_point": "Case meets escalation criteria",
+      "exit_point": "Supervisor reviews case",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Policy deviation",
+        "VIP application",
+        "Complaint linked application",
+        "SLA breach"
+      ]
+    },
+    {
+      "name": "Campaign Manager",
+      "steps": [
+        "Select campaign template",
+        "Launch targeted outreach",
+        "Integrate with dialer",
+        "Track responses",
+        "Attribute conversions"
+      ],
+      "entry_point": "Campaign is created or launched",
+      "exit_point": "Response tracked or conversion attributed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Campaign launch",
+        "Outreach response",
+        "Conversion attribution"
+      ]
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.3.1 New Application Workflow",
+    "Table 12 (embedded in document)",
+    "3.2 Application Pages & Modules",
+    "Table 10 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "2.1 Project Overview",
+    "8. Glossary"
+  ],
+  "avg_relevance": 0.293,
+  "llm_enriched": true
+}

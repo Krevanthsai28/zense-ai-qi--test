@@ -1,0 +1,825 @@
+{
+  "user_roles": {
+    "category": "user_roles",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Clinicians / Nurses",
+        "description": "Stakeholder | Role | Interest | Influence: Clinicians / Nurses | End Users | Ease of use, speed | MEDIUM",
+        "channel": "Doctor and staff portal",
+        "behaviour": "End users requiring ease of use and speed"
+      },
+      {
+        "name": "Insurance / TPAs",
+        "description": "Stakeholder | Role | Interest | Influence: Insurance / TPAs | External Partner | Claim accuracy, speed | MEDIUM",
+        "channel": "Insurance and billing integration",
+        "behaviour": "External partner focused on claim accuracy and speed"
+      },
+      {
+        "name": "Dr. Anil Rao",
+        "description": "Stakeholder | Role | Interest | Influence: Dr. Anil Rao | CMO | Clinical quality, accuracy | HIGH",
+        "channel": "Clinical oversight / sponsor",
+        "behaviour": "Chief Medical Officer focused on clinical quality and accuracy"
+      },
+      {
+        "name": "Ritika Nair",
+        "description": "Name | Role | Signature | Date: Ritika Nair | Compliance Officer |",
+        "channel": "Compliance review",
+        "behaviour": "Compliance officer"
+      },
+      {
+        "name": "If existing",
+        "description": "If existing: identity verified → EHR displayed to attending staff",
+        "channel": "Patient registration flow",
+        "behaviour": "Existing patient identity verification and EHR display"
+      },
+      {
+        "name": "HRMS / Payroll",
+        "description": "System | Integration Type | Protocol | Priority: HRMS / Payroll | Read-only staff data | REST | SHOULD HAVE",
+        "channel": "HRMS / Payroll integration",
+        "behaviour": "Read-only staff data integration"
+      },
+      {
+        "name": "Doctor and staff",
+        "description": "In Scope: Doctor and staff portal with role-based dashboards",
+        "channel": "Doctor and staff portal",
+        "behaviour": "Role-based dashboard users"
+      },
+      {
+        "name": "Patients",
+        "description": "Patients shall be able to book, reschedule, and cancel appointments via web and mobile app; patient mobile app (iOS and Android) for appointment booking and record access; patient arrives at facility or visits mobile app",
+        "channel": "Web and mobile app",
+        "behaviour": "Book, reschedule, cancel appointments and access records"
+      },
+      {
+        "name": "Operations Head",
+        "description": "Stakeholder | Role | Interest | Influence: Sanjay Gupta | Operations Head | Efficiency, cost reduction | HIGH",
+        "channel": "Operations",
+        "behaviour": "Focus on efficiency and cost reduction"
+      },
+      {
+        "name": "IT Director",
+        "description": "Stakeholder | Role | Interest | Influence: Meera Pillai | IT Director | System integration, security | HIGH",
+        "channel": "IT / integration",
+        "behaviour": "Focus on system integration and security"
+      },
+      {
+        "name": "Compliance Authority",
+        "description": "Stakeholder | Role | Interest | Influence: Regulators (CDSCO / DPDPB) | Compliance Authority | Data privacy, audit trails | HIGH",
+        "channel": "Compliance / audit",
+        "behaviour": "Data privacy and audit trail oversight"
+      },
+      {
+        "name": "Compliance Officer",
+        "description": "Name | Role | Signature | Date: Ritika Nair | Compliance Officer |",
+        "channel": "Legal & Compliance",
+        "behaviour": "Compliance review"
+      },
+      {
+        "name": "Chief Medical Officer",
+        "description": "Name | Role | Signature | Date: Dr. Anil Rao | Chief Medical Officer |",
+        "channel": "Medical Affairs",
+        "behaviour": "Clinical sponsor"
+      },
+      {
+        "name": "IT Lead",
+        "description": "Name | Department | Role: Meera Pillai | Information Technology | IT Lead",
+        "channel": "Information Technology",
+        "behaviour": "IT lead"
+      },
+      {
+        "name": "Author",
+        "description": "Name | Department | Role: Priya Sharma | Business Analysis | Author",
+        "channel": "Business Analysis",
+        "behaviour": "Document author"
+      },
+      {
+        "name": "Tech Lead",
+        "description": "Name | Department | Role: Vivek Malhotra | Development Team | Tech Lead",
+        "channel": "Development Team",
+        "behaviour": "Technical lead"
+      },
+      {
+        "name": "Patients / Consumers",
+        "description": "Stakeholder | Role | Interest | Influence: Patients | Consumers | Privacy, accessibility | LOW-MED",
+        "channel": "Patient mobile app",
+        "behaviour": "Privacy and accessibility focused consumers"
+      },
+      {
+        "name": "Facility screens",
+        "description": "OPD token queue display on facility screens with real-time wait time estimate",
+        "channel": "Facility screens",
+        "behaviour": "Queue display for OPD tokens and wait times"
+      },
+      {
+        "name": "Treating doctor",
+        "description": "Cross-facility referral appointment booking by treating doctor",
+        "channel": "Referral appointment booking",
+        "behaviour": "Books cross-facility referral appointments"
+      }
+    ],
+    "chunks_retrieved": 10,
+    "source_sections": [
+      "Table 6 (embedded in document)",
+      "Table 4 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "3.1 In Scope",
+      "8.2 Clinical Encounter Flow",
+      "3.2 Out of Scope",
+      "Table 3 (embedded in document)",
+      "Table 8 (embedded in document)",
+      "8.1 Patient Registration Flow"
+    ],
+    "avg_relevance": 0.2,
+    "llm_enriched": true
+  },
+  "journeys": {
+    "category": "journeys",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Patient Registration Flow",
+        "steps": [
+          "Patient arrives at facility or visits mobile app",
+          "System checks for existing PHID via biometric or mobile number lookup",
+          "If new registration form with consent PHID generated demographic data captured",
+          "If existing identity verified EHR displayed to attending staff",
+          "Appointment assigned and OPD token generated"
+        ],
+        "entry_point": "Patient arrives at facility or visits mobile app",
+        "exit_point": "Appointment assigned and OPD token generated",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": [
+          "System checks for existing PHID via biometric or mobile number lookup",
+          "Registration form with consent PHID generated demographic data captured",
+          "Identity verified EHR displayed to attending staff"
+        ]
+      },
+      {
+        "name": "Clinical Encounter Flow",
+        "steps": [
+          "Doctor reviews EHR records consultation notes using structured templates",
+          "Lab and radiology orders raised digitally auto routed to respective departments",
+          "Results auto attached to EHR doctor notified clinical decision recorded",
+          "E prescription generated sent to pharmacy and patient app simultaneously",
+          "Encounter closed billing auto initiated from all service items"
+        ],
+        "entry_point": "Doctor reviews EHR records consultation notes using structured templates",
+        "exit_point": "Encounter closed billing auto initiated from all service items",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": [
+          "Lab and radiology orders raised digitally auto routed to respective departments",
+          "Results auto attached to EHR doctor notified clinical decision recorded",
+          "E prescription generated sent to pharmacy and patient app simultaneously"
+        ]
+      },
+      {
+        "name": "Billing and Discharge Flow",
+        "steps": [
+          "Bill consolidated from OPD IPD charges pharmacy labs procedures",
+          "For insurance patients pre auth submission TPA approval bill adjustment",
+          "Payment received cash UPI card insurance GST invoice generated",
+          "Discharge summary auto generated sent to patient app and email"
+        ],
+        "entry_point": "Bill consolidated from OPD IPD charges pharmacy labs procedures",
+        "exit_point": "Discharge summary auto generated sent to patient app and email",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": [
+          "For insurance patients pre auth submission TPA approval bill adjustment",
+          "Payment received cash UPI card insurance GST invoice generated"
+        ]
+      }
+    ],
+    "chunks_retrieved": 8,
+    "source_sections": [
+      "Table 10 (embedded in document)",
+      "8.2 Clinical Encounter Flow",
+      "Table 8 (embedded in document)",
+      "8.3 Billing & Discharge Flow",
+      "Table 13 (embedded in document)",
+      "Introduction",
+      "8.1 Patient Registration Flow",
+      "Table 9 (embedded in document)"
+    ],
+    "avg_relevance": 0.246,
+    "llm_enriched": true
+  },
+  "transactions": {
+    "category": "transactions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Auto-generate itemized bills",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "System shall auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures."
+      },
+      {
+        "name": "Load NFR",
+        "type": "Read",
+        "journey": "Table 11 (embedded in document)",
+        "expected_latency": "",
+        "description": "NFR-001 Performance: Page load time < 2 seconds for 95% of requests under normal load."
+      },
+      {
+        "name": "Patient Registration",
+        "type": "Write",
+        "journey": "Patient Registration Flow",
+        "expected_latency": "",
+        "description": "Patient arrives at facility or visits mobile app; system checks for existing PHID via biometric / mobile number lookup; if new, registration form with consent, PHID generated, demographic data captured; if existing, identity verified and EHR displayed to attending staff; appointment assigned and OPD token generated."
+      },
+      {
+        "name": "Clinical Encounter",
+        "type": "Write",
+        "journey": "Clinical Encounter Flow",
+        "expected_latency": "",
+        "description": "Doctor reviews EHR, records consultation notes using structured templates; lab/radiology orders raised digitally and auto-routed; results auto-attached to EHR and doctor notified; e-prescription generated and sent to pharmacy and patient app; encounter closed and billing auto-initiated from all service items."
+      },
+      {
+        "name": "Billing and Discharge",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "Bill consolidated from OPD/IPD charges, pharmacy, labs, procedures; for insurance patients, pre-auth submission, TPA approval, and bill adjustment; payment received via cash/UPI/card/insurance and GST invoice generated; discharge summary auto-generated and sent to patient app and email."
+      },
+      {
+        "name": "Appointment Scheduling",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Appointment scheduling and OPD queue management across all facilities."
+      },
+      {
+        "name": "Pharmacy and Inventory Management",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Pharmacy and inventory management integration."
+      },
+      {
+        "name": "Lab and Diagnostic Order Management",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Lab and diagnostic order management with result notifications."
+      },
+      {
+        "name": "Insurance and Billing Management",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Insurance and billing management with TPA integration."
+      },
+      {
+        "name": "Doctor and Staff Portal",
+        "type": "Read",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Doctor and staff portal with role-based dashboards."
+      },
+      {
+        "name": "Patient Mobile App",
+        "type": "Read",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Patient mobile app for appointment booking and record access."
+      },
+      {
+        "name": "Audit Logging and Data Encryption",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "HIPAA/DPDP-compliant audit logging and data encryption."
+      },
+      {
+        "name": "HL7 FHIR API Layer",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "HL7 FHIR-based API layer for third-party integrations."
+      },
+      {
+        "name": "Admin Console",
+        "type": "Write",
+        "journey": "In Scope",
+        "expected_latency": "",
+        "description": "Admin console for user management, reporting, and system configuration."
+      },
+      {
+        "name": "Bi-directional Data Sync",
+        "type": "Write",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "Existing HIS (7 systems) bi-directional data sync via HL7 FHIR / REST."
+      },
+      {
+        "name": "ABDM Patient ID Linkage",
+        "type": "Read",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "ABDM patient ID linkage via ABDM APIs."
+      },
+      {
+        "name": "Insurance Pre-auth and Claims Integration",
+        "type": "Write",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "Insurance / TPAs integration for pre-auth and claims via REST / SOAP."
+      },
+      {
+        "name": "Prescription Routing",
+        "type": "Write",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "Pharmacy system prescription routing via HL7 FHIR."
+      },
+      {
+        "name": "Order and Result Exchange",
+        "type": "Write",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "LIS order and result exchange via HL7 v2.x / FHIR."
+      },
+      {
+        "name": "Payment Processing",
+        "type": "Write",
+        "journey": "Integration",
+        "expected_latency": "",
+        "description": "Payment gateway integration for UPI / Card payments via PCI-DSS REST API."
+      },
+      {
+        "name": "GST Invoice Generation",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "GST-compliant invoices with digital signature and QR code for patient download."
+      },
+      {
+        "name": "Billing Discrepancy Approval",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "Billing discrepancy flag and supervisor approval workflow for adjustments above Rs. 500."
+      },
+      {
+        "name": "Pre-auth Submission and Tracking",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "TPA/insurance pre-authorization request submission and tracking within the system."
+      },
+      {
+        "name": "Discharge Summary Generation",
+        "type": "Write",
+        "journey": "Billing & Discharge Flow",
+        "expected_latency": "",
+        "description": "Discharge summary auto-generated and sent to patient app and email."
+      },
+      {
+        "name": "ISO 27001 Certification",
+        "type": "Read",
+        "journey": "IT & Infrastructure",
+        "expected_latency": "",
+        "description": "ISO 27001 Information Security Management System certification of hosting infrastructure."
+      },
+      {
+        "name": "Penetration Testing",
+        "type": "Write",
+        "journey": "IT & Infrastructure",
+        "expected_latency": "",
+        "description": "Penetration testing conducted bi-annually by accredited third-party."
+      },
+      {
+        "name": "VAPT Report Submission",
+        "type": "Write",
+        "journey": "IT & Infrastructure",
+        "expected_latency": "",
+        "description": "VAPT report to be submitted to Compliance Officer before go-live."
+      }
+    ],
+    "chunks_retrieved": 12,
+    "source_sections": [
+      "Table 12 (embedded in document)",
+      "3.1 In Scope",
+      "Table 5 (embedded in document)",
+      "Table 10 (embedded in document)",
+      "7.3 IT & Infrastructure",
+      "8.2 Clinical Encounter Flow",
+      "Table 2 (embedded in document)",
+      "2. Executive Summary",
+      "8.3 Billing & Discharge Flow",
+      "8.1 Patient Registration Flow",
+      "Table 11 (embedded in document)"
+    ],
+    "avg_relevance": 0.239,
+    "llm_enriched": true
+  },
+  "dependencies": {
+    "category": "dependencies",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Payment Gateway",
+        "type": "external system",
+        "protocol": "PCI-DSS REST API",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Payment collection for cash/UPI/card transactions and GST invoice generation may be delayed or unavailable",
+        "owner": "Finance / Billing"
+      },
+      {
+        "name": "SMS Gateway",
+        "type": "external system",
+        "protocol": "SMS",
+        "sla": "SHOULD HAVE",
+        "impact_if_unavailable": "Lab report delivery via SMS link may be delayed or unavailable",
+        "owner": "Operations"
+      },
+      {
+        "name": "LIS (Laboratory Information System)",
+        "type": "external system",
+        "protocol": "HL7 v2.x / FHIR",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Lab order and result exchange may fail, affecting report availability and notifications",
+        "owner": "Lab Operations"
+      },
+      {
+        "name": "ABDM APIs",
+        "type": "external system",
+        "protocol": "ABDM APIs",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Patient ID linkage with Ayushman Bharat Digital Mission may be unavailable",
+        "owner": "Integration Team"
+      },
+      {
+        "name": "OPD Queue Management",
+        "type": "external system",
+        "protocol": "N/A",
+        "sla": "N/A",
+        "impact_if_unavailable": "Appointment scheduling and OPD queue management across facilities may be impacted",
+        "owner": "Operations"
+      },
+      {
+        "name": "HL7 FHIR API Layer",
+        "type": "external system",
+        "protocol": "HL7 FHIR",
+        "sla": "N/A",
+        "impact_if_unavailable": "Third-party integrations may be unavailable",
+        "owner": "IT / Integration"
+      },
+      {
+        "name": "Government Health Schemes Integration",
+        "type": "external system",
+        "protocol": "N/A",
+        "sla": "Phase 2",
+        "impact_if_unavailable": "Integration with Ayushman Bharat and other government health schemes will not be available in current phase",
+        "owner": "Product"
+      },
+      {
+        "name": "WhatsApp Gateway",
+        "type": "external system",
+        "protocol": "REST API",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Appointment alerts via WhatsApp may be delayed or unavailable",
+        "owner": "Operations"
+      },
+      {
+        "name": "HRMS / Payroll",
+        "type": "external system",
+        "protocol": "REST",
+        "sla": "SHOULD HAVE",
+        "impact_if_unavailable": "Read-only staff data access may be unavailable",
+        "owner": "HR"
+      },
+      {
+        "name": "Patient App",
+        "type": "external system",
+        "protocol": "Mobile app integration",
+        "sla": "N/A",
+        "impact_if_unavailable": "Discharge summaries and lab reports may not be delivered to patients through the app",
+        "owner": "Digital Channels"
+      },
+      {
+        "name": "Existing HIS",
+        "type": "external system",
+        "protocol": "HL7 FHIR / REST",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Bi-directional data sync with existing hospital systems may fail",
+        "owner": "IT / Integration"
+      },
+      {
+        "name": "Insurance / TPAs",
+        "type": "external system",
+        "protocol": "REST / SOAP",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Pre-auth submission, claims processing, and bill adjustment for insurance patients may be delayed or unavailable",
+        "owner": "Insurance / Billing"
+      },
+      {
+        "name": "Pharmacy System",
+        "type": "external system",
+        "protocol": "HL7 FHIR",
+        "sla": "MUST HAVE",
+        "impact_if_unavailable": "Prescription routing to pharmacy may fail",
+        "owner": "Pharmacy"
+      },
+      {
+        "name": "Patient App",
+        "type": "external system",
+        "protocol": "App",
+        "sla": "N/A",
+        "impact_if_unavailable": "Discharge summaries and lab reports may not be delivered to patients through the app",
+        "owner": "Digital Channels"
+      },
+      {
+        "name": "Email Service",
+        "type": "external system",
+        "protocol": "Email",
+        "sla": "N/A",
+        "impact_if_unavailable": "Discharge summaries and lab reports sent by email may be delayed or unavailable",
+        "owner": "IT / Communications"
+      }
+    ],
+    "chunks_retrieved": 11,
+    "source_sections": [
+      "Introduction",
+      "Table 12 (embedded in document)",
+      "3.1 In Scope",
+      "Table 10 (embedded in document)",
+      "3.2 Out of Scope",
+      "3.3 Assumptions",
+      "8.3 Billing & Discharge Flow",
+      "Table 9 (embedded in document)",
+      "Table 15 (embedded in document)"
+    ],
+    "avg_relevance": 0.247,
+    "llm_enriched": true
+  },
+  "volumetrics": {
+    "category": "volumetrics",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "metric": "Table 14",
+        "value": "14",
+        "unit": "table number",
+        "source_section": "Table 14 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Concurrent Users",
+        "value": "5,000",
+        "unit": "users",
+        "source_section": "Table 11 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Hospitals adopting PHMS",
+        "value": "14",
+        "unit": "hospitals",
+        "source_section": "3.3 Assumptions",
+        "confidence": "high"
+      },
+      {
+        "metric": "Clinics adopting PHMS",
+        "value": "38",
+        "unit": "clinics",
+        "source_section": "3.3 Assumptions",
+        "confidence": "high"
+      },
+      {
+        "metric": "Internet connectivity minimum",
+        "value": "50",
+        "unit": "Mbps",
+        "source_section": "3.3 Assumptions",
+        "confidence": "high"
+      },
+      {
+        "metric": "Patients served annually",
+        "value": "2 million",
+        "unit": "patients/year",
+        "source_section": "2. Executive Summary",
+        "confidence": "high"
+      },
+      {
+        "metric": "Disparate systems",
+        "value": "7",
+        "unit": "systems",
+        "source_section": "2. Executive Summary",
+        "confidence": "high"
+      },
+      {
+        "metric": "Page load time",
+        "value": "2",
+        "unit": "seconds",
+        "source_section": "Table 11 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Requests under normal load meeting page load target",
+        "value": "95",
+        "unit": "percent",
+        "source_section": "Table 11 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "System uptime",
+        "value": "99.9",
+        "unit": "percent",
+        "source_section": "Table 11 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Patient records retention",
+        "value": "10",
+        "unit": "years",
+        "source_section": "Table 11 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Pilot go-live hospitals",
+        "value": "2",
+        "unit": "hospitals",
+        "source_section": "Table 13 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Full network rollout hospitals",
+        "value": "14",
+        "unit": "hospitals",
+        "source_section": "Table 13 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Full network rollout clinics",
+        "value": "38",
+        "unit": "clinics",
+        "source_section": "Table 13 (embedded in document)",
+        "confidence": "high"
+      },
+      {
+        "metric": "Adoption timeline",
+        "value": "18",
+        "unit": "months",
+        "source_section": "3.3 Assumptions",
+        "confidence": "high"
+      }
+    ],
+    "chunks_retrieved": 9,
+    "source_sections": [
+      "Table 6 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "3.3 Assumptions",
+      "2. Executive Summary",
+      "Table 13 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "Table 11 (embedded in document)"
+    ],
+    "avg_relevance": 0.151,
+    "llm_enriched": true
+  },
+  "nfrs": {
+    "category": "nfrs",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Page load time",
+        "category": "performance",
+        "target": "< 2 seconds for 95% of requests under normal load",
+        "unit": "seconds",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "System uptime",
+        "category": "availability",
+        "target": "≥ 99.9% (excluding planned maintenance windows)",
+        "unit": "percent",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "Concurrent users supported",
+        "category": "scalability",
+        "target": "5,000 concurrent users with horizontal scaling capability",
+        "unit": "users",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "Encryption at rest",
+        "category": "security",
+        "target": "AES-256",
+        "unit": "standard",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "Encryption in transit",
+        "category": "security",
+        "target": "TLS 1.3",
+        "unit": "standard",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "Multi-factor authentication for clinical users",
+        "category": "security",
+        "target": "MFA for all clinical users",
+        "unit": "requirement",
+        "source_section": "Table 11 (embedded in document)"
+      },
+      {
+        "name": "HIPAA/DPDP-compliant audit logging and data encryption",
+        "category": "security",
+        "target": "HIPAA/DPDP-compliant",
+        "unit": "compliance",
+        "source_section": "3.1 In Scope"
+      },
+      {
+        "name": "ISO 27001 certification of hosting infrastructure",
+        "category": "security",
+        "target": "ISO 27001",
+        "unit": "certification",
+        "source_section": "7.3 IT & Infrastructure"
+      },
+      {
+        "name": "Penetration testing frequency",
+        "category": "security",
+        "target": "bi-annually by accredited third-party",
+        "unit": "frequency",
+        "source_section": "7.3 IT & Infrastructure"
+      },
+      {
+        "name": "VAPT report submission before go-live",
+        "category": "security",
+        "target": "before go-live",
+        "unit": "timing",
+        "source_section": "7.3 IT & Infrastructure"
+      }
+    ],
+    "chunks_retrieved": 9,
+    "source_sections": [
+      "Table 14 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "3.1 In Scope",
+      "7.3 IT & Infrastructure",
+      "3.3 Assumptions",
+      "2. Executive Summary",
+      "Table 8 (embedded in document)",
+      "Table 11 (embedded in document)"
+    ],
+    "avg_relevance": 0.255,
+    "llm_enriched": true
+  },
+  "assumptions": {
+    "category": "assumptions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Phase 1 milestone count",
+        "value": "3",
+        "rationale": "Table 13 lists three Phase 1 milestones: BRD Sign-off & Project Kickoff, System Design & Architecture Finalization, and Core EHR & Patient Registration Module Dev.",
+        "category": "assumption"
+      },
+      {
+        "name": "PHMS adoption scope",
+        "value": "All 14 hospitals and 38 clinics will adopt PHMS within 18 months",
+        "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+        "category": "assumption"
+      },
+      {
+        "name": "Minimum internet connectivity",
+        "value": "Internet connectivity of minimum 50 Mbps guaranteed at all facilities",
+        "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+        "category": "constraint"
+      },
+      {
+        "name": "Local PHMS coordinator per facility",
+        "value": "Each facility will designate a local PHMS coordinator",
+        "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+        "category": "assumption"
+      },
+      {
+        "name": "Existing HR and payroll systems",
+        "value": "Existing HR and payroll systems will not be replaced",
+        "rationale": "Explicitly stated under Section 3.3 Assumptions.",
+        "category": "constraint"
+      }
+    ],
+    "chunks_retrieved": 12,
+    "source_sections": [
+      "Table 1 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "Table 10 (embedded in document)",
+      "Table 2 (embedded in document)",
+      "3.3 Assumptions",
+      "Table 8 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "Introduction",
+      "Table 15 (embedded in document)",
+      "Table 9 (embedded in document)",
+      "Table 11 (embedded in document)"
+    ],
+    "avg_relevance": 0.197,
+    "llm_enriched": true
+  }
+}

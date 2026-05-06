@@ -1,0 +1,196 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Store Operations Liaison",
+      "description": "Store Operations Liaison | 2 | C&C process design with store teams, staff app training, locker ops coordination",
+      "channel": "app",
+      "behaviour": "General user",
+      "traffic_share": 2
+    },
+    {
+      "name": "Frontend Engineers",
+      "description": "Frontend Engineers (React Native + Next.js) | 8 | Customer mobile app, web PWA, admin console, seller portal",
+      "channel": "mobile",
+      "behaviour": "General user",
+      "traffic_share": 8
+    },
+    {
+      "name": "Section",
+      "description": "[Section: 4.1 Customer App — Home & Discovery]",
+      "channel": "App",
+      "behaviour": "General user"
+    },
+    {
+      "name": "The",
+      "description": "The home screen serves as the primary discovery surface. It must dynamically adapt to the customer's nearest store, purchase history, current time of day (breakfast vs evening), active promotions, and loyalty tier. All content blocks are CMS-driven and A/B testable.",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Product Owner",
+      "description": "Product Owner + Business Analysts | 3 | Requirements, acceptance criteria, stakeholder management, backlog prioritisation",
+      "channel": "app",
+      "behaviour": "General user",
+      "traffic_share": 3
+    },
+    {
+      "name": "Project Manager",
+      "description": "Project Manager / Scrum Master | 2 | Agile delivery, sprint ceremonies, risk log, steering committee reporting",
+      "channel": "app",
+      "behaviour": "General user",
+      "traffic_share": 2
+    },
+    {
+      "name": "Channel",
+      "description": "Channel leakage: Customers who begin their journey on Zen's store (loyalty app check-in) frequently complete purchase at competitor e-commerce platforms due to absence of a Zen digital checkout.",
+      "channel": "app",
+      "behaviour": "check"
+    },
+    {
+      "name": "Inventory",
+      "description": "Inventory opacity: In-store staff cannot confirm real-time stock across other store locations or online warehouse, leading to lost sales when a store is out of stock.",
+      "channel": "online",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Promotions",
+      "description": "Promotions inefficiency: Weekly promotional flyers are printed and distributed at cost, with no ability to personalise, A/B test, or measure conversion against individual customer behaviour.",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Seller Onboarding",
+      "description": "Seller Onboarding | GSTIN-verified registration, business type (individual/company/brand), bank account, KYC documents. Zen category approval workflow — each seller approved per category by Zen category managers. | Not open marketplace — curated seller approval per category",
+      "channel": "app",
+      "behaviour": "General user"
+    },
+    {
+      "name": "App Launch Time",
+      "description": "App Launch Time | < 3s cold start on mid-range Android (₹8,000 device) | Mid-range Android is Zen's primary customer device profile | Firebase Perf Mon",
+      "channel": "App",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Zen",
+      "description": "Zen – Retails customers cannot browse, purchase, or manage orders digitally. Physical stores cannot surface real-time stock, promotions, or personalised offers at the point of sale. Third-party seller",
+      "behaviour": "browse"
+    },
+    {
+      "name": "Store",
+      "description": "Store staff resistance to C&C desk process changes | Medium | Medium | Change management programme. Store manager incentive tied to C&C completion rate. Pilot in 10 volunteer stores first.",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Seller",
+      "description": "Seller onboarding quality — fake/counterfeit listings | Medium | High | GSTIN-mandatory verification, AI content moderation (Rekognition), Zen category manager approval workflow.",
+      "channel": "app",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Scan",
+      "description": "Scan & Shop: Customer scans shelf barcode in-store → app surfaces product info, reviews, loyalty points, and \"Add to cart for home delivery\" option when stock is low or heavy to carry.",
+      "channel": "app",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Store Mode",
+      "description": "Store Mode: When customer's GPS detects they are within 100m of a Zen store, app switches to \"Store Mode\" — shows aisle map, active in-store promotions, self-checkout QR, and loyalty check-in.",
+      "channel": "app",
+      "behaviour": "check"
+    },
+    {
+      "name": "Offline",
+      "description": "Offline-first mobile: App caches home page content, catalogue browse, and loyalty balance locally. Customers can browse products without connectivity; purchase requires connectivity.",
+      "channel": "mobile",
+      "behaviour": "browse"
+    },
+    {
+      "name": "Black Friday",
+      "description": "Black Friday / Diwali mode: Admin-triggered \"sale mode\" pre-configures aggressive auto-scaling, disables non-critical features (recommendations, reviews loading), and activates a static catalogue fall",
+      "behaviour": "browse"
+    },
+    {
+      "name": "Chief Executive Officer",
+      "description": "Chief Executive Officer | [Name] | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Chief Technology Officer",
+      "description": "Chief Technology Officer | [Name] | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Chief Marketing Officer",
+      "description": "Chief Marketing Officer | [Name] | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "QA Engineers",
+      "description": "QA Engineers | 6 | Test automation (Playwright, Appium), performance testing (k6), UAT coordination",
+      "traffic_share": 6
+    },
+    {
+      "name": "UX/UI Designers",
+      "description": "UX/UI Designers | 4 | Design system, wireframes, usability testing, accessibility audit, store mode UX",
+      "traffic_share": 4
+    },
+    {
+      "name": "Security Engineer",
+      "description": "Security Engineer | 2 | Pen testing, VAPT, PCI-DSS controls, DPDP Act compliance controls",
+      "traffic_share": 2
+    },
+    {
+      "name": "Product Owner + Business Analysts",
+      "description": "Product Owner + Business Analysts | 3 | Requirements, acceptance criteria, stakeholder management, backlog prioritisation",
+      "traffic_share": 3
+    },
+    {
+      "name": "Solution Architect + Cloud Architect",
+      "description": "Solution Architect + Cloud Architect | 2 | AWS design, microservices architecture, integration design with Oracle/WMS/SAP",
+      "traffic_share": 2
+    },
+    {
+      "name": "Backend Engineers",
+      "description": "Backend Engineers (Java + Node.js) | 12 | Core microservices: Catalog, Orders, Payments, Inventory, Loyalty, Notifications",
+      "traffic_share": 12
+    },
+    {
+      "name": "Integration Engineers",
+      "description": "Integration Engineers | 4 | Oracle Retail, Manhattan WMS, SAP, Razorpay, logistics APIs, Salesforce",
+      "traffic_share": 4
+    },
+    {
+      "name": "ML / Data Engineers",
+      "description": "ML / Data Engineers | 3 | Recommendation engine, demand forecasting, personalisation, search relevance",
+      "traffic_share": 3
+    },
+    {
+      "name": "DevOps / Platform Engineers",
+      "description": "DevOps / Platform Engineers | 4 | EKS, CI/CD, monitoring, cost optimisation, security, DR runbooks",
+      "traffic_share": 4
+    },
+    {
+      "name": "Project Manager / Scrum Master",
+      "description": "Project Manager / Scrum Master | 2 | Agile delivery, sprint ceremonies, risk log, steering committee reporting",
+      "traffic_share": 2
+    }
+  ],
+  "chunks_retrieved": 17,
+  "source_sections": [
+    "Table 19 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "6.3 Retail-Specific Operational Requirements",
+    "Table 16 (embedded in document)",
+    "4.7 Marketing & Promotions Engine",
+    "4.5 In-Store Digital Integration",
+    "4.1 Customer App — Home & Discovery",
+    "Table 18 (embedded in document)",
+    "Table 4 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "Table 13 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "2.2 The Business Problem"
+  ],
+  "avg_relevance": 0.264,
+  "llm_enriched": true
+}

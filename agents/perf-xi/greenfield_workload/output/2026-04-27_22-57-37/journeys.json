@@ -1,0 +1,112 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer initiation",
+        "Application capture",
+        "Document collection",
+        "Credit decision",
+        "Manual review if applicable"
+      ],
+      "entry_point": "Applicant accesses the portal web mobile or agent assisted and completes the pre qualification check",
+      "exit_point": "Application approved rejected or routed for manual review",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Pre qualification check",
+        "Form submission",
+        "Document upload",
+        "Credit decision",
+        "Manual review"
+      ]
+    },
+    {
+      "name": "Application Status Tracking",
+      "steps": [
+        "View status dashboard",
+        "Receive stage notifications",
+        "Review application timeline"
+      ],
+      "entry_point": "Application submitted",
+      "exit_point": "Application activated or closed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Submitted",
+        "Under review",
+        "KYC pending",
+        "Credit check",
+        "Approved",
+        "Card dispatch"
+      ]
+    },
+    {
+      "name": "Document Re upload",
+      "steps": [
+        "Receive document rejection reason",
+        "Re upload documents",
+        "Submit documents for recheck"
+      ],
+      "entry_point": "Document rejected for blur mismatch or expired",
+      "exit_point": "Document accepted or application proceeds",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Document rejection",
+        "Re upload"
+      ]
+    },
+    {
+      "name": "Assisted Application",
+      "steps": [
+        "Agent initiates application",
+        "Agent shares screen or co browses",
+        "Agent pre populates fields from CRM or CBS",
+        "Customer completes assisted submission"
+      ],
+      "entry_point": "Agent initiated application flow",
+      "exit_point": "Application submitted",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Field pre population",
+        "Assisted form completion",
+        "Submission"
+      ]
+    },
+    {
+      "name": "Card Dispatch Tracking",
+      "steps": [
+        "View estimated delivery tracker",
+        "Track courier shipment",
+        "Monitor real time GPS tracking"
+      ],
+      "entry_point": "Card approved and dispatched",
+      "exit_point": "Card delivered or activated",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Dispatch",
+        "Courier handoff",
+        "Delivery"
+      ]
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.2 Application Pages & Modules",
+    "Table 6 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "2.1 Project Overview",
+    "Table 7 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "8. Glossary"
+  ],
+  "avg_relevance": 0.293,
+  "llm_enriched": true
+}

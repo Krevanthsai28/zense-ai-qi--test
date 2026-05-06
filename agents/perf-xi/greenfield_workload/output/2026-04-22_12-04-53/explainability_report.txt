@@ -1,0 +1,227 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-04-22 12:05:54
+Application : Bank Account Opening Portal
+Pattern     : Acquisition Funnel Portal
+Confidence  : HIGH (96%)
+LLM Model   : gpt-5.4-mini
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  Bank Account Opening Portal
+  Pattern            :  Acquisition Funnel Portal  (HIGH confidence)
+  Secondary patterns  :  Multi-Step Onboarding Flow, Status Tracking Flow, Search-Heavy Portal
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  500,000 - 500,000
+  Peak-Hour Users    :  2,000 - 2,000
+  Concurrent (peak)  :  200
+  System TPS (peak)  :  3.9
+  Campaign Burst TPS :  7.0  (1.8x - 1.8x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (96%)
+  BRD Coverage       :  96%  of assumptions direct from BRD
+  Benchmark Defaults :  4%  of assumptions from industry benchmarks
+  Total Assumptions  :  95  (4 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  8  test scenarios recommended
+  Est. Run Time      :  14.8 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Acquisition Funnel Portal' determined
+the hourly traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 500,000 to 500,000. Daily active visitors: 16,666 to 16,666. Peak-hour
+visitors: 2,000 to 2,000. Peak hour modelled at hour N/A, reflecting the lunch and early-
+evening usage pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Monthly unique visitors: 500,000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Section: Table: 3  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] Peak Load: 2x projected peak load  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-004] Throughput: > 50  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-005] Page Views: 2.5  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-006] Peak status-check window is: 9 AM to 11 AM  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-007] User: 15%  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-008] Daily unique visitors (average): 18,000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.1, avg: 1.5, peak: 3.9. Peak concurrent sessions: 200 to 200. Derived
+via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 1.8x to 1.8x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 7.0 to 7.0.
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (96%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+96% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 4% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                85%  HIGH      AMBER            14     8%
+  journeys                 100%  HIGH      GREEN             3    12%
+  transactions             100%  HIGH      GREEN            24    15% ()
+  volumetrics              100%  HIGH      GREEN            35    28% ()
+  nfrs                     100%  HIGH      GREEN            28    22% ()
+  assumptions               85%  HIGH      AMBER            42    10%
+  dependencies              85%  HIGH      AMBER            15     5%
+  --------------------------------------------------------------------
+  OVERALL                   96%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, assumptions, dependencies.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+4 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): userroles, dependencies, assumptions. Defaults
+supplement extracted values.
+
+
+Default Register
+----------------
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency. BRD had partial data for assumptions.
+
+  [ASM-003] Retry Rate
+      Value      : 10% – 20% of initial requests
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal transactional retry patterns
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;
+      plan for 1.2x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Repeat Engagement Frequency
+      Value      : 2 – 4 return visits per active task
+      Confidence : LOW
+      Source     : Benchmark: fintech / card / payment portal post-action return behaviour
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress
+      after initiating a workflow. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 65% – 75% mobile, 25% – 35% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal device distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a fintech / card /
+      payment portal based on typical user demographics. BRD had partial data for
+      assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 8. Estimated total run time: 14.8 hours. Pattern basis: acquisition_funnel.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                  1.5       200     60  **
+  SCN-002    Peak Load Test                     Peak                     3.89       200     60  
+  SCN-003    Campaign Burst Test                Campaign Burst            7.0       360    120  
+  SCN-004    Submission Critical Path Test      Critical Path            3.89       200     45  
+  SCN-005    OTP Dependency Stress Test         Dependency Stress        3.89       200     30   
+  SCN-006    Document Upload Concurrency Test   Concurrency              3.89       200     30   
+  SCN-008    Dependency Degradation Test        Chaos Dependency          1.5       200     60   
+  SCN-007    Endurance / Soak Test              Endurance                 1.5       200    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+The proposed performance model is reasonable for a Bank Account Opening Portal because this is an acquisition funnel application with a relatively broad audience, moderate interaction depth, and a strong dependence on form submission and document capture rather than continuous transactional chatter. A monthly visitor volume of 500,000 is credible for a national or regional banking acquisition channel, especially when traffic is driven by digital marketing, branch referrals, and organic search. Converting that volume into 2,000 peak-hour users is also plausible because account-opening demand is typically concentrated during business hours and campaign windows, with a small fraction of monthly visitors arriving in the busiest hour.
+
+The peak system TPS of 3.89 and average system TPS of 1.5046 are consistent with a funnel where most users perform a limited number of server-side actions, such as landing page retrieval, eligibility checks, identity validation, address lookup, product selection, and final submission. The model is not assuming heavy chatty behavior or high-frequency polling. Instead, it reflects a workflow in which many users spend time reading, entering data, and uploading documents, while only a subset generates backend transactions at any instant. Peak concurrent sessions of 200 are also reasonable because acquisition portals usually have a large number of active browsers, but only a smaller subset is simultaneously executing server-side steps. A 10 percent concurrency ratio from 2,000 peak-hour users is a defensible starting point for a form-driven journey with pauses between steps.
+
+The campaign TPS of 7.0 and uplift of 1.8x are believable because acquisition portals often experience short-lived surges from promotions, email blasts, or paid media. A 1.8x uplift indicates a meaningful but not extreme campaign effect, which is appropriate for a bank that expects increased intent without assuming viral traffic. The campaign figure likely reflects a combination of higher arrival rate and slightly denser interaction as users progress through the funnel.
+
+The key assumptions driving these figures are the average number of server calls per user journey, the distribution of arrivals across the day, the proportion of visitors who begin versus complete the application, and the degree to which document upload or third-party verification is synchronous. Before treating these numbers as test targets, the architect must validate actual funnel analytics, campaign plans, session-to-transaction ratios, page-to-API call counts, third-party dependency behavior, and the expected mix of desktop and mobile users. The model is strong enough for initial capacity planning, but it should be confirmed against business conversion data and production-like journey instrumentation before load testing begins.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+For a bank account opening portal, the highest-impact assumption here is ASM-003 Retry Rate. A 10% to 20% retry rate can be reasonable if the flow includes identity verification, document upload, OTP, or third-party checks, but it is highly sensitive to integration quality and user friction. If it is too low, the benchmark will understate peak load, inflate success rates, and hide stress on downstream services during failures. If it is too high, capacity may be overbuilt and latency targets may be set too conservatively. The architect should validate it with production telemetry from similar onboarding journeys, especially error rates by step, timeout rates, and retry behavior on mobile and desktop. If no production data exists, use a short pilot or synthetic test with realistic failure injection.
+
+ASM-004 Repeat Engagement Frequency is also important and the default is only weakly reasonable. Account opening often spans multiple sessions because users may pause for document gathering, identity checks, or manual review, but 2 to 4 return visits per active task is a broad guess and the confidence is low. If wrong, session concurrency, abandonment modeling, and queue sizing can be materially off, especially for long-lived workflows. Validate it by examining funnel analytics for similar financial onboarding journeys, measuring session gaps between start, resume, and completion, and separating fully digital flows from assisted or branch-supported flows.
+
+ASM-005 Mobile Channel Share is likely reasonable, but the exact range depends on the target market and customer segment. A 65% to 75% mobile share is plausible for consumer onboarding, though desktop may be higher for complex forms or business accounts. If wrong, device-specific performance, rendering, and upload behavior may be mis-modeled, leading to poor UX on the dominant channel. Validate with existing digital banking traffic, marketing audience data, and device mix from comparable applications.
+
+ASM-002 Concurrent Sessions Ratio is the least risky of the four, but still needs validation. Fifteen percent to 25% of hourly active users may be acceptable for a portal with short sessions and moderate abandonment, yet it can understate concurrency if users linger on document capture or verification. If wrong, peak session counts and infrastructure sizing will be off. Validate using historical active-user-to-concurrent-session ratios from similar portals and confirm with load test traces from representative user journeys.

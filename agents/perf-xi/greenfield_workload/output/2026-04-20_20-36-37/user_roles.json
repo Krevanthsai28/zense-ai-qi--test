@@ -1,0 +1,55 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Clinicians",
+      "description": "Clinicians / Nurses | End Users | Ease of use, speed | MEDIUM",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Insurance",
+      "description": "Insurance / TPAs | External Partner | Claim accuracy, speed | MEDIUM",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Chief Medical Officer",
+      "description": "Dr. Anil Rao | Chief Medical Officer | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Ritika Nair | Compliance Officer | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "If",
+      "description": "If existing: identity verified → EHR displayed to attending staff",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Payroll",
+      "description": "HRMS / Payroll | Read-only staff data | REST | SHOULD HAVE",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Doctor",
+      "description": "Doctor and staff portal with role-based dashboards",
+      "behaviour": "General user"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "Table 4 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "3.2 Out of Scope",
+    "8.2 Clinical Encounter Flow",
+    "3.1 In Scope",
+    "Table 6 (embedded in document)",
+    "8.1 Patient Registration Flow",
+    "Table 3 (embedded in document)",
+    "Table 8 (embedded in document)"
+  ],
+  "avg_relevance": 0.2,
+  "llm_enriched": true
+}

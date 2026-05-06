@@ -1,0 +1,71 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Patients",
+      "description": "Patients shall be able to book, reschedule, and cancel appointments via web and mobile app",
+      "channel": "web, mobile app",
+      "behaviour": "Self-service user"
+    },
+    {
+      "name": "Clinicians",
+      "description": "Clinicians / Nurses | End Users | Ease of use, speed | MEDIUM",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Insurance/TPAs",
+      "description": "Insurance / TPAs | External Partner | Claim accuracy, speed | MEDIUM",
+      "behaviour": "External partner"
+    },
+    {
+      "name": "Chief Medical Officer",
+      "description": "Dr. Anil Rao | Chief Medical Officer | |",
+      "behaviour": "Medical administrator"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Ritika Nair | Compliance Officer | |",
+      "behaviour": "Regulatory compliance"
+    },
+    {
+      "name": "IT Director",
+      "description": "Meera Pillai | IT Director | System integration, security | HIGH",
+      "behaviour": "Technical administrator"
+    },
+    {
+      "name": "Operations Head",
+      "description": "Sanjay Gupta | Operations Head | Efficiency, cost reduction | HIGH",
+      "behaviour": "Operational administrator"
+    },
+    {
+      "name": "Treating Doctor",
+      "description": "Cross-facility referral appointment booking by treating doctor",
+      "behaviour": "Medical practitioner"
+    },
+    {
+      "name": "Attending Staff",
+      "description": "EHR displayed to attending staff",
+      "behaviour": "Medical support staff"
+    },
+    {
+      "name": "Regulators",
+      "description": "Regulators (CDSCO / DPDPB) | Compliance Authority | Data privacy, audit trails | HIGH",
+      "behaviour": "Regulatory authority"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "8.1 Patient Registration Flow",
+    "Table 12 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "3.2 Out of Scope",
+    "8.2 Clinical Encounter Flow",
+    "Table 8 (embedded in document)",
+    "Table 4 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "3.1 In Scope"
+  ],
+  "avg_relevance": 0.2,
+  "llm_enriched": true
+}

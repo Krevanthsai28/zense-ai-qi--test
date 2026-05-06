@@ -1,0 +1,164 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "Primary payment processing for UPI, card, net banking, wallet, EMI, and COD flag management",
+      "impact_if_unavailable": "Payment initiation and transaction processing may fail",
+      "owner": "Razorpay (primary), PayU (fallback)"
+    },
+    {
+      "name": "OTP Service",
+      "type": "external system dependency",
+      "protocol": "Not specified",
+      "sla": "10-minute OTP expiry; 5-attempt lockout",
+      "impact_if_unavailable": "Account login and additional verification may fail",
+      "owner": "Not specified"
+    },
+    {
+      "name": "AWS API Gateway + Kong",
+      "type": "external system dependency",
+      "protocol": "Not specified",
+      "sla": "Rate limiting, JWT validation, request routing, WAF integration",
+      "impact_if_unavailable": "API traffic management, authentication, and routing may be disrupted",
+      "owner": "AWS / Kong"
+    },
+    {
+      "name": "Oracle Retail ORPOS",
+      "type": "external system dependency",
+      "protocol": "REST API + Kafka event stream",
+      "sla": "Real-time price sync, promotion sync, in-store barcode lookup, self-checkout payment confirmation",
+      "impact_if_unavailable": "Store price/promotion sync and self-checkout confirmation may be delayed or unavailable",
+      "owner": "Oracle Retail"
+    },
+    {
+      "name": "Oracle Retail / Manhattan WMS / Zen POS integration middleware",
+      "type": "external system dependency",
+      "protocol": "REST / event-driven adapters",
+      "sla": "Store systems exposed through Integration Middleware; no direct coupling to digital platform",
+      "impact_if_unavailable": "Store system integrations may fail or be delayed",
+      "owner": "Oracle Retail, Manhattan Associates, Zen POS"
+    },
+    {
+      "name": "Mock Oracle API",
+      "type": "external system dependency",
+      "protocol": "Not specified",
+      "sla": "For development",
+      "impact_if_unavailable": "Development/testing may be impacted",
+      "owner": "oracle"
+    },
+    {
+      "name": "SAP S/4HANA",
+      "type": "external system dependency",
+      "protocol": "Batch SFTP + REST API",
+      "sla": "Purchase orders, GST filing data, vendor master",
+      "impact_if_unavailable": "Marketplace seller payouts, GST filing data exchange, and vendor master sync may be impacted",
+      "owner": "SAP"
+    },
+    {
+      "name": "Zen Internal (Oracle Loyalty)",
+      "type": "external system dependency",
+      "protocol": "REST API (real-time)",
+      "sla": "Coin balance, earn transactions, burn transactions, tier upgrade events, member profile",
+      "impact_if_unavailable": "Loyalty balance and tier updates may be unavailable or stale",
+      "owner": "Zen Internal"
+    },
+    {
+      "name": "Avalara GST",
+      "type": "external system dependency",
+      "protocol": "REST API",
+      "sla": "Real-time GST calculation per line item, HSN code validation, e-invoice generation",
+      "impact_if_unavailable": "GST calculation and e-invoice generation may fail",
+      "owner": "Avalara"
+    },
+    {
+      "name": "NPCI",
+      "type": "external system dependency",
+      "protocol": "Not specified",
+      "sla": "UPI transactions validated against NPCI guidelines; VPA verified before payment initiation",
+      "impact_if_unavailable": "UPI payment validation may fail",
+      "owner": "NPCI"
+    },
+    {
+      "name": "GSTN",
+      "type": "external system dependency",
+      "protocol": "Real-time filing",
+      "sla": "All invoices filed to GSTN in real-time",
+      "impact_if_unavailable": "Invoice filing and GST compliance may be delayed or fail",
+      "owner": "GSTN"
+    },
+    {
+      "name": "AWS ap-south-1 (Mumbai)",
+      "type": "external system dependency",
+      "protocol": "Cloud infrastructure",
+      "sla": "Primary region for all services; all Indian customer PII stored within ap-south-1",
+      "impact_if_unavailable": "Primary production services and compliant PII storage may be impacted",
+      "owner": "AWS"
+    },
+    {
+      "name": "AWS ap-southeast-1 (Singapore)",
+      "type": "external system dependency",
+      "protocol": "Cloud infrastructure",
+      "sla": "DR region",
+      "impact_if_unavailable": "Disaster recovery capability may be impacted",
+      "owner": "AWS"
+    },
+    {
+      "name": "Kafka",
+      "type": "external system dependency",
+      "protocol": "Event stream",
+      "sla": "Inventory updates published in real-time; search index updated within 60 seconds of stock change",
+      "impact_if_unavailable": "Inventory propagation and search index freshness may be delayed",
+      "owner": "Kafka"
+    },
+    {
+      "name": "Shiprocket",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+      "impact_if_unavailable": "Shipment creation and tracking may be impacted",
+      "owner": "Shiprocket"
+    },
+    {
+      "name": "Delhivery",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+      "impact_if_unavailable": "Shipment creation and tracking may be impacted",
+      "owner": "Delhivery"
+    },
+    {
+      "name": "Salesforce Marketing Cloud",
+      "type": "external system dependency",
+      "protocol": "REST API + event stream",
+      "sla": "Customer 360 sync, abandoned cart triggers, email/SMS campaign execution",
+      "impact_if_unavailable": "CRM sync and campaign execution may be impacted",
+      "owner": "Salesforce"
+    },
+    {
+      "name": "Nedap",
+      "type": "external system dependency",
+      "protocol": "BLE / store local API",
+      "sla": "Self-checkout QR code validation at store exit",
+      "impact_if_unavailable": "Self-checkout exit validation may fail",
+      "owner": "Nedap"
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "4.5 In-Store Digital Integration",
+    "4.4 Order Management & Post-Purchase",
+    "5.1 System Architecture Principles",
+    "Table 15 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "6.2 Security & Compliance",
+    "4.7 Marketing & Promotions Engine",
+    "Table 20 (embedded in document)",
+    "Table 19 (embedded in document)"
+  ],
+  "avg_relevance": 0.356,
+  "llm_enriched": true
+}

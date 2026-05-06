@@ -1,0 +1,293 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Download invoice",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Customer downloads invoice PDF from Order Dashboard; GST-compliant invoice auto-generation and PDF download are supported."
+    },
+    {
+      "name": "Upload pickup scheduling",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Self-service return initiation includes reason codes, photo upload, and pickup scheduling."
+    },
+    {
+      "name": "Download PDF",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "GST-compliant invoice auto-generation with PDF download."
+    },
+    {
+      "name": "Search URL Product Evaluation",
+      "type": "Read",
+      "journey": "3.3.1 Customer Purchase Workflow",
+      "expected_latency": "N/A",
+      "description": "Customer discovery and product evaluation via home page, search, category navigation, direct URL, PDP views, reviews, variant comparison, and seller details."
+    },
+    {
+      "name": "Check refund processed",
+      "type": "Read",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Return handling includes pickup scheduling, item quality check, and refund processing."
+    },
+    {
+      "name": "Save Stock check",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Cart Review step includes item list, quantity adjust, remove, save for later, gift wrap, promo code, order summary, and delivery group display; validations include stock check, coupon validation, and minimum order value."
+    },
+    {
+      "name": "Login Google",
+      "type": "Write",
+      "journey": "Table 18 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Social login supports Google, Apple, and Facebook OAuth for customer registration/login."
+    },
+    {
+      "name": "Check System validates return window",
+      "type": "Read",
+      "journey": "3.3.3 Return & Refund Workflow",
+      "expected_latency": "N/A",
+      "description": "Return initiation eligibility check validates return window and policy before proceeding."
+    },
+    {
+      "name": "Load RTO",
+      "type": "Read",
+      "journey": "Table 23 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "No direct BRD evidence found in the provided chunks for this item."
+    },
+    {
+      "name": "Upload CSV",
+      "type": "Write",
+      "journey": "Table 11 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Bulk product upload via CSV/Excel is described for product catalog management."
+    },
+    {
+      "name": "Browse products",
+      "type": "Read",
+      "journey": "3.3.1 Customer Purchase Workflow",
+      "expected_latency": "N/A",
+      "description": "Customer browses via home page, search, category navigation, or direct URL."
+    },
+    {
+      "name": "View product details page",
+      "type": "Read",
+      "journey": "3.3.1 Customer Purchase Workflow",
+      "expected_latency": "N/A",
+      "description": "Customer views PDP, checks reviews, compares variants, and reads seller details."
+    },
+    {
+      "name": "Add items to cart",
+      "type": "Write",
+      "journey": "3.3.1 Customer Purchase Workflow",
+      "expected_latency": "N/A",
+      "description": "Customer adds items during cart building."
+    },
+    {
+      "name": "Apply coupons",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Cart Review includes promo code application with coupon validation."
+    },
+    {
+      "name": "Select delivery address",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Checkout address step includes address book, add new, PIN lookup, select saved address, set default, delivery instructions, and multiple address split."
+    },
+    {
+      "name": "Select delivery speed",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Delivery Options step includes Standard, Express, and Same-Day speed options."
+    },
+    {
+      "name": "Process payment",
+      "type": "Write",
+      "journey": "3.3.1 Customer Purchase Workflow",
+      "expected_latency": "N/A",
+      "description": "Payment gateway processes transaction during payment processing."
+    },
+    {
+      "name": "Authenticate payment with 3DS or OTP",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Payment validations include 3DS auth and OTP verification."
+    },
+    {
+      "name": "Order confirmation",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Order Confirmation step includes order ID, itemized summary, estimated delivery, invoice download, loyalty points earned, and cross-sell."
+    },
+    {
+      "name": "Track order status",
+      "type": "Read",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Real-Time Tracking provides live order status pipeline with map-based delivery tracking and milestone notifications."
+    },
+    {
+      "name": "Initiate return",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Self-service return initiation with reason codes and photo upload."
+    },
+    {
+      "name": "Request refund to original payment or wallet",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Return & Refund supports refund to original payment or wallet."
+    },
+    {
+      "name": "Cancel order",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Cancellation supports pre-shipment cancellation with instant refund and post-shipment cancellation triggering return workflow."
+    },
+    {
+      "name": "Generate invoice",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Invoice Management includes GST-compliant invoice auto-generation and business invoice with GSTIN."
+    },
+    {
+      "name": "Download invoice PDF",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Invoice Management supports PDF download."
+    },
+    {
+      "name": "Submit product review",
+      "type": "Write",
+      "journey": "Table 10 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Review Prompts request post-delivery rating for product and delivery experience, with photo review option."
+    },
+    {
+      "name": "Confirm packing",
+      "type": "Write",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Seller confirms packing and prints packing slip and shipping label."
+    },
+    {
+      "name": "Generate AWB",
+      "type": "Write",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "AWB is generated via integrated shipping partner during dispatch."
+    },
+    {
+      "name": "Track shipment",
+      "type": "Read",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Shipment is tracked via logistics aggregator API and status is synced to customer tracker."
+    },
+    {
+      "name": "Mark order delivered",
+      "type": "Write",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Delivery event received from logistics marks order as delivered and triggers review prompt."
+    },
+    {
+      "name": "Schedule pickup",
+      "type": "Write",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Return handling includes pickup scheduling."
+    },
+    {
+      "name": "Perform item quality check",
+      "type": "Read",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Return handling includes item quality check before refund processing."
+    },
+    {
+      "name": "Process refund",
+      "type": "Write",
+      "journey": "3.3.2 Seller Order Fulfillment Workflow",
+      "expected_latency": "N/A",
+      "description": "Return handling includes refund processing."
+    },
+    {
+      "name": "Validate serviceable PIN",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Address step validations include serviceable PIN validation."
+    },
+    {
+      "name": "Validate GST address",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Address step validations include GST address for business."
+    },
+    {
+      "name": "Check slot availability",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Delivery Options validations include slot availability."
+    },
+    {
+      "name": "Enforce cut-off time",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Delivery Options validations include cut-off time enforcement."
+    },
+    {
+      "name": "Validate payment success",
+      "type": "Read",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Order Confirmation validations include payment success confirmation."
+    },
+    {
+      "name": "Deduct inventory",
+      "type": "Write",
+      "journey": "Table 9 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Order Confirmation validations include inventory deduction."
+    }
+  ],
+  "chunks_retrieved": 14,
+  "source_sections": [
+    "3.3.1 Customer Purchase Workflow",
+    "Table 10 (embedded in document)",
+    "3.3.3 Return & Refund Workflow",
+    "Table 11 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "2.2 Business Objectives",
+    "3.3.2 Seller Order Fulfillment Workflow",
+    "Table 18 (embedded in document)",
+    "Table 23 (embedded in document)"
+  ],
+  "avg_relevance": 0.341,
+  "llm_enriched": true
+}

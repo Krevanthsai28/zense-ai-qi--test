@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 20
+  Avg Relevance:    0.271
+  Source Sections:  6.2 Assumptions, Table 12 (embedded in document), Table 8 (embedded in document), 3.3.1 New Application Workflow, Table 19 (embedded in document)
+  Items Extracted:  21
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 13
+  Avg Relevance:    0.293
+  Source Sections:  Table 12 (embedded in document), 3.3.1 New Application Workflow, 3.2 Application Pages & Modules, 8. Glossary, Table 7 (embedded in document)
+  Items Extracted:  3
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 19
+  Avg Relevance:    0.305
+  Source Sections:  6.2 Assumptions, Table 8 (embedded in document), 3.3.1 New Application Workflow, Table 19 (embedded in document), Table 15 (embedded in document)
+  Items Extracted:  14
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 16
+  Avg Relevance:    0.35
+  Source Sections:  6.2 Assumptions, Table 22 (embedded in document), Table 12 (embedded in document), 4.1 System Architecture Overview, Table 19 (embedded in document)
+  Items Extracted:  26
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 16
+  Avg Relevance:    0.244
+  Source Sections:  6.2 Assumptions, Table 12 (embedded in document), 2.3 Scope Definition, 3.3.1 New Application Workflow, Table 19 (embedded in document)
+  Items Extracted:  11
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 10
+  Avg Relevance:    0.355
+  Source Sections:  Table 22 (embedded in document), 2.3 Scope Definition, Table 19 (embedded in document), Table 17 (embedded in document), Table 21 (embedded in document)
+  Items Extracted:  16
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 19
+  Avg Relevance:    0.195
+  Source Sections:  6.2 Assumptions, Table 12 (embedded in document), 3.3.1 New Application Workflow, 3.2 Application Pages & Modules, Table 2 (embedded in document)
+  Items Extracted:  6
+

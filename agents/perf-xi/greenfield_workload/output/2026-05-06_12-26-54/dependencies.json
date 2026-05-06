@@ -1,0 +1,156 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system",
+      "protocol": "PCI-DSS REST API",
+      "sla": null,
+      "impact_if_unavailable": "Payment received (cash/UPI/card/insurance) cannot be processed and GST invoice generation is blocked.",
+      "owner": "Billing & Discharge Flow"
+    },
+    {
+      "name": "SMS",
+      "type": "external system",
+      "protocol": "SMS link",
+      "sla": "within 30 minutes of report sign-off",
+      "impact_if_unavailable": "Patients will not receive lab reports digitally via SMS link within the required timeframe.",
+      "owner": "Ops"
+    },
+    {
+      "name": "LIS",
+      "type": "external system",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Lab order and result exchange will be disrupted.",
+      "owner": "Lab and diagnostic order management"
+    },
+    {
+      "name": "ABDM APIs",
+      "type": "external system",
+      "protocol": "ABDM APIs",
+      "sla": null,
+      "impact_if_unavailable": "Patient ID linkage with Ayushman Bharat Digital Mission will not function.",
+      "owner": "Third-party integrations"
+    },
+    {
+      "name": "OPD Queue Management",
+      "type": "internal system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Appointment scheduling and OPD queue management across facilities will be unavailable.",
+      "owner": "Operations"
+    },
+    {
+      "name": "HL7 FHIR API Layer",
+      "type": "internal platform",
+      "protocol": "HL7 FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Third-party integrations will not be available.",
+      "owner": "Integration layer"
+    },
+    {
+      "name": "Government Health Schemes (Ayushman Bharat)",
+      "type": "external system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Integration with government health schemes will not be available in Phase 2.",
+      "owner": "Future phase"
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": null,
+      "impact_if_unavailable": "Appointment alerts via WhatsApp will not be sent.",
+      "owner": "Notifications"
+    },
+    {
+      "name": "HRMS / Payroll",
+      "type": "external system",
+      "protocol": "REST",
+      "sla": null,
+      "impact_if_unavailable": "Read-only staff data integration will not be available.",
+      "owner": "HR"
+    },
+    {
+      "name": "Existing HIS",
+      "type": "external system",
+      "protocol": "HL7 FHIR / REST",
+      "sla": null,
+      "impact_if_unavailable": "Bi-directional data sync with existing hospital information systems will be unavailable.",
+      "owner": "Hospital IT"
+    },
+    {
+      "name": "Insurance / TPAs",
+      "type": "external system",
+      "protocol": "REST / SOAP",
+      "sla": null,
+      "impact_if_unavailable": "Pre-auth and claims processing for insurance patients will be unavailable.",
+      "owner": "Insurance and billing"
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Prescription routing to the pharmacy system will be unavailable.",
+      "owner": "Pharmacy"
+    },
+    {
+      "name": "Patient App",
+      "type": "external system",
+      "protocol": "app",
+      "sla": null,
+      "impact_if_unavailable": "Discharge summaries and lab reports cannot be sent to the patient app.",
+      "owner": "Patient mobile app"
+    },
+    {
+      "name": "Email",
+      "type": "external system",
+      "protocol": "email",
+      "sla": null,
+      "impact_if_unavailable": "Discharge summaries and other notifications cannot be sent by email.",
+      "owner": "Notifications"
+    },
+    {
+      "name": "UPI",
+      "type": "external payment rail",
+      "protocol": "UPI",
+      "sla": null,
+      "impact_if_unavailable": "UPI payments cannot be received.",
+      "owner": "Billing"
+    },
+    {
+      "name": "Card",
+      "type": "external payment rail",
+      "protocol": "card",
+      "sla": null,
+      "impact_if_unavailable": "Card payments cannot be received.",
+      "owner": "Billing"
+    },
+    {
+      "name": "Cash",
+      "type": "payment method",
+      "protocol": "cash",
+      "sla": null,
+      "impact_if_unavailable": "Cash payments cannot be received.",
+      "owner": "Billing"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 9 (embedded in document)",
+    "3.2 Out of Scope",
+    "Table 15 (embedded in document)",
+    "8.3 Billing & Discharge Flow",
+    "3.1 In Scope",
+    "3.3 Assumptions",
+    "Table 12 (embedded in document)",
+    "Introduction",
+    "Table 10 (embedded in document)"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

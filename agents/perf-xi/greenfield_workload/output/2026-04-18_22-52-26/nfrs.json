@@ -1,0 +1,130 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Data Encryption - Transit",
+      "category": "security",
+      "target": "TLS 1.3",
+      "unit": "protocol",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Data Encryption - At Rest",
+      "category": "security",
+      "target": "AES-256",
+      "unit": "encryption standard",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Field-Level Encryption",
+      "category": "security",
+      "target": "HSM-backed keys",
+      "unit": "key management",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Tokenization",
+      "category": "security",
+      "target": "PCI-compliant tokenization vault",
+      "unit": "vault",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Access Control",
+      "category": "security",
+      "target": "RBAC with Okta and Cognito",
+      "unit": "access management model",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Session Timeout",
+      "category": "security",
+      "target": "15 min",
+      "unit": "minutes",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "API Security",
+      "category": "security",
+      "target": "OAuth 2.0 + JWT",
+      "unit": "authentication protocol",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Logging & Monitoring",
+      "category": "security",
+      "target": "Centralized SIEM",
+      "unit": "logging standard",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Vulnerability Management",
+      "category": "security",
+      "target": "Automated SAST and DAST",
+      "unit": "vulnerability scanning",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Network Security",
+      "category": "security",
+      "target": "VPC segmentation with private subnets",
+      "unit": "network architecture",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "DLP",
+      "category": "security",
+      "target": "Data Loss Prevention policies",
+      "unit": "data protection standard",
+      "source_section": "Table 17"
+    },
+    {
+      "name": "Rate Limiting",
+      "category": "performance",
+      "target": "Per-client rate limits",
+      "unit": "requests per unit time",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Pagination",
+      "category": "performance",
+      "target": "Cursor-based pagination",
+      "unit": "pagination standard",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Idempotency",
+      "category": "performance",
+      "target": "POST/PUT requests support idempotency",
+      "unit": "request handling",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Scalability",
+      "category": "scalability",
+      "target": "Handle 10x surge during peak campaign periods",
+      "unit": "surge capacity",
+      "source_section": "Table 19"
+    },
+    {
+      "name": "Availability",
+      "category": "availability",
+      "target": "Multi-AZ deployment with no single point of failure",
+      "unit": "deployment architecture",
+      "source_section": "Table 19"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "Table 17 (embedded in document)",
+    "2.3 Scope Definition",
+    "Table 21 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "Table 22 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "4.4 API Design Standards"
+  ],
+  "avg_relevance": 0.355,
+  "llm_enriched": true
+}

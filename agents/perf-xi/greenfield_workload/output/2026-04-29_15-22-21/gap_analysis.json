@@ -1,0 +1,137 @@
+{
+  "summary": {
+    "total_categories": 7,
+    "green": 3,
+    "amber": 4,
+    "red": 0,
+    "overall_completeness": "PARTIAL — review AMBER categories",
+    "completeness_score": 71.4
+  },
+  "categories": {
+    "user_roles": {
+      "quality": "AMBER",
+      "items_extracted": 14,
+      "minimum_expected": 1,
+      "chunks_retrieved": 16,
+      "avg_relevance": 0.183,
+      "source_sections": [
+        "6.2 Assumptions",
+        "4.2 Types of Performance Testing in Scope",
+        "4.3 Tools and Technologies to be used",
+        "5.4 Detailed Performance Testing Activities",
+        "4.5 Performance Threshold & SLA",
+        "5.1 Load Profile for Integrations Layer",
+        "Document Content",
+        "1.2 Document Purpose",
+        "3.1 Volumetric Data (Baseline for Performance Testing)"
+      ],
+      "action": "Partial data found for user_roles. Flag for manual review. Apply benchmark defaults for missing values. Route to Assumption Management Engine with provenance marked as 'partial extraction'."
+    },
+    "journeys": {
+      "quality": "AMBER",
+      "items_extracted": 4,
+      "minimum_expected": 1,
+      "chunks_retrieved": 17,
+      "avg_relevance": 0.21,
+      "source_sections": [
+        "4.1 Technical Architecture - Key Components for NFT",
+        "4.3 Tools and Technologies to be used",
+        "5.4 Detailed Performance Testing Activities",
+        "5.1 Load Profile for Integrations Layer",
+        "Document Content",
+        "1.2 Document Purpose"
+      ],
+      "action": "Partial data found for journeys. Flag for manual review. Apply benchmark defaults for missing values. Route to Assumption Management Engine with provenance marked as 'partial extraction'."
+    },
+    "transactions": {
+      "quality": "AMBER",
+      "items_extracted": 27,
+      "minimum_expected": 3,
+      "chunks_retrieved": 17,
+      "avg_relevance": 0.276,
+      "source_sections": [
+        "6.2 Assumptions",
+        "4.4 Performance Metrics",
+        "4.1 Technical Architecture - Key Components for NFT",
+        "5.4 Detailed Performance Testing Activities",
+        "Document Content",
+        "1.2 Document Purpose",
+        "5.2 Non-Functional Requirements (NFRs)",
+        "5.3 Test Environment",
+        "3.1 Volumetric Data (Baseline for Performance Testing)"
+      ],
+      "action": "Partial data found for transactions. Flag for manual review. Apply benchmark defaults for missing values. Route to Assumption Management Engine with provenance marked as 'partial extraction'."
+    },
+    "dependencies": {
+      "quality": "GREEN",
+      "items_extracted": 23,
+      "minimum_expected": 1,
+      "chunks_retrieved": 15,
+      "avg_relevance": 0.319,
+      "source_sections": [
+        "4.1 Technical Architecture - Key Components for NFT",
+        "4.2 Types of Performance Testing in Scope",
+        "6.3 Dependency",
+        "5.1 Load Profile for Integrations Layer",
+        "Document Content",
+        "1.2 Document Purpose",
+        "5.3 Test Environment",
+        "3.1 Volumetric Data (Baseline for Performance Testing)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "volumetrics": {
+      "quality": "GREEN",
+      "items_extracted": 20,
+      "minimum_expected": 2,
+      "chunks_retrieved": 16,
+      "avg_relevance": 0.397,
+      "source_sections": [
+        "6.2 Assumptions",
+        "4.5 Performance Threshold & SLA",
+        "5.4 Detailed Performance Testing Activities",
+        "5.1 Load Profile for Integrations Layer",
+        "1.2 Document Purpose",
+        "Document Content",
+        "3.1 Volumetric Data (Baseline for Performance Testing)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "nfrs": {
+      "quality": "GREEN",
+      "items_extracted": 28,
+      "minimum_expected": 2,
+      "chunks_retrieved": 16,
+      "avg_relevance": 0.504,
+      "source_sections": [
+        "6.2 Assumptions",
+        "4.4 Performance Metrics",
+        "4.1 Technical Architecture - Key Components for NFT",
+        "4.5 Performance Threshold & SLA",
+        "1.2 Document Purpose",
+        "5.2 Non-Functional Requirements (NFRs)",
+        "3.1 Volumetric Data (Baseline for Performance Testing)"
+      ],
+      "action": "Pass to structured output. Data sufficient for downstream processing."
+    },
+    "assumptions": {
+      "quality": "AMBER",
+      "items_extracted": 35,
+      "minimum_expected": 1,
+      "chunks_retrieved": 18,
+      "avg_relevance": 0.271,
+      "source_sections": [
+        "6.2 Assumptions",
+        "4.4 Performance Metrics",
+        "4.5 Performance Threshold & SLA",
+        "6.3 Dependency",
+        "5.4 Detailed Performance Testing Activities",
+        "Document Content",
+        "1.2 Document Purpose",
+        "5.2 Non-Functional Requirements (NFRs)",
+        "6.1 Risk Management"
+      ],
+      "action": "Partial data found for assumptions. Flag for manual review. Apply benchmark defaults for missing values. Route to Assumption Management Engine with provenance marked as 'partial extraction'."
+    }
+  }
+}

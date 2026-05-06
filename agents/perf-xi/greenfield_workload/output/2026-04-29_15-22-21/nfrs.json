@@ -1,0 +1,214 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Availability and uptime",
+      "category": "availability",
+      "target": "99.9% uptime; maximum 10 minutes downtime per week",
+      "unit": "percentage; minutes/week",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Peak concurrent users",
+      "category": "scalability",
+      "target": "7000 concurrent users; ramp-up duration not more than 30 minutes",
+      "unit": "users; minutes",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Average response time for SLA metrics",
+      "category": "performance",
+      "target": "less than 500ms",
+      "unit": "milliseconds",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Error rate percentage for SLA metrics",
+      "category": "performance",
+      "target": "less than 1%",
+      "unit": "percentage",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Average response time for most tasks",
+      "category": "performance",
+      "target": "less than 1 second",
+      "unit": "seconds",
+      "source_section": "4.4 Performance Metrics"
+    },
+    {
+      "name": "System resource utilization during peak loads",
+      "category": "performance",
+      "target": "less than 80%",
+      "unit": "percentage",
+      "source_section": "4.4 Performance Metrics"
+    },
+    {
+      "name": "SLA throughput within specified range",
+      "category": "performance",
+      "target": "99.5% of requests within specified throughput range",
+      "unit": "percentage",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Average response time example threshold",
+      "category": "performance",
+      "target": "300ms",
+      "unit": "milliseconds",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Error rate percentage threshold",
+      "category": "performance",
+      "target": "1%",
+      "unit": "percentage",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "SLA response time compliance",
+      "category": "performance",
+      "target": "99.9% of requests within specified response time threshold",
+      "unit": "percentage",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Average response time for all SLA metrics",
+      "category": "performance",
+      "target": "less than 500ms",
+      "unit": "milliseconds",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "SLA response time threshold",
+      "category": "performance",
+      "target": "500ms",
+      "unit": "milliseconds",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "SLA throughput compliance",
+      "category": "performance",
+      "target": "99.5% of requests within specified throughput range",
+      "unit": "percentage",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Load testing duration",
+      "category": "performance",
+      "target": "30 minutes",
+      "unit": "minutes",
+      "source_section": "6.2 Assumptions"
+    },
+    {
+      "name": "Compliance with regulations and industry standards",
+      "category": "security",
+      "target": "GDPR, HIPAA, and PCI-DSS",
+      "unit": "standards",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Data transmission encryption",
+      "category": "security",
+      "target": "SSL/TLS protocols",
+      "unit": "protocols",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Horizontal scalability",
+      "category": "scalability",
+      "target": "scale horizontally to accommodate increased traffic and user growth",
+      "unit": "n/a",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Minimum concurrent users during peak hours",
+      "category": "scalability",
+      "target": "5000 concurrent users",
+      "unit": "users",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Resource utilization optimization",
+      "category": "performance",
+      "target": "CPU, memory, and storage optimized to minimize waste and maximize efficiency",
+      "unit": "n/a",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Efficient resource allocation",
+      "category": "performance",
+      "target": "all resources allocated efficiently to ensure optimal performance and scalability",
+      "unit": "n/a",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Comprehensive testing and validation",
+      "category": "performance",
+      "target": "load testing, stress testing, and functional testing",
+      "unit": "test types",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Documentation of test results",
+      "category": "performance",
+      "target": "all test results documented and reported clearly and concisely",
+      "unit": "n/a",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Production-like availability standards",
+      "category": "availability",
+      "target": "target environment's production-like availability standards",
+      "unit": "n/a",
+      "source_section": "5.2 Non-Functional Requirements (NFRs)"
+    },
+    {
+      "name": "Throughput lower bound",
+      "category": "performance",
+      "target": "100 TPS",
+      "unit": "transactions per second",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Throughput upper bound",
+      "category": "performance",
+      "target": "2000 TPS",
+      "unit": "transactions per second",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "Critical component throughput",
+      "category": "performance",
+      "target": "1000 TPS",
+      "unit": "transactions per second",
+      "source_section": "4.4 Performance Metrics"
+    },
+    {
+      "name": "SLA throughput average",
+      "category": "performance",
+      "target": "1500 TPS",
+      "unit": "transactions per second",
+      "source_section": "4.5 Performance Threshold & SLA"
+    },
+    {
+      "name": "SLA throughput standard deviation",
+      "category": "performance",
+      "target": "500 TPS",
+      "unit": "transactions per second",
+      "source_section": "4.5 Performance Threshold & SLA"
+    }
+  ],
+  "chunks_retrieved": 16,
+  "source_sections": [
+    "6.2 Assumptions",
+    "4.4 Performance Metrics",
+    "4.1 Technical Architecture - Key Components for NFT",
+    "4.5 Performance Threshold & SLA",
+    "1.2 Document Purpose",
+    "5.2 Non-Functional Requirements (NFRs)",
+    "3.1 Volumetric Data (Baseline for Performance Testing)"
+  ],
+  "avg_relevance": 0.504,
+  "llm_enriched": true
+}

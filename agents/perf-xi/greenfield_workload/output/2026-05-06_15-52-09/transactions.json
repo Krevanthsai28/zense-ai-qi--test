@@ -1,0 +1,307 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Search index update within 60 seconds of stock change",
+      "type": "Write",
+      "journey": "5.1 System Architecture Principles",
+      "expected_latency": "within 60 seconds",
+      "description": "Digital platform consumes inventory events and updates the search index within 60 seconds of any stock change."
+    },
+    {
+      "name": "OTP-based login",
+      "type": "Write",
+      "journey": "6.2 Security & Compliance",
+      "expected_latency": "10-minute OTP expiry; 5-attempt lockout",
+      "description": "Account security uses OTP-based login with 10-minute expiry and 5-attempt lockout."
+    },
+    {
+      "name": "Order Confirmation",
+      "type": "Read",
+      "journey": "Table 11 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Order confirmation includes order ID, itemised breakdown by fulfilment type, C&C QR code for store collection, Zen Coins earned, and estimated delivery per group."
+    },
+    {
+      "name": "Search ranking and promotional eligibility",
+      "type": "Read",
+      "journey": "Table 13 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Seller quality score (0–100) determines search ranking and promotional eligibility."
+    },
+    {
+      "name": "Real-time GST calculation per line item",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Avalara GST provides real-time GST calculation per line item."
+    },
+    {
+      "name": "HSN code validation",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Avalara GST validates HSN codes."
+    },
+    {
+      "name": "e-invoice generation",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Avalara GST generates e-invoices."
+    },
+    {
+      "name": "Self-checkout QR code validation at store exit",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Nedap EAS validates self-checkout QR codes at the store exit for self-checkout orders."
+    },
+    {
+      "name": "Purchase orders for marketplace seller payouts",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Batch",
+      "description": "SAP S/4HANA handles purchase orders for marketplace seller payouts."
+    },
+    {
+      "name": "GST filing data",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Batch",
+      "description": "SAP S/4HANA handles GST filing data."
+    },
+    {
+      "name": "Vendor master",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Batch",
+      "description": "SAP S/4HANA handles vendor master data."
+    },
+    {
+      "name": "Coin balance",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Zen Internal (Oracle Loyalty) provides coin balance."
+    },
+    {
+      "name": "Earn transactions",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Zen Internal (Oracle Loyalty) processes earn transactions."
+    },
+    {
+      "name": "Burn transactions",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Zen Internal (Oracle Loyalty) processes burn transactions."
+    },
+    {
+      "name": "Tier upgrade events",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Zen Internal (Oracle Loyalty) processes tier upgrade events."
+    },
+    {
+      "name": "Member profile",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Zen Internal (Oracle Loyalty) provides member profile data."
+    },
+    {
+      "name": "UPI payment",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports UPI payments."
+    },
+    {
+      "name": "Card payment",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports card payments."
+    },
+    {
+      "name": "Net banking payment",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports net banking payments."
+    },
+    {
+      "name": "Wallet payment",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports wallet payments."
+    },
+    {
+      "name": "EMI payment",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports EMI payments."
+    },
+    {
+      "name": "COD flag management",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Razorpay/PayU supports COD flag management."
+    },
+    {
+      "name": "AWB generation",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Shiprocket/Delhivery handles AWB generation."
+    },
+    {
+      "name": "Tracking events",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Shiprocket/Delhivery provides tracking events."
+    },
+    {
+      "name": "NDR management",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Shiprocket/Delhivery handles NDR management."
+    },
+    {
+      "name": "Hyperlocal delivery dispatch",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Shiprocket/Delhivery handles hyperlocal delivery dispatch."
+    },
+    {
+      "name": "C&C slot availability per store per 2-hour block",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Custom store capacity management provides C&C slot availability per store per 2-hour block."
+    },
+    {
+      "name": "Locker availability",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Custom store capacity management provides locker availability."
+    },
+    {
+      "name": "Customer 360 sync",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Salesforce Marketing Cloud handles Customer 360 sync."
+    },
+    {
+      "name": "Abandoned cart triggers",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Salesforce Marketing Cloud handles abandoned cart triggers."
+    },
+    {
+      "name": "Email/SMS campaign execution",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "N/A",
+      "description": "Salesforce Marketing Cloud handles email/SMS campaign execution."
+    },
+    {
+      "name": "Price sync",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Oracle Retail ORPOS handles price sync in real time."
+    },
+    {
+      "name": "Promotion sync",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Oracle Retail ORPOS handles promotion sync in real time."
+    },
+    {
+      "name": "In-store barcode lookup",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Oracle Retail ORPOS handles in-store barcode lookup."
+    },
+    {
+      "name": "Self-checkout payment confirmation",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Oracle Retail ORPOS handles self-checkout payment confirmation."
+    },
+    {
+      "name": "Stock levels per SKU per warehouse",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Manhattan WMS provides stock levels per SKU per warehouse."
+    },
+    {
+      "name": "Pick/pack status",
+      "type": "Read",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Manhattan WMS provides pick/pack status."
+    },
+    {
+      "name": "Dispatch confirmation",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Manhattan WMS provides dispatch confirmation."
+    },
+    {
+      "name": "Returns receipt",
+      "type": "Write",
+      "journey": "Table 14 (embedded in document)",
+      "expected_latency": "Real-time",
+      "description": "Manhattan WMS handles returns receipt."
+    },
+    {
+      "name": "GST invoices",
+      "type": "Write",
+      "journey": "4.4 Order Management & Post-Purchase",
+      "expected_latency": "Auto-generated",
+      "description": "GST invoices are auto-generated for every order and downloadable as PDF with GSTIN for business purchasers."
+    },
+    {
+      "name": "Credit notes for returns",
+      "type": "Write",
+      "journey": "4.4 Order Management & Post-Purchase",
+      "expected_latency": "Auto-generated",
+      "description": "Credit notes are auto-issued for returns."
+    }
+  ],
+  "chunks_retrieved": 18,
+  "source_sections": [
+    "Table 19 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 20 (embedded in document)",
+    "6.2 Security & Compliance",
+    "4.4 Order Management & Post-Purchase",
+    "5.1 System Architecture Principles",
+    "Table 1 (embedded in document)"
+  ],
+  "avg_relevance": 0.284,
+  "llm_enriched": true
+}

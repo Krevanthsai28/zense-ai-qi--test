@@ -1,0 +1,130 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Table 14",
+      "value": "14",
+      "unit": "table number",
+      "source_section": "Table 14 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Concurrent users",
+      "value": "5,000",
+      "unit": "users",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Hospitals adopting PHMS",
+      "value": "14",
+      "unit": "hospitals",
+      "source_section": "3.3 Assumptions",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Clinics adopting PHMS",
+      "value": "38",
+      "unit": "clinics",
+      "source_section": "3.3 Assumptions",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Facilities adopting PHMS",
+      "value": "52",
+      "unit": "facilities",
+      "source_section": "3.3 Assumptions",
+      "confidence": 0.95
+    },
+    {
+      "metric": "Internet connectivity minimum",
+      "value": "50",
+      "unit": "Mbps",
+      "source_section": "3.3 Assumptions",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Patients served annually",
+      "value": "2,000,000",
+      "unit": "patients/year",
+      "source_section": "2. Executive Summary",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Disparate systems across facilities",
+      "value": "7",
+      "unit": "systems",
+      "source_section": "2. Executive Summary",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Page load time",
+      "value": "2",
+      "unit": "seconds",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Requests under normal load meeting page load target",
+      "value": "95",
+      "unit": "percent",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "System uptime",
+      "value": "99.9",
+      "unit": "percent",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Patient record retention minimum",
+      "value": "10",
+      "unit": "years",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Pilot go-live hospitals",
+      "value": "2",
+      "unit": "hospitals",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Full network rollout hospitals",
+      "value": "14",
+      "unit": "hospitals",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Full network rollout clinics",
+      "value": "38",
+      "unit": "clinics",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Adoption timeline",
+      "value": "18",
+      "unit": "months",
+      "source_section": "3.3 Assumptions",
+      "confidence": 0.99
+    }
+  ],
+  "chunks_retrieved": 9,
+  "source_sections": [
+    "3.3 Assumptions",
+    "Table 13 (embedded in document)",
+    "Table 15 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "2. Executive Summary",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.151,
+  "llm_enriched": true
+}

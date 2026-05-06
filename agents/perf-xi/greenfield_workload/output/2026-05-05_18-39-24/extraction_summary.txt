@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 17
+  Avg Relevance:    0.264
+  Source Sections:  Table 3 (embedded in document), 4.7 Marketing & Promotions Engine, 6.3 Retail-Specific Operational Requirements, Table 12 (embedded in document), 4.1 Customer App — Home & Discovery
+  Items Extracted:  33
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.239
+  Source Sections:  4.4 Order Management & Post-Purchase, Table 10 (embedded in document), Table 17 (embedded in document), Table 9 (embedded in document), 4.1 Customer App — Home & Discovery
+  Items Extracted:  15
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 18
+  Avg Relevance:    0.284
+  Source Sections:  4.4 Order Management & Post-Purchase, Table 11 (embedded in document), 6.2 Security & Compliance, Table 14 (embedded in document), Table 20 (embedded in document)
+  Items Extracted:  42
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 13
+  Avg Relevance:    0.356
+  Source Sections:  4.4 Order Management & Post-Purchase, 4.7 Marketing & Promotions Engine, 6.2 Security & Compliance, Table 14 (embedded in document), Table 20 (embedded in document)
+  Items Extracted:  22
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.271
+  Source Sections:  Table 17 (embedded in document), Table 5 (embedded in document), 6.3 Retail-Specific Operational Requirements, Table 21 (embedded in document), Table 14 (embedded in document)
+  Items Extracted:  30
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.288
+  Source Sections:  6.3 Retail-Specific Operational Requirements, Table 12 (embedded in document), Table 9 (embedded in document), Table 16 (embedded in document), 5.1 System Architecture Principles
+  Items Extracted:  9
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.202
+  Source Sections:  Table 17 (embedded in document), Table 11 (embedded in document), Table 5 (embedded in document), 6.3 Retail-Specific Operational Requirements, 4.7 Marketing & Promotions Engine
+  Items Extracted:  16
+

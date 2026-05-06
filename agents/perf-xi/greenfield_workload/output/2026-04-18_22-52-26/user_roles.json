@@ -1,0 +1,78 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Applicant",
+      "description": "Apply, Upload Docs, Track Status",
+      "channel": "Web / Mobile",
+      "behaviour": "Apply for a product"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Pre-approved Apply, Upgrade, Manage",
+      "channel": "Web / Mobile",
+      "behaviour": "Manage existing products"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Assisted Apply, Lead Mgmt, Commission",
+      "channel": "Agent Portal",
+      "behaviour": "Assist customers with applications"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Review, Approve/Reject, Override",
+      "channel": "Admin Console",
+      "behaviour": "Review and approve applications"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Queue Mgmt, Escalations, Reports",
+      "channel": "Admin Console",
+      "behaviour": "Manage operations and reports"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Audit Trail, AML Review, Regulatory",
+      "channel": "Admin Console",
+      "behaviour": "Ensure compliance with regulations"
+    },
+    {
+      "name": "System Admin",
+      "description": "Config, User Mgmt, System Health",
+      "channel": "Admin Console",
+      "behaviour": "Manage system configuration and health"
+    },
+    {
+      "name": "Applicant",
+      "description": "Complete pre-qualification check and apply for a product",
+      "channel": "Web / Mobile / Agent-assisted",
+      "behaviour": "Apply for a product"
+    },
+    {
+      "name": "Customer",
+      "description": "View application timeline and track status",
+      "channel": "Web / Mobile",
+      "behaviour": "Track application status"
+    }
+  ],
+  "chunks_retrieved": 20,
+  "source_sections": [
+    "Table 5 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "6.2 Assumptions",
+    "Table 6 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 12 (embedded in document)"
+  ],
+  "avg_relevance": 0.271,
+  "llm_enriched": true
+}

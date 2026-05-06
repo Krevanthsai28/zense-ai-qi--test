@@ -1,0 +1,89 @@
+{
+  "primary_pattern": {
+    "pattern_id": "payment_flow",
+    "pattern_name": "Payment Flow",
+    "description": "Checkout and payment processing with external payment gateway dependencies. Strict latency SLAs at payment step; failure handling and retry behaviour critical.",
+    "confidence": 0.221,
+    "confidence_label": "LOW",
+    "evidence": {
+      "journey_keywords": [
+        "payment",
+        "pay",
+        "billing",
+        "upi"
+      ],
+      "transaction_keywords": [],
+      "dependency_keywords": [
+        "payment gateway"
+      ]
+    },
+    "rationale": "Pattern 'Payment Flow' scored 22.1% confidence. 4 'journey' signals matched (payment, pay, billing...); 1 'dependency' signals matched (payment gateway)",
+    "workload_characteristics": {
+      "traffic_shape": "Sharp transaction peaks; timeout-driven retry spikes",
+      "read_write_ratio": "20% read, 80% write",
+      "peak_behaviour": "Festival/campaign payment surges",
+      "concurrency_profile": "High contention at payment step; strict ordering",
+      "critical_transactions": [
+        "Initiate payment",
+        "Gateway callback",
+        "Confirmation write"
+      ],
+      "bottleneck_risk": "Gateway latency directly degrades user experience"
+    }
+  },
+  "secondary_patterns": [],
+  "all_matches": [
+    {
+      "pattern_id": "payment_flow",
+      "pattern_name": "Payment Flow",
+      "description": "Checkout and payment processing with external payment gateway dependencies. Strict latency SLAs at payment step; failure handling and retry behaviour critical.",
+      "confidence": 0.221,
+      "confidence_label": "LOW",
+      "evidence": {
+        "journey_keywords": [
+          "payment",
+          "pay",
+          "billing",
+          "upi"
+        ],
+        "transaction_keywords": [],
+        "dependency_keywords": [
+          "payment gateway"
+        ]
+      },
+      "rationale": "Pattern 'Payment Flow' scored 22.1% confidence. 4 'journey' signals matched (payment, pay, billing...); 1 'dependency' signals matched (payment gateway)",
+      "workload_characteristics": {
+        "traffic_shape": "Sharp transaction peaks; timeout-driven retry spikes",
+        "read_write_ratio": "20% read, 80% write",
+        "peak_behaviour": "Festival/campaign payment surges",
+        "concurrency_profile": "High contention at payment step; strict ordering",
+        "critical_transactions": [
+          "Initiate payment",
+          "Gateway callback",
+          "Confirmation write"
+        ],
+        "bottleneck_risk": "Gateway latency directly degrades user experience"
+      }
+    }
+  ],
+  "application_type": "Healthcare Patient Portal",
+  "application_type_confidence": 0.875,
+  "application_type_keywords": [
+    "patient",
+    "appointment",
+    "doctor",
+    "prescription",
+    "clinic",
+    "hospital"
+  ],
+  "summary": {
+    "total_patterns_evaluated": 7,
+    "patterns_matched": 1,
+    "primary_pattern_name": "Payment Flow",
+    "primary_confidence": 0.221,
+    "primary_confidence_label": "LOW",
+    "secondary_pattern_names": [],
+    "classification_note": "Primary classification: Payment Flow (22.1%). No significant secondary patterns detected.",
+    "application_type": "Healthcare Patient Portal"
+  }
+}

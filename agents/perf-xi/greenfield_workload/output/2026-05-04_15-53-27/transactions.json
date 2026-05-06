@@ -1,0 +1,183 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Auto-generate itemized bills",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "",
+      "description": "System shall auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures."
+    },
+    {
+      "name": "Load NFR",
+      "type": "Read",
+      "journey": "Table 11 (embedded in document)",
+      "expected_latency": "",
+      "description": "NFR-001 Performance: Page load time < 2 seconds for 95% of requests under normal load."
+    },
+    {
+      "name": "Patient Registration",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "",
+      "description": "Patient arrives at facility or visits mobile app; system checks for existing PHID via biometric / mobile number lookup; if new, registration form with consent, PHID generated, demographic data captured; if existing, identity verified and EHR displayed to attending staff."
+    },
+    {
+      "name": "Appointment Scheduling",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "",
+      "description": "Appointment assigned and OPD token generated."
+    },
+    {
+      "name": "Review EHR",
+      "type": "Read",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "",
+      "description": "Doctor reviews EHR and records consultation notes using structured templates."
+    },
+    {
+      "name": "Raise Lab/Radiology Orders",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "",
+      "description": "Lab/radiology orders raised digitally and auto-routed to respective departments."
+    },
+    {
+      "name": "Attach Results to EHR",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "",
+      "description": "Results auto-attached to EHR, doctor notified, and clinical decision recorded."
+    },
+    {
+      "name": "Generate E-Prescription",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "",
+      "description": "E-prescription generated and sent to pharmacy and patient app simultaneously."
+    },
+    {
+      "name": "Initiate Billing",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "",
+      "description": "Encounter closed and billing auto-initiated from all service items."
+    },
+    {
+      "name": "Submit Pre-authorization Request",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "",
+      "description": "For insurance patients, pre-auth submission is sent to TPA for approval and bill adjustment."
+    },
+    {
+      "name": "Generate GST Invoice",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "",
+      "description": "Payment received via cash, UPI, card, or insurance and GST invoice generated."
+    },
+    {
+      "name": "Generate Discharge Summary",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "",
+      "description": "Discharge summary auto-generated and sent to patient app and email."
+    },
+    {
+      "name": "Bi-directional Data Sync",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "Existing HIS systems integrate via bi-directional data sync using HL7 FHIR / REST."
+    },
+    {
+      "name": "Patient ID Linkage",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "ABDM integration for patient ID linkage via ABDM APIs."
+    },
+    {
+      "name": "Claims Processing",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "Insurance / TPAs integration for pre-auth and claims via REST / SOAP."
+    },
+    {
+      "name": "Prescription Routing",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "Pharmacy system integration for prescription routing via HL7 FHIR."
+    },
+    {
+      "name": "Order and Result Exchange",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "LIS integration for order and result exchange via HL7 v2.x / FHIR."
+    },
+    {
+      "name": "Process UPI/Card Payments",
+      "type": "Write",
+      "journey": "Integration Layer",
+      "expected_latency": "",
+      "description": "Payment gateway integration for UPI / Card payments via PCI-DSS REST API."
+    },
+    {
+      "name": "Audit Logging",
+      "type": "Write",
+      "journey": "Security and Compliance",
+      "expected_latency": "",
+      "description": "HIPAA/DPDP-compliant audit logging and data encryption."
+    },
+    {
+      "name": "Data Encryption",
+      "type": "Write",
+      "journey": "Security and Compliance",
+      "expected_latency": "",
+      "description": "HIPAA/DPDP-compliant audit logging and data encryption."
+    },
+    {
+      "name": "User Management",
+      "type": "Write",
+      "journey": "Admin Console",
+      "expected_latency": "",
+      "description": "Admin console for user management, reporting, and system configuration."
+    },
+    {
+      "name": "Reporting",
+      "type": "Read",
+      "journey": "Admin Console",
+      "expected_latency": "",
+      "description": "Admin console for user management, reporting, and system configuration."
+    },
+    {
+      "name": "System Configuration",
+      "type": "Write",
+      "journey": "Admin Console",
+      "expected_latency": "",
+      "description": "Admin console for user management, reporting, and system configuration."
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "Table 5 (embedded in document)",
+    "8.1 Patient Registration Flow",
+    "7.3 IT & Infrastructure",
+    "8.2 Clinical Encounter Flow",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 2 (embedded in document)",
+    "2. Executive Summary",
+    "3.1 In Scope",
+    "Table 12 (embedded in document)",
+    "8.3 Billing & Discharge Flow"
+  ],
+  "avg_relevance": 0.239,
+  "llm_enriched": true
+}

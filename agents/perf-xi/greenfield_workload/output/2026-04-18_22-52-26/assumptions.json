@@ -1,0 +1,126 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Configurable work queues",
+      "value": "auto-assignment based on analyst workload, skill matrix, and application complexity scoring",
+      "rationale": "to efficiently manage analyst workload and application complexity",
+      "category": "assumptions"
+    },
+    {
+      "name": "System returns eligible variants",
+      "value": "based on initial data points",
+      "rationale": "to provide relevant options to applicants",
+      "category": "assumptions"
+    },
+    {
+      "name": "Multi-step form submission",
+      "value": "with real-time field validation, auto-save, and session persistence",
+      "rationale": "to ensure accurate and complete application data",
+      "category": "assumptions"
+    },
+    {
+      "name": "Document Collection",
+      "value": "upload or Digi Locker pull of mandatory documents",
+      "rationale": "to verify applicant information",
+      "category": "assumptions"
+    },
+    {
+      "name": "OCR engine extracts data",
+      "value": "and cross-validates against form entries",
+      "rationale": "to ensure data accuracy and consistency",
+      "category": "assumptions"
+    },
+    {
+      "name": "Quality check auto triggered",
+      "value": "for document quality and completeness",
+      "rationale": "to ensure reliable and trustworthy application data",
+      "category": "assumptions"
+    },
+    {
+      "name": "System Configuration",
+      "value": "application parameter management",
+      "rationale": "to enable flexible and adaptable system settings",
+      "category": "assumptions"
+    },
+    {
+      "name": "MIS & Reports Console",
+      "value": "configurable report builder",
+      "rationale": "to provide insights and analytics for informed decision-making",
+      "category": "assumptions"
+    },
+    {
+      "name": "Status Dashboard",
+      "value": "visual pipeline showing application progress",
+      "rationale": "to provide transparency and visibility into application status",
+      "category": "assumptions"
+    },
+    {
+      "name": "Stage Notifications",
+      "value": "automated push/SMS/email notifications at each stage transition",
+      "rationale": "to keep applicants informed and engaged throughout the application process",
+      "category": "assumptions"
+    },
+    {
+      "name": "Document Re-upload",
+      "value": "re-upload capability with specific rejection reason",
+      "rationale": "to facilitate efficient and accurate document resubmission",
+      "category": "assumptions"
+    },
+    {
+      "name": "Chat Support Widget",
+      "value": "contextual chatbot with seamless human agent escalation",
+      "rationale": "to provide timely and effective support to applicants",
+      "category": "assumptions"
+    },
+    {
+      "name": "Application Timeline",
+      "value": "chronological audit trail of all actions, status changes, and communications",
+      "rationale": "to maintain a transparent and accountable record of application activity",
+      "category": "assumptions"
+    },
+    {
+      "name": "Estimated Delivery Tracker",
+      "value": "post-approval card dispatch tracking with courier integration",
+      "rationale": "to provide applicants with accurate and up-to-date delivery information",
+      "category": "assumptions"
+    },
+    {
+      "name": "Risk ID R-001",
+      "value": "Bureau API downtime during peak hours",
+      "rationale": "to mitigate potential delays in application processing",
+      "category": "assumptions"
+    },
+    {
+      "name": "Risk ID R-002",
+      "value": "PCI-DSS audit findings requiring architectural rework",
+      "rationale": "to ensure compliance with security standards and regulations",
+      "category": "assumptions"
+    },
+    {
+      "name": "Employment & Income",
+      "value": "employment type, company name, designation, department, work email, office address, monthly gross income, annual income, years in current job, total work experience",
+      "rationale": "to verify applicant employment and income information",
+      "category": "assumptions"
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "Table 2 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "3.2 Application Pages & Modules",
+    "Table 7 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 21 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "6.2 Assumptions",
+    "Table 6 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "4.4 API Design Standards"
+  ],
+  "avg_relevance": 0.195,
+  "llm_enriched": true
+}

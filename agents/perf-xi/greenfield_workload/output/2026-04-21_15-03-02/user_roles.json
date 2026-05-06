@@ -1,0 +1,150 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Applicant",
+      "description": "New Applicant | Web / Mobile | Apply, Upload Docs, Track Status | OTP + Email",
+      "behaviour": "upload",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Existing Customer | Web / Mobile | Pre-approved Apply, Upgrade, Manage | Biometric / SSO",
+      "behaviour": "General user",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Sales Agent | Agent Portal | Assisted Apply, Lead Mgmt, Commission | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Credit Analyst | Admin Console | Review, Approve/Reject, Override | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Operations Manager | Admin Console | Queue Mgmt, Escalations, Reports | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Compliance Officer | Admin Console | Audit Trail, AML Review, Regulatory | LDAP / AD + MFA + HSM",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "System Admin",
+      "description": "System Admin | Admin Console | Config, User Mgmt, System Health | LDAP + Hardware Token",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Applicant",
+      "description": "Applicant accesses the portal and completes the pre-qualification check",
+      "behaviour": "General user",
+      "channel": "Web/Mobile/Agent-Assisted"
+    },
+    {
+      "name": "Customer",
+      "description": "Customer 360 View | Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, and cross-sell propensity score",
+      "behaviour": "view",
+      "channel": "Web"
+    },
+    {
+      "name": "Customer Initiation",
+      "description": "Customer Initiation: Applicant accesses the portal and completes the pre-qualification check",
+      "behaviour": "check",
+      "channel": "Web/Mobile/Agent-Assisted"
+    },
+    {
+      "name": "Application",
+      "description": "Application | application_id, applicant_id, card_product_id, status, stage, submitted_at, decided_at, channel, source | 1:1 Applicant, 1:N Documents, 1:1 Decision, 1:N StatusHistory | PostgreSQL",
+      "behaviour": "General user",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Document Re-upload",
+      "description": "Document Re-upload | If documents are rejected, applicant receives specific rejection reason with re-upload capability",
+      "behaviour": "upload",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Chat Support Widget",
+      "description": "Chat Support Widget | Contextual chatbot with seamless human agent escalation",
+      "behaviour": "General user",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Application Timeline",
+      "description": "Application Timeline | Chronological audit trail of all actions, status changes, and communications for the application",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Quick Eligibility Check",
+      "description": "Quick Eligibility Check | Real-time pre-qualification widget",
+      "behaviour": "check",
+      "channel": "Mobile"
+    },
+    {
+      "name": "Limit Management",
+      "description": "Limit Management | View available/utilized limits",
+      "behaviour": "view",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Video KYC",
+      "description": "Video KYC (V-CIP) | RBI-compliant Video-based Customer Identification Process",
+      "behaviour": "General user",
+      "channel": "Web"
+    },
+    {
+      "name": "Assisted Application",
+      "description": "Assisted Application | Agent-initiated application flow with screen-sharing capability",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Lead Management",
+      "description": "Lead Management | Inbound and outbound lead tracking with source attribution",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Hero Section",
+      "description": "Hero Section | Dynamic card showcase with interactive 3D card visuals",
+      "behaviour": "General user",
+      "channel": "Web/Mobile"
+    },
+    {
+      "name": "Admin",
+      "description": "Admin Console | Config, User Mgmt, System Health",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    }
+  ],
+  "chunks_retrieved": 20,
+  "source_sections": [
+    "6.2 Assumptions",
+    "Table 12 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 19 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.271,
+  "llm_enriched": true
+}

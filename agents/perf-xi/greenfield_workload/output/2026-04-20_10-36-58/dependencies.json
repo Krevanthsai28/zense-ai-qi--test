@@ -1,0 +1,132 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "Payment System",
+      "protocol": "PCI-DSS REST API",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Finance Team"
+    },
+    {
+      "name": "SMS Gateway",
+      "type": "Messaging System",
+      "protocol": "",
+      "sla": "30 minutes",
+      "impact_if_unavailable": "Medium",
+      "owner": "IT Team"
+    },
+    {
+      "name": "Laboratory Information System (LIS)",
+      "type": "Lab Management System",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Lab Team"
+    },
+    {
+      "name": "ABDM API",
+      "type": "Government API",
+      "protocol": "ABDM APIs",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Government Agency"
+    },
+    {
+      "name": "Queue Management System",
+      "type": "Scheduling System",
+      "protocol": "",
+      "sla": "",
+      "impact_if_unavailable": "Medium",
+      "owner": "Operations Team"
+    },
+    {
+      "name": "API Layer",
+      "type": "Integration Layer",
+      "protocol": "HL7 FHIR",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "IT Team"
+    },
+    {
+      "name": "Integration Layer",
+      "type": "Integration System",
+      "protocol": "",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "IT Team"
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "type": "Messaging System",
+      "protocol": "REST API",
+      "sla": "",
+      "impact_if_unavailable": "Low",
+      "owner": "IT Team"
+    },
+    {
+      "name": "Hospital Information System (HIS)",
+      "type": "Hospital Management System",
+      "protocol": "HL7 FHIR / REST",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Hospital Administration"
+    },
+    {
+      "name": "Patient Health Management System (PHMS)",
+      "type": "Health Management System",
+      "protocol": "",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Healthcare Team"
+    },
+    {
+      "name": "Third Party Administrator (TPA)",
+      "type": "Insurance Claims Processor",
+      "protocol": "REST / SOAP",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Insurance Company"
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "Pharmacy Management System",
+      "protocol": "HL7 FHIR",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Pharmacy Team"
+    },
+    {
+      "name": "Existing HIS (7 systems)",
+      "type": "Hospital Management System",
+      "protocol": "HL7 FHIR / REST",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Hospital Administration"
+    },
+    {
+      "name": "Insurance System",
+      "type": "Insurance Management System",
+      "protocol": "REST / SOAP",
+      "sla": "",
+      "impact_if_unavailable": "High",
+      "owner": "Insurance Company"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 9 (embedded in document)",
+    "3.3 Assumptions",
+    "3.1 In Scope",
+    "8.3 Billing & Discharge Flow",
+    "Table 15 (embedded in document)",
+    "Introduction",
+    "3.2 Out of Scope",
+    "Table 12 (embedded in document)",
+    "Table 10 (embedded in document)"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

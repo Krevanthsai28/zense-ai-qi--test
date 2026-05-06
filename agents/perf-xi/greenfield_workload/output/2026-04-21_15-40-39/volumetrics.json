@@ -1,0 +1,101 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "auto-save frequency",
+      "value": 30,
+      "unit": "seconds",
+      "source_section": "3.3.1 New Application Workflow",
+      "confidence": 1
+    },
+    {
+      "metric": "session persistence",
+      "value": 48,
+      "unit": "hours",
+      "source_section": "3.3.1 New Application Workflow",
+      "confidence": 1
+    },
+    {
+      "metric": "peak surge handling target",
+      "value": 10,
+      "unit": "times",
+      "source_section": "Table 19 (embedded in document)",
+      "confidence": 1
+    },
+    {
+      "metric": "customer data retention",
+      "value": 24,
+      "unit": "hours",
+      "source_section": "4.4 API Design Standards",
+      "confidence": 1
+    },
+    {
+      "metric": "table identifier",
+      "value": 13,
+      "unit": "identifier",
+      "source_section": "Table 13 (embedded in document)",
+      "confidence": 0.5
+    },
+    {
+      "metric": "monthly visitors",
+      "value": null,
+      "unit": "visitors",
+      "source_section": null,
+      "confidence": 0
+    },
+    {
+      "metric": "daily users",
+      "value": null,
+      "unit": "users",
+      "source_section": null,
+      "confidence": 0
+    },
+    {
+      "metric": "concurrent users",
+      "value": null,
+      "unit": "users",
+      "source_section": null,
+      "confidence": 0
+    },
+    {
+      "metric": "peak hour percentage",
+      "value": null,
+      "unit": "percentage",
+      "source_section": null,
+      "confidence": 0
+    },
+    {
+      "metric": "conversion rate",
+      "value": null,
+      "unit": "rate",
+      "source_section": null,
+      "confidence": 0
+    },
+    {
+      "metric": "growth projection",
+      "value": null,
+      "unit": "projection",
+      "source_section": null,
+      "confidence": 0
+    }
+  ],
+  "chunks_retrieved": 16,
+  "source_sections": [
+    "6.2 Assumptions",
+    "Table 12 (embedded in document)",
+    "2.3 Scope Definition",
+    "3.3.1 New Application Workflow",
+    "Table 19 (embedded in document)",
+    "Table 15 (embedded in document)",
+    "4.8 DevOps & Deployment",
+    "Table 21 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "4.4 API Design Standards",
+    "Table 6 (embedded in document)",
+    "Table 14 (embedded in document)"
+  ],
+  "avg_relevance": 0.244,
+  "llm_enriched": true
+}

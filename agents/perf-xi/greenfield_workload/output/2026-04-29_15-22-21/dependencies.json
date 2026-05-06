@@ -1,0 +1,203 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Party Service",
+      "type": "Third-Party Service",
+      "protocol": "External API",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May impact overall application performance and testing of dependencies",
+      "owner": "Third-party provider"
+    },
+    {
+      "name": "Integration",
+      "type": "Cloud Integration",
+      "protocol": "GCP/Azure",
+      "sla": "Stable and functioning correctly",
+      "impact_if_unavailable": "Could affect overall performance of the application",
+      "owner": "GCP and Azure"
+    },
+    {
+      "name": "Kafka Messaging System",
+      "type": "Messaging System",
+      "protocol": "Kafka",
+      "sla": "High throughput under peak loads and stress testing",
+      "impact_if_unavailable": "May affect handling of high volumes of data and message delivery",
+      "owner": "Internal"
+    },
+    {
+      "name": "REST API Gateway",
+      "type": "API Gateway",
+      "protocol": "REST",
+      "sla": "Handle a large number of concurrent requests without compromising performance",
+      "impact_if_unavailable": "May block most user entry traffic and degrade performance",
+      "owner": "Internal"
+    },
+    {
+      "name": "REST API",
+      "type": "API Communication",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect communication between services",
+      "owner": "Internal"
+    },
+    {
+      "name": "Payment API Gateway",
+      "type": "API Gateway",
+      "protocol": "REST",
+      "sla": "Handle end-to-end payment transactions",
+      "impact_if_unavailable": "May disrupt payment transactions",
+      "owner": "Internal"
+    },
+    {
+      "name": "Prototype API",
+      "type": "API Layer",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect seamless user experience across microservices",
+      "owner": "Internal"
+    },
+    {
+      "name": "Service",
+      "type": "Microservice",
+      "protocol": "REST",
+      "sla": "Independent, scalable, and fault-tolerant",
+      "impact_if_unavailable": "May affect microservices-based architecture operation",
+      "owner": "Internal"
+    },
+    {
+      "name": "Payment",
+      "type": "Payment Request Flow",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect end-to-end payment API gateway requests",
+      "owner": "Internal"
+    },
+    {
+      "name": "RESTful API",
+      "type": "API Call",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect RESTful API calls in integrations layer",
+      "owner": "Internal"
+    },
+    {
+      "name": "To simulate RESTful API",
+      "type": "Test Tool",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect simulation of RESTful API traffic in test environment",
+      "owner": "Internal"
+    },
+    {
+      "name": "Api",
+      "type": "API Layer",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect current state of the API layer",
+      "owner": "Internal"
+    },
+    {
+      "name": "System",
+      "type": "System",
+      "protocol": "Not specified",
+      "sla": "Meet specified performance requirements",
+      "impact_if_unavailable": "May fail to meet performance requirements and identify improvement areas",
+      "owner": "Internal"
+    },
+    {
+      "name": "End Payment API Gateway",
+      "type": "API Gateway",
+      "protocol": "REST",
+      "sla": "Handle high volumes of transactions while maintaining a high level of performance",
+      "impact_if_unavailable": "May disrupt end-to-end payment gateway performance",
+      "owner": "Internal"
+    },
+    {
+      "name": "Batch jobs",
+      "type": "Internal System",
+      "protocol": "Not specified",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect internal system dependencies and performance conflicts",
+      "owner": "Internal"
+    },
+    {
+      "name": "Admin portals",
+      "type": "Internal System",
+      "protocol": "Not specified",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect internal system dependencies and performance conflicts",
+      "owner": "Internal"
+    },
+    {
+      "name": "GCP",
+      "type": "Cloud Provider",
+      "protocol": "Not specified",
+      "sla": "Stable and functioning correctly",
+      "impact_if_unavailable": "May impact overall performance of the application",
+      "owner": "Google Cloud Platform"
+    },
+    {
+      "name": "Azure",
+      "type": "Cloud Provider",
+      "protocol": "Not specified",
+      "sla": "Stable and functioning correctly",
+      "impact_if_unavailable": "May impact overall performance of the application",
+      "owner": "Microsoft Azure"
+    },
+    {
+      "name": "Payment gateways",
+      "type": "Third-Party Service",
+      "protocol": "External API",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May impact overall application performance",
+      "owner": "Third-party provider"
+    },
+    {
+      "name": "External APIs",
+      "type": "Third-Party Service",
+      "protocol": "External API",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May impact overall application performance",
+      "owner": "Third-party provider"
+    },
+    {
+      "name": "Kafka Simulator",
+      "type": "Test Tool",
+      "protocol": "Kafka",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect simulation of Kafka messaging system traffic",
+      "owner": "Internal"
+    },
+    {
+      "name": "REST Client",
+      "type": "Test Tool",
+      "protocol": "REST",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect simulation of RESTful API calls",
+      "owner": "Internal"
+    },
+    {
+      "name": "Databases",
+      "type": "Backend Service",
+      "protocol": "Not specified",
+      "sla": "Not specified",
+      "impact_if_unavailable": "May affect backend services in the microservices architecture",
+      "owner": "Internal"
+    }
+  ],
+  "chunks_retrieved": 15,
+  "source_sections": [
+    "4.1 Technical Architecture - Key Components for NFT",
+    "4.2 Types of Performance Testing in Scope",
+    "6.3 Dependency",
+    "5.1 Load Profile for Integrations Layer",
+    "Document Content",
+    "1.2 Document Purpose",
+    "5.3 Test Environment",
+    "3.1 Volumetric Data (Baseline for Performance Testing)"
+  ],
+  "avg_relevance": 0.319,
+  "llm_enriched": true
+}

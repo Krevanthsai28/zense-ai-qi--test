@@ -3,6 +3,7 @@ Layer 1 — Document Reader
 Reads .docx and .pdf files and extracts raw text with section markers.
 """
 
+import io
 import os
 import re
 from dataclasses import dataclass, field
@@ -24,7 +25,11 @@ def read_docx(filepath: str) -> List[DocumentSection]:
     """Read a .docx file and split into sections based on headings."""
     from docx import Document as DocxDocument
 
-    doc = DocxDocument(filepath)
+    # Read into BytesIO first to avoid Windows file-locking issues
+    # (antivirus/indexing can briefly lock newly-created temp files,
+    # causing python-docx's ZipFile open to raise PackageNotFoundError)
+    with open(filepath, "rb") as _fh:
+        doc = DocxDocument(io.BytesIO(_fh.read()))
     doc_name = os.path.basename(filepath)
     doc_id = os.path.splitext(doc_name)[0].replace(" ", "_").lower()
 
@@ -151,11 +156,80 @@ def read_pdf(filepath: str) -> List[DocumentSection]:
     return sections
 
 
-def read_document(filepath: str) -> List[DocumentSection]:
-    """Read any supported document format."""
+def read_document(filepath: str, file_bytes: bytes = b"") -> List[DocumentSection]:
+    """Read any supported document format.
+    
+    If *file_bytes* is supplied the content is read directly from memory,
+    completely bypassing disk I/O (avoids Windows file-locking races).
+    """
     ext = os.path.splitext(filepath)[1].lower()
 
     if ext == ".docx":
+        if file_bytes:
+            from docx import Document as DocxDocument
+            doc_name = os.path.basename(filepath)
+            # Re-use the full read_docx logic but feed BytesIO instead of a path
+            import io as _io
+            doc = DocxDocument(_io.BytesIO(file_bytes))
+            doc_id = os.path.splitext(doc_name)[0].replace(" ", "_").lower()
+            sections: List[DocumentSection] = []
+            current_heading = "Introduction"
+            current_content_lines: List[str] = []
+            section_num = 0
+            page_estimate = 1
+            import re as _re
+            for para in doc.paragraphs:
+                text = para.text.strip()
+                if not text:
+                    continue
+                is_heading = False
+                if para.style and para.style.name and "Heading" in para.style.name:
+                    is_heading = True
+                elif _re.match(r"^\d+(\.\d+)*\s+[A-Z]", text):
+                    is_heading = True
+                if is_heading:
+                    if current_content_lines:
+                        section_num += 1
+                        sections.append(DocumentSection(
+                            heading=current_heading,
+                            content="\n".join(current_content_lines),
+                            page_number=page_estimate,
+                            section_number=section_num,
+                            document_id=doc_id,
+                            document_name=doc_name,
+                        ))
+                    current_heading = text
+                    current_content_lines = []
+                    total_chars = sum(len(s.content) for s in sections)
+                    page_estimate = max(1, total_chars // 3000 + 1)
+                else:
+                    current_content_lines.append(text)
+            if current_content_lines:
+                section_num += 1
+                sections.append(DocumentSection(
+                    heading=current_heading,
+                    content="\n".join(current_content_lines),
+                    page_number=page_estimate,
+                    section_number=section_num,
+                    document_id=doc_id,
+                    document_name=doc_name,
+                ))
+            for i, table in enumerate(doc.tables):
+                rows_text = []
+                for row in table.rows:
+                    cells = [cell.text.strip() for cell in row.cells]
+                    rows_text.append(" | ".join(cells))
+                if rows_text:
+                    section_num += 1
+                    sections.append(DocumentSection(
+                        heading=f"Table {i+1} (embedded in document)",
+                        content="\n".join(rows_text),
+                        page_number=page_estimate,
+                        section_number=section_num,
+                        document_id=doc_id,
+                        document_name=doc_name,
+                    ))
+            return sections
         return read_docx(filepath)
     elif ext == ".pdf":
         return read_pdf(filepath)

@@ -1,0 +1,189 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Identity Verification",
+      "type": "Write",
+      "journey": "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+      "expected_latency": "< 2 seconds",
+      "description": "After form submission, the user must complete identity verification. This consists of two sub-steps: mobile OTP verification and document upload."
+    },
+    {
+      "name": "Document Upload",
+      "type": "Write",
+      "journey": "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+      "expected_latency": "< 10 seconds",
+      "description": "The user uploads identity proof (passport, driving licence, or national ID) and address proof. Maximum file size is 5 MB per document. Supported formats are JPEG, PNG, and PDF."
+    },
+    {
+      "name": "Application Status Tracking",
+      "type": "Read",
+      "journey": "4.5 Journey 5: Application Status Tracking",
+      "expected_latency": "< 2 seconds",
+      "description": "After submission, the user can track application status via a status tracking page. The page shows the current stage, estimated time to next stage, and any action required from the applicant."
+    },
+    {
+      "name": "Peak Status Check Window",
+      "type": "Read",
+      "journey": "4.5 Journey 5: Application Status Tracking",
+      "expected_latency": "9 AM to 11 AM",
+      "description": "Peak status-check window is 9 AM to 11 AM on business days."
+    },
+    {
+      "name": "Application Form Submission",
+      "type": "Write",
+      "journey": "4.3 Journey 3: Application Form Submission",
+      "expected_latency": "< 5 seconds",
+      "description": "The application form is a multi-step process divided into five screens. The form submission triggers an application ID generation and a confirmation screen."
+    },
+    {
+      "name": "Save Application Draft",
+      "type": "Write",
+      "journey": "4.3 Journey 3: Application Form Submission",
+      "expected_latency": "< 2 seconds",
+      "description": "Users can save and resume at any step."
+    },
+    {
+      "name": "Load Product Listing",
+      "type": "Read",
+      "journey": "Browse & Compare",
+      "expected_latency": "< 2 seconds",
+      "description": "Load product listing."
+    },
+    {
+      "name": "Check Processing Status",
+      "type": "Read",
+      "journey": "3.4 Status Checker (Returning Persona)",
+      "expected_latency": "< 2 seconds",
+      "description": "Status checkers are applicants who have submitted an application and return to check processing status."
+    },
+    {
+      "name": "Peak Status Check Traffic",
+      "type": "Read",
+      "journey": "3.4 Status Checker (Returning Persona)",
+      "expected_latency": "9 AM to 11 AM",
+      "description": "Peak status-check traffic occurs between 9 AM and 11 AM on business days."
+    },
+    {
+      "name": "API Rate Limiting",
+      "type": "Write",
+      "journey": "9. Security and Compliance",
+      "expected_latency": "100 requests per minute per IP",
+      "description": "API rate limiting: 100 requests per minute per IP for unauthenticated endpoints."
+    },
+    {
+      "name": "Manual Review Flagging",
+      "type": "Write",
+      "journey": "Table 2 (embedded in document)",
+      "expected_latency": "< 5s",
+      "description": "Flag for manual review."
+    },
+    {
+      "name": "Submit Application",
+      "type": "Write",
+      "journey": "Application Form",
+      "expected_latency": "< 5 seconds",
+      "description": "Submit application."
+    },
+    {
+      "name": "OTP",
+      "type": "Write",
+      "journey": "Table 7 (embedded in document)",
+      "expected_latency": null,
+      "description": "OTP is defined as One-Time Password sent via SMS for identity verification."
+    },
+    {
+      "name": "Queue for Manual Processing",
+      "type": "Read",
+      "journey": "Table 2 (embedded in document)",
+      "expected_latency": "< 3s",
+      "description": "Check queue for manual processing."
+    },
+    {
+      "name": "Request OTP",
+      "type": "Write",
+      "journey": "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+      "expected_latency": "< 2 seconds",
+      "description": "The system sends a 6-digit OTP to the registered mobile number. The user has 3 minutes to enter the OTP, with a maximum of 3 retry attempts."
+    },
+    {
+      "name": "Verify OTP",
+      "type": "Write",
+      "journey": "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+      "expected_latency": "< 2 seconds",
+      "description": "The user enters the OTP for mobile verification. If OTP verification fails after 3 attempts, the application is flagged for manual verification."
+    },
+    {
+      "name": "Validate Document Quality",
+      "type": "Write",
+      "journey": "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+      "expected_latency": "< 5 seconds",
+      "description": "The system performs automated document quality validation and rejects blurred or unreadable uploads."
+    },
+    {
+      "name": "Check Application Status",
+      "type": "Read",
+      "journey": "4.5 Journey 5: Application Status Tracking",
+      "expected_latency": "< 2 seconds",
+      "description": "Users can track application status via a status tracking page showing the current stage, estimated time to next stage, and any action required from the applicant."
+    },
+    {
+      "name": "Subscribe to Notifications",
+      "type": "Write",
+      "journey": "4.5 Journey 5: Application Status Tracking",
+      "expected_latency": "< 1 second",
+      "description": "Users can subscribe to SMS and email notifications for status changes."
+    },
+    {
+      "name": "Validate Form Step",
+      "type": "Write",
+      "journey": "4.3 Journey 3: Application Form Submission",
+      "expected_latency": "< 1 second",
+      "description": "Each screen validates inputs before allowing progression."
+    },
+    {
+      "name": "Application ID Generation",
+      "type": "Write",
+      "journey": "4.3 Journey 3: Application Form Submission",
+      "expected_latency": null,
+      "description": "The form submission triggers an application ID generation and a confirmation screen."
+    },
+    {
+      "name": "Load Product Detail",
+      "type": "Read",
+      "journey": "Browse & Compare",
+      "expected_latency": "< 2 seconds",
+      "description": "Load product detail."
+    },
+    {
+      "name": "Compare Products",
+      "type": "Read",
+      "journey": "Browse & Compare",
+      "expected_latency": "< 3 seconds",
+      "description": "Compare products."
+    },
+    {
+      "name": "Submit Eligibility Check",
+      "type": "Write",
+      "journey": "Eligibility",
+      "expected_latency": "< 3 seconds",
+      "description": "Submit eligibility check."
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.2 Existing Customer (Secondary Persona)",
+    "Table 7 (embedded in document)",
+    "Table 2 (embedded in document)",
+    "3.4 Status Checker (Returning Persona)",
+    "4.3 Journey 3: Application Form Submission",
+    "4.5 Journey 5: Application Status Tracking",
+    "11. Business Rules",
+    "4.4 Journey 4: Identity Verification (OTP and Document Upload)",
+    "9. Security and Compliance",
+    "Table 1 (embedded in document)"
+  ],
+  "avg_relevance": 0.363,
+  "llm_enriched": true
+}

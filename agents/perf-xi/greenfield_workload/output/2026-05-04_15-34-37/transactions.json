@@ -1,0 +1,197 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "System shall auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures."
+    },
+    {
+      "name": "Page load time < 2 seconds for 95% of requests under normal load",
+      "type": "Read",
+      "journey": "Table 11 (embedded in document)",
+      "expected_latency": "Not specified",
+      "description": "NFR-001 Performance requirement: page load time < 2 seconds for 95% of requests under normal load."
+    },
+    {
+      "name": "Patient Registration",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "Not specified",
+      "description": "Patient arrives at facility or visits mobile app; if new, registration form with consent, PHID generated, demographic data captured; if existing, identity verified and EHR displayed to attending staff."
+    },
+    {
+      "name": "Check Existing PHID",
+      "type": "Read",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "Not specified",
+      "description": "System checks for existing PHID via biometric / mobile number lookup."
+    },
+    {
+      "name": "Assign Appointment and Generate OPD Token",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "Not specified",
+      "description": "Appointment assigned and OPD token generated."
+    },
+    {
+      "name": "Review EHR and Record Consultation Notes",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "Not specified",
+      "description": "Doctor reviews EHR and records consultation notes using structured templates."
+    },
+    {
+      "name": "Raise Lab and Radiology Orders",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "Not specified",
+      "description": "Lab/radiology orders raised digitally and auto-routed to respective departments."
+    },
+    {
+      "name": "Attach Results to EHR and Notify Doctor",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "Not specified",
+      "description": "Results auto-attached to EHR, doctor notified, and clinical decision recorded."
+    },
+    {
+      "name": "Generate E-Prescription",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "Not specified",
+      "description": "E-prescription generated and sent to pharmacy and patient app simultaneously."
+    },
+    {
+      "name": "Initiate Billing from Encounter",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "Not specified",
+      "description": "Encounter closed and billing auto-initiated from all service items."
+    },
+    {
+      "name": "Submit TPA/Insurance Pre-Authorization Request",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "For insurance patients: pre-auth submission, TPA approval, and bill adjustment."
+    },
+    {
+      "name": "Track TPA/Insurance Pre-Authorization",
+      "type": "Read",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "TPA/insurance pre-authorization request submission and tracking within the system."
+    },
+    {
+      "name": "Generate GST Invoice",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "Payment received via cash, UPI, card, or insurance and GST invoice generated."
+    },
+    {
+      "name": "Generate Discharge Summary",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "Discharge summary auto-generated and sent to patient app and email."
+    },
+    {
+      "name": "Send Discharge Summary to Patient App and Email",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "Discharge summary auto-generated and sent to patient app and email."
+    },
+    {
+      "name": "Bi-directional Data Sync with Existing HIS",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "Existing HIS (7 systems) integration via bi-directional data sync using HL7 FHIR / REST."
+    },
+    {
+      "name": "Patient ID Linkage with ABDM",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "ABDM (Ayushman Bharat) integration for patient ID linkage via ABDM APIs."
+    },
+    {
+      "name": "Pre-auth and Claims Integration with Insurance / TPAs",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "Insurance / TPAs integration for pre-auth and claims via REST / SOAP."
+    },
+    {
+      "name": "Prescription Routing to Pharmacy System",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "Pharmacy System integration for prescription routing via HL7 FHIR."
+    },
+    {
+      "name": "Order and Result Exchange with LIS",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "LIS (Lab Info System) integration for order and result exchange via HL7 v2.x / FHIR."
+    },
+    {
+      "name": "Process UPI and Card Payments",
+      "type": "Write",
+      "journey": "Third-party Integrations",
+      "expected_latency": "Not specified",
+      "description": "Payment Gateway integration for UPI / Card payments via PCI-DSS REST API."
+    },
+    {
+      "name": "Audit Logging",
+      "type": "Write",
+      "journey": "Security and Compliance",
+      "expected_latency": "Not specified",
+      "description": "HIPAA/DPDP-compliant audit logging."
+    },
+    {
+      "name": "Data Encryption",
+      "type": "Write",
+      "journey": "Security and Compliance",
+      "expected_latency": "Not specified",
+      "description": "HIPAA/DPDP-compliant data encryption."
+    },
+    {
+      "name": "Conduct Penetration Testing",
+      "type": "Write",
+      "journey": "IT & Infrastructure",
+      "expected_latency": "Not specified",
+      "description": "Penetration testing conducted bi-annually by accredited third-party."
+    },
+    {
+      "name": "Submit VAPT Report to Compliance Officer",
+      "type": "Write",
+      "journey": "IT & Infrastructure",
+      "expected_latency": "Not specified",
+      "description": "VAPT report to be submitted to Compliance Officer before go-live."
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "Table 5 (embedded in document)",
+    "8.1 Patient Registration Flow",
+    "7.3 IT & Infrastructure",
+    "8.2 Clinical Encounter Flow",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 2 (embedded in document)",
+    "2. Executive Summary",
+    "3.1 In Scope",
+    "Table 12 (embedded in document)",
+    "8.3 Billing & Discharge Flow"
+  ],
+  "avg_relevance": 0.239,
+  "llm_enriched": true
+}

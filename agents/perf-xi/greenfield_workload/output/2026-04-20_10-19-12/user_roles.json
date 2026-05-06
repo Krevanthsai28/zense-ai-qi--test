@@ -1,0 +1,132 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Applicant",
+      "description": "Applicant accesses the portal and completes the pre-qualification check",
+      "channel": "web/mobile/agent-assisted",
+      "behaviour": "apply"
+    },
+    {
+      "name": "Applicant",
+      "description": "KYCRecord | kyc_id, applicant_id, kyc_type (aadhaar/pan/vcip), status, verified_at, verifier, confidence_score, raw_response | N:1 Applicant | PostgreSQL",
+      "behaviour": "General user",
+      "channel": "app"
+    },
+    {
+      "name": "Application",
+      "description": "Application | application_id, applicant_id, card_product_id, status, stage, submitted_at, decided_at, channel, source | 1:1 Applicant, 1:N Documents, 1:1 Decision, 1:N StatusHistory | PostgreSQL",
+      "behaviour": "General user",
+      "channel": "App"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Compliance Officer | Admin Console | Audit Trail, AML Review, Regulatory | LDAP / AD + MFA + HSM",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "System Admin",
+      "description": "System Admin | Admin Console | Config, User Mgmt, System Health | LDAP + Hardware Token",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Applicant",
+      "description": "Document Re-upload | If documents are rejected (blur, mismatch, expired), applicant receives specific rejection reason with re-upload capability | Applicant",
+      "behaviour": "upload",
+      "channel": "app"
+    },
+    {
+      "name": "Applicant",
+      "description": "Chat Support Widget | Contextual chatbot (AI-assisted) with seamless human agent escalation. Aware of application context and stage | Applicant",
+      "behaviour": "General user",
+      "channel": "app"
+    },
+    {
+      "name": "Admin",
+      "description": "Application Timeline | Chronological audit trail of all actions, status changes, and communications for the application | Admin, Compliance",
+      "behaviour": "General user",
+      "channel": "App"
+    },
+    {
+      "name": "New Applicant",
+      "description": "New Applicant | Web / Mobile | Apply, Upload Docs, Track Status | OTP + Email",
+      "behaviour": "upload",
+      "channel": "Web / Mobile"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Existing Customer | Web / Mobile | Pre-approved Apply, Upgrade, Manage | Biometric / SSO",
+      "behaviour": "General user",
+      "channel": "Web / Mobile"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Sales Agent | Agent Portal | Assisted Apply, Lead Mgmt, Commission | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Credit Analyst | Admin Console | Review, Approve/Reject, Override | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Operations Manager | Admin Console | Queue Mgmt, Escalations, Reports | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Customer",
+      "description": "Customer 360 View | Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, and cross-sell propensity score",
+      "behaviour": "view",
+      "channel": "unknown"
+    },
+    {
+      "name": "Customer",
+      "description": "Limit Management | View available/utilized limits. Request temporary/permanent limit enhancement (auto-decision for eligible customers). Set sub-limits by category | Web, Mobile",
+      "behaviour": "view",
+      "channel": "Web, Mobile"
+    },
+    {
+      "name": "Applicant",
+      "description": "Quick Eligibility Check | Real-time pre-qualification widget. User enters mobile number and DOB; system fetches CIBIL pre-check and returns eligible card variants within 30 seconds | Mobile, DOB, PAN ",
+      "behaviour": "check",
+      "channel": "mobile"
+    },
+    {
+      "name": "Customer",
+      "description": "Video KYC (V-CIP) | RBI-compliant Video-based Customer Identification Process for cases requiring enhanced due diligence. Scheduled or instant video call with geo-tagging | V-CIP platform with WebRTC,",
+      "behaviour": "General user",
+      "channel": "Web"
+    },
+    {
+      "name": "Admin",
+      "description": "Application Timeline | Chronological audit trail of all actions, status changes, and communications for the application | Admin, Compliance",
+      "behaviour": "General user",
+      "channel": "App"
+    }
+  ],
+  "chunks_retrieved": 20,
+  "source_sections": [
+    "3.3.1 New Application Workflow",
+    "Table 7 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "6.2 Assumptions",
+    "Table 8 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "Table 3 (embedded in document)"
+  ],
+  "avg_relevance": 0.271,
+  "llm_enriched": true
+}

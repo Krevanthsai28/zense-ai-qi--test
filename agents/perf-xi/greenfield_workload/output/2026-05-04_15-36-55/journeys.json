@@ -1,0 +1,215 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer initiation",
+        "Application capture",
+        "Document collection",
+        "Credit decision",
+        "Manual review if applicable"
+      ],
+      "entry_point": "Applicant accesses the portal web mobile or agent assisted and completes the pre qualification check",
+      "exit_point": "Application approved declined or routed for manual review",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Pre qualification check",
+        "Application capture",
+        "Document collection",
+        "Credit decision",
+        "Manual review"
+      ]
+    },
+    {
+      "name": "Status Dashboard",
+      "steps": [
+        "View application progress",
+        "Track stage transitions",
+        "Monitor current status"
+      ],
+      "entry_point": "Applicant agent or admin opens the status dashboard",
+      "exit_point": "Application status is visible across stages",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Stage Notifications",
+      "steps": [
+        "Receive notification at stage transition",
+        "Review estimated time to next stage"
+      ],
+      "entry_point": "Application stage changes",
+      "exit_point": "Applicant agent receives notification",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Document Re upload",
+      "steps": [
+        "Receive document rejection reason",
+        "Re upload rejected document"
+      ],
+      "entry_point": "Document is rejected for blur mismatch or expiry",
+      "exit_point": "Document is submitted again for review",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Chat Support Widget",
+      "steps": [
+        "Open chatbot",
+        "Get context aware assistance",
+        "Escalate to human agent if needed"
+      ],
+      "entry_point": "Applicant opens the chat support widget",
+      "exit_point": "Issue resolved or escalated to human agent",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Application Timeline",
+      "steps": [
+        "View chronological audit trail",
+        "Review actions status changes and communications"
+      ],
+      "entry_point": "Admin or compliance opens the application timeline",
+      "exit_point": "Audit trail reviewed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Estimated Delivery Tracker",
+      "steps": [
+        "Track card dispatch",
+        "View courier status",
+        "Monitor real time GPS shipment tracking"
+      ],
+      "entry_point": "Card is approved and dispatched",
+      "exit_point": "Card delivery status is known",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Assisted Application",
+      "steps": [
+        "Agent initiates application",
+        "Pre populate fields from CRM or CBS",
+        "Use screen sharing or co browsing",
+        "Complete application with remote assistance"
+      ],
+      "entry_point": "Agent starts an assisted application flow",
+      "exit_point": "Application submitted",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Lead Management",
+      "steps": [
+        "Track inbound and outbound leads",
+        "Attribute lead source",
+        "Assign disposition codes",
+        "Schedule follow up"
+      ],
+      "entry_point": "Lead is captured",
+      "exit_point": "Lead is converted or closed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Customer 360 View",
+      "steps": [
+        "Open unified customer view",
+        "Review products transaction history interaction logs complaint history and cross sell propensity score"
+      ],
+      "entry_point": "Agent or admin opens customer 360 view",
+      "exit_point": "Customer context reviewed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Commission Tracker",
+      "steps": [
+        "Calculate commission on card activation",
+        "Apply tiered incentive structure",
+        "Track monthly and quarterly targets",
+        "Display leaderboard"
+      ],
+      "entry_point": "Card is activated",
+      "exit_point": "Commission is calculated and tracked",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Escalation Queue",
+      "steps": [
+        "Identify case requiring supervisor intervention",
+        "Tag SLA",
+        "Trigger automatic escalation"
+      ],
+      "entry_point": "Policy deviation VIP application or complaint linked application is detected",
+      "exit_point": "Case assigned for supervisor intervention",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Campaign Manager",
+      "steps": [
+        "Create campaign template",
+        "Integrate with dialer",
+        "Track responses",
+        "Attribute conversions"
+      ],
+      "entry_point": "Targeted outreach campaign is launched",
+      "exit_point": "Campaign response or conversion is recorded",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Address Details",
+      "steps": [
+        "Enter current address",
+        "Select residence type",
+        "Enter years at current address",
+        "Set permanent address same or different",
+        "Enter city state and PIN code"
+      ],
+      "entry_point": "Applicant reaches address details step",
+      "exit_point": "Address details are saved",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "PIN code lookup",
+        "Address proof type selection"
+      ]
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.2 Application Pages & Modules",
+    "8. Glossary",
+    "Table 7 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 6 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "2.1 Project Overview"
+  ],
+  "avg_relevance": 0.293,
+  "llm_enriched": true
+}
