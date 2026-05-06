@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 17
+  Avg Relevance:    0.264
+  Source Sections:  Table 19 (embedded in document), Table 12 (embedded in document), 6.3 Retail-Specific Operational Requirements, Table 16 (embedded in document), 4.7 Marketing & Promotions Engine
+  Items Extracted:  31
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.239
+  Source Sections:  Table 19 (embedded in document), Table 17 (embedded in document), 4.4 Order Management & Post-Purchase, Table 9 (embedded in document), 4.3 Shopping Cart & Checkout
+  Items Extracted:  11
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 18
+  Avg Relevance:    0.284
+  Source Sections:  Table 19 (embedded in document), Table 11 (embedded in document), 4.4 Order Management & Post-Purchase, 6.2 Security & Compliance, Table 20 (embedded in document)
+  Items Extracted:  43
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 13
+  Avg Relevance:    0.356
+  Source Sections:  Table 19 (embedded in document), 4.5 In-Store Digital Integration, 4.7 Marketing & Promotions Engine, 4.4 Order Management & Post-Purchase, 6.2 Security & Compliance
+  Items Extracted:  22
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.271
+  Source Sections:  Table 19 (embedded in document), Table 5 (embedded in document), Table 16 (embedded in document), Table 17 (embedded in document), Table 21 (embedded in document)
+  Items Extracted:  22
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.288
+  Source Sections:  Table 19 (embedded in document), Table 12 (embedded in document), Table 16 (embedded in document), Table 13 (embedded in document), Table 9 (embedded in document)
+  Items Extracted:  13
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.202
+  Source Sections:  Table 19 (embedded in document), Table 5 (embedded in document), Table 21 (embedded in document), Table 11 (embedded in document), Table 17 (embedded in document)
+  Items Extracted:  19
+

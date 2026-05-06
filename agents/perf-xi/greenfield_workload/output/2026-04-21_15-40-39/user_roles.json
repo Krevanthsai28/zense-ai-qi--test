@@ -1,0 +1,174 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Customer Initiation",
+      "description": "Customer Initiation: Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check. System returns eligible card variants based on initial data points.",
+      "behaviour": "check",
+      "channel": "web/mobile/agent-assisted"
+    },
+    {
+      "name": "Applicant",
+      "description": "Applicant applies for a card through the portal",
+      "behaviour": "apply",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Application",
+      "description": "Application | application_id, applicant_id, card_product_id, status, stage, submitted_at, decided_at, channel, source | 1:1 Applicant, 1:N Documents, 1:1 Decision, 1:N StatusHistory | PostgreSQL",
+      "behaviour": "apply",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Compliance Officer | Admin Console | Audit Trail, AML Review, Regulatory | LDAP / AD + MFA + HSM",
+      "behaviour": "review",
+      "channel": "admin console"
+    },
+    {
+      "name": "System Admin",
+      "description": "System Admin | Admin Console | Config, User Mgmt, System Health | LDAP + Hardware Token",
+      "behaviour": "manage",
+      "channel": "admin console"
+    },
+    {
+      "name": "Document Re-upload",
+      "description": "Document Re-upload | If documents are rejected (blur, mismatch, expired), applicant receives specific rejection reason with re-upload capability | Applicant",
+      "behaviour": "upload",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Chat Support Widget",
+      "description": "Chat Support Widget | Contextual chatbot (AI-assisted) with seamless human agent escalation. Aware of application context and stage | Applicant",
+      "behaviour": "support",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Application Timeline",
+      "description": "Application Timeline | Chronological audit trail of all actions, status changes, and communications for the application | Admin, Compliance",
+      "behaviour": "view",
+      "channel": "admin console"
+    },
+    {
+      "name": "New Applicant",
+      "description": "New Applicant | Web / Mobile | Apply, Upload Docs, Track Status | OTP + Email",
+      "behaviour": "apply",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Existing Customer | Web / Mobile | Pre-approved Apply, Upgrade, Manage | Biometric / SSO",
+      "behaviour": "manage",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Sales Agent | Agent Portal | Assisted Apply, Lead Mgmt, Commission | LDAP / AD + MFA",
+      "behaviour": "assist",
+      "channel": "agent portal"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Credit Analyst | Admin Console | Review, Approve/Reject, Override | LDAP / AD + MFA",
+      "behaviour": "review",
+      "channel": "admin console"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Operations Manager | Admin Console | Queue Mgmt, Escalations, Reports | LDAP / AD + MFA",
+      "behaviour": "manage",
+      "channel": "admin console"
+    },
+    {
+      "name": "Customer",
+      "description": "Customer 360 View | Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, and cross-sell propensity score",
+      "behaviour": "view",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Campaign Manager",
+      "description": "No explicit description found in BRD",
+      "behaviour": "manage",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Chief Technology Officer",
+      "description": "No explicit description found in BRD",
+      "behaviour": "manage",
+      "channel": "admin console"
+    },
+    {
+      "name": "Chief Risk Officer",
+      "description": "No explicit description found in BRD",
+      "behaviour": "review",
+      "channel": "admin console"
+    },
+    {
+      "name": "The",
+      "description": "No explicit description found in BRD",
+      "behaviour": "general",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Lead Management",
+      "description": "Lead Management | Inbound and outbound lead tracking with source attribution, disposition codes, follow-up scheduling, and conversion analytics per agent",
+      "behaviour": "manage",
+      "channel": "agent portal"
+    },
+    {
+      "name": "Assisted Application",
+      "description": "Assisted Application | Agent-initiated application flow with screen-sharing capability. Pre-populates fields from CRM/CBS for existing customers. Supports co-browsing for remote assistance",
+      "behaviour": "assist",
+      "channel": "agent portal"
+    },
+    {
+      "name": "Hero Section",
+      "description": "Hero Section | Dynamic card showcase with interactive 3D card visuals, rotating offers based on user segment (new/existing/pre-approved) | Card images, offer text, CTA buttons",
+      "behaviour": "view",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Quick Eligibility Check",
+      "description": "Quick Eligibility Check | Real-time pre-qualification widget. User enters mobile number and DOB; system fetches CIBIL pre-check and returns eligible card variants within 30 seconds | Mobile, DOB, PAN ",
+      "behaviour": "check",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Limit Management",
+      "description": "Limit Management | View available/utilized limits. Request temporary/permanent limit enhancement (auto-decision for eligible customers). Set sub-limits by category | Web, Mobile",
+      "behaviour": "manage",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Video",
+      "description": "Video KYC (V-CIP) | RBI-compliant Video-based Customer Identification Process for cases requiring enhanced due diligence. Scheduled or instant video call with geo-tagging | V-CIP platform with WebRTC,",
+      "behaviour": "verify",
+      "channel": "web/mobile"
+    },
+    {
+      "name": "Customer Profile Manager",
+      "description": "Manages customer profiles and information",
+      "behaviour": "manage",
+      "channel": "admin console"
+    }
+  ],
+  "chunks_retrieved": 20,
+  "source_sections": [
+    "6.2 Assumptions",
+    "Table 12 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 19 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.271,
+  "llm_enriched": true
+}

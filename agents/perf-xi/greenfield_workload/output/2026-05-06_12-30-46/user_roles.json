@@ -1,0 +1,187 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Customer Initiation",
+      "description": "The end-to-end new application workflow encompasses the following sequential stages, each with defined entry/exit criteria and automated routing logic: Customer Initiation: Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check. System returns eligible card variants based on initial data points.",
+      "behaviour": "check",
+      "channel": "web/mobile/agent-assisted"
+    },
+    {
+      "name": "Applicant",
+      "description": "Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check. Applicant is referenced in Applicant, Application, and KYCRecord entities.",
+      "behaviour": "General user",
+      "channel": "web/mobile/agent-assisted"
+    },
+    {
+      "name": "Application",
+      "description": "Application | application_id, applicant_id, card_product_id, status, stage, submitted_at, decided_at, channel, source | 1:1 Applicant, 1:N Documents, 1:1 Decision, 1:N StatusHistory | PostgreSQL",
+      "behaviour": "General user",
+      "channel": "web/mobile/agent-assisted"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Compliance Officer | Admin Console | Audit Trail, AML Review, Regulatory | LDAP / AD + MFA + HSM",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "System Admin",
+      "description": "System Admin | Admin Console | Config, User Mgmt, System Health | LDAP + Hardware Token",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Document Re",
+      "description": "Document Re-upload | If documents are rejected (blur, mismatch, expired), applicant receives specific rejection reason with re-upload capability | Applicant",
+      "behaviour": "upload",
+      "channel": "Applicant"
+    },
+    {
+      "name": "Chat Support Widget",
+      "description": "Chat Support Widget | Contextual chatbot (AI-assisted) with seamless human agent escalation. Aware of application context and stage | Applicant",
+      "behaviour": "General user",
+      "channel": "Applicant"
+    },
+    {
+      "name": "Application Timeline",
+      "description": "Application Timeline | Chronological audit trail of all actions, status changes, and communications for the application | Admin, Compliance",
+      "behaviour": "General user",
+      "channel": "Admin, Compliance"
+    },
+    {
+      "name": "New Applicant",
+      "description": "New Applicant | Web / Mobile | Apply, Upload Docs, Track Status | OTP + Email",
+      "behaviour": "upload",
+      "channel": "Web / Mobile"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Existing Customer | Web / Mobile | Pre-approved Apply, Upgrade, Manage | Biometric / SSO",
+      "behaviour": "General user",
+      "channel": "Web / Mobile"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Sales Agent | Agent Portal | Assisted Apply, Lead Mgmt, Commission | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Credit Analyst | Admin Console | Review, Approve/Reject, Override | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Operations Manager | Admin Console | Queue Mgmt, Escalations, Reports | LDAP / AD + MFA",
+      "behaviour": "General user",
+      "channel": "Admin Console"
+    },
+    {
+      "name": "Customer",
+      "description": "Customer 360 View | Unified view of customer relationship — existing products, transaction history, interaction logs, complaint history, and cross-sell propensity score",
+      "behaviour": "view",
+      "channel": "Customer 360 View"
+    },
+    {
+      "name": "Campaign Manager",
+      "description": "Campaign Manager | Pre-built campaign templates for targeted outreach. Integration with dialer for telecalling campaigns. Response tracking and conversion attribution",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Chief Technology Officer",
+      "description": "Chief Technology Officer | [Name] | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Chief Risk Officer",
+      "description": "Chief Risk Officer | [Name] | |",
+      "behaviour": "General user"
+    },
+    {
+      "name": "The",
+      "description": "The existing customer master data in CBS is of sufficient quality for pre-approved offer generation (minimum: PAN, mobile, email, product holding data).",
+      "behaviour": "General user",
+      "channel": "app"
+    },
+    {
+      "name": "Lead Management",
+      "description": "Lead Management | Inbound and outbound lead tracking with source attribution, disposition codes, follow-up scheduling, and conversion analytics per agent",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Assisted Application",
+      "description": "Assisted Application | Agent-initiated application flow with screen-sharing capability. Pre-populates fields from CRM/CBS for existing customers. Supports co-browsing for remote assistance",
+      "behaviour": "General user",
+      "channel": "Agent Portal"
+    },
+    {
+      "name": "Hero Section",
+      "description": "Hero Section | Dynamic card showcase with interactive 3D card visuals, rotating offers based on user segment (new/existing/pre-approved) | Card images, offer text, CTA buttons",
+      "behaviour": "General user",
+      "channel": "app"
+    },
+    {
+      "name": "Quick Eligibility Check",
+      "description": "Quick Eligibility Check | Real-time pre-qualification widget. User enters mobile number and DOB; system fetches CIBIL pre-check and returns eligible card variants within 30 seconds | Mobile, DOB, PAN",
+      "behaviour": "check",
+      "channel": "mobile"
+    },
+    {
+      "name": "Limit Management",
+      "description": "Limit Management | View available/utilized limits. Request temporary/permanent limit enhancement (auto-decision for eligible customers). Set sub-limits by category | Web, Mobile",
+      "behaviour": "view",
+      "channel": "Web, Mobile"
+    },
+    {
+      "name": "Video",
+      "description": "Video KYC (V-CIP) | RBI-compliant Video-based Customer Identification Process for cases requiring enhanced due diligence. Scheduled or instant video call with geo-tagging | V-CIP platform with WebRTC,",
+      "behaviour": "General user",
+      "channel": "Web"
+    },
+    {
+      "name": "KYCRecord",
+      "description": "KYCRecord | kyc_id, applicant_id, kyc_type (aadhaar/pan/vcip), status, verified_at, verifier, confidence_score, raw_response | N:1 Applicant | PostgreSQL",
+      "channel": "PostgreSQL",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Card",
+      "description": "Card | card_id, application_id, card_number_hash, card_product_id, limit, status, issued_at, activated_at, expiry | 1:1 Application, 1:1 CardProduct | PostgreSQL",
+      "channel": "PostgreSQL",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Employment & Income",
+      "description": "Step 3 | Employment & Income | Employment Type (salaried/self-employed/professional), Company Name (auto-suggest from master), Designation, Department, Work Email, Office Address, Monthly Gross Income, Annual Income, Years in Current Job, Total Work Experience | Company validation against master list, income >= minimum threshold per card variant, employment tenure >= 6 months",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Applicant",
+      "description": "Applicant | applicant_id, customer_id (if existing), pan, aadhaar_hash, name, dob, email, mobile, address, employment, income | 1:N Applications, 1:1 CustomerProfile, 1:N KYCRecords | PostgreSQL",
+      "channel": "PostgreSQL",
+      "behaviour": "General user"
+    }
+  ],
+  "chunks_retrieved": 20,
+  "source_sections": [
+    "Table 8 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "6.2 Assumptions",
+    "Table 6 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 13 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "Table 10 (embedded in document)"
+  ],
+  "avg_relevance": 0.271,
+  "llm_enriched": true
+}

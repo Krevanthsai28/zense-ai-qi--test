@@ -10,10 +10,13 @@ Usage:
 """
 
 import argparse
-import json
 import os
 import sys
 import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,12 +24,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn
 
 from config.settings import EXTRACTION_CATEGORIES, OUTPUT_DIR
+
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 from layer1.document_reader import read_document
 from layer1.chunker import chunk_sections
-from layer1.rag_store import RAGStore
+from layer1.rag_store import RAGStore, detect_domain_from_sections, detect_domain
 from layer2.llm_client import LLMClient
 from layer2.extractor import ExtractionEngine
 from layer2.gap_analyzer import analyze_gaps, save_gap_report
@@ -50,13 +54,21 @@ def print_banner():
     console.print()
 
 
-def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
+def run_layer1(
+    filepath: str,
+    reset: bool = False,
+    chroma_dir: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> RAGStore:
     """
     LAYER 1: Input Intake + RAG Ingestion
     1. Read document
-    2. Chunk with hybrid strategy
-    3. Embed and index into ChromaDB
+    2. Detect domain from document content
+    3. Chunk with hybrid strategy (domain + run_id metadata on every chunk)
+    4. Embed and index into isolated current_run ChromaDB collection
     """
+    if run_id is None:
+        run_id = str(uuid.uuid4())[:8]
     console.rule("[bold blue]LAYER 1 — Input Intake & RAG Ingestion[/]")
     console.print()
 
@@ -66,6 +78,11 @@ def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
     sections = read_document(filepath)
     read_time = time.time() - start
     console.print(f"  ✓ Extracted [green]{len(sections)}[/] sections in {read_time:.1f}s")
+    console.print()
+
+    # Step 1b: Domain detection (NEW — prevents stale-domain contamination)
+    domain = detect_domain_from_sections(sections)
+    console.print(f"  [bold]Detected domain:[/] [magenta]{domain}[/] | run_id: [dim]{run_id}[/]")
     console.print()
 
     # Show sections found
@@ -78,10 +95,10 @@ def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
     console.print(section_table)
     console.print()
 
-    # Step 2: Chunk
+    # Step 2: Chunk (pass run_id + domain so every chunk is tagged)
     console.print("[bold]Step 2:[/] Chunking with hybrid strategy (section + paragraph)")
     start = time.time()
-    chunks = chunk_sections(sections)
+    chunks = chunk_sections(sections, run_id=run_id, domain=domain)
     chunk_time = time.time() - start
 
     section_chunks = [c for c in chunks if c.chunk_type == "section"]
@@ -90,10 +107,10 @@ def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
     console.print(f"    Section-level: [yellow]{len(section_chunks)}[/]  |  Paragraph-level: [yellow]{len(para_chunks)}[/]")
     console.print()
 
-    # Step 3: Embed and index
+    # Step 3: Embed and index into isolated current_run collection
     console.print("[bold]Step 3:[/] Embedding chunks and indexing into RAG vector store")
     start = time.time()
-    rag = RAGStore(reset=reset)
+    rag = RAGStore(reset=reset, chroma_dir=chroma_dir, run_id=run_id, domain=domain)
     indexed = rag.index_chunks(chunks)
     index_time = time.time() - start
     console.print(f"  ✓ Indexed [green]{indexed}[/] chunks into ChromaDB in {index_time:.1f}s")
@@ -102,6 +119,8 @@ def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
     # Show RAG stats
     stats = rag.get_stats()
     console.print(f"  Vector Store: [dim]{stats['total_chunks']} chunks | "
+                  f"Collection: {stats['collection_name']} | "
+                  f"Domain: {stats['active_domain']} | "
                   f"Model: {stats['embedding_model']} | "
                   f"DB: {stats['persist_directory']}[/]")
     console.print()
@@ -109,7 +128,7 @@ def run_layer1(filepath: str, reset: bool = False) -> RAGStore:
     return rag
 
 
-def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = None) -> dict:
+def run_layer2(rag: RAGStore, categories: Optional[List[str]] = None, llm_client: Optional[LLMClient] = None, output_dir: Optional[str] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     LAYER 2: Retrieval-Driven Extraction + Gap Analysis
     1. Multi-pass RAG queries per category
@@ -123,12 +142,14 @@ def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = N
         categories = EXTRACTION_CATEGORIES
 
     llm = llm_client or LLMClient()
-    console.print(f"[bold]Initializing extraction engine with LLM ({llm._model})...[/]")
-    engine = ExtractionEngine(rag, llm_client=llm)
-    console.print("  ✓ Extraction engine ready — RAG retrieval + LLM enrichment active\n")
+    engine = ExtractionEngine(rag, llm_client=llm, output_dir=output_dir)
+    if llm.is_available():
+        console.print(f"[bold]Extraction engine ready:[/] hybrid mode (rules + LLM normalization via {llm.model})\n")
+    else:
+        console.print("[bold]Extraction engine ready:[/] [yellow]rule-based mode (no LLM configured — retrieval + rules only)[/]\n")
 
     # Run extractions
-    results = {}
+    results: Dict[str, Dict[str, Any]] = {}
     total = len(categories)
 
     for i, category in enumerate(categories, 1):
@@ -146,7 +167,7 @@ def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = N
             chunks = result.get("chunks_retrieved", 0)
             relevance = result.get("avg_relevance", 0)
             data = result.get("data", [])
-            item_count = len(data) if isinstance(data, list) else 1
+            item_count = len(cast(List[Any], data)) if isinstance(data, list) else 1
 
             status_color = "green" if status == "EXTRACTED" else "red"
             llm_tag = " [cyan][LLM][/]" if result.get("llm_enriched") else ""
@@ -172,8 +193,8 @@ def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = N
 
     # Save extraction results
     console.print("[bold]Saving extraction results...[/]")
-    output_paths = engine.save_results(results)
-    console.print(f"  ✓ Results saved to [cyan]{OUTPUT_DIR}/[/]")
+    _output_paths = engine.save_results(results)
+    console.print(f"  ✓ Results saved to [cyan]{engine.output_dir}/[/]")
     console.print()
 
     # Run gap analysis
@@ -181,7 +202,7 @@ def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = N
     console.print()
 
     gap_report = analyze_gaps(results)
-    gap_path = save_gap_report(gap_report)
+    gap_path = save_gap_report(gap_report, output_dir=output_dir)
 
     # Display gap analysis table
     gap_table = Table(title="Extraction Completeness Report", show_lines=True, padding=(0, 1))
@@ -233,7 +254,7 @@ def run_layer2(rag: RAGStore, categories: list = None, llm_client: LLMClient = N
     return results, gap_report
 
 
-def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
+def run_layer3(extraction_results: Dict[str, Any], gap_report: Dict[str, Any], output_dir: Optional[str] = None, domain: str = "generic") -> Dict[str, Any]:
     """
     LAYER 3: Pattern Mapping + Assumption Management
     3a. PatternMapper  — classify app into workload archetypes
@@ -245,7 +266,7 @@ def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
     # ── 3a: Pattern Mapping ──────────────────────────────────────────────────
     console.print("[bold]Step 3a:[/] Running Pattern Mapping Engine...")
     start = time.time()
-    mapper = PatternMapper(extraction_results)
+    mapper = PatternMapper(extraction_results, output_dir=output_dir)
     pattern_report = mapper.run()
     pattern_path = mapper.save_report(pattern_report)
     elapsed = time.time() - start
@@ -256,10 +277,6 @@ def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
         f"([green]{primary['primary_confidence_label']}[/] — "
         f"{primary['primary_confidence']:.1%}) in {elapsed:.1f}s"
     )
-    if primary["secondary_pattern_names"]:
-        console.print(
-            f"  ✓ Secondary Patterns: [dim]{', '.join(primary['secondary_pattern_names'])}[/]"
-        )
     console.print(f"  [dim]{primary['classification_note']}[/]")
     console.print()
 
@@ -275,7 +292,7 @@ def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
         for k, v in wl.items():
             label = k.replace("_", " ").title()
             if isinstance(v, list):
-                v = ", ".join(v)
+                v = ", ".join(str(item) for item in cast(List[Any], v))
             wl_table.add_row(label, str(v))
         console.print(wl_table)
         console.print()
@@ -283,7 +300,7 @@ def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
     # ── 3b: Assumption Management ────────────────────────────────────────────
     console.print("[bold]Step 3b:[/] Running Assumption Management Engine...")
     start = time.time()
-    assumption_engine = AssumptionEngine(extraction_results, gap_report)
+    assumption_engine = AssumptionEngine(extraction_results, gap_report, output_dir=output_dir, domain=domain)
     register = assumption_engine.run()
     reg_path = assumption_engine.save_register(register)
     review_path = assumption_engine.save_review_sheet()
@@ -342,13 +359,14 @@ def run_layer3(extraction_results: dict, gap_report: dict) -> dict:
 
 
 def run_layer4_5(
-    assumption_register: dict,
-    pattern_report: dict,
-    extraction_results: dict,
-    gap_report: dict,
-    rag_store,
-    llm_client: LLMClient = None,
-) -> dict:
+    assumption_register: Dict[str, Any],
+    pattern_report: Dict[str, Any],
+    extraction_results: Dict[str, Any],
+    gap_report: Dict[str, Any],
+    rag_store: Any,
+    llm_client: Optional[LLMClient] = None,
+    output_dir: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     LAYER 4: Predictive Workload Engine
     LAYER 5a: Performance Test Strategy Generator
@@ -360,9 +378,14 @@ def run_layer4_5(
     console.print("[bold]Running workload calculations...[/]")
     start = time.time()
 
-    engine = WorkloadEngine(assumption_register, pattern_report)
+    engine = WorkloadEngine(
+        assumption_register, pattern_report,
+        output_dir=output_dir,
+        extraction_results=extraction_results,
+        domain=getattr(rag_store, "_domain", "generic"),
+    )
     workload_model = engine.run()
-    wl_path = engine.save_model(workload_model)
+    _wl_path = engine.save_model(workload_model)
     elapsed = time.time() - start
 
     tps = workload_model.get("tps_bands", {}).get("system_tps", {})
@@ -397,9 +420,9 @@ def run_layer4_5(
     console.print("[bold]Generating test scenario catalogue...[/]")
     start = time.time()
 
-    strategy_gen = TestStrategyGenerator(workload_model, pattern_report)
+    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, extraction_results=extraction_results, output_dir=output_dir)
     test_strategy = strategy_gen.run()
-    ts_path = strategy_gen.save_strategy(test_strategy)
+    _ts_path = strategy_gen.save_strategy(test_strategy)
     elapsed = time.time() - start
 
     ts_summary = test_strategy.get("summary", {})
@@ -433,9 +456,9 @@ def run_layer4_5(
 
     # ── Layer 5b — Explainability & Confidence Engine ─────────────────────
     llm = llm_client or LLMClient()
-    console.rule(f"[bold blue]LAYER 5b — Explainability & Confidence Engine (LLM: {llm._model})[/]")
+    console.rule(f"[bold blue]LAYER 5b — Explainability & Confidence Engine (LLM: {llm.model})[/]")
     console.print()
-    console.print(f"[bold]Generating explainability report with LLM narrative ({llm._model})...[/]")
+    console.print(f"[bold]Generating explainability report with LLM narrative ({llm.model})...[/]")
     start = time.time()
     try:
         expl_engine = ExplainabilityEngine(
@@ -447,6 +470,7 @@ def run_layer4_5(
             test_strategy=test_strategy,
             rag_store=rag_store,
             llm_client=llm,
+            output_dir=output_dir,
         )
         expl_report = expl_engine.run()
         expl_path   = expl_engine.save_report(expl_report)
@@ -466,6 +490,8 @@ def run_layer4_5(
         console.print(f"[dim]{traceback.format_exc()}[/]")
         expl_report = {}
 
+    console.print()
+
     return {
         "workload_model": workload_model,
         "test_strategy": test_strategy,
@@ -473,12 +499,15 @@ def run_layer4_5(
     }
 
 
-def print_output_summary():
+def print_output_summary(output_dir: Optional[str] = None):
     """Show final output file listing."""
+    out = output_dir or OUTPUT_DIR
     console.rule("[bold green]PIPELINE COMPLETE — Output Files[/]")
     console.print()
+    console.print(f"  Run output directory: [cyan]{out}[/]")
+    console.print()
 
-    if os.path.exists(OUTPUT_DIR):
+    if os.path.exists(out):
         file_table = Table(show_lines=False, padding=(0, 2))
         file_table.add_column("File", style="cyan", min_width=30)
         file_table.add_column("Size", justify="right", style="green")
@@ -493,8 +522,8 @@ def print_output_summary():
             "workload_model.json":       "Layer 4: Full workload model (TPS, concurrency, campaign)",
             "test_strategy.json":        "Layer 5a: Prioritised performance test scenario catalogue",
             "explainability_report.txt": "Layer 5b: Justification and confidence report (plain text)",
-            "architect_overrides.json":  "Architect assumption overrides",
-            "architect_approval.json":   "Architect approval record",
+            "architect_overrides.json":  "Layer 6: Architect assumption overrides",
+            "architect_approval.json":   "Layer 6: Architect approval record",
             "extraction_summary.txt":    "Human-readable summary of all extractions",
             "user_roles.json":           "Extracted user roles",
             "journeys.json":             "Extracted user journeys",
@@ -505,8 +534,10 @@ def print_output_summary():
             "assumptions.json":          "Extracted business assumptions",
         }
 
-        for filename in sorted(os.listdir(OUTPUT_DIR)):
-            filepath = os.path.join(OUTPUT_DIR, filename)
+        for filename in sorted(os.listdir(out)):
+            filepath = os.path.join(out, filename)
+            if not os.path.isfile(filepath):
+                continue
             size = os.path.getsize(filepath)
             size_str = f"{size:,} bytes" if size < 1024 else f"{size/1024:.1f} KB"
             desc = descriptions.get(filename, "")
@@ -520,7 +551,8 @@ def print_output_summary():
         "1. Check gap_analysis.json — RED/AMBER categories need review\n"
         "2. Open assumption_register.json — confirm benchmark defaults\n"
         "3. Review workload_model.json — validate TPS and concurrency numbers\n"
-        "4. Check test_strategy.json — confirm scenario catalogue",
+        "4. Check test_strategy.json — confirm scenario catalogue\n"
+        "5. Launch Streamlit: [cyan]streamlit run layer6/app.py[/]",
         title="What To Do Now",
         border_style="green",
     ))
@@ -528,7 +560,7 @@ def print_output_summary():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Greenfield Predictive Performance Design Engine — Full Pipeline (Layers 1–5)"
+        description="Greenfield Predictive Performance Design Engine — Full Pipeline (Layers 1–6)"
     )
     parser.add_argument(
         "--input", "-i",
@@ -573,6 +605,26 @@ def main():
         console.print(f"[bold red]Error:[/] File not found: {args.input}")
         sys.exit(1)
 
+    # ── Derive run-scoped paths ───────────────────────────────────────────────
+    # Output is stored NEXT TO the input file so every document has its own
+    # dedicated output folder:
+    #   /path/to/my_healthcare_brd.docx
+    #   /path/to/my_healthcare_brd_output/        ← extraction results live here
+    #
+    # ChromaDB vectors remain inside the project (models/chromadb/) keyed by
+    # run_id so different runs on the same document don't share stale vectors.
+    _input_path  = Path(args.input).resolve()
+    _input_stem  = _input_path.stem.replace(" ", "_")[:40]
+    _run_id      = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + _input_stem
+    run_output_dir = str(_input_path.parent / f"{_input_path.stem}_output")
+    run_chroma_dir = os.path.join(_BASE_DIR, "models", "chromadb", _run_id)
+    os.makedirs(run_output_dir, exist_ok=True)
+    os.makedirs(run_chroma_dir, exist_ok=True)
+    console.print(f"[dim]Run ID : {_run_id}[/]")
+    console.print(f"[dim]Output : {run_output_dir}  (sibling of input file)[/]")
+    console.print(f"[dim]Vectors: {run_chroma_dir}[/]")
+    console.print()
+
     # Initialise LLM client — required for the full pipeline
     if args.api_key:
         os.environ["ANTHROPIC_API_KEY"] = args.api_key
@@ -584,7 +636,7 @@ def main():
             "  Or pass it:  python main.py --input BRD.docx --api-key sk-ant-..."
         )
         sys.exit(1)
-    console.print(f"[green]✓ LLM ready:[/] {llm_client._model}")
+    console.print(f"[green]✓ LLM ready:[/] {llm_client.model}")
     console.print()
 
     print_banner()
@@ -592,26 +644,52 @@ def main():
     pipeline_start = time.time()
 
     # Layer 1
-    rag = run_layer1(args.input, reset=args.reset)
+    rag = run_layer1(args.input, reset=args.reset, chroma_dir=run_chroma_dir)
     if args.layer1_only:
         console.print("[yellow]Layer 1 complete. Skipping Layer 2 (--layer1-only flag).[/]")
         return
 
     # Layer 2
     categories = [args.category] if args.category else None
-    results, gap_report = run_layer2(rag, categories, llm_client=llm_client)
+    results, gap_report = run_layer2(rag, categories, llm_client=llm_client, output_dir=run_output_dir)
     if args.layer2_only:
         console.print("[yellow]Layer 2 complete. Skipping Layer 3 (--layer2-only flag).[/]")
         console.print(f"\n[dim]Total pipeline time: {time.time()-pipeline_start:.1f}s[/]\n")
-        print_output_summary()
+        print_output_summary(run_output_dir)
         return
 
+    # ── Domain refinement pass ────────────────────────────────────────────────
+    # Layer 1 uses keyword matching on raw text; intro pages / TOC can dilute
+    # the signal and produce a false 'generic' result.  After Layer 2, the LLM
+    # has already extracted structured content (roles, journeys, transactions)
+    # which contains dense domain vocabulary.  If Layer 1 still returned
+    # 'generic', re-run domain detection over that richer sample.
+    _active_domain = rag._domain
+    if _active_domain == "generic":
+        _extr_parts: List[str] = []
+        for _cat in ("user_roles", "journeys", "transactions", "dependencies", "assumptions"):
+            for _item in (results.get(_cat, {}).get("data") or [])[:15]:
+                if isinstance(_item, dict):
+                    _extr_parts.append(" ".join(str(v) for v in _item.values()))
+        _extr_sample = " ".join(_extr_parts)[:20000]
+        if _extr_sample.strip():
+            _refined = detect_domain(_extr_sample)
+            if _refined != "generic":
+                _active_domain = _refined
+                rag._domain = _refined  # propagate to Layer 4/5 via rag_store
+                console.print(
+                    f"  [bold]Domain refined from extracted content:[/] "
+                    f"[magenta]{_refined}[/] "
+                    f"[dim](Layer 1 raw-text scan returned 'generic')[/]"
+                )
+                console.print()
+
     # Layer 3
-    layer3_out = run_layer3(results, gap_report)
+    layer3_out = run_layer3(results, gap_report, output_dir=run_output_dir, domain=_active_domain)
     if args.layer3_only:
         console.print("[yellow]Layer 3 complete. Skipping Layers 4–5 (--layer3-only flag).[/]")
         console.print(f"\n[dim]Total pipeline time: {time.time()-pipeline_start:.1f}s[/]\n")
-        print_output_summary()
+        print_output_summary(run_output_dir)
         return
 
     # Layers 4 + 5
@@ -622,10 +700,11 @@ def main():
         gap_report,
         rag,
         llm_client=llm_client,
+        output_dir=run_output_dir,
     )
 
     console.print(f"\n[dim]Total pipeline time: {time.time()-pipeline_start:.1f}s[/]\n")
-    print_output_summary()
+    print_output_summary(run_output_dir)
 
 
 if __name__ == "__main__":

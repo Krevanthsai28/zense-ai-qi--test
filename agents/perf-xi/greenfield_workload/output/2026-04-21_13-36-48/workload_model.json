@@ -1,0 +1,374 @@
+{
+  "primary_pattern": "multi_step_onboarding",
+  "traffic_distribution": {
+    "monthly_visitors": {
+      "low": 100000,
+      "high": 500000,
+      "mid": 300000,
+      "assumption_ref": "VOL-001"
+    },
+    "daily_visitors": {
+      "low": 3333,
+      "high": 16666,
+      "mid": 10000,
+      "formula": "monthly_visitors / 30",
+      "assumption_ref": "VOL-001"
+    },
+    "peak_hour_users": {
+      "low": 333,
+      "high": 2500,
+      "mid": 1416,
+      "formula": "daily_visitors × peak_hour_share%",
+      "assumption_refs": [
+        "VOL-001",
+        "VOL-003"
+      ]
+    }
+  },
+  "hourly_distribution": {
+    "profile_used": "multi_step_onboarding",
+    "hourly_breakdown": {
+      "00:00": {
+        "visitors": 23,
+        "share_pct": 0.24
+      },
+      "01:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "02:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "03:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "04:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "05:00": {
+        "visitors": 23,
+        "share_pct": 0.24
+      },
+      "06:00": {
+        "visitors": 47,
+        "share_pct": 0.47
+      },
+      "07:00": {
+        "visitors": 118,
+        "share_pct": 1.18
+      },
+      "08:00": {
+        "visitors": 331,
+        "share_pct": 3.32
+      },
+      "09:00": {
+        "visitors": 497,
+        "share_pct": 4.98
+      },
+      "10:00": {
+        "visitors": 592,
+        "share_pct": 5.92
+      },
+      "11:00": {
+        "visitors": 651,
+        "share_pct": 6.52
+      },
+      "12:00": {
+        "visitors": 687,
+        "share_pct": 6.87
+      },
+      "13:00": {
+        "visitors": 616,
+        "share_pct": 6.16
+      },
+      "14:00": {
+        "visitors": 533,
+        "share_pct": 5.33
+      },
+      "15:00": {
+        "visitors": 473,
+        "share_pct": 4.74
+      },
+      "16:00": {
+        "visitors": 497,
+        "share_pct": 4.98
+      },
+      "17:00": {
+        "visitors": 568,
+        "share_pct": 5.69
+      },
+      "18:00": {
+        "visitors": 710,
+        "share_pct": 7.11
+      },
+      "19:00": {
+        "visitors": 888,
+        "share_pct": 8.89
+      },
+      "20:00": {
+        "visitors": 971,
+        "share_pct": 9.72
+      },
+      "21:00": {
+        "visitors": 829,
+        "share_pct": 8.29
+      },
+      "22:00": {
+        "visitors": 592,
+        "share_pct": 5.92
+      },
+      "23:00": {
+        "visitors": 296,
+        "share_pct": 2.96
+      }
+    },
+    "note": "Relative weights normalised to daily total"
+  },
+  "concurrency_model": {
+    "session_duration_minutes": 9.0,
+    "session_duration_seconds": 540.0,
+    "arrival_rate_per_sec": {
+      "mid": 0.393,
+      "high": 0.694,
+      "formula": "peak_hour_users / 3600"
+    },
+    "concurrent_sessions": {
+      "mid": 212,
+      "high": 375,
+      "formula": "Little's Law: arrival_rate × session_duration_sec",
+      "assumption_refs": [
+        "ASM-001",
+        "ASM-002"
+      ]
+    },
+    "active_connections": {
+      "low": 31,
+      "high": 93,
+      "formula": "concurrent_sessions × active_connection_ratio",
+      "assumption_refs": [
+        "ASM-002"
+      ]
+    }
+  },
+  "transaction_mix": {
+    "pattern_used": "multi_step_onboarding",
+    "domain": "financial_services",
+    "transaction_source": "brd_extracted",
+    "peak_requests_per_sec": {
+      "mid": 2.75,
+      "high": 4.86,
+      "formula": "arrival_rate_per_sec × avg_api_calls (7)",
+      "avg_api_calls_source": "domain heuristic for 'financial_services' (7 calls/session)"
+    },
+    "transactions": {
+      "Process Offer Acceptance with consent": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Login": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Save Application Form": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Upload Mandatory Documents": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Check Document Quality": {
+        "share_pct": 5.13,
+        "tps_mid": 0.1411,
+        "tps_peak": 0.2493,
+        "type": "Read"
+      },
+      "Re-upload Documents": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Validate Application": {
+        "share_pct": 5.13,
+        "tps_mid": 0.1411,
+        "tps_peak": 0.2493,
+        "type": "Write"
+      },
+      "Upload PAN Card Image": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Evaluate Credit Decision": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Submit Application": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Activate Card": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Generate Pre-Approved Offers": {
+        "share_pct": 5.13,
+        "tps_mid": 0.1411,
+        "tps_peak": 0.2493,
+        "type": "Write"
+      },
+      "Execute e-Agreement": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Trigger Card Issuance": {
+        "share_pct": 7.69,
+        "tps_mid": 0.2115,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      }
+    }
+  },
+  "tps_bands": {
+    "system_tps": {
+      "min": 0.05,
+      "avg": 0.9028,
+      "peak": 4.86,
+      "formula": "peak = arrival_rate_per_sec × 6 avg_api_calls; avg = daily_visitors × 0.65 / (12×3600) × 6; min = daily_visitors × 0.003 / 3600 × 6"
+    },
+    "per_transaction": {
+      "Process Offer Acceptance with consent": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Login": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Save Application Form": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Upload Mandatory Documents": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Check Document Quality": {
+        "tps_min": 0.0026,
+        "tps_avg": 0.0463,
+        "tps_peak": 0.2493,
+        "type": "Read"
+      },
+      "Re-upload Documents": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Validate Application": {
+        "tps_min": 0.0026,
+        "tps_avg": 0.0463,
+        "tps_peak": 0.2493,
+        "type": "Write"
+      },
+      "Upload PAN Card Image": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Read"
+      },
+      "Evaluate Credit Decision": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Submit Application": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Activate Card": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Generate Pre-Approved Offers": {
+        "tps_min": 0.0026,
+        "tps_avg": 0.0463,
+        "tps_peak": 0.2493,
+        "type": "Write"
+      },
+      "Execute e-Agreement": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      },
+      "Trigger Card Issuance": {
+        "tps_min": 0.0038,
+        "tps_avg": 0.0694,
+        "tps_peak": 0.3737,
+        "type": "Write"
+      }
+    }
+  },
+  "campaign_scenario": {
+    "uplift_multiplier": {
+      "low": 3.0,
+      "mid": 4.0,
+      "high": 5.0,
+      "assumption_ref": "VOL-006",
+      "note": "Uplift capped at 3x for a credit-card acquisition portal. Typical email/SMS campaign burst drives 2x–3x above peak organic traffic. Values above 3x require explicit BRD evidence."
+    },
+    "campaign_peak_users": {
+      "mid": 10000,
+      "high": 12500,
+      "formula": "peak_hour_users_high × uplift_multiplier"
+    },
+    "campaign_concurrent_sessions": {
+      "mid": 1500,
+      "high": 1875,
+      "formula": "concurrent_sessions_high × uplift_multiplier"
+    },
+    "campaign_tps": {
+      "mid": 19.44,
+      "high": 24.3,
+      "formula": "peak_system_tps × uplift_multiplier"
+    },
+    "burst_duration_hours": 2,
+    "note": "Campaign burst for domain 'financial_services'. Uplift is capped at the domain-typical ceiling. Provide explicit BRD evidence if a higher multiplier applies."
+  },
+  "model_notes": "All values are model estimates derived from assumption register. Every figure references the assumption_id it was calculated from. Architect must review flagged assumptions before treating figures as targets."
+}

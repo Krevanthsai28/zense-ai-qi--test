@@ -1,0 +1,172 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Session timeout",
+      "category": "security",
+      "target": "15 min",
+      "unit": "min",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Data Encryption - Transit",
+      "category": "security",
+      "target": "TLS 1.3 for all external communication; mTLS between microservices via Istio service mesh",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Data Encryption - At Rest",
+      "category": "security",
+      "target": "AES-256 encryption for all databases; AWS KMS with automatic rotation every 90 days",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Field-Level Encryption",
+      "category": "security",
+      "target": "PAN, Aadhaar, card number encrypted at application level using HSM-backed keys before database storage",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Tokenization",
+      "category": "security",
+      "target": "Card numbers tokenized using PCI-compliant tokenization vault; de-tokenization only in PCI zone with audit",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Access Control",
+      "category": "security",
+      "target": "RBAC with Okta for internal users; Cognito for customers; MFA enforced for all admin access",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "API Security",
+      "category": "security",
+      "target": "OAuth 2.0 + JWT; API Gateway WAF rules; input validation and SQL injection prevention; CORS policy enforcement",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Logging & Monitoring",
+      "category": "security",
+      "target": "Centralized SIEM (ELK + CloudWatch); all access logged with immutable audit trail; anomaly detection alerts",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Vulnerability Management",
+      "category": "security",
+      "target": "Automated SAST (SonarQube), DAST (OWASP ZAP) in CI/CD; quarterly VAPT by external auditor; bug bounty program",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Network Security",
+      "category": "security",
+      "target": "VPC segmentation with private subnets; security groups with least-privilege; no direct internet access for data layer",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "DLP",
+      "category": "security",
+      "target": "Data Loss Prevention policies on all outbound channels; masking of PII in logs and non-production environments",
+      "unit": "implementation",
+      "source_section": "Table 17 (embedded in document)"
+    },
+    {
+      "name": "Rate Limiting",
+      "category": "scalability",
+      "target": "Per-client rate limits enforced at API Gateway; burst allowance with token bucket algorithm; rate limit headers in all responses",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Pagination",
+      "category": "scalability",
+      "target": "Cursor-based pagination for list endpoints; standard query params ?cursor=xyz&limit=20; total count available via HEAD request",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Idempotency",
+      "category": "availability",
+      "target": "POST/PUT requests support idempotency via X-Idempotency-Key header; duplicate requests within 24hr window return cached response",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Scalability",
+      "category": "scalability",
+      "target": "System must support horizontal scaling of each microservice independently; auto-scaling based on request rate and resource utilization; handle 10x surge during peak campaign periods without architectural changes",
+      "unit": "target",
+      "source_section": "Table 19 (embedded in document)"
+    },
+    {
+      "name": "Availability",
+      "category": "availability",
+      "target": "Multi-AZ deployment with no single point of failure; all stateful services must have active-passive or active-active redundancy; automated health checks and self-healing via Kubernetes",
+      "unit": "target",
+      "source_section": "Table 19 (embedded in document)"
+    },
+    {
+      "name": "API Versioning",
+      "category": "availability",
+      "target": "URI-based versioning (e.g., /api/v1/applications); breaking changes require new version; non-breaking additions are backward compatible",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Authentication",
+      "category": "security",
+      "target": "OAuth 2.0 with JWT bearer tokens; tokens issued by Okta/Cognito with configurable expiry; refresh tokens stored securely in HttpOnly cookies",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Authorization",
+      "category": "security",
+      "target": "RBAC enforced at API Gateway level with fine-grained permissions validated at service level; ABAC for data-level security",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Request/Response Format",
+      "category": "availability",
+      "target": "JSON (application/json) with standard envelope { status, data, errors, metadata }; HATEOAS links for resource navigation",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Error Handling",
+      "category": "availability",
+      "target": "RFC 7807 Problem Details format; standard HTTP status codes with domain-specific error codes",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    },
+    {
+      "name": "Documentation",
+      "category": "availability",
+      "target": "OpenAPI 3.1 specifications for all endpoints; auto-generated from code annotations; Swagger UI available in non-production environments",
+      "unit": "implementation",
+      "source_section": "4.4 API Design Standards"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "Table 17 (embedded in document)",
+    "Table 21 (embedded in document)",
+    "Table 22 (embedded in document)",
+    "2.3 Scope Definition",
+    "5. Non-Functional Requirements (Technical)",
+    "Table 19 (embedded in document)",
+    "4.4 API Design Standards"
+  ],
+  "avg_relevance": 0.355,
+  "llm_enriched": true
+}

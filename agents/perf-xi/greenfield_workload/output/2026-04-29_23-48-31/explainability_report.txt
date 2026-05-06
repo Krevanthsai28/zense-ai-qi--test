@@ -1,0 +1,330 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-04-29 23:49:30
+Application : Healthcare Patient Portal
+Pattern     : Payment Flow
+Confidence  : HIGH (85%)
+LLM Model   : gpt-5.4-mini
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  Healthcare Patient Portal
+  Pattern            :  Payment Flow  (MEDIUM confidence)
+  Secondary patterns  :  None at meaningful confidence
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  10,000 - 100,000
+  Peak-Hour Users    :  39 - 600
+  Concurrent (peak)  :  115
+  System TPS (peak)  :  1.3
+  Campaign Burst TPS :  3.4  (1.5x - 2.5x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (85%)
+  BRD Coverage       :  83%  of assumptions direct from BRD
+  Benchmark Defaults :  17%  of assumptions from industry benchmarks
+  Total Assumptions  :  95  (16 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  4  test scenarios recommended
+  Est. Run Time      :  11.0 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Payment Flow' determined the hourly
+traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 10,000 to 100,000. Daily active visitors: 333 to 3,333. Peak-hour
+visitors: 39 to 600. Peak hour modelled at hour N/A, reflecting the lunch and early-
+evening usage pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Table 14: 14  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Concurrent Users: 5,000  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] Hospitals adopting PHMS: 14  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-004] Clinics adopting PHMS: 38  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-005] Internet connectivity minimum: 50  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-006] Patients served annually: 2 million  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-007] Disparate systems: 7  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-008] Page load time: 2  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.0, avg: 0.2, peak: 1.3. Peak concurrent sessions: 61 to 115. Derived
+via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 1.5x to 2.5x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 2.7 to 3.4.
+
+
+NFR Targets
+-----------
+
+  [NFR-001] Page Load Time Target: < 3 seconds  |  Provenance: BENCHMARKDEFAULT
+  [NFR-002] API Response Time Target: < 2 seconds (p95)  |  Provenance: BENCHMARKDEFAULT
+  [NFR-003] System Availability Target: 99.9%  |  Provenance: BENCHMARKDEFAULT
+  [NFR-004] OTP / Verification Delivery SLA: < 30 seconds  |  Provenance:
+  BENCHMARKDEFAULT
+  [NFR-005] Document Upload Completion Time: < 10 seconds for files up to 5 MB  |
+  Provenance: BENCHMARKDEFAULT
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (85%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+83% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 17% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                85%  HIGH      AMBER            19     8%
+  journeys                  85%  HIGH      AMBER             3    12%
+  transactions              85%  HIGH      AMBER            27    15% ()
+  volumetrics               85%  HIGH      AMBER            15    28% ()
+  nfrs                      85%  HIGH      AMBER            10    22% ()
+  assumptions               85%  HIGH      AMBER             5    10%
+  dependencies              85%  HIGH      AMBER            15     5%
+  --------------------------------------------------------------------
+  OVERALL                   85%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, assumptions, dependencies.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+16 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): userroles, journeys, transactions, dependencies,
+volumetrics, nfrs, assumptions. Defaults supplement extracted values.
+
+
+Default Register
+----------------
+
+  [VOL-001] Monthly Unique Visitors
+      Value      : 10,000 – 100,000
+      Confidence : LOW
+      Source     : Industry benchmark: patient / clinic portal
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a patient / clinic
+      portal. Adjust based on target market size. BRD had partial data for volumetrics.
+
+  [VOL-002] Daily Active Users
+      Value      : 5% – 8%
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal DAU:MAU ratio
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency
+      for a patient / clinic portal. BRD had partial data for volumetrics.
+
+  [VOL-003] Peak Hour Traffic Share
+      Value      : 12% – 18% of daily traffic in peak hour
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal hourly traffic distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by morning appointment slots
+      (08:00–10:00). BRD had partial data for volumetrics.
+
+  [VOL-004] Primary Flow Completion Rate
+      Value      : 30% – 60%
+      Confidence : LOW
+      Source     : Benchmark: patient / clinic portal primary user funnel
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user
+      flow in a patient / clinic portal. BRD had partial data for volumetrics.
+
+  [VOL-005] Workflow Completion Rate
+      Value      : 60% – 80%
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal multi-step workflow completion
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a
+      patient / clinic portal. BRD had partial data for volumetrics.
+
+  [VOL-006] Campaign Traffic Uplift Multiplier
+      Value      : 1.5x – 2.5x
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal campaign / event traffic spike
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing
+      campaigns for a patient / clinic portal. BRD had partial data for volumetrics.
+
+  [NFR-001] Page Load Time Target
+      Value      : < 3 seconds
+      Confidence : HIGH
+      Source     : Industry standard: Google Core Web Vitals LCP threshold
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally
+      applicable across all domains. BRD had partial data for nfrs.
+
+  [NFR-002] API Response Time Target
+      Value      : < 2 seconds (p95)
+      Confidence : HIGH
+      Source     : Benchmark: patient / clinic portal API SLA
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a
+      patient / clinic portal based on user tolerance. BRD had partial data for nfrs.
+
+  [NFR-003] System Availability Target
+      Value      : 99.9%
+      Confidence : HIGH
+      Source     : Benchmark: patient / clinic portal SLA
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Availability target for a patient /
+      clinic portal based on business criticality. BRD had partial data for nfrs.
+
+  [NFR-004] OTP / Verification Delivery SLA
+      Value      : < 30 seconds
+      Confidence : MEDIUM
+      Source     : Benchmark: SMS / email verification SLA (domain-agnostic)
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s;
+      30 s target is safe across domains. BRD had partial data for nfrs.
+
+  [NFR-005] Document Upload Completion Time
+      Value      : < 10 seconds for files up to 5 MB
+      Confidence : MEDIUM
+      Source     : Benchmark: file upload UX research (domain-agnostic)
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour
+      across all user types. BRD had partial data for nfrs.
+
+  [ASM-001] Average Session Duration
+      Value      : 8 – 15 minutes
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal session analysis
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a patient /
+      clinic portal based on workflow complexity. BRD had partial data for assumptions.
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency. BRD had partial data for assumptions.
+
+  [ASM-003] Retry Rate
+      Value      : 10% – 20% of initial requests
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal transactional retry patterns
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;
+      plan for 1.2x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Repeat Engagement Frequency
+      Value      : 2 – 4 return visits per active task
+      Confidence : LOW
+      Source     : Benchmark: patient / clinic portal post-action return behaviour
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress
+      after initiating a workflow. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 55% – 70% mobile, 30% – 45% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: patient / clinic portal device distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a patient / clinic
+      portal based on typical user demographics. BRD had partial data for assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 4. Estimated total run time: 11.0 hours. Pattern basis: paymentflow.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                 0.17        61     60  **
+  SCN-002    Peak Load Test                     Peak                     1.34       115     60  
+  SCN-008    Dependency Degradation Test        Chaos Dependency         0.17        61     60   
+  SCN-007    Endurance / Soak Test              Endurance                0.17        61    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+A healthcare patient portal with a payment flow typically shows moderate but highly variable demand because most users visit for routine tasks such as viewing statements, updating information, or making a payment after receiving a bill. A monthly visitor range of 10,000 to 100,000 is reasonable for a greenfield portal serving a single provider, a regional network, or a mid-sized payer-facing population. The peak-hour user range of 39 to 600 follows naturally from that monthly volume when only a small fraction of users are active at the same time, with most traffic concentrated in business hours, after statement delivery, and near payment due dates.
+
+The peak system TPS of 1.34 is plausible for a payment flow because not every user action becomes a transaction against the backend. A single user session often generates several page views and API calls, but only a subset are true transactional steps such as authentication, balance retrieval, payment submission, receipt generation, and audit logging. The average system TPS of 0.1655 reflects long idle periods between bursts, which is typical for patient portals where usage is intermittent rather than continuous. The peak concurrent sessions of 115 are consistent with 39 to 600 peak-hour users when session duration is longer than a single request and when some users remain logged in while reviewing statements or completing payment details.
+
+The campaign TPS of 3.35 and uplift of 1.5x to 2.5x are reasonable if the portal sends billing reminders, open enrollment notices, or payment-due campaigns that temporarily concentrate activity. These figures assume that a campaign can multiply normal traffic, but not create an order-of-magnitude spike because healthcare payment behavior is usually constrained by billing cycles and patient intent.
+
+The architect must validate several assumptions before using these numbers as test targets. The most important are the actual monthly active user base, the percentage of visitors who reach the payment flow, the average session length, the number of backend calls per payment, the proportion of authenticated versus anonymous traffic, and the expected campaign schedule. The model also depends on whether payments are processed in-house or through a third-party gateway, because external latency and retries can materially change TPS and concurrency. The 85 percent confidence is credible for a greenfield estimate, but the 16 flagged assumptions mean these values should be treated as planning targets until confirmed by product, billing, and operations stakeholders.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+The highest-impact assumptions here are the traffic volumes, peak concentration, completion rates, and availability targets, because they drive capacity, concurrency, and resilience design. Monthly unique visitors at 10,000 to 100,000 is plausible for a healthcare patient portal, but the range is wide and the upper end may be low for a large provider network. If wrong, the system may be underprovisioned for login, appointment, lab result, and message bursts, or overbuilt if the real base is smaller. Validate it against actual portal analytics, patient population size, active patient counts, and comparable portals by facility size.
+
+Daily active users at 5% to 8% is reasonable but should be treated as a placeholder. If it is too low, concurrency, cache sizing, and database load will be underestimated. Validate with current portal usage, monthly-to-daily conversion, and segment by registered versus truly active users.
+
+Peak hour traffic share at 12% to 18% is reasonable for healthcare, where users often cluster around morning and lunch periods. If wrong, peak CPU, thread pools, queue depth, and database contention will be mis-sized. Validate with time-of-day traffic logs and appointment release or lab-result notification patterns.
+
+Primary flow completion rate at 30% to 60% is plausible only if the flow includes multi-step tasks such as registration, password reset, or appointment booking. If too low, test volume and abandonment behavior will be misrepresented. Validate by funnel analytics for each key journey. Workflow completion rate at 60% to 80% is reasonable for simpler tasks, but still needs confirmation from production funnels.
+
+Campaign traffic uplift at 1.5x to 2.5x is reasonable for reminders or open enrollment, but if underestimated it can cause short-lived saturation. Validate against prior outreach campaigns and notification volumes.
+
+Page load under 3 seconds and API p95 under 2 seconds are reasonable targets for a patient portal and should be kept. If missed, patient satisfaction and task completion will drop. Validate against business SLAs and user experience expectations.
+
+Availability at 99.9% is appropriate and important because patients may need access outside business hours. If wrong, outage tolerance and redundancy design will be insufficient. Validate with clinical and business stakeholders.
+
+OTP delivery under 30 seconds is reasonable. If wrong, login abandonment rises. Validate with the SMS/email provider and real delivery telemetry.
+
+Document upload under 10 seconds for 5 MB is reasonable. If wrong, users will retry or abandon uploads. Validate with network conditions and storage pipeline tests.
+
+Average session duration of 8 to 15 minutes is reasonable. If wrong, concurrency and session state sizing will be off. Validate with current analytics and task-based journey timing.

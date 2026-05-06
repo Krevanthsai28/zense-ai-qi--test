@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 10
+  Avg Relevance:    0.2
+  Source Sections:  Table 6 (embedded in document), 3.1 In Scope, 8.2 Clinical Encounter Flow, Table 4 (embedded in document), Table 3 (embedded in document)
+  Items Extracted:  7
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 8
+  Avg Relevance:    0.246
+  Source Sections:  Table 9 (embedded in document), Table 13 (embedded in document), Table 8 (embedded in document), 8.3 Billing & Discharge Flow, Introduction
+  Items Extracted:  3
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 12
+  Avg Relevance:    0.239
+  Source Sections:  8.3 Billing & Discharge Flow, 3.1 In Scope, Table 2 (embedded in document), Table 5 (embedded in document), 7.3 IT & Infrastructure
+  Items Extracted:  7
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.247
+  Source Sections:  Table 9 (embedded in document), 3.3 Assumptions, 3.1 In Scope, 8.3 Billing & Discharge Flow, Table 15 (embedded in document)
+  Items Extracted:  14
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 9
+  Avg Relevance:    0.151
+  Source Sections:  Table 14 (embedded in document), 3.3 Assumptions, Table 13 (embedded in document), Table 6 (embedded in document), Table 15 (embedded in document)
+  Items Extracted:  2
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 9
+  Avg Relevance:    0.255
+  Source Sections:  Table 14 (embedded in document), 3.3 Assumptions, 3.1 In Scope, 7.3 IT & Infrastructure, 2. Executive Summary
+  Items Extracted:  7
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 12
+  Avg Relevance:    0.197
+  Source Sections:  3.3 Assumptions, Table 13 (embedded in document), Table 9 (embedded in document), Table 14 (embedded in document), Table 2 (embedded in document)
+  Items Extracted:  5
+

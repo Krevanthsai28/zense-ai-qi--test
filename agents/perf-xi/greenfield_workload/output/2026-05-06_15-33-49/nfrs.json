@@ -1,0 +1,111 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Catalogue Browse API latency",
+      "category": "performance",
+      "target": "< 200ms P99",
+      "unit": "ms",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "Page Load Time (Web)",
+      "category": "performance",
+      "target": "LCP < 2.5s (P95) on 4G mobile connection",
+      "unit": "s",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "Hyperlocal Store Delivery",
+      "category": "performance",
+      "target": "90 min",
+      "unit": "min",
+      "source_section": "Table 9 (embedded in document)"
+    },
+    {
+      "name": "Inventory Check API latency (cached)",
+      "category": "performance",
+      "target": "< 100ms P99",
+      "unit": "ms",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "Inventory Check API latency (live WMS)",
+      "category": "performance",
+      "target": "< 500ms",
+      "unit": "ms",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "Checkout API end-to-end latency",
+      "category": "performance",
+      "target": "< 3s end-to-end (cart → order confirmed)",
+      "unit": "s",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "App Launch Time",
+      "category": "performance",
+      "target": "< 3s cold start on mid-range Android (₹8,000 device)",
+      "unit": "s",
+      "source_section": "Table 16 (embedded in document)"
+    },
+    {
+      "name": "WMS sync latency SLA",
+      "category": "performance",
+      "target": "< 60s",
+      "unit": "s",
+      "source_section": "Table 19 (embedded in document)"
+    },
+    {
+      "name": "Price parity guarantee",
+      "category": "security",
+      "target": "Online price must match or be lower than in-store price",
+      "unit": "",
+      "source_section": "Section: 6.3 Retail-Specific Operational Requirements"
+    },
+    {
+      "name": "Inventory integrity",
+      "category": "availability",
+      "target": "Digital platform must not oversell",
+      "unit": "",
+      "source_section": "Section: 6.3 Retail-Specific Operational Requirements"
+    },
+    {
+      "name": "Inventory reservation hold expiry",
+      "category": "performance",
+      "target": "15-minute expiry",
+      "unit": "min",
+      "source_section": "Section: 6.3 Retail-Specific Operational Requirements"
+    },
+    {
+      "name": "Store capacity management hard limits",
+      "category": "availability",
+      "target": "System enforces hard limits",
+      "unit": "",
+      "source_section": "Section: 6.3 Retail-Specific Operational Requirements"
+    },
+    {
+      "name": "Black Friday / Diwali mode auto-scaling",
+      "category": "scalability",
+      "target": "pre-configures aggressive auto-scaling",
+      "unit": "",
+      "source_section": "Section: 6.3 Retail-Specific Operational Requirements"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 9 (embedded in document)",
+    "6.3 Retail-Specific Operational Requirements",
+    "Table 19 (embedded in document)",
+    "2.2 The Business Problem",
+    "Table 15 (embedded in document)",
+    "Table 16 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "5.1 System Architecture Principles"
+  ],
+  "avg_relevance": 0.288,
+  "llm_enriched": true
+}

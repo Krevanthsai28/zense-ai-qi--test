@@ -1,0 +1,82 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Page load time < 2 seconds for 95% of requests under normal load",
+      "category": "performance",
+      "target": "95% of requests under normal load",
+      "unit": "seconds",
+      "source_section": "Table 11 (embedded in document)"
+    },
+    {
+      "name": "System uptime ≥ 99.9% (excluding planned maintenance windows)",
+      "category": "availability",
+      "target": "99.9%",
+      "unit": "percent",
+      "source_section": "Table 11 (embedded in document)"
+    },
+    {
+      "name": "Supports 5,000 concurrent users with horizontal scaling capability",
+      "category": "scalability",
+      "target": "5,000 concurrent users",
+      "unit": "users",
+      "source_section": "Table 11 (embedded in document)"
+    },
+    {
+      "name": "AES-256 encryption at rest; TLS 1.3 in transit; MFA for all clinical users",
+      "category": "security",
+      "target": "AES-256; TLS 1.3; MFA",
+      "unit": "controls",
+      "source_section": "Table 11 (embedded in document)"
+    },
+    {
+      "name": "HIPAA/DPDP-compliant audit logging and data encryption",
+      "category": "security",
+      "target": "HIPAA/DPDP-compliant",
+      "unit": "compliance",
+      "source_section": "3.1 In Scope"
+    },
+    {
+      "name": "ISO 27001 Information Security Management System certification of hosting infrastructure",
+      "category": "security",
+      "target": "ISO 27001",
+      "unit": "certification",
+      "source_section": "7.3 IT & Infrastructure"
+    },
+    {
+      "name": "Penetration testing conducted bi-annually by accredited third-party",
+      "category": "security",
+      "target": "bi-annually",
+      "unit": "times per year",
+      "source_section": "7.3 IT & Infrastructure"
+    },
+    {
+      "name": "VAPT report to be submitted to Compliance Officer before go-live",
+      "category": "security",
+      "target": "before go-live",
+      "unit": "deadline",
+      "source_section": "7.3 IT & Infrastructure"
+    },
+    {
+      "name": "Patient records retained for minimum 10 years per MCI/NMC guidelines",
+      "category": "security",
+      "target": "10 years",
+      "unit": "years",
+      "source_section": "Table 11 (embedded in document)"
+    }
+  ],
+  "chunks_retrieved": 9,
+  "source_sections": [
+    "7.3 IT & Infrastructure",
+    "Table 11 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "3.1 In Scope",
+    "3.3 Assumptions",
+    "2. Executive Summary"
+  ],
+  "avg_relevance": 0.255,
+  "llm_enriched": true
+}

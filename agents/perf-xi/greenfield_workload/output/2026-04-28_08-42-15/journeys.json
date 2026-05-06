@@ -1,0 +1,208 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer initiation",
+        "Application capture",
+        "Document collection",
+        "Credit decision",
+        "Manual review if applicable"
+      ],
+      "entry_point": "Applicant accesses the portal web mobile or agent assisted and completes the pre qualification check",
+      "exit_point": "Application approved conditionally approved rejected or declined",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Pre qualification",
+        "Form submission",
+        "Document upload",
+        "Credit decision",
+        "Manual review"
+      ]
+    },
+    {
+      "name": "Status Dashboard",
+      "steps": [
+        "View application progress",
+        "Track stage transitions",
+        "Receive estimated time to next stage"
+      ],
+      "entry_point": "Applicant agent or admin opens the status dashboard",
+      "exit_point": "Application status is visible across stages",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Document Re upload",
+      "steps": [
+        "Receive document rejection reason",
+        "Re upload rejected document"
+      ],
+      "entry_point": "Document is rejected for blur mismatch or expired",
+      "exit_point": "Document is re submitted for review",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Re upload step"
+      ]
+    },
+    {
+      "name": "Chat Support Widget",
+      "steps": [
+        "Open chatbot",
+        "Get context aware assistance",
+        "Escalate to human agent if needed"
+      ],
+      "entry_point": "Applicant opens the chat support widget",
+      "exit_point": "Issue resolved or escalated to human agent",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Chatbot interaction",
+        "Agent escalation"
+      ]
+    },
+    {
+      "name": "Application Timeline",
+      "steps": [
+        "View chronological audit trail",
+        "Review actions status changes and communications"
+      ],
+      "entry_point": "Admin or compliance opens the application timeline",
+      "exit_point": "Audit trail reviewed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Estimated Delivery Tracker",
+      "steps": [
+        "Track card dispatch",
+        "View courier integration status",
+        "View real time GPS shipment tracking"
+      ],
+      "entry_point": "Card is approved and dispatched",
+      "exit_point": "Card delivery status is visible",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Dispatch tracking"
+      ]
+    },
+    {
+      "name": "Lead Management",
+      "steps": [
+        "Track inbound and outbound leads",
+        "Attribute source",
+        "Assign disposition codes",
+        "Schedule follow up",
+        "Analyze conversion"
+      ],
+      "entry_point": "Lead is captured from inbound or outbound activity",
+      "exit_point": "Lead disposition and conversion analytics are recorded",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Lead capture",
+        "Follow up scheduling"
+      ]
+    },
+    {
+      "name": "Assisted Application",
+      "steps": [
+        "Agent initiates application",
+        "Share screen",
+        "Pre populate fields from CRM or CBS",
+        "Co browse with customer"
+      ],
+      "entry_point": "Agent starts an assisted application",
+      "exit_point": "Application is submitted with agent support",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Field pre population",
+        "Co browsing",
+        "Submission"
+      ]
+    },
+    {
+      "name": "Customer 360 View",
+      "steps": [
+        "Open unified customer view",
+        "Review products transaction history interaction logs complaint history and cross sell propensity"
+      ],
+      "entry_point": "Agent or admin opens customer 360 view",
+      "exit_point": "Customer profile reviewed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": []
+    },
+    {
+      "name": "Commission Tracker",
+      "steps": [
+        "Calculate commission on card activation",
+        "Apply tiered incentive structure",
+        "Track monthly and quarterly targets",
+        "Display leaderboard"
+      ],
+      "entry_point": "Card is activated",
+      "exit_point": "Commission is calculated and tracked",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Activation"
+      ]
+    },
+    {
+      "name": "Escalation Queue",
+      "steps": [
+        "Identify case requiring supervisor intervention",
+        "Tag SLA",
+        "Trigger automatic escalation"
+      ],
+      "entry_point": "Policy deviation VIP application or complaint linked application is detected",
+      "exit_point": "Case is escalated to supervisor queue",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Case identification",
+        "Escalation trigger"
+      ]
+    },
+    {
+      "name": "Campaign Manager",
+      "steps": [
+        "Select campaign template",
+        "Run telecalling campaign",
+        "Track responses",
+        "Attribute conversions"
+      ],
+      "entry_point": "Campaign is created from a pre built template",
+      "exit_point": "Responses and conversions are tracked",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Campaign launch",
+        "Response tracking"
+      ]
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.3.1 New Application Workflow",
+    "Table 12 (embedded in document)",
+    "3.2 Application Pages & Modules",
+    "Table 10 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "2.1 Project Overview",
+    "8. Glossary"
+  ],
+  "avg_relevance": 0.293,
+  "llm_enriched": true
+}

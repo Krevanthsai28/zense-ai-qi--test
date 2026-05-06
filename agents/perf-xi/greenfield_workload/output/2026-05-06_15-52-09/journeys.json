@@ -1,0 +1,175 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Home Delivery Standard",
+      "steps": [
+        "Customer places order online",
+        "Order is fulfilled from nearest Zen warehouse or dark store",
+        "Courier delivers order to customer"
+      ],
+      "entry_point": "Customer places order online",
+      "exit_point": "Order delivered to customer",
+      "conversion_rate": null,
+      "avg_duration": "3 to 5 days",
+      "drop_off_points": []
+    },
+    {
+      "name": "Home Delivery Express",
+      "steps": [
+        "Customer places order online",
+        "Order is fulfilled from store or micro fulfilment",
+        "Order is delivered same day or next day"
+      ],
+      "entry_point": "Customer places order online",
+      "exit_point": "Order delivered to customer",
+      "conversion_rate": null,
+      "avg_duration": "Same day or next day",
+      "drop_off_points": []
+    },
+    {
+      "name": "Click and Collect",
+      "steps": [
+        "Customer orders online",
+        "Order is prepared at chosen Zen store",
+        "Customer collects order from Zen store"
+      ],
+      "entry_point": "Customer orders online",
+      "exit_point": "Customer collects order",
+      "conversion_rate": null,
+      "avg_duration": "2 hour ready SLA",
+      "drop_off_points": [
+        "Order not collected within 48 hours"
+      ]
+    },
+    {
+      "name": "Hyperlocal Store Delivery",
+      "steps": [
+        "Customer places order",
+        "Zen store staff deliver within 5 km radius using own fleet"
+      ],
+      "entry_point": "Customer places order",
+      "exit_point": "Order delivered to customer",
+      "conversion_rate": null,
+      "avg_duration": "60 to 90 min",
+      "drop_off_points": []
+    },
+    {
+      "name": "Seller Fulfilled Delivery",
+      "steps": [
+        "Customer places order",
+        "Third party seller packs order",
+        "Third party seller ships order directly to customer"
+      ],
+      "entry_point": "Customer places order",
+      "exit_point": "Order delivered to customer",
+      "conversion_rate": null,
+      "avg_duration": "Seller defined SLA",
+      "drop_off_points": []
+    },
+    {
+      "name": "Scheduled Slot Delivery",
+      "steps": [
+        "Customer places order",
+        "Customer pre selects a 2 hour delivery slot",
+        "Order is delivered in the selected slot"
+      ],
+      "entry_point": "Customer places order",
+      "exit_point": "Order delivered to customer",
+      "conversion_rate": null,
+      "avg_duration": "Customer chosen slot",
+      "drop_off_points": []
+    },
+    {
+      "name": "Customer Home Discovery",
+      "steps": [
+        "Customer opens home screen",
+        "Home screen adapts to nearest store purchase history time of day active promotions and loyalty tier",
+        "Customer browses CMS driven content blocks"
+      ],
+      "entry_point": "Customer opens home screen",
+      "exit_point": "Customer proceeds to browse products or offers",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": []
+    },
+    {
+      "name": "Order Tracking Home Delivery",
+      "steps": [
+        "Order status changes to Packed",
+        "Order status changes to Dispatched",
+        "Order status changes to Out for Delivery",
+        "Order status changes to Delivered",
+        "Customer views live GPS map for last mile"
+      ],
+      "entry_point": "Order packed",
+      "exit_point": "Order delivered",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": []
+    },
+    {
+      "name": "Order Tracking Click and Collect",
+      "steps": [
+        "Order status changes to Preparing",
+        "Order status changes to Ready for Collection",
+        "Customer receives push notification SMS and email",
+        "Customer views order as ready for collection"
+      ],
+      "entry_point": "Order preparing",
+      "exit_point": "Order ready for collection",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": [
+        "Order not collected within 48 hours"
+      ]
+    },
+    {
+      "name": "Click and Collect Collection",
+      "steps": [
+        "Customer presents QR code at store Click and Collect desk",
+        "Staff app scans QR code",
+        "Staff hands over parcel",
+        "Staff marks order collected"
+      ],
+      "entry_point": "Customer arrives at store with QR code",
+      "exit_point": "Order marked collected",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": [
+        "Customer does not present QR code",
+        "Order not collected within 48 hours"
+      ]
+    },
+    {
+      "name": "Store Staff Assisted Ordering",
+      "steps": [
+        "Customer requests assistance in store",
+        "Staff uses in store tablet",
+        "Staff places order on behalf of customer"
+      ],
+      "entry_point": "Customer requests assistance in store",
+      "exit_point": "Order placed on behalf of customer",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": []
+    }
+  ],
+  "chunks_retrieved": 15,
+  "source_sections": [
+    "Table 19 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "2.3 Proposed Solution — Zen-Digital-App",
+    "Table 17 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "Table 18 (embedded in document)",
+    "4.1 Customer App — Home & Discovery",
+    "Table 9 (embedded in document)",
+    "4.3 Shopping Cart & Checkout",
+    "Table 15 (embedded in document)",
+    "4.4 Order Management & Post-Purchase"
+  ],
+  "avg_relevance": 0.239,
+  "llm_enriched": true
+}

@@ -1,0 +1,314 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Search index update within 60 seconds of stock change",
+      "type": "Write",
+      "journey": "5.1 System Architecture Principles",
+      "expected_latency": "within 60 seconds",
+      "description": "Digital platform consumes inventory events and updates the search index within 60 seconds of any stock change."
+    },
+    {
+      "name": "Login 10",
+      "type": "Write",
+      "journey": "6.2 Security & Compliance",
+      "expected_latency": "10-minute OTP expiry; 5-attempt lockout",
+      "description": "Account security: OTP-based login with 10-minute expiry and 5-attempt lockout."
+    },
+    {
+      "name": "Download",
+      "type": "Write",
+      "journey": "Table 11 (embedded in document)",
+      "expected_latency": "",
+      "description": "Order confirmation includes order ID, itemised breakdown by fulfilment type, C&C QR code for store collection, Zen Coins earned, and estimated delivery per group."
+    },
+    {
+      "name": "Search ranking and promotional eligibility",
+      "type": "Read",
+      "journey": "Table 13 (embedded in document)",
+      "expected_latency": "",
+      "description": "Seller quality score (0–100) determines search ranking and promotional eligibility."
+    },
+    {
+      "name": "Price sync",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "POS System (Oracle Retail ORPOS) price sync in real time via REST API + Kafka event stream."
+    },
+    {
+      "name": "Promotion sync",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "POS System (Oracle Retail ORPOS) promotion sync via REST API + Kafka event stream."
+    },
+    {
+      "name": "In-store barcode lookup",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "POS System (Oracle Retail ORPOS) supports in-store barcode lookup via REST API + Kafka event stream."
+    },
+    {
+      "name": "Self-checkout payment confirmation",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "POS System (Oracle Retail ORPOS) supports self-checkout payment confirmation via REST API + Kafka event stream."
+    },
+    {
+      "name": "Stock levels per SKU per warehouse",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Warehouse Management (Manhattan Associates WMS) provides stock levels per SKU per warehouse via REST API + Webhook."
+    },
+    {
+      "name": "Pick/pack status",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Warehouse Management (Manhattan Associates WMS) provides pick/pack status via REST API + Webhook."
+    },
+    {
+      "name": "Dispatch confirmation",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Warehouse Management (Manhattan Associates WMS) provides dispatch confirmation via REST API + Webhook."
+    },
+    {
+      "name": "Returns receipt",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Warehouse Management (Manhattan Associates WMS) provides returns receipt via REST API + Webhook."
+    },
+    {
+      "name": "Purchase orders",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "ERP / Finance (SAP S/4HANA) handles purchase orders for marketplace seller payouts via Batch SFTP + REST API."
+    },
+    {
+      "name": "GST filing data",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "ERP / Finance (SAP S/4HANA) handles GST filing data via Batch SFTP + REST API."
+    },
+    {
+      "name": "Vendor master",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "ERP / Finance (SAP S/4HANA) handles vendor master data via Batch SFTP + REST API."
+    },
+    {
+      "name": "Coin balance",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Loyalty Engine (Zen Internal / Oracle Loyalty) provides coin balance in real time via REST API."
+    },
+    {
+      "name": "Earn transactions",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Loyalty Engine (Zen Internal / Oracle Loyalty) processes earn transactions in real time via REST API."
+    },
+    {
+      "name": "Burn transactions",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Loyalty Engine (Zen Internal / Oracle Loyalty) processes burn transactions in real time via REST API."
+    },
+    {
+      "name": "Tier upgrade events",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Loyalty Engine (Zen Internal / Oracle Loyalty) processes tier upgrade events in real time via REST API."
+    },
+    {
+      "name": "Member profile",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Loyalty Engine (Zen Internal / Oracle Loyalty) provides member profile in real time via REST API."
+    },
+    {
+      "name": "UPI payment",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports UPI via REST API + Webhook."
+    },
+    {
+      "name": "Card payment",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports card payments via REST API + Webhook."
+    },
+    {
+      "name": "Net banking payment",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports net banking via REST API + Webhook."
+    },
+    {
+      "name": "Wallet payment",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports wallet payments via REST API + Webhook."
+    },
+    {
+      "name": "EMI payment",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports EMI via REST API + Webhook."
+    },
+    {
+      "name": "COD flag management",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Payment Gateway (Razorpay primary, PayU fallback) supports COD flag management via REST API + Webhook."
+    },
+    {
+      "name": "AWB generation",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Logistics Aggregator (Shiprocket + Delhivery direct) supports AWB generation via REST API + Webhook."
+    },
+    {
+      "name": "Tracking events",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Logistics Aggregator (Shiprocket + Delhivery direct) provides tracking events via REST API + Webhook."
+    },
+    {
+      "name": "NDR management",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Logistics Aggregator (Shiprocket + Delhivery direct) supports NDR management via REST API + Webhook."
+    },
+    {
+      "name": "Hyperlocal delivery dispatch",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Logistics Aggregator (Shiprocket + Delhivery direct) supports hyperlocal delivery dispatch via REST API + Webhook."
+    },
+    {
+      "name": "C&C slot availability per store per 2-hour block",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Store Capacity Mgmt (Custom / Zen internal) provides C&C slot availability per store per 2-hour block in real time via REST API."
+    },
+    {
+      "name": "Locker availability",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Store Capacity Mgmt (Custom / Zen internal) provides locker availability in real time via REST API."
+    },
+    {
+      "name": "Customer 360 sync",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "CRM (Salesforce Marketing Cloud) supports Customer 360 sync via REST API + event stream."
+    },
+    {
+      "name": "Abandoned cart triggers",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "CRM (Salesforce Marketing Cloud) supports abandoned cart triggers via REST API + event stream."
+    },
+    {
+      "name": "Email/SMS campaign execution",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "CRM (Salesforce Marketing Cloud) supports email/SMS campaign execution via REST API + event stream."
+    },
+    {
+      "name": "Real-time GST calculation per line item",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Tax Engine (Avalara GST) performs real-time GST calculation per line item via REST API."
+    },
+    {
+      "name": "HSN code validation",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Tax Engine (Avalara GST) performs HSN code validation via REST API."
+    },
+    {
+      "name": "E-invoice generation",
+      "type": "Write",
+      "journey": "Store integration",
+      "expected_latency": "real-time",
+      "description": "Tax Engine (Avalara GST) supports e-invoice generation via REST API."
+    },
+    {
+      "name": "Self-checkout QR code validation at store exit",
+      "type": "Read",
+      "journey": "Store integration",
+      "expected_latency": "",
+      "description": "Security Gates (Nedap EAS) validates self-checkout QR code at store exit via BLE / store local API."
+    },
+    {
+      "name": "GST invoices",
+      "type": "Write",
+      "journey": "4.4 Order Management & Post-Purchase",
+      "expected_latency": "",
+      "description": "GST invoices are auto-generated for every order."
+    },
+    {
+      "name": "Download GST invoice PDF",
+      "type": "Write",
+      "journey": "4.4 Order Management & Post-Purchase",
+      "expected_latency": "",
+      "description": "GST invoices are downloadable as PDF with GSTIN for business purchasers."
+    },
+    {
+      "name": "Credit notes",
+      "type": "Write",
+      "journey": "4.4 Order Management & Post-Purchase",
+      "expected_latency": "",
+      "description": "Credit notes are auto-issued for returns."
+    }
+  ],
+  "chunks_retrieved": 18,
+  "source_sections": [
+    "4.4 Order Management & Post-Purchase",
+    "Table 11 (embedded in document)",
+    "6.2 Security & Compliance",
+    "Table 14 (embedded in document)",
+    "Table 20 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "Table 13 (embedded in document)",
+    "Table 1 (embedded in document)",
+    "Table 19 (embedded in document)"
+  ],
+  "avg_relevance": 0.284,
+  "llm_enriched": true
+}

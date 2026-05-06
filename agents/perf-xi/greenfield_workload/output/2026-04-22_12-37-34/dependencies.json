@@ -1,0 +1,148 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system",
+      "protocol": "PCI-DSS REST API",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Payment received (cash/UPI/card/insurance) cannot be processed and GST invoice generation is blocked",
+      "owner": "Billing & Finance"
+    },
+    {
+      "name": "SMS Gateway",
+      "type": "external system",
+      "protocol": "SMS",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Patients may not receive lab reports digitally via SMS link within 30 minutes of report sign-off",
+      "owner": "Operations"
+    },
+    {
+      "name": "Laboratory Information System (LIS)",
+      "type": "external system",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Lab order and result exchange will be unavailable, affecting lab reports and notifications",
+      "owner": "Lab Operations"
+    },
+    {
+      "name": "ABDM API",
+      "type": "external system",
+      "protocol": "ABDM APIs",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Patient ID linkage with Ayushman Bharat Digital Mission will not work",
+      "owner": "Integration Team"
+    },
+    {
+      "name": "OPD Queue Management",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Appointment scheduling and OPD queue management across facilities will be impacted",
+      "owner": "Operations"
+    },
+    {
+      "name": "HL7 FHIR API Layer",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Third-party integrations will not function",
+      "owner": "IT / Integration"
+    },
+    {
+      "name": "Integration",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "N/A",
+      "impact_if_unavailable": "Integration with government health schemes (Ayushman Bharat) is deferred to Phase 2",
+      "owner": "Product"
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Appointment alerts via WhatsApp will not be delivered",
+      "owner": "Operations"
+    },
+    {
+      "name": "System",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Auto-generation of itemized bills from doctor orders, pharmacy, lab, and procedures will be impacted",
+      "owner": "Billing"
+    },
+    {
+      "name": "Patient Health Management System (PHMS)",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "N/A",
+      "impact_if_unavailable": "Core hospital and clinic adoption target cannot be met",
+      "owner": "Program Management"
+    },
+    {
+      "name": "Existing HIS",
+      "type": "external system",
+      "protocol": "HL7 FHIR / REST",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Bi-directional data sync with existing HIS systems will not work",
+      "owner": "IT / Integration"
+    },
+    {
+      "name": "Insurance / TPAs",
+      "type": "external system",
+      "protocol": "REST / SOAP",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Pre-auth and claims processing for insurance patients will be unavailable",
+      "owner": "Insurance Operations"
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Prescription routing to pharmacy will not work",
+      "owner": "Pharmacy"
+    },
+    {
+      "name": "Patient App",
+      "type": "external system",
+      "protocol": "App",
+      "sla": "N/A",
+      "impact_if_unavailable": "Discharge summary and lab reports cannot be sent to the patient app",
+      "owner": "Digital Channels"
+    },
+    {
+      "name": "Email System",
+      "type": "external system",
+      "protocol": "Email",
+      "sla": "N/A",
+      "impact_if_unavailable": "Discharge summary and lab reports cannot be sent by email",
+      "owner": "IT / Communications"
+    },
+    {
+      "name": "HR and Payroll Systems",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Existing HR and payroll systems will remain separate and read-only staff data integration is not available",
+      "owner": "HR"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 9 (embedded in document)",
+    "Table 15 (embedded in document)",
+    "8.3 Billing & Discharge Flow",
+    "Introduction",
+    "Table 12 (embedded in document)",
+    "3.2 Out of Scope",
+    "3.3 Assumptions",
+    "Table 10 (embedded in document)",
+    "3.1 In Scope"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

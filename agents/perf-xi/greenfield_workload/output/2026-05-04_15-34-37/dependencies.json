@@ -1,0 +1,164 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system",
+      "protocol": "PCI-DSS REST API",
+      "sla": null,
+      "impact_if_unavailable": "Payment collection via cash/UPI/card/insurance billing flow may be disrupted; GST invoice generation may be delayed",
+      "owner": null
+    },
+    {
+      "name": "SMS Gateway",
+      "type": "external system",
+      "protocol": "SMS",
+      "sla": "within 30 minutes of report sign-off",
+      "impact_if_unavailable": "Patients may not receive digital lab report links via SMS",
+      "owner": "Ops"
+    },
+    {
+      "name": "Laboratory Information System",
+      "type": "external system",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Lab order and result exchange may be disrupted; digital lab report delivery may be delayed",
+      "owner": null
+    },
+    {
+      "name": "ABDM APIs",
+      "type": "external system",
+      "protocol": "ABDM APIs",
+      "sla": null,
+      "impact_if_unavailable": "Patient ID linkage with Ayushman Bharat Digital Mission may be unavailable",
+      "owner": null
+    },
+    {
+      "name": "OPD Queue Management",
+      "type": "internal system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Appointment scheduling and OPD queue management across facilities may be disrupted",
+      "owner": null
+    },
+    {
+      "name": "HL7 FHIR API Layer",
+      "type": "integration layer",
+      "protocol": "HL7 FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Third-party integrations may be unavailable",
+      "owner": null
+    },
+    {
+      "name": "Government Health Schemes Integration",
+      "type": "external system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Integration with government health schemes such as Ayushman Bharat will not be available in Phase 1",
+      "owner": null
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": null,
+      "impact_if_unavailable": "Appointment alerts via WhatsApp may not be delivered",
+      "owner": null
+    },
+    {
+      "name": "System",
+      "type": "internal system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Auto-generation of itemized bills from doctor orders, pharmacy, lab, and procedures may be disrupted",
+      "owner": null
+    },
+    {
+      "name": "Patient Health Management System",
+      "type": "internal system",
+      "protocol": null,
+      "sla": null,
+      "impact_if_unavailable": "Core PHMS functionality is unavailable",
+      "owner": null
+    },
+    {
+      "name": "Existing HIS",
+      "type": "external system",
+      "protocol": "HL7 FHIR / REST",
+      "sla": null,
+      "impact_if_unavailable": "Bi-directional data sync with existing hospital information systems may be unavailable",
+      "owner": null
+    },
+    {
+      "name": "Insurance / TPAs",
+      "type": "external system",
+      "protocol": "REST / SOAP",
+      "sla": null,
+      "impact_if_unavailable": "Pre-auth submission, claims processing, and bill adjustment for insurance patients may be disrupted",
+      "owner": null
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": null,
+      "impact_if_unavailable": "Prescription routing to pharmacy may be disrupted",
+      "owner": null
+    },
+    {
+      "name": "Payment Gateway",
+      "type": "external system",
+      "protocol": "PCI-DSS REST API",
+      "sla": null,
+      "impact_if_unavailable": "UPI/card payment processing may be unavailable",
+      "owner": null
+    },
+    {
+      "name": "Patient App",
+      "type": "external system",
+      "protocol": "app",
+      "sla": null,
+      "impact_if_unavailable": "Discharge summaries and lab reports may not be delivered to patients via app",
+      "owner": null
+    },
+    {
+      "name": "Email",
+      "type": "external system",
+      "protocol": "email",
+      "sla": null,
+      "impact_if_unavailable": "Discharge summaries may not be sent by email",
+      "owner": null
+    },
+    {
+      "name": "Patient Mobile App",
+      "type": "internal system",
+      "protocol": "iOS and Android",
+      "sla": null,
+      "impact_if_unavailable": "Appointment booking and record access for patients may be unavailable",
+      "owner": null
+    },
+    {
+      "name": "Internet Connectivity",
+      "type": "infrastructure",
+      "protocol": null,
+      "sla": "minimum 50 Mbps",
+      "impact_if_unavailable": "Facility operations and integrations may be impacted",
+      "owner": "All facilities"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "3.3 Assumptions",
+    "Introduction",
+    "Table 15 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "3.2 Out of Scope",
+    "3.1 In Scope",
+    "Table 12 (embedded in document)",
+    "8.3 Billing & Discharge Flow"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

@@ -1,0 +1,132 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Application Queue configurable work queues with auto-assignment based on analyst workload, skill matrix, and application complexity scoring",
+      "value": "Supports priority override; access roles: Credit Analyst, Ops Manager",
+      "rationale": "Directly stated in Table 11 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "System returns eligible card variants based on initial data points",
+      "value": "Customer Initiation stage of the new application workflow",
+      "rationale": "Directly stated in the New Application Workflow section.",
+      "category": "assumption"
+    },
+    {
+      "name": "EMI Calculator Widget interactive calculator showing monthly EMI projections based on balance transfer amount and tenure selection",
+      "value": "Amount, tenure, interest rate, processing fee",
+      "rationale": "Directly stated in Table 6 embedded in the document; table number was referenced by the rule-based pass but not present in the provided chunks.",
+      "category": "assumption"
+    },
+    {
+      "name": "Manual Review Workbench comprehensive review screen",
+      "value": "Shows application data, bureau report, KYC results, income verification, risk flags, and policy overrides in a single unified view; access role: Credit Analyst",
+      "rationale": "Directly stated in Table 11 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "System Configuration application parameter management",
+      "value": "Product rules, bureau thresholds, fee structures, reward mappings, notification templates, and workflow routing rules; access roles: System Admin, Product Owner",
+      "rationale": "Directly stated in Table 11 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "MIS & Reports Console configurable report builder",
+      "value": "Pre-defined templates for daily pipeline, approval rates, TAT distribution, channel-wise performance, and bureau utilization; access roles: Ops Manager, Product Owner",
+      "rationale": "Directly stated in Table 11 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Customer CC XPM eligible for real-time application processing",
+      "value": "The following sections detail every page and module within Customer CC XPM that is eligible for real-time application processing",
+      "rationale": "Directly stated in Section 3.2 Application Pages & Modules.",
+      "category": "assumption"
+    },
+    {
+      "name": "Status Dashboard visual pipeline",
+      "value": "Application progress across stages: Submitted → Under Review → KYC Pending → Credit Check → Approved → Card Dispatch → Activated; visible to Applicant, Agent, Admin",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Stage Notifications automated notifications",
+      "value": "Automated push/SMS/email notifications at each stage transition with estimated time to next stage; visible to Applicant, Agent",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Document Re-upload capability",
+      "value": "If documents are rejected for blur, mismatch, or expired, applicant receives specific rejection reason with re-upload capability; visible to Applicant",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Chat Support Widget contextual chatbot",
+      "value": "AI-assisted chatbot with seamless human agent escalation; aware of application context and stage; visible to Applicant",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Application Timeline chronological audit trail",
+      "value": "Chronological audit trail of all actions, status changes, and communications for the application; visible to Admin, Compliance",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Estimated Delivery Tracker post-approval card dispatch tracking",
+      "value": "Courier integration with India Post, BlueDart, DTDC and real-time GPS tracking of card shipment; visible to Applicant",
+      "rationale": "Directly stated in Table 10 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Application Capture multi-step form submission",
+      "value": "Real-time field validation, auto-save every 30 seconds, session persistence resume within 48 hours, and field-level encryption",
+      "rationale": "Directly stated in the New Application Workflow section.",
+      "category": "assumption"
+    },
+    {
+      "name": "Document Collection upload or Digi Locker pull",
+      "value": "Mandatory documents are collected via upload or Digi Locker pull; OCR extracts data and cross-validates against form entries; quality check for blur, completeness, and expiry is auto triggered",
+      "rationale": "Directly stated in the New Application Workflow section.",
+      "category": "assumption"
+    },
+    {
+      "name": "Employment & Income step fields and validation",
+      "value": "Employment Type, Company Name, Designation, Department, Work Email, Office Address, Monthly Gross Income, Annual Income, Years in Current Job, Total Work Experience; company validation against master list, income >= minimum threshold per card variant, employment tenure >= 6 months",
+      "rationale": "Directly stated in Table 7 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "Bureau API downtime during peak hours",
+      "value": "Medium likelihood, High impact; mitigation: multi-bureau fallback, async retry queue, offline mode for partial processing",
+      "rationale": "Directly stated in Table 21 embedded in the document.",
+      "category": "assumption"
+    },
+    {
+      "name": "PCI-DSS audit findings requiring architectural rework",
+      "value": "Low likelihood, Critical impact; mitigation: engage PCI QSA during design phase and perform pre-audit assessment at architecture stage",
+      "rationale": "Directly stated in Table 21 embedded in the document.",
+      "category": "assumption"
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "3.2 Application Pages & Modules",
+    "Table 7 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 21 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "4.4 API Design Standards",
+    "Table 2 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "Table 6 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "Table 12 (embedded in document)",
+    "6.2 Assumptions"
+  ],
+  "avg_relevance": 0.195,
+  "llm_enriched": true
+}

@@ -1,0 +1,60 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Configurable work queues",
+      "value": "auto-assignment based on analyst workload, skill matrix, and application complexity scoring",
+      "rationale": "to efficiently manage analyst workload",
+      "category": "planning"
+    },
+    {
+      "name": "Eligible card variants",
+      "value": "based on initial data points",
+      "rationale": "to provide relevant card options to applicants",
+      "category": "technical"
+    },
+    {
+      "name": "EMI Calculator Widget",
+      "value": "interactive calculator showing monthly EMI projections",
+      "rationale": "to help applicants understand their financial obligations",
+      "category": "operational"
+    },
+    {
+      "name": "Bureau API downtime",
+      "value": "multi-bureau fallback, async retry queue, offline mode for partial processing",
+      "rationale": "to mitigate the risk of application processing delays",
+      "category": "technical"
+    },
+    {
+      "name": "PCI-DSS audit findings",
+      "value": "engage PCI QSA during design phase, pre-audit assessment at architecture stage",
+      "rationale": "to ensure compliance with PCI-DSS standards",
+      "category": "technical"
+    },
+    {
+      "name": "Employment and income validation",
+      "value": "company validation against master list, income >= minimum threshold per card variant, employment tenure >= 6 months",
+      "rationale": "to verify applicant's employment and income information",
+      "category": "operational"
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "4.4 API Design Standards",
+    "Table 6 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 2 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "3.3.1 New Application Workflow",
+    "Table 11 (embedded in document)",
+    "Table 21 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "6.2 Assumptions",
+    "Table 7 (embedded in document)",
+    "3.2 Application Pages & Modules"
+  ],
+  "avg_relevance": 0.195,
+  "llm_enriched": true
+}

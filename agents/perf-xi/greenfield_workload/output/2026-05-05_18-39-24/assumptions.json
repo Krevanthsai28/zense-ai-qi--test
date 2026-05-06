@@ -1,0 +1,117 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Digital GMV as % of total revenue",
+      "value": "8%",
+      "rationale": "Year 1 target in Table 5 is explicitly stated as 8%.",
+      "category": "business"
+    },
+    {
+      "name": "Oracle Retail API documentation for price sync endpoint",
+      "value": "awaiting IT team to share specs",
+      "rationale": "Open item in Table 21 states the API documentation/specs are pending from the IT team.",
+      "category": "operational"
+    },
+    {
+      "name": "Click & Collect (C&C) slot availability",
+      "value": "pulled live from store capacity management system",
+      "rationale": "Table 11 states C&C slot availability is pulled live from the store capacity management system.",
+      "category": "technical"
+    },
+    {
+      "name": "GST invoice mandatory",
+      "value": "true",
+      "rationale": "Order Confirmation section explicitly states GST invoice is mandatory.",
+      "category": "compliance"
+    },
+    {
+      "name": "C&C QR code validity",
+      "value": "48 hours from ready notification",
+      "rationale": "Order Confirmation section states the C&C QR code must be valid for 48 hours from ready notification.",
+      "category": "operational"
+    },
+    {
+      "name": "Inventory updates propagation SLA",
+      "value": "within 60 seconds",
+      "rationale": "System Architecture Principles state digital platform updates search index within 60 seconds of any stock change.",
+      "category": "technical"
+    },
+    {
+      "name": "Product image requirements for PDP",
+      "value": "minimum 4 angles + 1 video",
+      "rationale": "PDP section specifies product images must include minimum 4 angles plus 1 video.",
+      "category": "content"
+    },
+    {
+      "name": "Grocery PDP content requirements",
+      "value": "front-of-pack + nutritional panel mandatory",
+      "rationale": "PDP section explicitly requires these assets for grocery items.",
+      "category": "content"
+    },
+    {
+      "name": "Apparel PDP content requirements",
+      "value": "flat-lay + model shot + size chart image",
+      "rationale": "PDP section explicitly requires these assets for apparel.",
+      "category": "content"
+    },
+    {
+      "name": "Electronics EMI option threshold",
+      "value": "Electronics ≥ ₹3,000",
+      "rationale": "PDP pricing block states bank EMI options are shown for Electronics at or above ₹3,000.",
+      "category": "business"
+    },
+    {
+      "name": "Hyperlocal delivery eligibility radius",
+      "value": "within 5 km of eligible store",
+      "rationale": "PDP availability widget states hyperlocal delivery is available if within 5 km of an eligible store.",
+      "category": "operational"
+    },
+    {
+      "name": "Home Delivery Standard SLA",
+      "value": "3–5 days",
+      "rationale": "Table 9 lists Home Delivery — Standard SLA as 3–5 days.",
+      "category": "operational"
+    },
+    {
+      "name": "Home Delivery Express SLA",
+      "value": "Same-day / Next-day",
+      "rationale": "Table 9 lists Home Delivery — Express SLA as same-day or next-day.",
+      "category": "operational"
+    },
+    {
+      "name": "Click & Collect SLA",
+      "value": "2-hour ready SLA",
+      "rationale": "Table 9 lists Click & Collect ready SLA as 2 hours.",
+      "category": "operational"
+    },
+    {
+      "name": "C&C eligible categories",
+      "value": "All non-bulky categories",
+      "rationale": "Table 9 explicitly states C&C eligibility is for all non-bulky categories.",
+      "category": "business"
+    },
+    {
+      "name": "Store inventory accuracy target",
+      "value": "91%",
+      "rationale": "Table 5 Year 1 target for store inventory accuracy post WMS integration is 91%.",
+      "category": "business"
+    }
+  ],
+  "chunks_retrieved": 15,
+  "source_sections": [
+    "Table 17 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "6.3 Retail-Specific Operational Requirements",
+    "4.7 Marketing & Promotions Engine",
+    "4.2 Product Detail Page (PDP)",
+    "Table 21 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "Table 19 (embedded in document)"
+  ],
+  "avg_relevance": 0.202,
+  "llm_enriched": true
+}

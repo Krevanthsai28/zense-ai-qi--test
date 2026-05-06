@@ -1,0 +1,62 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment",
+      "purpose": "[Section: 8.3 Billing & Discharge Flow] Bill consolidated from OPD/IPD charges, pharmacy, labs, procedures For insurance patients: pre-auth submission → TPA approval → bill adjustment Payment received"
+    },
+    {
+      "name": "Sms",
+      "purpose": "[Section: Table 9 (embedded in document)] BR-LAB-004 | Patients shall receive lab reports digitally via app and SMS link within 30 minutes of report sign-off | SHOULD HAVE | Ops"
+    },
+    {
+      "name": "Laboratory Information System",
+      "purpose": "[Section: Table 15 (embedded in document)] ABDM | Ayushman Bharat Digital Mission – India's national digital health initiative TPA | Third Party Administrator – entity that processes insurance claims "
+    },
+    {
+      "name": "ABDM API",
+      "purpose": "[Section: Table 12 (embedded in document)] System | Integration Type | Protocol | Priority Existing HIS (7 systems) | Bi-directional data sync | HL7 FHIR / REST | MUST HAVE ABDM (Ayushman Bharat) | Pa",
+      "protocol": "REST"
+    },
+    {
+      "name": "Queue",
+      "purpose": "[Section: 3.1 In Scope] Unified Electronic Health Record (EHR) module for all patient demographics, medical history, and clinical notes Appointment scheduling and OPD queue management across all facil"
+    },
+    {
+      "name": "Api",
+      "purpose": "[Section: 3.1 In Scope] HIPAA/DPDP-compliant audit logging and data encryption HL7 FHIR-based API layer for third-party integrations Admin console for user management, reporting, and system configurat"
+    },
+    {
+      "name": "Integration",
+      "purpose": "[Section: 3.2 Out of Scope] Telemedicine / video consultation features (planned for Phase 2) AI-based clinical decision support (Phase 3) Integration with government health schemes (Ayushman Bharat) —"
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "purpose": "[Section: Table 12 (embedded in document)] SMS / WhatsApp Gateway | Appointment alerts | REST API | MUST HAVE HRMS / Payroll | Read-only staff data | REST | SHOULD HAVE",
+      "protocol": "REST"
+    },
+    {
+      "name": "System",
+      "purpose": "[Section: Table 10 (embedded in document)] Req ID | Requirement | Priority | Source BR-BIL-001 | System shall auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures | MUST HAVE"
+    },
+    {
+      "name": "MENTS DOCUMENT Patient Health Management System",
+      "purpose": "[Section: Introduction] BUSINESS REQUIREMENTS DOCUMENT Patient Health Management System (PHMS)"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 10 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "3.3 Assumptions",
+    "3.1 In Scope",
+    "8.3 Billing & Discharge Flow",
+    "3.2 Out of Scope",
+    "Introduction",
+    "Table 15 (embedded in document)",
+    "Table 9 (embedded in document)"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

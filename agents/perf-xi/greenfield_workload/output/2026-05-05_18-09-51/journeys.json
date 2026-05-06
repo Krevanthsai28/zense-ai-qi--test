@@ -1,0 +1,89 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Customer Purchase Workflow",
+      "steps": [
+        "Customer browses via home page search category navigation or direct URL",
+        "Customer views PDP checks reviews compares variants and reads seller details",
+        "Customer adds items applies coupons and reviews grouped cart by delivery date",
+        "Customer selects delivery address and speed and chooses payment method",
+        "Payment gateway processes transaction and 3DS OTP authentication if required",
+        "Order created in system inventory deducted seller notified and confirmation sent",
+        "Seller packs and ships or Zen Fulfillment picks and packs tracking number generated",
+        "Last mile partner delivers GPS tracking active and delivery confirmation via OTP or photo",
+        "Review prompt triggered loyalty points credited and return window opens 7 to 30 days by category"
+      ],
+      "entry_point": "Home page search category navigation or direct URL",
+      "exit_point": "Return window opens 7 to 30 days by category",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Product evaluation",
+        "Cart building",
+        "Checkout initiation",
+        "Payment processing",
+        "Delivery"
+      ]
+    },
+    {
+      "name": "Return and Refund Workflow",
+      "steps": [
+        "Customer selects item reason code and condition and uploads photos if required",
+        "System validates return window policy by category and seller and condition requirement",
+        "Customer selects available pickup slot and logistics partner notified",
+        "Delivery agent picks up item and digital acknowledgment captured",
+        "Item inspected at returns center or seller premises and disposition determined",
+        "Approved refund routed to original payment method or Zen Wallet instant",
+        "Return cost allocated per seller policy and deducted from next payout cycle"
+      ],
+      "entry_point": "Customer selects item reason code and condition",
+      "exit_point": "Seller settlement deducted from next payout cycle",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Eligibility check",
+        "Pickup scheduling",
+        "Quality inspection",
+        "Refund processing"
+      ]
+    },
+    {
+      "name": "Seller Order Fulfillment Workflow",
+      "steps": [
+        "Seller portal alert via push email SMS and order appears in pending queue",
+        "Seller confirms packing prints packing slip and shipping label",
+        "AWB generated via integrated shipping partner and dispatch confirmation in portal",
+        "Shipment tracked via logistics aggregator API and status synced to customer tracker",
+        "Delivery event received from logistics and order marked delivered and review prompt triggered",
+        "If return initiated pickup scheduled item quality check and refund processed"
+      ],
+      "entry_point": "Seller portal alert via push email SMS",
+      "exit_point": "Order marked delivered or return processed",
+      "conversion_rate": "",
+      "avg_duration": "",
+      "drop_off_points": [
+        "Packing",
+        "Dispatch",
+        "Tracking",
+        "Return handling"
+      ]
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "3.3.1 Customer Purchase Workflow",
+    "Table 10 (embedded in document)",
+    "3.3.3 Return & Refund Workflow",
+    "Table 11 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "2.2 Business Objectives",
+    "Table 7 (embedded in document)",
+    "3.3.2 Seller Order Fulfillment Workflow",
+    "3.2.5 Search & Filtering Engine"
+  ],
+  "avg_relevance": 0.296,
+  "llm_enriched": true
+}

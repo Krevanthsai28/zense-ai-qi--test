@@ -1,0 +1,597 @@
+{
+  "executive_summary": "\n  ==========================================================================================\n  WORKLOAD MODEL\n  ==========================================================================================\n\n  ------------------------------------------------------------------------------------------\n  METADATA\n  ------------------------------------------------------------------------------------------\n  Application :                        E-Commerce Platform\n  Domain :                             Ecommerce Retail\n  BRD Version :                        RAG-extracted from: BRD document\n  Portal Type :                        Payment Flow -- Ecommerce Retail\n  Model Date :                         2026-05-06\n  Model Type :                         Top-Down Deterministic CPM\n  Prepared By :                        CPM Workload Modeller -- Performance Engineering\n\n  ------------------------------------------------------------------------------------------\n  CRITICAL NOTICES\n  ------------------------------------------------------------------------------------------\n  1. E-Commerce Platform uses a Ecommerce Retail-adapted workload model with primary pattern 'Payment Flow' (MEDIUM confidence). Peak CU: 2,999. Peak TPS: 66.66.\n  2. NFR VALIDATION: Peak CU (2,999) is within BRD target (1,500,000) by 99.8%.\n  3. BURST SCENARIO: Campaign burst peak TPS = 200.0 (uplift 1.5x - 3.0x). Validate auto-scaling.\n  4. REVIEW REQUIRED: 16 assumption(s) flagged for architect review.\n\n  ------------------------------------------------------------------------------------------\n  STEP 1 — PARAMETER BLOCK\n  ------------------------------------------------------------------------------------------\n  Generated :                          2026-05-06\n  Source :                             BRD Extract + Benchmark Defaults\n  Domain :                             Ecommerce Retail\n  Portal / Pattern :                   Payment Flow\n\n  Scale Parameters:\n  Parameter                                               Value\n  ------------------------------------------ ------------------\n  Peak Concurrency                                      5000000\n  Monthly Active Users (App + Web)                      1500000\n  Order Processing Rate                                   20000\n  Platform Uptime                                         99.95\n  Platform Downtime                                         4.4\n  Peak traffic multiple                                       8\n  Bounce rate                                                62\n  5M MAU milestone                                      5000000\n  Digital GMV as % of total revenue                           8\n  Digital GMV as % of total revenue                          25\n\n  Journey Funnel:\n  Journey                                  Share %     TPS Mid    TPS Peak\n  -------------------------------------- ---------  ----------  ----------\n  Home Delivery Standard                       2.1%       0.175       1.407\n  Home Delivery Express                        2.1%       0.175       1.407\n  Click and Collect                            9.1%       0.753       6.066\n  Hyperlocal Store Delivery                    1.4%       0.117       0.940\n  Seller Fulfilled Delivery                    2.1%       0.175       1.407\n  Scheduled Slot Delivery                      2.1%       0.175       1.407\n  Customer App Home Discovery                  2.1%       0.175       1.407\n  Order Tracking Home Delivery                 2.1%       0.175       1.407\n  Order Tracking Click and Collect             2.1%       0.175       1.407\n  Store Assisted Ordering                      1.4%       0.117       0.940\n  Internal Pilot Ordering                      9.1%       0.753       6.066\n\n  ------------------------------------------------------------------------------------------\n  STEP 2 — STEADY STATE WORKLOAD MODEL\n  ------------------------------------------------------------------------------------------\n  Pattern :                            Payment Flow\n  Domain :                             Ecommerce Retail\n  Session Duration :                   6 min\n  Arrival Rate / sec :                 8.333\n  Concurrent Users (mid):              1,583\n  Concurrent Users (peak):             2,999\n  TPS Min :                            0.458\n  TPS Avg :                            8.275\n  TPS Peak :                           66.660\n  Peak Req/sec (mid) :                 35.180\n  Peak Req/sec (high) :                66.660\n\n  Traffic Distribution:\n    Monthly Visitors :                 500,000 - 5,000,000\n    Daily Visitors :                   16,666 - 166,666\n    Peak Hour Users :                  1,666 - 29,999\n\n  ------------------------------------------------------------------------------------------\n  STEP 3 — BURST / CAMPAIGN WORKLOAD\n  ------------------------------------------------------------------------------------------\n  Applicable :                         YES\n  Burst Multiplier :                   1.5x - 3.0x\n  Burst System CU :                    8997\n  Burst TPS :                          199.98\n  Note :                               No campaign uplift stated in BRD. Conservative default (1.5x–3x) applied. Provide explicit BRD evidence to adjust.\n\n  ------------------------------------------------------------------------------------------\n  STEP 4 — MASTER WORKLOAD TABLE\n  ------------------------------------------------------------------------------------------\n  Application :                        E-Commerce Platform\n  Model Date :                         2026-05-06\n\n  Journey                                  Share %   Steady TPS    Burst TPS  Type\n  -------------------------------------- ---------  -----------  -----------  --------\n  Home Delivery Standard                       2.1%        1.407        4.220  Write\n  Home Delivery Express                        2.1%        1.407        4.220  Write\n  Click and Collect                            9.1%        6.066       18.198  \n  Hyperlocal Store Delivery                    1.4%        0.940        2.820  Read\n  Seller Fulfilled Delivery                    2.1%        1.407        4.220  Write\n  Scheduled Slot Delivery                      2.1%        1.407        4.220  Write\n  Customer App Home Discovery                  2.1%        1.407        4.220  Write\n  Order Tracking Home Delivery                 2.1%        1.407        4.220  Write\n  Order Tracking Click and Collect             2.1%        1.407        4.220  Write\n  Store Assisted Ordering                      1.4%        0.940        2.820  Read\n  Internal Pilot Ordering                      9.1%        6.066       18.198  \n  -------------------------------------------------------------------------------------\n  Total Steady-State TPS                                 23.861\n  Total Steady-State CU                                   2,999\n\n  ------------------------------------------------------------------------------------------\n  SCRIPTING PRIORITY\n  ------------------------------------------------------------------------------------------\n  P1 Must Test    :  Order Tracking Home Delivery, Order Tracking Click and Collect, Store Assisted Ordering, Internal Pilot Ordering\n  P2 Should Test  :  —\n  P3 Nice to Have :  Home Delivery Standard, Home Delivery Express, Click and Collect, Hyperlocal Store Delivery, Seller Fulfilled Delivery, Scheduled Slot Delivery, Customer App Home Discovery\n  Integration Scripting Priority:\n    - Payment Gateway [external system dependency] -- SLA: Primary payment processing for UPI, card, net banking, wallet, EMI, and COD flag management\n    - OTP Service [external system dependency] -- SLA: 10-minute expiry, 5-attempt lockout\n    - AWS API Gateway + Kong [external system dependency] -- SLA: Rate limiting, JWT validation, request routing, WAF integration\n    - Oracle Retail ORPOS [external system dependency] -- SLA: Price sync real-time; promotion sync; in-store barcode lookup; self-checkout payment confirmation\n    - Oracle Retail [external system dependency] -- SLA: Store systems exposed via Integration Middleware layer\n    - Oracle Retail ORPOS [external system dependency] -- SLA: Store systems exposed via Integration Middleware layer\n    - SAP S/4HANA [external system dependency] -- SLA: Purchase orders, GST filing data, vendor master\n    - Zen Internal (Oracle Loyalty) [external system dependency] -- SLA: Coin balance, earn transactions, burn transactions, tier upgrade events, member profile\n\n  ------------------------------------------------------------------------------------------\n  AUDIT STATEMENT\n  ------------------------------------------------------------------------------------------\n  Methodology :                        Top-Down Deterministic CPM — Ecommerce Retail-Adapted\n  Algorithms :                         Little's Law (L=λW) + domain-adapted session/traffic defaults. Pattern: Payment Flow.\n  Benchmarks :                         Domain-adapted constants; peak-hour concentration; session duration heuristics.\n  Assumptions :                        128 BRD-sourced; 16 benchmark defaults.\n  Scope :                              Pre-production planning for E-Commerce Platform. Domain: Ecommerce Retail.\n\n  Limitations:\n    - Partial data for: user roles, journeys, transactions, volumetrics, nfrs, assumptions. Validate before procurement.\n    - 16 assumption(s) use benchmark defaults — replace with confirmed values.\n\n  Model Evolution:\n    Stage 1 (Current)   : Top-Down Deterministic CPM — ACTIVE\n    Stage 2 (Post-UAT)  : Validate vs UAT telemetry; replace benchmark defaults — PLANNED\n    Stage 3 (Post-Prod) : Percentile RUM with production telemetry — PLANNED\n    Stage 4 (Year 1+)   : Time-series forecasting with seasonal patterns — PLANNED\n\n  Validation Priority (flagged assumptions):\n    VOL-001: Monthly Unique Visitors = 500,000 – 5,000,000\n    VOL-002: Daily Active Users = 8% – 15%\n    VOL-003: Peak Hour Traffic Share = 10% – 18% of daily traffic in peak hour\n    VOL-004: Primary Flow Completion Rate = 2% – 4%\n    VOL-005: Workflow Completion Rate = 50% – 70%\n    VOL-006: Campaign Traffic Uplift Multiplier = 5x – 10x\n\n  ------------------------------------------------------------------------------------------\n  CONFIDENCE SCORE\n  ------------------------------------------------------------------------------------------\n  Score :                              85%\n  Operating Zone :                     HIGH\n  BRD Coverage :                       89%\n  Benchmark Defaults :                 11%\n  Critical Gap Present :               NO\n\n  Parameter Breakdown:\n  Parameter                         Score       Zone    Items  Critical\n  ------------------------------  -------  ---------  -------  --------\n  User Roles                          85%       HIGH       31  No\n  Journeys                            85%       HIGH       11  No\n  Transactions                        85%       HIGH       43  Yes\n  Volumetrics                         85%       HIGH       22  Yes\n  Nfrs                                85%       HIGH       13  Yes\n  Assumptions                         85%       HIGH       19  No\n  Dependencies                       100%       HIGH       22  No\n\n  ==========================================================================================\n",
+  "executive_summary_json": {
+    "application": "E-Commerce Platform",
+    "pattern": {
+      "primary": "Payment Flow",
+      "primary_confidence": "MEDIUM",
+      "secondary": []
+    },
+    "workload_at_a_glance": {
+      "monthly_visitors": {
+        "low": 500000,
+        "high": 5000000,
+        "mid": 2750000,
+        "assumption_ref": "VOL-001"
+      },
+      "peak_hour_users": {
+        "low": 1666,
+        "high": 29999,
+        "mid": 15833,
+        "formula": "daily_visitors × peak_hour_share%",
+        "assumption_refs": [
+          "VOL-001",
+          "VOL-003"
+        ]
+      },
+      "concurrent_peak": 2999,
+      "system_tps_peak": 66.66,
+      "campaign_burst_tps": 199.98,
+      "campaign_uplift": {
+        "low": 1.5,
+        "high": 3.0
+      }
+    },
+    "model_confidence": {
+      "overall_label": "HIGH",
+      "overall_score": 0.854,
+      "brd_coverage_pct": 88.9,
+      "benchmark_defaults_pct": 11.1,
+      "total_assumptions": 144,
+      "flagged_for_review": 16,
+      "critical_gap_present": false
+    },
+    "test_strategy": {
+      "total_scenarios": 7,
+      "estimated_duration_hours": 9.2
+    },
+    "action_required": false
+  },
+  "justification_narrative": "\n==========================================================================================\nWORKLOAD MODEL JUSTIFICATION\n==========================================================================================\n\nThe workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /\nRAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied\nwhere the BRD lacked explicit figures. The pattern 'Payment Flow' determined the hourly\ntraffic distribution profile and transaction mix percentages.\n\n\nTraffic Distribution\n--------------------\n\nMonthly visitors: 500,000 to 5,000,000. Daily active visitors: 16,666 to 166,666. Peak-\nhour visitors: 1,666 to 29,999. Peak hour modelled at hour N/A, reflecting the lunch and\nearly-evening usage pattern typical of retail financial applications.\n\n\nVolumetric Assumptions\n----------------------\n\n  [VOL-001] Peak Concurrency: 5000000  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-002] Monthly Active Users (App + Web): 1500000  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-003] Order Processing Rate: 20000  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-004] Platform Uptime: 99.95  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-005] Platform Downtime: 4.4  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-006] Peak traffic multiple: 8  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-007] Bounce rate: 62  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-008] 5M MAU milestone: 5000000  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n\nTPS and Concurrency\n-------------------\n\nSystem TPS — min: 0.5, avg: 8.3, peak: 66.7. Peak concurrent sessions: 1,583 to 2,999.\nDerived via Little's Law from peak-hour arrival rate and average session duration in the\nassumption register.\n\n\nCampaign Burst Scenario\n-----------------------\n\nCampaign uplift multiplier: 1.5x to 3.0x above baseline traffic, based on observed\nemail/SMS campaign spikes for retail financial portals. Campaign peak TPS: 150.0 to 200.0.\n\n\nNFR Targets\n-----------\n\n  [NFR-001] Page Load Time Target: < 3 seconds  |  Provenance: BENCHMARKDEFAULT\n  [NFR-002] API Response Time Target: < 1 second (p95)  |  Provenance: BENCHMARKDEFAULT\n  [NFR-003] System Availability Target: 99.9%  |  Provenance: BENCHMARKDEFAULT\n  [NFR-004] OTP / Verification Delivery SLA: < 30 seconds  |  Provenance:\n  BENCHMARKDEFAULT\n  [NFR-005] Document Upload Completion Time: < 10 seconds for files up to 5 MB  |\n  Provenance: BENCHMARKDEFAULT\n",
+  "confidence_section": "\n==========================================================================================\nMODEL CONFIDENCE ASSESSMENT\n==========================================================================================\n\nOverall model confidence: HIGH (85%). Weighted across seven extraction categories.\nVolumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and\nconcurrency calculations.\n\n89% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 11% from benchmark\ndefaults (BENCHMARKDEFAULT). No critical category cap was applied.\n\n\nSection Scores\n--------------\n\n  Category                 Score  Rating    Quality       Items      Wt\n  --------------------------------------------------------------------\n  userroles                85%  HIGH      AMBER            31     8%\n  journeys                  85%  HIGH      AMBER            11    12%\n  transactions              85%  HIGH      AMBER            43    15% ()\n  volumetrics               85%  HIGH      AMBER            22    28% ()\n  nfrs                      85%  HIGH      AMBER            13    22% ()\n  assumptions               85%  HIGH      AMBER            19    10%\n  dependencies             100%  HIGH      GREEN            22     5%\n  --------------------------------------------------------------------\n  OVERALL                   85%  HIGH\n  () Critical category — RED caps overall score at MEDIUM\n\n\nHigh Confidence\n---------------\n\nExtracted at high confidence, no additional input needed: user_roles, journeys,\ntransactions, volumetrics, nfrs, assumptions, dependencies.\n",
+  "benchmark_rationale": "\n==========================================================================================\nBENCHMARK DEFAULTS APPLIED\n==========================================================================================\n\n16 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the\nassumption register and require architect review.\n\nAMBER categories (partial BRD data): userroles, journeys, transactions, volumetrics,\nnfrs, assumptions. Defaults supplement extracted values.\n\n\nDefault Register\n----------------\n\n  [VOL-001] Monthly Unique Visitors\n      Value      : 500,000 – 5,000,000\n      Confidence : LOW\n      Source     : Industry benchmark: e-commerce / retail portal\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a e-commerce / retail\n      portal. Adjust based on target market size. BRD had partial data for volumetrics.\n\n  [VOL-002] Daily Active Users\n      Value      : 8% – 15%\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal DAU:MAU ratio\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency\n      for a e-commerce / retail portal. BRD had partial data for volumetrics.\n\n  [VOL-003] Peak Hour Traffic Share\n      Value      : 10% – 18% of daily traffic in peak hour\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal hourly traffic distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by evenings (18:00–22:00);\n      extreme spikes on flash-sale events. BRD had partial data for volumetrics.\n\n  [VOL-004] Primary Flow Completion Rate\n      Value      : 2% – 4%\n      Confidence : LOW\n      Source     : Benchmark: e-commerce / retail portal primary user funnel\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user\n      flow in a e-commerce / retail portal. BRD had partial data for volumetrics.\n\n  [VOL-005] Workflow Completion Rate\n      Value      : 50% – 70%\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal multi-step workflow completion\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a\n      e-commerce / retail portal. BRD had partial data for volumetrics.\n\n  [VOL-006] Campaign Traffic Uplift Multiplier\n      Value      : 5x – 10x\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal campaign / event traffic spike\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing\n      campaigns for a e-commerce / retail portal. BRD had partial data for volumetrics.\n\n  [NFR-001] Page Load Time Target\n      Value      : < 3 seconds\n      Confidence : HIGH\n      Source     : Industry standard: Google Core Web Vitals LCP threshold\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally\n      applicable across all domains. BRD had partial data for nfrs.\n\n  [NFR-002] API Response Time Target\n      Value      : < 1 second (p95)\n      Confidence : HIGH\n      Source     : Benchmark: e-commerce / retail portal API SLA\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a\n      e-commerce / retail portal based on user tolerance. BRD had partial data for nfrs.\n\n  [NFR-003] System Availability Target\n      Value      : 99.9%\n      Confidence : HIGH\n      Source     : Benchmark: e-commerce / retail portal SLA\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Availability target for a e-commerce /\n      retail portal based on business criticality. BRD had partial data for nfrs.\n\n  [NFR-004] OTP / Verification Delivery SLA\n      Value      : < 30 seconds\n      Confidence : MEDIUM\n      Source     : Benchmark: SMS / email verification SLA (domain-agnostic)\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s;\n      30 s target is safe across domains. BRD had partial data for nfrs.\n\n  [NFR-005] Document Upload Completion Time\n      Value      : < 10 seconds for files up to 5 MB\n      Confidence : MEDIUM\n      Source     : Benchmark: file upload UX research (domain-agnostic)\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour\n      across all user types. BRD had partial data for nfrs.\n\n  [ASM-001] Average Session Duration\n      Value      : 4 – 8 minutes\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal session analysis\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a e-commerce\n      / retail portal based on workflow complexity. BRD had partial data for assumptions.\n\n  [ASM-002] Concurrent Sessions Ratio\n      Value      : 15% – 25% of hourly active users\n      Confidence : MEDIUM\n      Source     : Benchmark: Little's Law approximation for session overlap\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate\n      determines concurrency. BRD had partial data for assumptions.\n\n  [ASM-003] Retry Rate\n      Value      : 10% – 20% of initial requests\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal transactional retry patterns\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;\n      plan for 1.2x multiplier. BRD had partial data for assumptions.\n\n  [ASM-004] Repeat Engagement Frequency\n      Value      : 2 – 4 return visits per active task\n      Confidence : LOW\n      Source     : Benchmark: e-commerce / retail portal post-action return behaviour\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress\n      after initiating a workflow. BRD had partial data for assumptions.\n\n  [ASM-005] Mobile Channel Share\n      Value      : 70% – 80% mobile, 20% – 30% desktop\n      Confidence : MEDIUM\n      Source     : Benchmark: e-commerce / retail portal device distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a e-commerce / retail\n      portal based on typical user demographics. BRD had partial data for assumptions.\n",
+  "llm_narrative": "This performance model is reasonable for an e-commerce payment flow because it reflects the natural shape of retail traffic: a large base of browsing activity, a much smaller subset of users reaching checkout, and an even smaller subset completing payment at any given moment. Monthly visitors between 500,000 and 5,000,000 are consistent with a mid-market to large consumer commerce platform. Converting that audience into peak-hour users of 1,666 to 29,999 assumes that only a fraction of monthly traffic concentrates into the busiest hour, which is typical during promotions, weekends, and evening shopping periods.\n\nThe peak system TPS of 66.66 is plausible for a payment flow because not every user action becomes a payment transaction. The model likely assumes a checkout conversion rate, payment retry behavior, and multiple backend calls per completed order, all of which reduce the number of true payment submissions relative to raw user activity. The average system TPS of 8.2754 is also credible because commerce traffic is highly seasonal and diurnal, with long periods of moderate activity punctuated by short spikes. The peak concurrent sessions of 2,999 align with the peak-hour user estimate when session duration, page dwell time, and checkout abandonment are considered. In other words, many users may be active in the hour, but only a subset are simultaneously engaged in the payment journey.\n\nThe campaign TPS of 199.98 and uplift range of 1.5x to 3.0x are reasonable for a promotional event, flash sale, or holiday campaign. Payment traffic often scales nonlinearly during campaigns because users cluster around limited-time offers, and cart-to-checkout conversion rises sharply when inventory or discounts are constrained. A high-confidence model at 85 percent is appropriate if the input assumptions are grounded in historical traffic, known conversion rates, and prior campaign behavior, though the presence of 16 flagged assumptions shows that several inputs still require validation.\n\nBefore treating these figures as test targets, the architect must confirm the source of the monthly visitor range, the definition of a visitor versus a session, the checkout conversion rate, the average number of payment attempts per order, the expected session duration, and whether the payment flow includes only the application transaction or also downstream calls to gateways, fraud services, and notification systems. The campaign uplift must also be validated against actual marketing plans, inventory constraints, and historical peak multipliers. Without that confirmation, the model is suitable for planning, but not yet for final performance acceptance criteria.",
+  "llm_assumptions_review": "The highest-impact assumptions are the traffic volume, peak concentration, campaign uplift, and completion rates, because they drive capacity sizing, concurrency, and test realism. VOL-001 is only partially reasonable. A monthly unique visitor range of 500,000 to 5,000,000 can fit an e-commerce platform, but it is too broad to use as a benchmark default. If it is wrong, you will either underprovision and miss saturation points or overprovision and mask bottlenecks. Validate it against actual analytics, marketing forecasts, seasonality, and comparable business units, then anchor the benchmark to a specific percentile or business scenario.\n\nVOL-002 is reasonable as a rough default, but it depends heavily on the business model and traffic source mix. If wrong, daily concurrency and cache behavior will be misestimated. Validate with historical web analytics and segment by new versus returning users, logged-in users, and campaign traffic.\n\nVOL-003 is plausible but risky. Ten to eighteen percent of daily traffic in one hour is aggressive and can be realistic during promotions, but not for all days. If wrong, peak load tests will either be too soft or unrealistically harsh. Validate with hourly traffic histograms from production and special-event data.\n\nVOL-004 is not a safe default without context. A 2 to 4 percent primary flow completion rate may be reasonable for browse-to-purchase conversion, but not for all primary flows. If wrong, transaction volume and downstream service load will be distorted. Validate by defining the exact flow, then using funnel analytics for that flow.\n\nVOL-005 is broadly reasonable if this refers to checkout or multi-step workflow completion. If wrong, abandonment and retry behavior will be mis-modeled. Validate with funnel drop-off data and payment failure rates.\n\nVOL-006 is plausible for major campaigns, but too high as a general default. If wrong, you will miss flash-sale failure modes or overbuild for rare spikes. Validate with marketing calendars, historical campaign lifts, and worst-case event planning.\n\nNFR-001, NFR-002, and NFR-003 are reasonable baseline targets for e-commerce. If wrong, user experience, API saturation, and resilience expectations will be misaligned. Validate against business SLAs, competitor benchmarks, and production observability.\n\nNFR-004 is reasonable for OTP delivery, though 30 seconds may be loose for login flows. If wrong, authentication abandonment rises. Validate with SMS/email provider SLAs and real delivery telemetry.\n\nNFR-005 is reasonable for small uploads. If wrong, checkout or seller workflows may stall. Validate with file size distributions and storage/network measurements.\n\nASM-001 is reasonable for consumer shopping sessions. If wrong, concurrency and think time will be off. Validate with session analytics by device and traffic source.",
+  "explainability_json": {
+    "justification": {
+      "primary_pattern": "Payment Flow",
+      "traffic_distribution": {
+        "monthly_visitors": {
+          "low": 500000,
+          "high": 5000000,
+          "mid": 2750000,
+          "assumption_ref": "VOL-001"
+        },
+        "daily_visitors": {
+          "low": 16666,
+          "high": 166666,
+          "mid": 91666,
+          "formula": "monthly_visitors / 30",
+          "assumption_ref": "VOL-001"
+        },
+        "peak_hour_users": {
+          "low": 1666,
+          "high": 29999,
+          "mid": 15833,
+          "formula": "daily_visitors × peak_hour_share%",
+          "assumption_refs": [
+            "VOL-001",
+            "VOL-003"
+          ]
+        },
+        "peak_hour": null
+      },
+      "volumetric_assumptions": [
+        {
+          "id": "VOL-001",
+          "name": "Peak Concurrency",
+          "value": 5000000,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-002",
+          "name": "Monthly Active Users (App + Web)",
+          "value": 1500000,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-003",
+          "name": "Order Processing Rate",
+          "value": 20000,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-004",
+          "name": "Platform Uptime",
+          "value": 99.95,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-005",
+          "name": "Platform Downtime",
+          "value": 4.4,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-006",
+          "name": "Peak traffic multiple",
+          "value": 8,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-007",
+          "name": "Bounce rate",
+          "value": 62,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-008",
+          "name": "5M MAU milestone",
+          "value": 5000000,
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        }
+      ],
+      "tps_and_concurrency": {
+        "system_tps": {
+          "min": 0.4583,
+          "avg": 8.2754,
+          "peak": 66.66,
+          "formula": "peak = arrival_rate_per_sec × 6 avg_api_calls; avg = daily_visitors × 0.65 / (12×3600) × 6; min = daily_visitors × 0.003 / 3600 × 6"
+        },
+        "concurrent_sessions": {
+          "mid": 1583,
+          "high": 2999,
+          "formula": "Little's Law: arrival_rate × session_duration_sec",
+          "assumption_refs": [
+            "ASM-001",
+            "ASM-002"
+          ]
+        }
+      },
+      "campaign_scenario": {
+        "uplift_multiplier": {
+          "low": 1.5,
+          "mid": 2.25,
+          "high": 3.0,
+          "assumption_ref": "BENCHMARK_SKIPPED",
+          "note": "No campaign uplift stated in BRD. Conservative default (1.5x–3x) applied. Provide explicit BRD evidence to adjust."
+        },
+        "campaign_tps": {
+          "mid": 149.98,
+          "high": 199.98,
+          "formula": "peak_system_tps × uplift_multiplier"
+        }
+      },
+      "nfr_assumptions": [
+        {
+          "id": "NFR-001",
+          "name": "Page Load Time Target",
+          "value": "< 3 seconds",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-002",
+          "name": "API Response Time Target",
+          "value": "< 1 second (p95)",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-003",
+          "name": "System Availability Target",
+          "value": "99.9%",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-004",
+          "name": "OTP / Verification Delivery SLA",
+          "value": "< 30 seconds",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-005",
+          "name": "Document Upload Completion Time",
+          "value": "< 10 seconds for files up to 5 MB",
+          "provenance": "BENCHMARK_DEFAULT"
+        }
+      ]
+    },
+    "confidence_assessment": {
+      "overall": {
+        "score": 0.854,
+        "label": "HIGH",
+        "brd_coverage_pct": 88.9,
+        "benchmark_defaults_pct": 11.1,
+        "critical_gap_present": false
+      },
+      "sections": {
+        "user_roles": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 31,
+          "weight": 0.08,
+          "critical": false
+        },
+        "journeys": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 11,
+          "weight": 0.12,
+          "critical": false
+        },
+        "transactions": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 43,
+          "weight": 0.15,
+          "critical": true
+        },
+        "volumetrics": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 22,
+          "weight": 0.28,
+          "critical": true
+        },
+        "nfrs": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 13,
+          "weight": 0.22,
+          "critical": true
+        },
+        "assumptions": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 19,
+          "weight": 0.1,
+          "critical": false
+        },
+        "dependencies": {
+          "score": 1.0,
+          "label": "HIGH",
+          "gap_quality": "GREEN",
+          "items_extracted": 22,
+          "weight": 0.05,
+          "critical": false
+        }
+      },
+      "high_confidence": [
+        "user_roles",
+        "journeys",
+        "transactions",
+        "volumetrics",
+        "nfrs",
+        "assumptions",
+        "dependencies"
+      ],
+      "medium_confidence": [],
+      "low_confidence": []
+    },
+    "benchmark_defaults": {
+      "total": 16,
+      "red_categories": [],
+      "amber_categories": [
+        "user_roles",
+        "journeys",
+        "transactions",
+        "volumetrics",
+        "nfrs",
+        "assumptions"
+      ],
+      "defaults": [
+        {
+          "id": "VOL-001",
+          "name": "Monthly Unique Visitors",
+          "value": "500,000 – 5,000,000",
+          "confidence": "LOW",
+          "source": "Industry benchmark: e-commerce / retail portal",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Typical range for a e-commerce / retail portal. Adjust based on target market size. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-002",
+          "name": "Daily Active Users",
+          "value": "8% – 15%",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal DAU:MAU ratio",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency for a e-commerce / retail portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-003",
+          "name": "Peak Hour Traffic Share",
+          "value": "10% – 18% of daily traffic in peak hour",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal hourly traffic distribution",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Peak driven by evenings (18:00–22:00); extreme spikes on flash-sale events. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-004",
+          "name": "Primary Flow Completion Rate",
+          "value": "2% – 4%",
+          "confidence": "LOW",
+          "source": "Benchmark: e-commerce / retail portal primary user funnel",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user flow in a e-commerce / retail portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-005",
+          "name": "Workflow Completion Rate",
+          "value": "50% – 70%",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal multi-step workflow completion",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a e-commerce / retail portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-006",
+          "name": "Campaign Traffic Uplift Multiplier",
+          "value": "5x – 10x",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal campaign / event traffic spike",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing campaigns for a e-commerce / retail portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "NFR-001",
+          "name": "Page Load Time Target",
+          "value": "< 3 seconds",
+          "confidence": "HIGH",
+          "source": "Industry standard: Google Core Web Vitals LCP threshold",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally applicable across all domains. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-002",
+          "name": "API Response Time Target",
+          "value": "< 1 second (p95)",
+          "confidence": "HIGH",
+          "source": "Benchmark: e-commerce / retail portal API SLA",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a e-commerce / retail portal based on user tolerance. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-003",
+          "name": "System Availability Target",
+          "value": "99.9%",
+          "confidence": "HIGH",
+          "source": "Benchmark: e-commerce / retail portal SLA",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Availability target for a e-commerce / retail portal based on business criticality. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-004",
+          "name": "OTP / Verification Delivery SLA",
+          "value": "< 30 seconds",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: SMS / email verification SLA (domain-agnostic)",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s; 30 s target is safe across domains. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-005",
+          "name": "Document Upload Completion Time",
+          "value": "< 10 seconds for files up to 5 MB",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: file upload UX research (domain-agnostic)",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour across all user types. BRD had partial data for nfrs."
+        },
+        {
+          "id": "ASM-001",
+          "name": "Average Session Duration",
+          "value": "4 – 8 minutes",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal session analysis",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Typical session length for a e-commerce / retail portal based on workflow complexity. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-002",
+          "name": "Concurrent Sessions Ratio",
+          "value": "15% – 25% of hourly active users",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: Little's Law approximation for session overlap",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate determines concurrency. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-003",
+          "name": "Retry Rate",
+          "value": "10% – 20% of initial requests",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal transactional retry patterns",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume; plan for 1.2x multiplier. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-004",
+          "name": "Repeat Engagement Frequency",
+          "value": "2 – 4 return visits per active task",
+          "confidence": "LOW",
+          "source": "Benchmark: e-commerce / retail portal post-action return behaviour",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress after initiating a workflow. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-005",
+          "name": "Mobile Channel Share",
+          "value": "70% – 80% mobile, 20% – 30% desktop",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: e-commerce / retail portal device distribution",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Channel split for a e-commerce / retail portal based on typical user demographics. BRD had partial data for assumptions."
+        }
+      ]
+    },
+    "test_strategy_summary": {
+      "total_scenarios": 7,
+      "estimated_duration_hours": 9.2,
+      "primary_pattern_basis": "payment_flow",
+      "scenarios": [
+        {
+          "id": "SCN-001",
+          "name": "Baseline Load Test",
+          "type": "baseline",
+          "target_tps": 8.28,
+          "target_users": 1583,
+          "sustain_minutes": 60,
+          "criticality": 5
+        },
+        {
+          "id": "SCN-002",
+          "name": "Peak Load Test",
+          "type": "peak",
+          "target_tps": 66.66,
+          "target_users": 2999,
+          "sustain_minutes": 60,
+          "criticality": 5
+        },
+        {
+          "id": "SCN-006",
+          "name": "Critical Path Test",
+          "type": "critical_path",
+          "target_tps": 66.66,
+          "target_users": 2999,
+          "sustain_minutes": 45,
+          "criticality": 5
+        },
+        {
+          "id": "SCN-003",
+          "name": "Stress Test",
+          "type": "stress",
+          "target_tps": 83.32,
+          "target_users": 3748,
+          "sustain_minutes": 60,
+          "criticality": 4
+        },
+        {
+          "id": "SCN-005",
+          "name": "Spike / Burst Test",
+          "type": "spike",
+          "target_tps": 199.98,
+          "target_users": 8997,
+          "sustain_minutes": 30,
+          "criticality": 4
+        },
+        {
+          "id": "SCN-007",
+          "name": "Dependency Degradation Test",
+          "type": "dependency_stress",
+          "target_tps": 8.28,
+          "target_users": 1583,
+          "sustain_minutes": 60,
+          "criticality": 4
+        },
+        {
+          "id": "SCN-004",
+          "name": "Endurance / Soak Test",
+          "type": "endurance",
+          "target_tps": 8.28,
+          "target_users": 1583,
+          "sustain_minutes": 240,
+          "criticality": 3
+        }
+      ]
+    }
+  },
+  "confidence_scores": {
+    "sections": {
+      "user_roles": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 31,
+        "minimum_expected": 1,
+        "weight": 0.08,
+        "description": "User role identification",
+        "critical": false
+      },
+      "journeys": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 11,
+        "minimum_expected": 1,
+        "weight": 0.12,
+        "description": "User journey mapping",
+        "critical": false
+      },
+      "transactions": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 43,
+        "minimum_expected": 3,
+        "weight": 0.15,
+        "description": "Business transaction catalogue",
+        "critical": true
+      },
+      "volumetrics": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 22,
+        "minimum_expected": 2,
+        "weight": 0.28,
+        "description": "Traffic and load volumetrics",
+        "critical": true
+      },
+      "nfrs": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 13,
+        "minimum_expected": 2,
+        "weight": 0.22,
+        "description": "Non-functional requirements/SLAs",
+        "critical": true
+      },
+      "assumptions": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 19,
+        "minimum_expected": 1,
+        "weight": 0.1,
+        "description": "Business assumptions",
+        "critical": false
+      },
+      "dependencies": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 22,
+        "minimum_expected": 1,
+        "weight": 0.05,
+        "description": "External system dependencies",
+        "critical": false
+      }
+    },
+    "overall": {
+      "score": 0.854,
+      "label": "HIGH",
+      "brd_coverage_pct": 88.9,
+      "benchmark_defaults_pct": 11.1,
+      "critical_gap_present": false
+    }
+  },
+  "assumptions_register_ref": {
+    "total": 144,
+    "flagged_for_review": 16,
+    "by_provenance": {
+      "RAG_EXTRACTED": 128,
+      "BENCHMARK_DEFAULT": 16
+    }
+  },
+  "model_metadata": {
+    "primary_pattern": "Payment Flow",
+    "application_type": "E-Commerce Platform",
+    "overall_confidence_label": "HIGH",
+    "overall_confidence_score": 0.854,
+    "brd_coverage_pct": 88.9,
+    "benchmark_defaults_pct": 11.1,
+    "llm_model_used": "gpt-5.4-mini",
+    "llm_enriched": true,
+    "generated_at": "2026-05-06 18:11:18"
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Clinicians",
+      "description": "End users who require ease of use and speed",
+      "channel": "Facility screens, Doctor and staff portal",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Insurance",
+      "description": "External partners who require claim accuracy and speed",
+      "channel": "REST / SOAP",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Chief Medical Officer",
+      "description": "Clinical quality and accuracy",
+      "channel": null,
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Data privacy and audit trails",
+      "channel": null,
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Attending Staff",
+      "description": "Identity verification and EHR display",
+      "channel": "Facility screens",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Payroll",
+      "description": "Read-only staff data",
+      "channel": "REST",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Doctor",
+      "description": "Role-based dashboards",
+      "channel": "Doctor and staff portal",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Patients",
+      "description": "Consumers who require privacy and accessibility",
+      "channel": "Web, mobile app, facility screens",
+      "behaviour": "Appointment booking, record access",
+      "traffic_share": null
+    },
+    {
+      "name": "Nurses",
+      "description": "End users who require ease of use and speed",
+      "channel": "Facility screens, Doctor and staff portal",
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "IT Director",
+      "description": "System integration and security",
+      "channel": null,
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Operations Head",
+      "description": "Efficiency and cost reduction",
+      "channel": null,
+      "behaviour": "General user",
+      "traffic_share": null
+    },
+    {
+      "name": "Regulators",
+      "description": "Data privacy and audit trails",
+      "channel": null,
+      "behaviour": "Compliance",
+      "traffic_share": null
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "Table 8 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "3.2 Out of Scope",
+    "Table 3 (embedded in document)",
+    "Table 4 (embedded in document)",
+    "3.1 In Scope",
+    "8.2 Clinical Encounter Flow",
+    "8.1 Patient Registration Flow",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.2,
+  "llm_enriched": true
+}

@@ -1,0 +1,106 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Submit Patient Registration",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "unknown",
+      "description": "Patient registration with demographic data capture and PHID generation"
+    },
+    {
+      "name": "Book Appointment",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "unknown",
+      "description": "Appointment booking with OPD token generation"
+    },
+    {
+      "name": "Generate EHR",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "unknown",
+      "description": "Electronic Health Record generation with patient demographics and medical history"
+    },
+    {
+      "name": "Raise Lab/Radiology Orders",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "unknown",
+      "description": "Digital lab and radiology orders with auto-routing to respective departments"
+    },
+    {
+      "name": "Generate E-prescription",
+      "type": "Write",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "unknown",
+      "description": "E-prescription generation and sending to pharmacy and patient app"
+    },
+    {
+      "name": "Auto-generate Bill",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "unknown",
+      "description": "Auto-generation of itemized bills from doctor orders, pharmacy, lab, and procedures"
+    },
+    {
+      "name": "Submit Pre-auth Request",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "unknown",
+      "description": "TPA/insurance pre-authorization request submission and tracking"
+    },
+    {
+      "name": "Generate GST Invoice",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "unknown",
+      "description": "GST-compliant invoices with digital signature and QR code for patient download"
+    },
+    {
+      "name": "Process Payment",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "unknown",
+      "description": "Payment processing with UPI/card payment options"
+    },
+    {
+      "name": "Load Patient EHR",
+      "type": "Read",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "unknown",
+      "description": "Loading patient Electronic Health Record for doctor review"
+    },
+    {
+      "name": "Load Lab/Radiology Results",
+      "type": "Read",
+      "journey": "Clinical Encounter Flow",
+      "expected_latency": "unknown",
+      "description": "Loading lab and radiology results for doctor review"
+    },
+    {
+      "name": "Generate Discharge Summary",
+      "type": "Write",
+      "journey": "Billing & Discharge Flow",
+      "expected_latency": "unknown",
+      "description": "Auto-generation of discharge summary and sending to patient app and email"
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "7.3 IT & Infrastructure",
+    "8.1 Patient Registration Flow",
+    "Table 11 (embedded in document)",
+    "8.3 Billing & Discharge Flow",
+    "Table 12 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "8.2 Clinical Encounter Flow",
+    "2. Executive Summary",
+    "Table 2 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "3.1 In Scope"
+  ],
+  "avg_relevance": 0.239,
+  "llm_enriched": true
+}

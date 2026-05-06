@@ -1,0 +1,140 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system",
+      "protocol": "PCI-DSS REST API",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Payment collection for cash/UPI/card transactions and GST invoice generation may be delayed or unavailable",
+      "owner": "Finance / Billing"
+    },
+    {
+      "name": "SMS Gateway",
+      "type": "external system",
+      "protocol": "SMS",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Lab report delivery via SMS link may be delayed or unavailable",
+      "owner": "Operations"
+    },
+    {
+      "name": "LIS (Laboratory Information System)",
+      "type": "external system",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Lab order and result exchange may fail, affecting report availability and notifications",
+      "owner": "Lab Operations"
+    },
+    {
+      "name": "ABDM APIs",
+      "type": "external system",
+      "protocol": "ABDM APIs",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Patient ID linkage with Ayushman Bharat Digital Mission may be unavailable",
+      "owner": "Integration Team"
+    },
+    {
+      "name": "OPD Queue Management",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "N/A",
+      "impact_if_unavailable": "Appointment scheduling and OPD queue management across facilities may be impacted",
+      "owner": "Operations"
+    },
+    {
+      "name": "HL7 FHIR API Layer",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": "N/A",
+      "impact_if_unavailable": "Third-party integrations may be unavailable",
+      "owner": "IT / Integration"
+    },
+    {
+      "name": "Government Health Schemes Integration",
+      "type": "external system",
+      "protocol": "N/A",
+      "sla": "Phase 2",
+      "impact_if_unavailable": "Integration with Ayushman Bharat and other government health schemes will not be available in current phase",
+      "owner": "Product"
+    },
+    {
+      "name": "WhatsApp Gateway",
+      "type": "external system",
+      "protocol": "REST API",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Appointment alerts via WhatsApp may be delayed or unavailable",
+      "owner": "Operations"
+    },
+    {
+      "name": "HRMS / Payroll",
+      "type": "external system",
+      "protocol": "REST",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Read-only staff data access may be unavailable",
+      "owner": "HR"
+    },
+    {
+      "name": "Patient App",
+      "type": "external system",
+      "protocol": "Mobile app integration",
+      "sla": "N/A",
+      "impact_if_unavailable": "Discharge summaries and lab reports may not be delivered to patients through the app",
+      "owner": "Digital Channels"
+    },
+    {
+      "name": "Existing HIS",
+      "type": "external system",
+      "protocol": "HL7 FHIR / REST",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Bi-directional data sync with existing hospital systems may fail",
+      "owner": "IT / Integration"
+    },
+    {
+      "name": "Insurance / TPAs",
+      "type": "external system",
+      "protocol": "REST / SOAP",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Pre-auth submission, claims processing, and bill adjustment for insurance patients may be delayed or unavailable",
+      "owner": "Insurance / Billing"
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "external system",
+      "protocol": "HL7 FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Prescription routing to pharmacy may fail",
+      "owner": "Pharmacy"
+    },
+    {
+      "name": "Patient App",
+      "type": "external system",
+      "protocol": "App",
+      "sla": "N/A",
+      "impact_if_unavailable": "Discharge summaries and lab reports may not be delivered to patients through the app",
+      "owner": "Digital Channels"
+    },
+    {
+      "name": "Email Service",
+      "type": "external system",
+      "protocol": "Email",
+      "sla": "N/A",
+      "impact_if_unavailable": "Discharge summaries and lab reports sent by email may be delayed or unavailable",
+      "owner": "IT / Communications"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Introduction",
+    "Table 12 (embedded in document)",
+    "3.1 In Scope",
+    "Table 10 (embedded in document)",
+    "3.2 Out of Scope",
+    "3.3 Assumptions",
+    "8.3 Billing & Discharge Flow",
+    "Table 9 (embedded in document)",
+    "Table 15 (embedded in document)"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

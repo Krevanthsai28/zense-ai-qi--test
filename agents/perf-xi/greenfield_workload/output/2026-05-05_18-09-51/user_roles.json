@@ -1,0 +1,192 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Registered Customer",
+      "description": "Web / Mobile | Full Shopping, Order Tracking, Reviews, Loyalty | OTP + Email / Biometric",
+      "channel": "Web / Mobile",
+      "behaviour": "Full Shopping, Order Tracking, Reviews, Loyalty"
+    },
+    {
+      "name": "Prime/Premium Member",
+      "description": "Web / Mobile | Early Access, Free Shipping, Exclusive Deals | Biometric / SSO",
+      "channel": "Web / Mobile",
+      "behaviour": "Early Access, Free Shipping, Exclusive Deals"
+    },
+    {
+      "name": "Product Owner / Business Analyst",
+      "description": "Requirements, prioritization, stakeholder alignment, acceptance criteria",
+      "behaviour": "Requirements, prioritization, stakeholder alignment, acceptance criteria",
+      "traffic_share": "2"
+    },
+    {
+      "name": "Frontend Engineers (React/React Native)",
+      "description": "Web app, iOS/Android app, seller portal, admin console",
+      "behaviour": "Web app, iOS/Android app, seller portal, admin console",
+      "traffic_share": "8"
+    },
+    {
+      "name": "Chief Technology Officer",
+      "description": "Role listed in approval/sign-off table",
+      "behaviour": "Approval/sign-off"
+    },
+    {
+      "name": "Section",
+      "description": "Customer Account & Profile",
+      "behaviour": "Section marker"
+    },
+    {
+      "name": "Monthly Active Users",
+      "description": "Unique users who engage with the platform at least once in a calendar month",
+      "behaviour": "Metric definition"
+    },
+    {
+      "name": "Search",
+      "description": "Search result personalization based on user purchase history and behavior",
+      "behaviour": "Search result personalization based on user purchase history and behavior"
+    },
+    {
+      "name": "Support Agent",
+      "description": "Unified ticket view, order lookup, refund/replacement authorization, escalation workflows, CSAT tracking",
+      "channel": "Customer Support Console",
+      "behaviour": "Unified ticket view, order lookup, refund/replacement authorization, escalation workflows, CSAT tracking"
+    },
+    {
+      "name": "Marketing Manager",
+      "description": "Banner management, campaign builder, push notification composer, email automation, coupon engine, A/B testing",
+      "channel": "Marketing Console",
+      "behaviour": "Banner management, campaign builder, push notification composer, email automation, coupon engine, A/B testing"
+    },
+    {
+      "name": "Design Lead",
+      "description": "UX/UI Design Lead | Design | User Experience Review",
+      "behaviour": "User Experience Review"
+    },
+    {
+      "name": "Security Officer",
+      "description": "InfoSec | Security & Compliance Review",
+      "behaviour": "Security & Compliance Review"
+    },
+    {
+      "name": "Hero Banner",
+      "description": "Dynamic hero banners with personalized content based on user behavior, location, and season. Auto-rotating with manual swipe on mobile. | Image URL, CTA link, Expiry, Target segment",
+      "channel": "mobile",
+      "behaviour": "Dynamic hero banners with personalized content based on user behavior, location, and season. Auto-rotating with manual swipe on mobile."
+    },
+    {
+      "name": "Zen Prime Membership",
+      "description": "Subscription management, benefits tracker, renewal",
+      "behaviour": "Subscription management, benefits tracker, renewal"
+    },
+    {
+      "name": "Guest Shopper",
+      "description": "Web / Mobile | Browse, Search, View Products, Add to Wishlist | None / Social Login",
+      "channel": "Web / Mobile",
+      "behaviour": "Browse, Search, View Products, Add to Wishlist"
+    },
+    {
+      "name": "Seller / Vendor",
+      "description": "Seller Portal | Product Listing, Inventory, Orders, Payouts, Analytics | LDAP / AD + MFA",
+      "channel": "Seller Portal",
+      "behaviour": "Product Listing, Inventory, Orders, Payouts, Analytics"
+    },
+    {
+      "name": "ML / Data Engineers",
+      "description": "Recommendation engine, fraud model, pricing AI, search relevance",
+      "traffic_share": "4"
+    },
+    {
+      "name": "DevOps / Platform Engineers",
+      "description": "EKS setup, CI/CD pipelines, monitoring, security, cost optimization",
+      "traffic_share": "4"
+    },
+    {
+      "name": "QA Engineers",
+      "description": "Test strategy, automation (Selenium/Appium/Playwright), performance testing",
+      "traffic_share": "6"
+    },
+    {
+      "name": "UX/UI Designers",
+      "description": "Design system, wireframes, prototypes, usability testing, accessibility",
+      "traffic_share": "4"
+    },
+    {
+      "name": "Security Engineer",
+      "description": "Pen testing, SAST/DAST, compliance controls, vulnerability management",
+      "traffic_share": "2"
+    },
+    {
+      "name": "Solution Architect / Cloud Architect",
+      "description": "AWS architecture design, microservices design, tech stack decisions",
+      "traffic_share": "2"
+    },
+    {
+      "name": "Backend Engineers (Java/Node/Python)",
+      "description": "Microservices development, API design, integrations, event-driven flows",
+      "traffic_share": "12"
+    },
+    {
+      "name": "Head of Digital Products",
+      "description": "Role listed in approval/sign-off table",
+      "behaviour": "Approval/sign-off"
+    },
+    {
+      "name": "Head of Operations",
+      "description": "Role listed in approval/sign-off table",
+      "behaviour": "Approval/sign-off"
+    },
+    {
+      "name": "Head of Marketing",
+      "description": "Role listed in approval/sign-off table",
+      "behaviour": "Approval/sign-off"
+    },
+    {
+      "name": "Loyalty & Zen Coins",
+      "description": "Balance, earn history, redeem for discount, tier status (Silver/Gold/Platinum)",
+      "behaviour": "Balance, earn history, redeem for discount, tier status"
+    },
+    {
+      "name": "Notification Preferences",
+      "description": "Email, SMS, Push — per category and frequency controls",
+      "behaviour": "Preference management"
+    },
+    {
+      "name": "Privacy Centre",
+      "description": "Data download request, account deletion, marketing opt-out, cookie preferences",
+      "behaviour": "Privacy and account controls"
+    },
+    {
+      "name": "Visual search",
+      "description": "Upload image to find similar products (powered by AWS Rekognition)",
+      "behaviour": "Upload image to find similar products"
+    },
+    {
+      "name": "Voice search",
+      "description": "Voice search via device microphone on mobile",
+      "channel": "mobile",
+      "behaviour": "Voice search via device microphone on mobile"
+    },
+    {
+      "name": "Zero-result page handling",
+      "description": "Alternative suggestions and related category navigation",
+      "behaviour": "Alternative suggestions and related category navigation"
+    }
+  ],
+  "chunks_retrieved": 14,
+  "source_sections": [
+    "Table 3 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 6 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 23 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "2.2 Business Objectives",
+    "3.2.6 Customer Account & Profile",
+    "3.2.5 Search & Filtering Engine",
+    "Table 4 (embedded in document)",
+    "Table 22 (embedded in document)"
+  ],
+  "avg_relevance": 0.266,
+  "llm_enriched": true
+}

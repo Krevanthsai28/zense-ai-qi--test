@@ -1,0 +1,108 @@
+{
+  "executive_summary": "==========================================================================================\n  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT\n==========================================================================================\n  Application        :  Credit Card Application Portal\n  Pattern            :  Multi-Step Onboarding Flow  (LOW confidence)\n  Secondary patterns  :  None at meaningful confidence\n------------------------------------------------------------------------------------------\n  WORKLOAD AT A GLANCE\n------------------------------------------------------------------------------------------\n  Monthly Visitors   :  100,000 - 500,000\n  Peak-Hour Users    :  333 - 2,500\n  Concurrent (peak)  :  375\n  System TPS (peak)  :  4.9\n  Campaign Burst TPS :  24.3  (3.0x - 5.0x uplift)\n------------------------------------------------------------------------------------------\n  MODEL CONFIDENCE\n------------------------------------------------------------------------------------------\n  Overall Rating     :  [ HIGH  ]  HIGH  (91%)\n  BRD Coverage       :  86%  of assumptions direct from BRD\n  Benchmark Defaults :  14%  of assumptions from industry benchmarks\n  Total Assumptions  :  80  (11 flagged for review)\n------------------------------------------------------------------------------------------\n  TEST STRATEGY\n------------------------------------------------------------------------------------------\n  Scenarios          :  7  test scenarios recommended\n  Est. Run Time      :  13.8 hours total execution\n------------------------------------------------------------------------------------------\n  >> Model ready for architect review and approval\n==========================================================================================\n",
+  "justification_narrative": "\n==========================================================================================\nWORKLOAD MODEL JUSTIFICATION\n==========================================================================================\n\nThe workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /\nRAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied\nwhere the BRD lacked explicit figures. The pattern 'Multi-Step Onboarding Flow' determined\nthe hourly traffic distribution profile and transaction mix percentages.\n\n\nTraffic Distribution\n--------------------\n\nMonthly visitors: 100,000 to 500,000. Daily active visitors: 3,333 to 16,666. Peak-hour\nvisitors: 333 to 2,500. Peak hour modelled at hour N/A, reflecting the lunch and early-\nevening usage pattern typical of retail financial applications.\n\n\nVolumetric Assumptions\n----------------------\n\n  [VOL-001] auto-save frequency: 30  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-002] session persistence: 48  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-003] peak surge handling target: 10  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-004] customer view: 360  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-005] table identifier: 13  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-001] Monthly Unique Visitors: 100,000 – 500,000  |  Provenance: BENCHMARKDEFAULT\n      Rationale: [AMBER GAP — PARTIAL BRD DATA] Typical range for a fintech / card /\n      payment portal. Adjust based on target market size. BRD had partial data for\n      volumetrics.\n\n  [VOL-002] Daily Active Users: 3% – 5%  |  Provenance: BENCHMARKDEFAULT\n      Rationale: [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency\n      for a fintech / card / payment portal. BRD had partial data for volumetrics.\n\n  [VOL-003] Peak Hour Traffic Share: 10% – 15% of daily traffic in peak hour  |\n  Provenance: BENCHMARK_DEFAULT\n      Rationale: [AMBER GAP — PARTIAL BRD DATA] Peak driven by lunch (12:00–14:00) and\n      evening (19:00–21:00). BRD had partial data for volumetrics.\n\n\nTPS and Concurrency\n-------------------\n\nSystem TPS — min: 0.1, avg: 0.9, peak: 4.9. Peak concurrent sessions: 212 to 375. Derived\nvia Little's Law from peak-hour arrival rate and average session duration in the\nassumption register.\n\n\nCampaign Burst Scenario\n-----------------------\n\nCampaign uplift multiplier: 3.0x to 5.0x above baseline traffic, based on observed\nemail/SMS campaign spikes for retail financial portals. Campaign peak TPS: 19.4 to 24.3.\n",
+  "confidence_section": "\n==========================================================================================\nMODEL CONFIDENCE ASSESSMENT\n==========================================================================================\n\nOverall model confidence: HIGH (91%). Weighted across seven extraction categories.\nVolumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and\nconcurrency calculations.\n\n86% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 14% from benchmark\ndefaults (BENCHMARKDEFAULT). No critical category cap was applied.\n\n\nSection Scores\n--------------\n\n  Category                 Score  Rating    Quality       Items      Wt\n  --------------------------------------------------------------------\n  userroles                85%  HIGH      AMBER            21     8%\n  journeys                  85%  HIGH      AMBER             3    12%\n  transactions             100%  HIGH      GREEN            14    15% ()\n  volumetrics               85%  HIGH      AMBER            11    28% ()\n  nfrs                     100%  HIGH      GREEN            16    22% ()\n  assumptions               85%  HIGH      AMBER             6    10%\n  dependencies             100%  HIGH      GREEN            26     5%\n  --------------------------------------------------------------------\n  OVERALL                   91%  HIGH\n  () Critical category — RED caps overall score at MEDIUM\n\n\nHigh Confidence\n---------------\n\nExtracted at high confidence, no additional input needed: user_roles, journeys,\ntransactions, volumetrics, nfrs, assumptions, dependencies.\n",
+  "benchmark_rationale": "\n==========================================================================================\nBENCHMARK DEFAULTS APPLIED\n==========================================================================================\n\n11 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the\nassumption register and require architect review.\n\nAMBER categories (partial BRD data): userroles, journeys, volumetrics, assumptions.\nDefaults supplement extracted values.\n\n\nDefault Register\n----------------\n\n  [VOL-001] Monthly Unique Visitors\n      Value      : 100,000 – 500,000\n      Confidence : LOW\n      Source     : Industry benchmark: fintech / card / payment portal\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a fintech / card /\n      payment portal. Adjust based on target market size. BRD had partial data for\n      volumetrics.\n\n  [VOL-002] Daily Active Users\n      Value      : 3% – 5%\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal DAU:MAU ratio\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency\n      for a fintech / card / payment portal. BRD had partial data for volumetrics.\n\n  [VOL-003] Peak Hour Traffic Share\n      Value      : 10% – 15% of daily traffic in peak hour\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal hourly traffic distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by lunch (12:00–14:00) and\n      evening (19:00–21:00). BRD had partial data for volumetrics.\n\n  [VOL-004] Primary Flow Completion Rate\n      Value      : 2% – 8%\n      Confidence : LOW\n      Source     : Benchmark: fintech / card / payment portal primary user funnel\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user\n      flow in a fintech / card / payment portal. BRD had partial data for volumetrics.\n\n  [VOL-005] Workflow Completion Rate\n      Value      : 55% – 70%\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal multi-step workflow\n      completion\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a\n      fintech / card / payment portal. BRD had partial data for volumetrics.\n\n  [VOL-006] Campaign Traffic Uplift Multiplier\n      Value      : 3x – 5x\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal campaign / event traffic\n      spike\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing\n      campaigns for a fintech / card / payment portal. BRD had partial data for\n      volumetrics.\n\n  [ASM-001] Average Session Duration\n      Value      : 6 – 12 minutes\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal session analysis\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a fintech /\n      card / payment portal based on workflow complexity. BRD had partial data for\n      assumptions.\n\n  [ASM-002] Concurrent Sessions Ratio\n      Value      : 15% – 25% of hourly active users\n      Confidence : MEDIUM\n      Source     : Benchmark: Little's Law approximation for session overlap\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate\n      determines concurrency. BRD had partial data for assumptions.\n\n  [ASM-003] Retry Rate\n      Value      : 10% – 20% of initial requests\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal transactional retry patterns\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;\n      plan for 1.2x multiplier. BRD had partial data for assumptions.\n\n  [ASM-004] Repeat Engagement Frequency\n      Value      : 2 – 4 return visits per active task\n      Confidence : LOW\n      Source     : Benchmark: fintech / card / payment portal post-action return behaviour\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress\n      after initiating a workflow. BRD had partial data for assumptions.\n\n  [ASM-005] Mobile Channel Share\n      Value      : 65% – 75% mobile, 25% – 35% desktop\n      Confidence : MEDIUM\n      Source     : Benchmark: fintech / card / payment portal device distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a fintech / card /\n      payment portal based on typical user demographics. BRD had partial data for\n      assumptions.\n",
+  "llm_narrative": "The performance model for the Credit Card Application Portal is based on a multi-step onboarding flow, which is a common pattern for this type of application. The expected monthly visitors range from 100,000 to 500,000, which is reasonable considering the popularity of online credit card applications. The peak-hour users range from 333 to 2,500, which translates to an average of 0.9028 transactions per second (TPS) and a peak of 4.86 TPS. These numbers are driven by the assumption that the application will experience a moderate to high volume of users during peak hours, such as during lunch breaks or early evenings when people are more likely to apply for credit cards.\n\nThe peak concurrent sessions are estimated to be around 375, which is a reasonable assumption considering the average user session duration for online applications. The campaign TPS is expected to be around 24.3 during high-traffic periods, with an uplift of 3.0x to 5.0x, indicating a significant increase in traffic during promotional campaigns. The overall model confidence is high at 91%, indicating that the assumptions made are reasonable and well-founded. However, there are 11 flagged assumptions that the architect must validate before treating these numbers as test targets, such as user behavior, network latency, and system configuration. \n\nThe architect must validate these assumptions by conducting further research, gathering more data, and refining the model to ensure that it accurately reflects the expected performance of the application. This includes validating the user growth rate, session duration, and transaction volume, as well as the system's ability to handle peak traffic and campaign uplift. By doing so, the architect can ensure that the performance model is accurate and reliable, and that the application is designed to meet the expected performance requirements.",
+  "llm_assumptions_review": "The assumptions with the highest potential impact are those related to user volume and behavior, specifically [VOL-001] Monthly Unique Visitors, [VOL-002] Daily Active Users, and [VOL-003] Peak Hour Traffic Share. \n\nFor [VOL-001], the default value of 100,000 – 500,000 monthly unique visitors may be reasonable for a credit card application portal, considering the broad audience such applications typically serve. However, if this assumption is wrong, it introduces significant risk in terms of infrastructure planning and scalability, potentially leading to under or overprovisioning of resources. The architect should validate this assumption by reviewing historical data from similar applications or conducting market research to estimate the target audience size.\n\nFor [VOL-002] and [VOL-003], the assumptions of 3% – 5% daily active users and 10% – 15% peak hour traffic share, respectively, also carry significant risk if incorrect, as they directly influence the required system capacity and performance during peak hours. Validation of these assumptions should involve analyzing usage patterns of similar financial services applications and understanding the typical user engagement cycles. \n\nAssumptions like [ASM-001] Average Session Duration and [ASM-005] Mobile Channel Share are also important but slightly lower in impact. They should be validated through user experience research and analysis of industry trends in mobile versus desktop usage for financial applications. \n\nLow confidence assumptions like [VOL-004] Primary Flow Completion Rate and [ASM-004] Repeat Engagement Frequency require careful validation, potentially through user testing and feedback mechanisms, to ensure they accurately reflect user behavior and application effectiveness.",
+  "confidence_scores": {
+    "sections": {
+      "user_roles": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 21,
+        "minimum_expected": 1,
+        "weight": 0.08,
+        "description": "User role identification",
+        "critical": false
+      },
+      "journeys": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 3,
+        "minimum_expected": 1,
+        "weight": 0.12,
+        "description": "User journey mapping",
+        "critical": false
+      },
+      "transactions": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 14,
+        "minimum_expected": 3,
+        "weight": 0.15,
+        "description": "Business transaction catalogue",
+        "critical": true
+      },
+      "volumetrics": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 11,
+        "minimum_expected": 2,
+        "weight": 0.28,
+        "description": "Traffic and load volumetrics",
+        "critical": true
+      },
+      "nfrs": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 16,
+        "minimum_expected": 2,
+        "weight": 0.22,
+        "description": "Non-functional requirements/SLAs",
+        "critical": true
+      },
+      "assumptions": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 6,
+        "minimum_expected": 1,
+        "weight": 0.1,
+        "description": "Business assumptions",
+        "critical": false
+      },
+      "dependencies": {
+        "score": 1.0,
+        "label": "HIGH",
+        "gap_quality": "GREEN",
+        "items_extracted": 26,
+        "minimum_expected": 1,
+        "weight": 0.05,
+        "description": "External system dependencies",
+        "critical": false
+      }
+    },
+    "overall": {
+      "score": 0.909,
+      "label": "HIGH",
+      "brd_coverage_pct": 86.2,
+      "benchmark_defaults_pct": 13.8,
+      "critical_gap_present": false
+    }
+  },
+  "assumptions_register_ref": {
+    "total": 80,
+    "flagged_for_review": 11,
+    "by_provenance": {
+      "RAG_EXTRACTED": 69,
+      "BENCHMARK_DEFAULT": 11
+    }
+  },
+  "model_metadata": {
+    "primary_pattern": "Multi-Step Onboarding Flow",
+    "application_type": "Credit Card Application Portal",
+    "overall_confidence_label": "HIGH",
+    "overall_confidence_score": 0.909,
+    "brd_coverage_pct": 86.2,
+    "benchmark_defaults_pct": 13.8,
+    "llm_model_used": "Llama-3.3-70B-Instruct",
+    "llm_enriched": true,
+    "generated_at": "2026-04-21 15:05:21"
+  }
+}

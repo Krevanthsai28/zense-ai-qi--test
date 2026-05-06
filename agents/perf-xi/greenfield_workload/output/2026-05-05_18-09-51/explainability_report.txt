@@ -1,0 +1,283 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-05-05 18:11:12
+Application : E-Commerce Platform
+Pattern     : Payment Flow
+Confidence  : HIGH (91%)
+LLM Model   : gpt-5.4-mini
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  E-Commerce Platform
+  Pattern            :  Payment Flow  (HIGH confidence)
+  Secondary patterns  :  Search-Heavy Portal
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  500,000 - 5,000,000
+  Peak-Hour Users    :  1,666 - 29,999
+  Concurrent (peak)  :  2,999
+  System TPS (peak)  :  66.7
+  Campaign Burst TPS :  666.6  (5.0x - 10.0x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (91%)
+  BRD Coverage       :  92%  of assumptions direct from BRD
+  Benchmark Defaults :  8%  of assumptions from industry benchmarks
+  Total Assumptions  :  130  (11 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  4  test scenarios recommended
+  Est. Run Time      :  11.0 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Payment Flow' determined the hourly
+traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 500,000 to 5,000,000. Daily active visitors: 16,666 to 166,666. Peak-
+hour visitors: 1,666 to 29,999. Peak hour modelled at hour N/A, reflecting the lunch and
+early-evening usage pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Peak Traffic: peak traffic events  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Concurrent Users: 10 million  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] Monthly Active Users: 5 million  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-004] Peak Concurrent Users: 10 million  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-005] Section: Table: 21  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-006] Platform Uptime: 99.99%  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-007] Gross Merchandise Value: $500M  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-008] Cart Conversion Rate: 3.5%  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.5, avg: 8.3, peak: 66.7. Peak concurrent sessions: 1,583 to 2,999.
+Derived via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 5.0x to 10.0x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 499.9 to 666.6.
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (91%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+92% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 8% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                85%  HIGH      AMBER            32     8%
+  journeys                  85%  HIGH      AMBER             3    12%
+  transactions             100%  HIGH      GREEN            39    15% ()
+  volumetrics               85%  HIGH      AMBER            16    28% ()
+  nfrs                     100%  HIGH      GREEN            34    22% ()
+  assumptions               85%  HIGH      AMBER            44    10%
+  dependencies             100%  HIGH      GREEN            29     5%
+  --------------------------------------------------------------------
+  OVERALL                   91%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, assumptions, dependencies.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+11 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): userroles, journeys, volumetrics, assumptions.
+Defaults supplement extracted values.
+
+
+Default Register
+----------------
+
+  [VOL-001] Monthly Unique Visitors
+      Value      : 500,000 – 5,000,000
+      Confidence : LOW
+      Source     : Industry benchmark: e-commerce / retail portal
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a e-commerce / retail
+      portal. Adjust based on target market size. BRD had partial data for volumetrics.
+
+  [VOL-002] Daily Active Users
+      Value      : 8% – 15%
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal DAU:MAU ratio
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency
+      for a e-commerce / retail portal. BRD had partial data for volumetrics.
+
+  [VOL-003] Peak Hour Traffic Share
+      Value      : 10% – 18% of daily traffic in peak hour
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal hourly traffic distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by evenings (18:00–22:00);
+      extreme spikes on flash-sale events. BRD had partial data for volumetrics.
+
+  [VOL-004] Primary Flow Completion Rate
+      Value      : 2% – 4%
+      Confidence : LOW
+      Source     : Benchmark: e-commerce / retail portal primary user funnel
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user
+      flow in a e-commerce / retail portal. BRD had partial data for volumetrics.
+
+  [VOL-005] Workflow Completion Rate
+      Value      : 50% – 70%
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal multi-step workflow completion
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a
+      e-commerce / retail portal. BRD had partial data for volumetrics.
+
+  [VOL-006] Campaign Traffic Uplift Multiplier
+      Value      : 5x – 10x
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal campaign / event traffic spike
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing
+      campaigns for a e-commerce / retail portal. BRD had partial data for volumetrics.
+
+  [ASM-001] Average Session Duration
+      Value      : 4 – 8 minutes
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal session analysis
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a e-commerce
+      / retail portal based on workflow complexity. BRD had partial data for assumptions.
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency. BRD had partial data for assumptions.
+
+  [ASM-003] Retry Rate
+      Value      : 10% – 20% of initial requests
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal transactional retry patterns
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;
+      plan for 1.2x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Repeat Engagement Frequency
+      Value      : 2 – 4 return visits per active task
+      Confidence : LOW
+      Source     : Benchmark: e-commerce / retail portal post-action return behaviour
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress
+      after initiating a workflow. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 70% – 80% mobile, 20% – 30% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: e-commerce / retail portal device distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a e-commerce / retail
+      portal based on typical user demographics. BRD had partial data for assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 4. Estimated total run time: 11.0 hours. Pattern basis: payment_flow.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                 8.28     1,583     60  **
+  SCN-002    Peak Load Test                     Peak                    66.66     2,999     60  
+  SCN-008    Dependency Degradation Test        Chaos Dependency         8.28     1,583     60   
+  SCN-007    Endurance / Soak Test              Endurance                8.28     1,583    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+This performance model is reasonable for an e-commerce payment flow because it reflects the natural shape of retail traffic, where a large population of visitors produces a much smaller set of checkout and payment transactions. A monthly audience of 500,000 to 5,000,000 is consistent with a mid-sized to large consumer commerce platform, especially one that supports recurring promotions, seasonal demand, and a broad product catalog. The peak-hour user range of 1,666 to 29,999 is also plausible because only a fraction of monthly visitors are active at the same time, and an even smaller fraction reaches the payment step. The peak system TPS of 66.66 is credible for payment processing because payment flows are typically a narrow subset of total site activity, with each completed order generating a small number of transactional calls across cart, pricing, tax, fraud, payment authorization, and order confirmation services. The average system TPS of 8.2754 is consistent with a business that has steady baseline traffic outside promotional spikes, while the peak concurrent sessions of 2,999 align with a checkout funnel where many users browse or build carts, but only a limited number are simultaneously submitting payment requests.
+
+The campaign TPS of 666.6 and the 5.0x to 10.0x uplift are reasonable for a major sale, flash promotion, or holiday event. In commerce, traffic surges are often concentrated into short windows, and payment activity can rise disproportionately when discounts, limited inventory, or urgency drive conversion. The model’s high confidence of 91 percent is justified if it is based on historical traffic patterns, known conversion rates, and a stable business profile, although the 11 flagged assumptions indicate that several inputs still require validation.
+
+The key assumptions likely driving these figures are visitor-to-session conversion, session-to-checkout conversion, checkout completion rate, average payment calls per order, and the degree of concurrency during campaigns. The architect must validate actual historical analytics, expected conversion rates, payment provider limits, fraud screening behavior, retry logic, and the number of synchronous dependencies in the payment path. It is also essential to confirm whether the platform supports guest checkout, multiple payment methods, split tenders, and regional tax or currency variations, because each can materially change transaction volume and latency. Until those assumptions are verified against business forecasts and production-like telemetry, the numbers should be treated as credible planning targets rather than final test targets.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+The highest-impact assumptions are the traffic volume, peak concentration, campaign uplift, and completion rates, because they drive capacity, latency, and availability sizing. Monthly unique visitors at 500,000 to 5,000,000 is plausible for an e-commerce platform, but the range is very wide and the low confidence makes it risky. If it is too low, the platform will be underprovisioned and slow or unstable during peaks; if too high, the benchmark will overstate infrastructure needs and cost. Validate it against historical analytics, marketing forecasts, seasonal patterns, and comparable business size.
+
+Peak hour traffic share of 10% to 18% is reasonable for retail and campaign-driven commerce, though 18% is aggressive. If wrong, concurrency and autoscaling thresholds will be mis-sized, causing either wasted capacity or peak-hour failures. Validate with hourly traffic histograms from web analytics and order events, especially around promotions and holidays.
+
+Campaign traffic uplift of 5x to 10x is plausible for major sales events, but it is a stress assumption, not a default. If wrong, the benchmark may either miss real surge behavior or exaggerate it. Validate with prior campaign data, marketing calendars, and expected media spend.
+
+Daily active users at 8% to 15% of monthly uniques is reasonable, but it depends on catalog type and purchase frequency. If wrong, session and transaction volumes will be distorted. Validate from analytics cohorts and repeat-visit behavior.
+
+Primary flow completion rate of 2% to 4% is reasonable for e-commerce if the primary flow means purchase conversion, but it is low for a mature brand and high for a cold-traffic benchmark. If wrong, checkout load and payment volume will be misestimated. Validate with funnel analytics by channel and device.
+
+Workflow completion rate of 50% to 70% is reasonable for browse-to-cart or checkout-start-to-order, but not for full purchase from landing. If wrong, it skews downstream service demand. Validate by defining the exact workflow and measuring step-to-step conversion.
+
+Average session duration of 4 to 8 minutes is reasonable. If wrong, concurrency estimates shift materially. Validate with analytics by device and traffic source.
+
+Concurrent sessions ratio of 15% to 25% is plausible but should be derived from session length and arrival rate. Validate from real concurrency traces.
+
+Retry rate of 10% to 20% is high but acceptable for a benchmark if you want to model flaky networks and payment retries. If wrong, it can inflate backend load. Validate from client telemetry and API logs.
+
+Repeat engagement frequency of 2 to 4 return visits per active task is reasonable only if “task” means shopping journey. If wrong, it can overstate browsing load. Validate with cohort analysis.
+
+Mobile share of 70% to 80% is reasonable for consumer e-commerce. If wrong, device mix, payload size, and frontend performance assumptions will be off. Validate with device analytics and

@@ -1,0 +1,345 @@
+==========================================================================================
+GREENFIELD PREDICTIVE PERFORMANCE DESIGN ENGINE
+Explainability and Confidence Report
+Generated   : 2026-04-27 22:58:45
+Application : Customer Onboarding Portal
+Pattern     : Status Tracking Flow
+Confidence  : HIGH (87%)
+LLM Model   : gpt-5.4-mini
+==========================================================================================
+==========================================================================================
+  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT
+==========================================================================================
+  Application        :  Customer Onboarding Portal
+  Pattern            :  Status Tracking Flow  (MEDIUM confidence)
+  Secondary patterns  :  Acquisition Funnel Portal
+------------------------------------------------------------------------------------------
+  WORKLOAD AT A GLANCE
+------------------------------------------------------------------------------------------
+  Monthly Visitors   :  100,000 - 500,000
+  Peak-Hour Users    :  333 - 2,500
+  Concurrent (peak)  :  375
+  System TPS (peak)  :  4.9
+  Campaign Burst TPS :  24.3  (3.0x - 5.0x uplift)
+------------------------------------------------------------------------------------------
+  MODEL CONFIDENCE
+------------------------------------------------------------------------------------------
+  Overall Rating     :  [ HIGH  ]  HIGH  (87%)
+  BRD Coverage       :  86%  of assumptions direct from BRD
+  Benchmark Defaults :  14%  of assumptions from industry benchmarks
+  Total Assumptions  :  113  (16 flagged for review)
+------------------------------------------------------------------------------------------
+  TEST STRATEGY
+------------------------------------------------------------------------------------------
+  Scenarios          :  7  test scenarios recommended
+  Est. Run Time      :  14.2 hours total execution
+------------------------------------------------------------------------------------------
+  >> Model ready for architect review and approval
+==========================================================================================
+
+
+==========================================================================================
+WORKLOAD MODEL JUSTIFICATION
+==========================================================================================
+
+The workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /
+RAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied
+where the BRD lacked explicit figures. The pattern 'Status Tracking Flow' determined the
+hourly traffic distribution profile and transaction mix percentages.
+
+
+Traffic Distribution
+--------------------
+
+Monthly visitors: 100,000 to 500,000. Daily active visitors: 3,333 to 16,666. Peak-hour
+visitors: 333 to 2,500. Peak hour modelled at hour N/A, reflecting the lunch and early-
+evening usage pattern typical of retail financial applications.
+
+
+Volumetric Assumptions
+----------------------
+
+  [VOL-001] Table 13: 13  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-002] Customer 360 View: 360  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-003] auto-save interval: 30  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-004] duplicate request cache window: 24  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-005] peak surge handling target: 10  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-006] session persistence window: 48  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-007] monthly spend analysis: 1  |  Provenance: RAGEXTRACTED
+      Rationale: Extracted from BRD via RAG retrieval.
+
+  [VOL-001] Monthly Unique Visitors: 100,000 – 500,000  |  Provenance: BENCHMARKDEFAULT
+      Rationale: [AMBER GAP — PARTIAL BRD DATA] Typical range for a fintech / card /
+      payment portal. Adjust based on target market size. BRD had partial data for
+      volumetrics.
+
+
+TPS and Concurrency
+-------------------
+
+System TPS — min: 0.1, avg: 0.9, peak: 4.9. Peak concurrent sessions: 212 to 375. Derived
+via Little's Law from peak-hour arrival rate and average session duration in the
+assumption register.
+
+
+Campaign Burst Scenario
+-----------------------
+
+Campaign uplift multiplier: 3.0x to 5.0x above baseline traffic, based on observed
+email/SMS campaign spikes for retail financial portals. Campaign peak TPS: 19.4 to 24.3.
+
+
+NFR Targets
+-----------
+
+  [NFR-001] Session timeout: 15 min  |  Provenance: RAGEXTRACTED
+  [NFR-001] Page Load Time Target: < 3 seconds  |  Provenance: BENCHMARKDEFAULT
+  [NFR-002] API Response Time Target: < 1 second (p95)  |  Provenance: BENCHMARKDEFAULT
+  [NFR-003] System Availability Target: 99.9%  |  Provenance: BENCHMARKDEFAULT
+  [NFR-004] OTP / Verification Delivery SLA: < 30 seconds  |  Provenance:
+  BENCHMARKDEFAULT
+  [NFR-005] Document Upload Completion Time: < 10 seconds for files up to 5 MB  |
+  Provenance: BENCHMARKDEFAULT
+
+
+==========================================================================================
+MODEL CONFIDENCE ASSESSMENT
+==========================================================================================
+
+Overall model confidence: HIGH (87%). Weighted across seven extraction categories.
+Volumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and
+concurrency calculations.
+
+86% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 14% from benchmark
+defaults (BENCHMARKDEFAULT). No critical category cap was applied.
+
+
+Section Scores
+--------------
+
+  Category                 Score  Rating    Quality       Items      Wt
+  --------------------------------------------------------------------
+  userroles                85%  HIGH      AMBER            28     8%
+  journeys                  85%  HIGH      AMBER             5    12%
+  transactions             100%  HIGH      GREEN            27    15% ()
+  volumetrics               85%  HIGH      AMBER             7    28% ()
+  nfrs                      84%  HIGH      AMBER             1    22% ()
+  assumptions               85%  HIGH      AMBER            17    10%
+  dependencies             100%  HIGH      GREEN            29     5%
+  --------------------------------------------------------------------
+  OVERALL                   87%  HIGH
+  () Critical category — RED caps overall score at MEDIUM
+
+
+High Confidence
+---------------
+
+Extracted at high confidence, no additional input needed: userroles, journeys,
+transactions, volumetrics, nfrs, assumptions, dependencies.
+
+
+==========================================================================================
+BENCHMARK DEFAULTS APPLIED
+==========================================================================================
+
+16 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the
+assumption register and require architect review.
+
+AMBER categories (partial BRD data): userroles, journeys, volumetrics, nfrs, assumptions.
+Defaults supplement extracted values.
+
+
+Default Register
+----------------
+
+  [VOL-001] Monthly Unique Visitors
+      Value      : 100,000 – 500,000
+      Confidence : LOW
+      Source     : Industry benchmark: fintech / card / payment portal
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a fintech / card /
+      payment portal. Adjust based on target market size. BRD had partial data for
+      volumetrics.
+
+  [VOL-002] Daily Active Users
+      Value      : 3% – 5%
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal DAU:MAU ratio
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency
+      for a fintech / card / payment portal. BRD had partial data for volumetrics.
+
+  [VOL-003] Peak Hour Traffic Share
+      Value      : 10% – 15% of daily traffic in peak hour
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal hourly traffic distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by lunch (12:00–14:00) and
+      evening (19:00–21:00). BRD had partial data for volumetrics.
+
+  [VOL-004] Primary Flow Completion Rate
+      Value      : 2% – 8%
+      Confidence : LOW
+      Source     : Benchmark: fintech / card / payment portal primary user funnel
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user
+      flow in a fintech / card / payment portal. BRD had partial data for volumetrics.
+
+  [VOL-005] Workflow Completion Rate
+      Value      : 55% – 70%
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal multi-step workflow
+      completion
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a
+      fintech / card / payment portal. BRD had partial data for volumetrics.
+
+  [VOL-006] Campaign Traffic Uplift Multiplier
+      Value      : 3x – 5x
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal campaign / event traffic
+      spike
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing
+      campaigns for a fintech / card / payment portal. BRD had partial data for
+      volumetrics.
+
+  [NFR-001] Page Load Time Target
+      Value      : < 3 seconds
+      Confidence : HIGH
+      Source     : Industry standard: Google Core Web Vitals LCP threshold
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally
+      applicable across all domains. BRD had partial data for nfrs.
+
+  [NFR-002] API Response Time Target
+      Value      : < 1 second (p95)
+      Confidence : HIGH
+      Source     : Benchmark: fintech / card / payment portal API SLA
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a
+      fintech / card / payment portal based on user tolerance. BRD had partial data for
+      nfrs.
+
+  [NFR-003] System Availability Target
+      Value      : 99.9%
+      Confidence : HIGH
+      Source     : Benchmark: fintech / card / payment portal SLA
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Availability target for a fintech / card
+      / payment portal based on business criticality. BRD had partial data for nfrs.
+
+  [NFR-004] OTP / Verification Delivery SLA
+      Value      : < 30 seconds
+      Confidence : MEDIUM
+      Source     : Benchmark: SMS / email verification SLA (domain-agnostic)
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s;
+      30 s target is safe across domains. BRD had partial data for nfrs.
+
+  [NFR-005] Document Upload Completion Time
+      Value      : < 10 seconds for files up to 5 MB
+      Confidence : MEDIUM
+      Source     : Benchmark: file upload UX research (domain-agnostic)
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour
+      across all user types. BRD had partial data for nfrs.
+
+  [ASM-001] Average Session Duration
+      Value      : 6 – 12 minutes
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal session analysis
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a fintech /
+      card / payment portal based on workflow complexity. BRD had partial data for
+      assumptions.
+
+  [ASM-002] Concurrent Sessions Ratio
+      Value      : 15% – 25% of hourly active users
+      Confidence : MEDIUM
+      Source     : Benchmark: Little's Law approximation for session overlap
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate
+      determines concurrency. BRD had partial data for assumptions.
+
+  [ASM-003] Retry Rate
+      Value      : 10% – 20% of initial requests
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal transactional retry patterns
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;
+      plan for 1.2x multiplier. BRD had partial data for assumptions.
+
+  [ASM-004] Repeat Engagement Frequency
+      Value      : 2 – 4 return visits per active task
+      Confidence : LOW
+      Source     : Benchmark: fintech / card / payment portal post-action return behaviour
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress
+      after initiating a workflow. BRD had partial data for assumptions.
+
+  [ASM-005] Mobile Channel Share
+      Value      : 65% – 75% mobile, 25% – 35% desktop
+      Confidence : MEDIUM
+      Source     : Benchmark: fintech / card / payment portal device distribution
+      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a fintech / card /
+      payment portal based on typical user demographics. BRD had partial data for
+      assumptions.
+
+
+==========================================================================================
+PERFORMANCE TEST STRATEGY SUMMARY
+==========================================================================================
+
+Scenarios: 7. Estimated total run time: 14.2 hours. Pattern basis: statustrackingflow.
+
+
+Scenario Catalogue
+------------------
+
+  ID         Name                               Type                      TPS     Users    Min   Crit
+  ------------------------------------------------------------------------------------------------
+  SCN-001    Baseline Load Test                 Baseline                  0.9       212     60  **
+  SCN-002    Peak Load Test                     Peak                     4.86       375     60  
+  SCN-003    Campaign Burst Test                Campaign Burst           24.3     1,875    120  
+  SCN-004    Submission Critical Path Test      Critical Path            4.86       375     45  
+  SCN-005    OTP Dependency Stress Test         Dependency Stress        4.86       375     30   
+  SCN-008    Dependency Degradation Test        Chaos Dependency          0.9       212     60   
+  SCN-007    Endurance / Soak Test              Endurance                 0.9       212    480    
+
+
+==========================================================================================
+LLM-GENERATED JUSTIFICATION NARRATIVE
+==========================================================================================
+
+The Customer Onboarding Portal is a status tracking flow, so the traffic profile is dominated by repeated reads rather than heavy transactional processing. Users typically return to check application progress, upload missing documents, or confirm next steps, which produces moderate but steady demand across the month. A monthly visitor range of 100,000 to 500,000 is reasonable for a customer-facing onboarding service that supports a mid-sized to large customer base, especially when some users visit multiple times during the onboarding lifecycle. The average system throughput of 0.9028 TPS aligns with that pattern because most of the month is spent at low background activity, with only a fraction of visitors active at any given moment.
+
+The peak-hour user range of 333 to 2,500 is consistent with a portal that experiences concentrated usage during business hours, after email notifications, or following campaign outreach. The peak system TPS of 4.86 is plausible for normal non-campaign load when most interactions are lightweight status lookups, page refreshes, and a small number of form submissions. The peak concurrent session estimate of 375 reflects the fact that many users may be logged in or holding sessions open while navigating the portal, but only a subset are actively issuing requests at the same instant.
+
+The campaign TPS of 24.3 and the 3.0x to 5.0x uplift are reasonable if the organization sends onboarding reminders, deadline notices, or promotional nudges that drive short bursts of traffic. In a status tracking flow, campaigns often create a sharp but temporary increase in page views and API calls, especially if the message includes a direct link to check status. The high campaign TPS is therefore driven by the assumption that campaign traffic is concentrated into a narrow time window and that a meaningful share of recipients click through within minutes.
+
+Before treating these figures as test targets, the architect must validate the assumptions behind the 16 flagged items. The most important are the true conversion rate from visitors to active sessions, the average number of requests per session, the ratio of authenticated to anonymous traffic, the duration of a typical session, the timing and size of campaign bursts, and whether status checks are cached or always served dynamically. The team should also confirm regional distribution, retry behavior, background jobs, and any integrations that could amplify load. Without validating those inputs, the model is suitable for planning, but not yet for final performance acceptance criteria.
+
+
+==========================================================================================
+LLM ASSUMPTIONS RISK REVIEW
+==========================================================================================
+
+The highest-impact assumptions here are the traffic volumes, peak concentration, completion rates, campaign uplift, and the availability and response-time targets, because they drive capacity, resilience, and user abandonment risk.
+
+VOL-001 is only a rough placeholder. For a customer onboarding portal, 100,000 to 500,000 monthly unique visitors may be reasonable if this is a consumer-facing or national-scale service, but it is too broad to trust for sizing. If wrong, you either underprovision and create slowdowns during onboarding campaigns, or overprovision and waste cost. Validate it against historical analytics, marketing forecasts, CRM funnel data, and any planned acquisition campaigns.
+
+VOL-002 is plausible. A 3% to 5% daily active user rate can fit onboarding portals where most users visit once or a few times. If wrong, concurrency and session load estimates will be off. Validate with current product analytics and compare unique visitors to actual repeat usage patterns.
+
+VOL-003 is reasonable but should be treated carefully. Ten percent to 15% of daily traffic in the peak hour is common for business-hour driven portals. If wrong, peak CPU, database, and queue pressure will be mis-sized. Validate with time-of-day traffic logs and campaign timing.
+
+VOL-004 is not a safe default without BRD confirmation. A 2% to 8% primary flow completion rate is very low unless the portal is mostly informational or the funnel is extremely broad. If wrong, test volume and downstream system load may be badly underestimated or overestimated. Validate with business conversion goals and funnel analytics.
+
+VOL-005 is reasonable if this refers to users who start the workflow and complete it. If wrong, abandonment handling, retries, and state persistence may be misdesigned. Validate with historical funnel drop-off and product owner expectations.
+
+VOL-006 is plausible for marketing-driven spikes, but 3x to 5x is a major capacity risk. If wrong, the system may fail during launches or underutilize resources the rest of the time. Validate with campaign plans, media schedules, and prior spike data.
+
+NFR-001, NFR-002, and NFR-003 are reasonable baseline targets for this application type. If wrong, user satisfaction, API stability, and business continuity suffer. Validate against business SLAs, user expectations, and support incident history.
+
+NFR-004 is reasonable if OTP is part of the critical path. If wrong, users will abandon onboarding. Validate with SMS/email provider SLAs and regional delivery performance.
+
+NFR-005 is reasonable for a 5 MB upload, but network and antivirus scanning can break it. If wrong, document submission failures will rise. Validate with file-processing benchmarks and storage/security pipeline tests.
+
+ASM-001 is reasonable for onboarding, but it depends on form length and verification steps. If wrong, session timeout and cache sizing may be off. Validate with analytics from similar flows and usability testing.

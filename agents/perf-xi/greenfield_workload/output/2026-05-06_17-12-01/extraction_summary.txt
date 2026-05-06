@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 17
+  Avg Relevance:    0.264
+  Source Sections:  Table 16 (embedded in document), Table 4 (embedded in document), 6.3 Retail-Specific Operational Requirements, 4.5 In-Store Digital Integration, Table 18 (embedded in document)
+  Items Extracted:  32
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.239
+  Source Sections:  Table 14 (embedded in document), 4.3 Shopping Cart & Checkout, Table 18 (embedded in document), 4.4 Order Management & Post-Purchase, 2.3 Proposed Solution — Zen-Digital-App
+  Items Extracted:  8
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 18
+  Avg Relevance:    0.284
+  Source Sections:  Table 14 (embedded in document), Table 20 (embedded in document), 4.4 Order Management & Post-Purchase, 5.1 System Architecture Principles, Table 11 (embedded in document)
+  Items Extracted:  39
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 13
+  Avg Relevance:    0.356
+  Source Sections:  Table 14 (embedded in document), Table 20 (embedded in document), 4.5 In-Store Digital Integration, 4.4 Order Management & Post-Purchase, 5.1 System Architecture Principles
+  Items Extracted:  21
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.271
+  Source Sections:  Table 16 (embedded in document), Table 14 (embedded in document), 6.3 Retail-Specific Operational Requirements, Table 5 (embedded in document), Table 17 (embedded in document)
+  Items Extracted:  30
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 11
+  Avg Relevance:    0.288
+  Source Sections:  Table 16 (embedded in document), 6.3 Retail-Specific Operational Requirements, Table 12 (embedded in document), 2.2 The Business Problem, 5.1 System Architecture Principles
+  Items Extracted:  12
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 15
+  Avg Relevance:    0.202
+  Source Sections:  6.3 Retail-Specific Operational Requirements, 4.2 Product Detail Page (PDP), Table 5 (embedded in document), Table 17 (embedded in document), 5.1 System Architecture Principles
+  Items Extracted:  23
+

@@ -1,0 +1,116 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Clinicians / Nurses",
+      "description": "End Users",
+      "channel": "Doctor and staff portal",
+      "behaviour": "Ease of use, speed",
+      "traffic_share": "MEDIUM"
+    },
+    {
+      "name": "Insurance / TPAs",
+      "description": "External Partner",
+      "channel": "Insurance and billing management with TPA integration",
+      "behaviour": "Claim accuracy, speed",
+      "traffic_share": "MEDIUM"
+    },
+    {
+      "name": "Dr. Anil Rao",
+      "description": "Chief Medical Officer",
+      "channel": "Cross-facility referral appointment booking by treating doctor",
+      "behaviour": "Clinical quality, accuracy"
+    },
+    {
+      "name": "Ritika Nair",
+      "description": "Compliance Officer",
+      "channel": "Legal & Compliance",
+      "behaviour": "HIPAA / DPDP Reviewer"
+    },
+    {
+      "name": "Attending staff",
+      "description": "EHR displayed to attending staff",
+      "channel": "Patient Registration Flow",
+      "behaviour": "Identity verified"
+    },
+    {
+      "name": "HRMS / Payroll",
+      "description": "Read-only staff data",
+      "channel": "HRMS / Payroll",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Doctor and staff",
+      "description": "Role-based dashboards",
+      "channel": "Doctor and staff portal",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Patients",
+      "description": "Consumers",
+      "channel": "web and mobile app",
+      "behaviour": "book, reschedule, and cancel appointments; privacy, accessibility",
+      "traffic_share": "LOW-MED"
+    },
+    {
+      "name": "Operations Head",
+      "description": "Sanjay Gupta",
+      "channel": "Appointment scheduling and OPD queue management across all facilities",
+      "behaviour": "Efficiency, cost reduction",
+      "traffic_share": "HIGH"
+    },
+    {
+      "name": "IT Director",
+      "description": "Meera Pillai",
+      "channel": "Existing HIS / ABDM / Insurance / Pharmacy / LIS / Payment Gateway / SMS-WhatsApp Gateway integrations",
+      "behaviour": "System integration, security",
+      "traffic_share": "HIGH"
+    },
+    {
+      "name": "Compliance Authority",
+      "description": "Regulators (CDSCO / DPDPB)",
+      "channel": "Compliance and audit trails",
+      "behaviour": "Data privacy, audit trails",
+      "traffic_share": "HIGH"
+    },
+    {
+      "name": "Patients",
+      "description": "Patient registration and record access",
+      "channel": "Patient mobile app (iOS and Android)",
+      "behaviour": "Appointment booking and record access"
+    },
+    {
+      "name": "Attending staff",
+      "description": "Existing PHID lookup, registration, identity verification, EHR display, OPD token generation",
+      "channel": "facility or mobile app",
+      "behaviour": "Patient registration flow"
+    },
+    {
+      "name": "Facility screens",
+      "description": "OPD token queue display with real-time wait time estimate",
+      "channel": "facility screens",
+      "behaviour": "Queue display"
+    },
+    {
+      "name": "Treating doctor",
+      "description": "Cross-facility referral appointment booking",
+      "channel": "doctor workflow",
+      "behaviour": "Referral booking"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "8.1 Patient Registration Flow",
+    "8.2 Clinical Encounter Flow",
+    "Table 3 (embedded in document)",
+    "3.2 Out of Scope",
+    "Table 8 (embedded in document)",
+    "Table 4 (embedded in document)",
+    "3.1 In Scope",
+    "Table 6 (embedded in document)",
+    "Table 12 (embedded in document)"
+  ],
+  "avg_relevance": 0.2,
+  "llm_enriched": true
+}

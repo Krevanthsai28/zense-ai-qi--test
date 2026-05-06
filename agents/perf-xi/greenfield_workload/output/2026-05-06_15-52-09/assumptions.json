@@ -1,0 +1,207 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Digital GMV as % of total revenue",
+      "value": "8%",
+      "rationale": "Explicitly stated in Table 5 as the Year 1 target for Digital GMV as % of total revenue.",
+      "category": "business"
+    },
+    {
+      "name": "Oracle Retail API documentation for price sync endpoint",
+      "value": "awaiting IT team to share specs",
+      "rationale": "Explicitly stated in Table 21 as an open item: Oracle Retail API documentation for price sync endpoint is awaiting IT team to share specs.",
+      "category": "operational"
+    },
+    {
+      "name": "Monthly Active Users (App + Web)",
+      "value": "1.5 Million",
+      "rationale": "Table 5 lists Year 1 target for Monthly Active Users (App + Web) as 1.5 Million.",
+      "category": "business"
+    },
+    {
+      "name": "Click & Collect orders / month",
+      "value": "80,000",
+      "rationale": "Table 5 lists Year 1 target for Click & Collect orders per month as 80,000.",
+      "category": "business"
+    },
+    {
+      "name": "Loyalty programme digital engagement rate",
+      "value": "35%",
+      "rationale": "Table 5 lists Year 1 target for loyalty programme digital engagement rate as 35%.",
+      "category": "business"
+    },
+    {
+      "name": "Third-party seller GMV contribution",
+      "value": "₹0",
+      "rationale": "Table 5 lists Year 1 target for third-party seller GMV contribution as ₹0.",
+      "category": "business"
+    },
+    {
+      "name": "Customer NPS (digital channel)",
+      "value": "55+",
+      "rationale": "Table 5 lists Year 1 target for Customer NPS (digital channel) as 55+.",
+      "category": "business"
+    },
+    {
+      "name": "Order fulfilment rate (digital)",
+      "value": "96%",
+      "rationale": "Table 5 lists Year 1 target for order fulfilment rate (digital) as 96%.",
+      "category": "business"
+    },
+    {
+      "name": "Store inventory accuracy (post WMS integration)",
+      "value": "91%",
+      "rationale": "Table 5 lists Year 1 target for store inventory accuracy (post WMS integration) as 91%.",
+      "category": "business"
+    },
+    {
+      "name": "C&C slot availability pulled live from store capacity management system",
+      "value": "true",
+      "rationale": "Table 11 states that C&C slot availability is pulled live from the store capacity management system.",
+      "category": "technical"
+    },
+    {
+      "name": "GST invoice mandatory",
+      "value": "true",
+      "rationale": "Table 11 states that GST invoice is mandatory for order confirmation.",
+      "category": "compliance"
+    },
+    {
+      "name": "C&C QR code validity",
+      "value": "48 hours from ready notification",
+      "rationale": "Table 11 states that the C&C QR code must be valid for 48 hours from ready notification.",
+      "category": "operational"
+    },
+    {
+      "name": "Product images minimum",
+      "value": "4 angles + 1 video",
+      "rationale": "PDP section specifies product images must include minimum 4 angles plus 1 video.",
+      "category": "content"
+    },
+    {
+      "name": "Grocery image requirements",
+      "value": "front-of-pack + nutritional panel mandatory",
+      "rationale": "PDP section specifies grocery items require front-of-pack and nutritional panel images.",
+      "category": "content"
+    },
+    {
+      "name": "Apparel image requirements",
+      "value": "flat-lay + model shot + size chart image",
+      "rationale": "PDP section specifies apparel items require flat-lay, model shot, and size chart image.",
+      "category": "content"
+    },
+    {
+      "name": "Bank EMI options eligibility",
+      "value": "Electronics ≥ ₹3,000",
+      "rationale": "PDP pricing block states bank EMI options are shown for Electronics priced at ₹3,000 or more.",
+      "category": "business"
+    },
+    {
+      "name": "Bulk price breaks",
+      "value": "Grocery staples",
+      "rationale": "PDP pricing block states bulk price breaks are available for Grocery staples.",
+      "category": "pricing"
+    },
+    {
+      "name": "Home Delivery — Standard SLA",
+      "value": "3–5 days",
+      "rationale": "Table 9 lists Home Delivery — Standard SLA as 3–5 days.",
+      "category": "operational"
+    },
+    {
+      "name": "Home Delivery — Express SLA",
+      "value": "Same-day / Next-day",
+      "rationale": "Table 9 lists Home Delivery — Express SLA as same-day / next-day.",
+      "category": "operational"
+    },
+    {
+      "name": "Click & Collect SLA",
+      "value": "2-hour ready SLA",
+      "rationale": "Table 9 lists Click & Collect SLA as 2-hour ready SLA.",
+      "category": "operational"
+    },
+    {
+      "name": "Inventory updates published to Kafka in real-time",
+      "value": "true",
+      "rationale": "System Architecture Principles state inventory updates from store POS and WMS are published to Kafka in real-time.",
+      "category": "technical"
+    },
+    {
+      "name": "Search index update latency after stock change",
+      "value": "within 60 seconds",
+      "rationale": "System Architecture Principles state the digital platform updates the search index within 60 seconds of any stock change.",
+      "category": "technical"
+    },
+    {
+      "name": "Oracle Retail integration delays due to legacy system complexity",
+      "value": "High / Critical",
+      "rationale": "Table 19 identifies Oracle Retail integration delays due to legacy system complexity as a high-likelihood, critical-impact risk.",
+      "category": "risk"
+    },
+    {
+      "name": "Inventory oversell on high-demand products during Diwali sale",
+      "value": "Medium / High",
+      "rationale": "Table 19 identifies inventory oversell on high-demand products during Diwali sale as a medium-likelihood, high-impact risk.",
+      "category": "risk"
+    },
+    {
+      "name": "Store staff resistance to C&C desk process changes",
+      "value": "Medium / Medium",
+      "rationale": "Table 19 identifies store staff resistance to C&C desk process changes as a medium-likelihood, medium-impact risk.",
+      "category": "risk"
+    },
+    {
+      "name": "Seller onboarding quality — fake/counterfeit listings",
+      "value": "Medium / High",
+      "rationale": "Table 19 identifies fake/counterfeit listings risk during seller onboarding as medium-likelihood, high-impact.",
+      "category": "risk"
+    },
+    {
+      "name": "Payment gateway downtime during peak sale events",
+      "value": "Low / Critical",
+      "rationale": "Table 19 identifies payment gateway downtime during peak sale events as low-likelihood, critical-impact risk.",
+      "category": "risk"
+    },
+    {
+      "name": "DPDP Act 2023 compliance gaps as regulations evolve",
+      "value": "Medium / High",
+      "rationale": "Table 19 identifies DPDP Act 2023 compliance gaps as medium-likelihood, high-impact risk.",
+      "category": "compliance"
+    },
+    {
+      "name": "Self-checkout shrinkage / theft in-store",
+      "value": "Medium / Medium",
+      "rationale": "Table 19 identifies self-checkout shrinkage/theft in-store as medium-likelihood, medium-impact risk.",
+      "category": "risk"
+    },
+    {
+      "name": "Manhattan WMS webhook SLA confirmation",
+      "value": "< 60s inventory event latency",
+      "rationale": "Table 21 states a written SLA confirmation is needed for Manhattan WMS webhook inventory event latency of less than 60 seconds.",
+      "category": "operational"
+    },
+    {
+      "name": "Razorpay commercial agreement for EMI",
+      "value": "0-cost EMI on Electronics",
+      "rationale": "Table 21 states the commercial agreement under negotiation targets 0-cost EMI on Electronics.",
+      "category": "commercial"
+    }
+  ],
+  "chunks_retrieved": 15,
+  "source_sections": [
+    "Table 19 (embedded in document)",
+    "4.7 Marketing & Promotions Engine",
+    "Table 5 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "4.2 Product Detail Page (PDP)",
+    "Table 21 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "6.3 Retail-Specific Operational Requirements"
+  ],
+  "avg_relevance": 0.202,
+  "llm_enriched": true
+}

@@ -1,0 +1,71 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Generate Itemized Bills",
+      "type": "Write",
+      "journey": "Billing Flow",
+      "expected_latency": "Not specified",
+      "description": "System shall auto-generate itemized bills from doctor orders, pharmacy, lab, and procedures"
+    },
+    {
+      "name": "Load Performance Requirements",
+      "type": "Read",
+      "journey": "System Configuration",
+      "expected_latency": "Page load time < 2 seconds for 95% of requests under normal load",
+      "description": "Page load time requirement for the system"
+    },
+    {
+      "name": "POST /api/v1/patient-registration",
+      "type": "Write",
+      "journey": "Patient Registration Flow",
+      "expected_latency": "Not specified",
+      "description": "Patient registration via mobile app or facility visit"
+    },
+    {
+      "name": "Submit Appointment Scheduling Request",
+      "type": "Write",
+      "journey": "Appointment Scheduling Flow",
+      "expected_latency": "Not specified",
+      "description": "Appointment scheduling and OPD queue management across all facilities"
+    },
+    {
+      "name": "GET /api/v1/patient-records",
+      "type": "Read",
+      "journey": "Patient Record Access",
+      "expected_latency": "Not specified",
+      "description": "Patient record access via mobile app or staff portal"
+    },
+    {
+      "name": "Generate Discharge Summary",
+      "type": "Write",
+      "journey": "Discharge Flow",
+      "expected_latency": "Not specified",
+      "description": "Discharge summary auto-generated and sent to patient app and email"
+    },
+    {
+      "name": "Verify Insurance Pre-authorization",
+      "type": "Read",
+      "journey": "Billing Flow",
+      "expected_latency": "Not specified",
+      "description": "TPA/insurance pre-authorization request submission and tracking within the system"
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "Table 11 (embedded in document)",
+    "8.3 Billing & Discharge Flow",
+    "Table 5 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "8.2 Clinical Encounter Flow",
+    "Table 2 (embedded in document)",
+    "Table 10 (embedded in document)",
+    "3.1 In Scope",
+    "8.1 Patient Registration Flow",
+    "7.3 IT & Infrastructure",
+    "2. Executive Summary"
+  ],
+  "avg_relevance": 0.239,
+  "llm_enriched": true
+}

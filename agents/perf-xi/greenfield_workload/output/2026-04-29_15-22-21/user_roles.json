@@ -1,0 +1,96 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Admin",
+      "description": "Admin portal functionality",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Concurrent Users",
+      "description": "Concurrent Users",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Peak Load Users",
+      "description": "Peak Load Users",
+      "behaviour": "General user"
+    },
+    {
+      "name": "The",
+      "description": "of concurrent users (5000) and peak load users (7000). The test scope excludes batch jobs and admin",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Objective",
+      "description": "Objective: To measure the system's ability to handle a large number of concurrent users and",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Peak",
+      "description": "Peak load users: 7000",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Concurrent",
+      "description": "Concurrent users: 5000",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Constraints",
+      "description": "Constraints: Engagement duration: 4 weeks; Concurrent users: 5000; Peak load users: 7000",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Load Testing",
+      "description": "Load Testing: Simulate high traffic and user concurrency levels to evaluate the application's",
+      "behaviour": "General user",
+      "channel": "app"
+    },
+    {
+      "name": "Mobile application",
+      "description": "Mobile application (with React)",
+      "channel": "app",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Web application",
+      "description": "Web application (with React)",
+      "channel": "app",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Low Traffic",
+      "description": "Typical low-traffic scenario (e.g., 10% of maximum capacity)",
+      "behaviour": "General user",
+      "traffic_share": "10% of maximum capacity"
+    },
+    {
+      "name": "Medium Traffic",
+      "description": "Typical medium-traffic scenario (e.g., 50% of maximum capacity)",
+      "behaviour": "General user",
+      "traffic_share": "50% of maximum capacity"
+    },
+    {
+      "name": "High Traffic",
+      "description": "Typical high-traffic scenario (e.g., 80% of maximum capacity)",
+      "behaviour": "General user",
+      "traffic_share": "80% of maximum capacity"
+    }
+  ],
+  "chunks_retrieved": 16,
+  "source_sections": [
+    "6.2 Assumptions",
+    "4.2 Types of Performance Testing in Scope",
+    "4.3 Tools and Technologies to be used",
+    "5.4 Detailed Performance Testing Activities",
+    "4.5 Performance Threshold & SLA",
+    "5.1 Load Profile for Integrations Layer",
+    "Document Content",
+    "1.2 Document Purpose",
+    "3.1 Volumetric Data (Baseline for Performance Testing)"
+  ],
+  "avg_relevance": 0.183,
+  "llm_enriched": true
+}

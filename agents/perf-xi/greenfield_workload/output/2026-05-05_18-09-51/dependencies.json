@@ -1,0 +1,254 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Integration",
+      "type": "integration layer",
+      "protocol": "REST API",
+      "sla": "circuit breakers on all external API calls; configurable fallback responses",
+      "impact_if_unavailable": "external integrations may fail; provider swap and fallback handling are affected",
+      "owner": "Integration Architecture / Platform Team"
+    },
+    {
+      "name": "Payment",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS Level 1 compliant payment processing; tokenization required",
+      "impact_if_unavailable": "card payments cannot be processed; payment card data must not be stored on Zen servers",
+      "owner": "Payment Gateway Provider"
+    },
+    {
+      "name": "Method Payment Gateway",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS compliant payment processing",
+      "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+      "owner": "Stripe / Razorpay / PayPal"
+    },
+    {
+      "name": "Amazon Web Service",
+      "type": "cloud infrastructure",
+      "protocol": "AWS services",
+      "sla": "multi-region active-active deployment; sub-50ms latency globally",
+      "impact_if_unavailable": "platform deployment, scaling, storage, routing, and security services are unavailable",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "System",
+      "type": "platform infrastructure",
+      "protocol": "TLS 1.3 / AWS KMS / Route 53",
+      "sla": "10 million concurrent users at peak; auto-scaling; multi-region fault tolerance",
+      "impact_if_unavailable": "traffic surges may cause service degradation or outage",
+      "owner": "Zen-Digital-App Platform Team"
+    },
+    {
+      "name": "MFA System",
+      "type": "authentication service",
+      "protocol": "MFA",
+      "sla": "mandatory for all admin and seller portal users",
+      "impact_if_unavailable": "admin and seller portal access is blocked",
+      "owner": "Identity and Access Management"
+    },
+    {
+      "name": "Third-Party",
+      "type": "external dependency",
+      "protocol": "not specified",
+      "sla": "99.99% uptime",
+      "impact_if_unavailable": "third-party dependent functions may be unavailable",
+      "owner": "External Third-Party Provider"
+    },
+    {
+      "name": "REST API",
+      "type": "integration protocol",
+      "protocol": "REST",
+      "sla": "not specified",
+      "impact_if_unavailable": "synchronous microservice communication may fail",
+      "owner": "Microservices Platform Team"
+    },
+    {
+      "name": "Service",
+      "type": "application service",
+      "protocol": "Helm / EKS",
+      "sla": "independently deployable services on EKS",
+      "impact_if_unavailable": "service deployment and runtime availability may be affected",
+      "owner": "Application Service Team"
+    },
+    {
+      "name": "AI Service",
+      "type": "ai/ml service",
+      "protocol": "Kafka",
+      "sla": "not specified",
+      "impact_if_unavailable": "recommendation engine, fraud ML, pricing AI, NLP search, and visual search may be impacted",
+      "owner": "AWS SageMaker / AI Services"
+    },
+    {
+      "name": "Api",
+      "type": "api standard",
+      "protocol": "HTTP",
+      "sla": "idempotency support for POST/PUT via X-Idempotency-Key",
+      "impact_if_unavailable": "duplicate request handling may be unreliable",
+      "owner": "API Platform Team"
+    },
+    {
+      "name": "Stripe",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS compliant payment processing",
+      "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+      "owner": "Stripe"
+    },
+    {
+      "name": "Razorpay",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS compliant payment processing",
+      "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+      "owner": "Razorpay"
+    },
+    {
+      "name": "PayPal",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS compliant payment processing",
+      "impact_if_unavailable": "card payments, UPI, wallets, and international payments may fail",
+      "owner": "PayPal"
+    },
+    {
+      "name": "Affirm",
+      "type": "BNPL provider",
+      "protocol": "SDK + REST API",
+      "sla": "not specified",
+      "impact_if_unavailable": "BNPL checkout options may be unavailable",
+      "owner": "Affirm"
+    },
+    {
+      "name": "Afterpay",
+      "type": "BNPL provider",
+      "protocol": "SDK + REST API",
+      "sla": "not specified",
+      "impact_if_unavailable": "BNPL checkout options may be unavailable",
+      "owner": "Afterpay"
+    },
+    {
+      "name": "ZestMoney",
+      "type": "BNPL provider",
+      "protocol": "SDK + REST API",
+      "sla": "not specified",
+      "impact_if_unavailable": "BNPL checkout options may be unavailable",
+      "owner": "ZestMoney"
+    },
+    {
+      "name": "ShipRocket",
+      "type": "logistics aggregator",
+      "protocol": "REST API + Webhook",
+      "sla": "not specified",
+      "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+      "owner": "ShipRocket"
+    },
+    {
+      "name": "EasyShip",
+      "type": "logistics aggregator",
+      "protocol": "REST API + Webhook",
+      "sla": "not specified",
+      "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+      "owner": "EasyShip"
+    },
+    {
+      "name": "Delhivery",
+      "type": "logistics aggregator",
+      "protocol": "REST API + Webhook",
+      "sla": "not specified",
+      "impact_if_unavailable": "AWB generation, tracking, and last-mile delivery may be impacted",
+      "owner": "Delhivery"
+    },
+    {
+      "name": "AWS SNS",
+      "type": "sms gateway",
+      "protocol": "REST API",
+      "sla": "not specified",
+      "impact_if_unavailable": "OTP, transactional SMS, and alerts may fail",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "Twilio",
+      "type": "sms gateway",
+      "protocol": "REST API",
+      "sla": "not specified",
+      "impact_if_unavailable": "OTP, transactional SMS, and alerts may fail",
+      "owner": "Twilio"
+    },
+    {
+      "name": "HashiCorp Vault",
+      "type": "secrets management",
+      "protocol": "Vault",
+      "sla": "dynamic secret rotation",
+      "impact_if_unavailable": "integration credentials cannot be securely stored or rotated",
+      "owner": "HashiCorp"
+    },
+    {
+      "name": "Grafana",
+      "type": "monitoring dashboard",
+      "protocol": "not specified",
+      "sla": "per-provider error rate, latency, and availability tracking",
+      "impact_if_unavailable": "integration health visibility is reduced",
+      "owner": "Monitoring / Observability Team"
+    },
+    {
+      "name": "SQS",
+      "type": "message queue",
+      "protocol": "SQS",
+      "sla": "DLQ for failed asynchronous integration events with automated retry and alerting",
+      "impact_if_unavailable": "failed async integration events may not be retried or alerted on",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "AWS KMS",
+      "type": "encryption key management",
+      "protocol": "AWS KMS",
+      "sla": "all data at rest encrypted via AWS KMS",
+      "impact_if_unavailable": "data-at-rest encryption and key management are impacted",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "Route 53",
+      "type": "dns / traffic routing",
+      "protocol": "DNS",
+      "sla": "multi-region geo-routing",
+      "impact_if_unavailable": "global traffic routing and failover are impacted",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "AWS GuardDuty",
+      "type": "security monitoring",
+      "protocol": "AWS service",
+      "sla": "continuous threat intelligence and anomaly detection",
+      "impact_if_unavailable": "security threat detection is reduced",
+      "owner": "Amazon Web Services"
+    },
+    {
+      "name": "PCI-DSS compliant payment gateway",
+      "type": "payment gateway",
+      "protocol": "REST API + Webhook",
+      "sla": "PCI-DSS Level 1 compliance",
+      "impact_if_unavailable": "payment card data cannot be tokenized and processed",
+      "owner": "Payment Gateway Provider"
+    }
+  ],
+  "chunks_retrieved": 14,
+  "source_sections": [
+    "Table 19 (embedded in document)",
+    "6.2 Integration Architecture Principles",
+    "5.2 Security Requirements",
+    "Table 6 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "4.3 Microservices Specification",
+    "2.2 Business Objectives",
+    "Table 18 (embedded in document)",
+    "4.5 API Design Standards",
+    "Table 13 (embedded in document)",
+    "4.1 System Architecture Overview"
+  ],
+  "avg_relevance": 0.349,
+  "llm_enriched": true
+}

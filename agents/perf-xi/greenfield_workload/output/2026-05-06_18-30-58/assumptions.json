@@ -1,0 +1,165 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Digital GMV as % of total revenue Year 1 Target",
+      "value": "8%",
+      "rationale": "Table 5 lists Digital GMV as % of total revenue with Year 1 Target = 8%.",
+      "category": "business"
+    },
+    {
+      "name": "Oracle Retail API documentation for price sync endpoint",
+      "value": "awaiting IT team to share specs",
+      "rationale": "Table 21 states Oracle Retail API documentation for price sync endpoint is awaiting IT team to share specs.",
+      "category": "operational"
+    },
+    {
+      "name": "Monthly Active Users (App + Web) Year 1 Target",
+      "value": "1.5 Million",
+      "rationale": "Table 5 lists Monthly Active Users (App + Web) with Year 1 Target = 1.5 Million.",
+      "category": "business"
+    },
+    {
+      "name": "Click & Collect orders per month Year 1 Target",
+      "value": "80,000",
+      "rationale": "Table 5 lists Click & Collect orders / month with Year 1 Target = 80,000.",
+      "category": "business"
+    },
+    {
+      "name": "Loyalty programme digital engagement rate Year 1 Target",
+      "value": "35%",
+      "rationale": "Table 5 lists Loyalty programme digital engagement rate with Year 1 Target = 35%.",
+      "category": "business"
+    },
+    {
+      "name": "Third-party seller GMV contribution Year 1 Target",
+      "value": "₹0",
+      "rationale": "Table 5 lists Third-party seller GMV contribution with Year 1 Target = ₹0.",
+      "category": "business"
+    },
+    {
+      "name": "Customer NPS (digital channel) Year 1 Target",
+      "value": "55+",
+      "rationale": "Table 5 lists Customer NPS (digital channel) with Year 1 Target = 55+.",
+      "category": "business"
+    },
+    {
+      "name": "Order fulfilment rate (digital) Year 1 Target",
+      "value": "96%",
+      "rationale": "Table 5 lists Order fulfilment rate (digital) with Year 1 Target = 96%.",
+      "category": "business"
+    },
+    {
+      "name": "Store inventory accuracy (post WMS integration) Year 1 Target",
+      "value": "91%",
+      "rationale": "Table 5 lists Store inventory accuracy (post WMS integration) with Year 1 Target = 91%.",
+      "category": "business"
+    },
+    {
+      "name": "Razorpay commercial agreement for EMI",
+      "value": "terms under negotiation (target: 0-cost EMI on Electronics)",
+      "rationale": "Table 21 states Razorpay commercial agreement for EMI is under negotiation with target 0-cost EMI on Electronics.",
+      "category": "commercial"
+    },
+    {
+      "name": "Manhattan WMS webhook SLA confirmation",
+      "value": "written SLA of < 60s inventory event latency",
+      "rationale": "Table 21 states Manhattan WMS webhook SLA confirmation needs written SLA of < 60s inventory event latency.",
+      "category": "operational"
+    },
+    {
+      "name": "C&C slot availability pulled live from store capacity management system",
+      "value": "live",
+      "rationale": "Table 11 states C&C slot availability is pulled live from store capacity management system.",
+      "category": "technical"
+    },
+    {
+      "name": "GST invoice mandatory",
+      "value": "mandatory",
+      "rationale": "Table 11 Order Confirmation specifies GST invoice mandatory.",
+      "category": "compliance"
+    },
+    {
+      "name": "C&C QR code validity",
+      "value": "48 hours from ready notification",
+      "rationale": "Table 11 Order Confirmation specifies C&C QR code must be valid for 48 hours from ready notification.",
+      "category": "operational"
+    },
+    {
+      "name": "Inventory updates published to Kafka in real-time",
+      "value": "real-time",
+      "rationale": "Section 5.1 System Architecture Principles states inventory updates from store POS and WMS are published to Kafka in real-time.",
+      "category": "technical"
+    },
+    {
+      "name": "Digital platform search index update SLA",
+      "value": "within 60 seconds of any stock change",
+      "rationale": "Section 5.1 states the digital platform consumes events and updates search index within 60 seconds of any stock change.",
+      "category": "technical"
+    },
+    {
+      "name": "Product image requirement",
+      "value": "minimum 4 angles + 1 video",
+      "rationale": "Section 4.2 Product Detail Page specifies product images minimum 4 angles plus 1 video.",
+      "category": "content"
+    },
+    {
+      "name": "Grocery product content requirement",
+      "value": "front-of-pack + nutritional panel mandatory",
+      "rationale": "Section 4.2 Product Detail Page specifies grocery items require front-of-pack and nutritional panel.",
+      "category": "content"
+    },
+    {
+      "name": "Apparel product content requirement",
+      "value": "flat-lay + model shot + size chart image",
+      "rationale": "Section 4.2 Product Detail Page specifies apparel requires flat-lay, model shot, and size chart image.",
+      "category": "content"
+    },
+    {
+      "name": "Electronics EMI option threshold",
+      "value": "Electronics ≥ ₹3,000",
+      "rationale": "Section 4.2 Product Detail Page specifies bank EMI options for Electronics ≥ ₹3,000.",
+      "category": "business"
+    },
+    {
+      "name": "Hyperlocal delivery eligibility radius",
+      "value": "within 5 km of eligible store",
+      "rationale": "Section 4.2 Product Detail Page states Hyperlocal delivery is available if within 5 km of eligible store.",
+      "category": "operational"
+    },
+    {
+      "name": "Home Delivery — Standard SLA",
+      "value": "3–5 days",
+      "rationale": "Table 9 lists Home Delivery — Standard SLA as 3–5 days.",
+      "category": "operational"
+    },
+    {
+      "name": "Home Delivery — Express SLA",
+      "value": "Same-day / Next-day",
+      "rationale": "Table 9 lists Home Delivery — Express SLA as Same-day / Next-day.",
+      "category": "operational"
+    },
+    {
+      "name": "Click & Collect ready SLA",
+      "value": "2-hour ready SLA",
+      "rationale": "Table 9 lists Click & Collect (C&C) SLA as 2-hour ready SLA.",
+      "category": "operational"
+    }
+  ],
+  "chunks_retrieved": 15,
+  "source_sections": [
+    "Table 17 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "4.2 Product Detail Page (PDP)",
+    "Table 21 (embedded in document)",
+    "Table 9 (embedded in document)",
+    "4.7 Marketing & Promotions Engine",
+    "Table 19 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "Table 11 (embedded in document)",
+    "6.3 Retail-Specific Operational Requirements"
+  ],
+  "avg_relevance": 0.202,
+  "llm_enriched": true
+}

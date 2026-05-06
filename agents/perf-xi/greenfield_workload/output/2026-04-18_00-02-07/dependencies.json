@@ -1,0 +1,116 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Existing HIS",
+      "type": "Health Information System",
+      "protocol": "HL7 FHIR / REST",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Hospital Administration"
+    },
+    {
+      "name": "ABDM",
+      "type": "National Digital Health Initiative",
+      "protocol": "ABDM APIs",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Government Health Authority"
+    },
+    {
+      "name": "Insurance/TPAs",
+      "type": "Third Party Administrator",
+      "protocol": "REST / SOAP",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Insurance Companies"
+    },
+    {
+      "name": "Pharmacy System",
+      "type": "Prescription Routing System",
+      "protocol": "HL7 FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "Medium",
+      "owner": "Pharmacy Department"
+    },
+    {
+      "name": "LIS (Lab Info System)",
+      "type": "Laboratory Information System",
+      "protocol": "HL7 v2.x / FHIR",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Laboratory Department"
+    },
+    {
+      "name": "Payment Gateway",
+      "type": "Payment Processing System",
+      "protocol": "PCI-DSS REST API",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Payment Processor"
+    },
+    {
+      "name": "TPA",
+      "type": "Third Party Administrator",
+      "protocol": "REST / SOAP",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "Insurance Companies"
+    },
+    {
+      "name": "NABH",
+      "type": "Quality Certification Body",
+      "protocol": "None",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Low",
+      "owner": "Quality Assurance Department"
+    },
+    {
+      "name": "RPO/RTO",
+      "type": "Disaster Recovery System",
+      "protocol": "None",
+      "sla": "MUST HAVE",
+      "impact_if_unavailable": "High",
+      "owner": "IT Department"
+    },
+    {
+      "name": "Patient App",
+      "type": "Mobile Application",
+      "protocol": "REST API",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Medium",
+      "owner": "IT Department"
+    },
+    {
+      "name": "Email Server",
+      "type": "Email Service",
+      "protocol": "SMTP",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Low",
+      "owner": "IT Department"
+    },
+    {
+      "name": "SMS Gateway",
+      "type": "SMS Service",
+      "protocol": "SMPP",
+      "sla": "SHOULD HAVE",
+      "impact_if_unavailable": "Low",
+      "owner": "IT Department"
+    }
+  ],
+  "chunks_retrieved": 11,
+  "source_sections": [
+    "Table 9 (embedded in document)",
+    "8.3 Billing & Discharge Flow",
+    "Table 12 (embedded in document)",
+    "3.2 Out of Scope",
+    "Introduction",
+    "Table 10 (embedded in document)",
+    "3.3 Assumptions",
+    "Table 15 (embedded in document)",
+    "3.1 In Scope"
+  ],
+  "avg_relevance": 0.247,
+  "llm_enriched": true
+}

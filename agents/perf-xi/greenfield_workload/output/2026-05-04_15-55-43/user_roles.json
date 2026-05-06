@@ -1,0 +1,104 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Clinicians",
+      "description": "Clinicians / Nurses | End Users | Ease of use, speed | MEDIUM",
+      "channel": "Doctor and staff portal",
+      "behaviour": "End Users"
+    },
+    {
+      "name": "Insurance",
+      "description": "Insurance / TPAs | External Partner | Claim accuracy, speed | MEDIUM",
+      "channel": "Insurance and billing management with TPA integration",
+      "behaviour": "External Partner"
+    },
+    {
+      "name": "Chief Medical Officer",
+      "description": "Dr. Anil Rao | Chief Medical Officer | |",
+      "channel": "Cross-facility referral appointment booking by treating doctor",
+      "behaviour": "Sponsor"
+    },
+    {
+      "name": "Compliance Officer",
+      "description": "Ritika Nair | Compliance Officer | |",
+      "channel": "Legal & Compliance",
+      "behaviour": "HIPAA / DPDP Reviewer"
+    },
+    {
+      "name": "If",
+      "description": "If existing: identity verified → EHR displayed to attending staff",
+      "channel": "Patient Registration Flow",
+      "behaviour": "General user"
+    },
+    {
+      "name": "Payroll",
+      "description": "HRMS / Payroll | Read-only staff data | REST | SHOULD HAVE",
+      "channel": "HRMS / Payroll",
+      "behaviour": "Read-only staff data"
+    },
+    {
+      "name": "Doctor",
+      "description": "Doctor and staff portal with role-based dashboards",
+      "channel": "Doctor and staff portal",
+      "behaviour": "Role-based dashboards"
+    },
+    {
+      "name": "Patients",
+      "description": "Patients shall be able to book, reschedule, and cancel appointments via web and mobile app",
+      "channel": "web and mobile app",
+      "behaviour": "book, reschedule, and cancel appointments"
+    },
+    {
+      "name": "Operations Head",
+      "description": "Sanjay Gupta | Operations Head | Efficiency, cost reduction | HIGH",
+      "channel": "Operations",
+      "behaviour": "Efficiency, cost reduction"
+    },
+    {
+      "name": "IT Director",
+      "description": "Meera Pillai | IT Director | System integration, security | HIGH",
+      "channel": "System integration and security",
+      "behaviour": "System integration, security"
+    },
+    {
+      "name": "Regulators",
+      "description": "Regulators (CDSCO / DPDPB) | Compliance Authority | Data privacy, audit trails | HIGH",
+      "channel": "Compliance",
+      "behaviour": "Data privacy, audit trails"
+    },
+    {
+      "name": "Patient",
+      "description": "Patient mobile app (iOS and Android) for appointment booking and record access",
+      "channel": "Patient mobile app",
+      "behaviour": "appointment booking and record access"
+    },
+    {
+      "name": "Attending staff",
+      "description": "If existing: identity verified → EHR displayed to attending staff",
+      "channel": "EHR display",
+      "behaviour": "identity verification and EHR access"
+    },
+    {
+      "name": "Treating doctor",
+      "description": "Cross-facility referral appointment booking by treating doctor",
+      "channel": "Cross-facility referral appointment booking",
+      "behaviour": "booking referrals"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "8.1 Patient Registration Flow",
+    "8.2 Clinical Encounter Flow",
+    "Table 3 (embedded in document)",
+    "3.2 Out of Scope",
+    "Table 8 (embedded in document)",
+    "Table 4 (embedded in document)",
+    "3.1 In Scope",
+    "Table 6 (embedded in document)",
+    "Table 12 (embedded in document)"
+  ],
+  "avg_relevance": 0.2,
+  "llm_enriched": true
+}

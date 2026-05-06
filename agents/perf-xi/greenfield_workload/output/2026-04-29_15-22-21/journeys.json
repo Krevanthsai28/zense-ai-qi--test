@@ -1,0 +1,73 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Document Content",
+      "steps": [
+        "Validate Application Performance",
+        "Identify Bottlenecks",
+        "Meet SLA Requirements"
+      ],
+      "entry_point": "Validate Application Performance",
+      "exit_point": "Meet SLA Requirements",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": []
+    },
+    {
+      "name": "End to end payment API gateway performance validation",
+      "steps": [
+        "Validate End to End Payment API Gateway Performance",
+        "Validate Application Performance",
+        "Identify Bottlenecks",
+        "Meet SLA Requirements"
+      ],
+      "entry_point": "Validate End to End Payment API Gateway Performance",
+      "exit_point": "Meet SLA Requirements",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": []
+    },
+    {
+      "name": "Integrations layer load test",
+      "steps": [
+        "Run low traffic load",
+        "Ramp to medium traffic load",
+        "Ramp to high traffic load",
+        "Test Kafka messaging traffic",
+        "Test RESTful API calls"
+      ],
+      "entry_point": "Run low traffic load",
+      "exit_point": "Test RESTful API calls",
+      "conversion_rate": null,
+      "avg_duration": "4 hours",
+      "drop_off_points": []
+    },
+    {
+      "name": "Performance testing engagement planning",
+      "steps": [
+        "Planning and analysis",
+        "Scripting and environment setup",
+        "Execution and testing",
+        "Analysis and reporting"
+      ],
+      "entry_point": "Planning and analysis",
+      "exit_point": "Analysis and reporting",
+      "conversion_rate": null,
+      "avg_duration": "4 weeks",
+      "drop_off_points": []
+    }
+  ],
+  "chunks_retrieved": 17,
+  "source_sections": [
+    "4.1 Technical Architecture - Key Components for NFT",
+    "4.3 Tools and Technologies to be used",
+    "5.4 Detailed Performance Testing Activities",
+    "5.1 Load Profile for Integrations Layer",
+    "Document Content",
+    "1.2 Document Purpose"
+  ],
+  "avg_relevance": 0.21,
+  "llm_enriched": true
+}

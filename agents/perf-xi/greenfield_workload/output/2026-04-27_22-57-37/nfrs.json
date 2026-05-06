@@ -1,0 +1,23 @@
+{
+  "category": "nfrs",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "requirement": "Session timeout",
+      "target": "15 min",
+      "category": "security"
+    }
+  ],
+  "chunks_retrieved": 10,
+  "source_sections": [
+    "Table 21 (embedded in document)",
+    "4.4 API Design Standards",
+    "Table 19 (embedded in document)",
+    "Table 17 (embedded in document)",
+    "Table 22 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "2.3 Scope Definition"
+  ],
+  "avg_relevance": 0.355,
+  "llm_enriched": true
+}

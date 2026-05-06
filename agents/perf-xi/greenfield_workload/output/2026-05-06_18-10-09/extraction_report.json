@@ -1,0 +1,1317 @@
+{
+  "user_roles": {
+    "category": "user_roles",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Store Operations Liaison",
+        "description": "Store Operations Liaison | 2 | C&C process design with store teams, staff app training, locker ops coordination",
+        "channel": "app",
+        "behaviour": "General user",
+        "traffic_share": 2
+      },
+      {
+        "name": "Frontend Engineers",
+        "description": "Frontend Engineers (React Native + Next.js) | 8 | Customer mobile app, web PWA, admin console, seller portal",
+        "channel": "mobile",
+        "behaviour": "General user",
+        "traffic_share": 8
+      },
+      {
+        "name": "Section",
+        "description": "[Section: 4.1 Customer App — Home & Discovery]",
+        "channel": "App",
+        "behaviour": "General user"
+      },
+      {
+        "name": "The",
+        "description": "The home screen serves as the primary discovery surface. It must dynamically adapt to the customer's nearest store, purchase history, current time of day (breakfast vs evening), active promotions, and loyalty tier. All content blocks are CMS-driven and A/B testable.",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Product Owner",
+        "description": "Product Owner + Business Analysts | 3 | Requirements, acceptance criteria, stakeholder management, backlog prioritisation",
+        "channel": "app",
+        "behaviour": "General user",
+        "traffic_share": 3
+      },
+      {
+        "name": "Project Manager",
+        "description": "Project Manager / Scrum Master | 2 | Agile delivery, sprint ceremonies, risk log, steering committee reporting",
+        "channel": "app",
+        "behaviour": "General user",
+        "traffic_share": 2
+      },
+      {
+        "name": "Channel",
+        "description": "Channel leakage: Customers who begin their journey on Zen's store (loyalty app check-in) frequently complete purchase at competitor e-commerce platforms due to absence of a Zen digital checkout.",
+        "channel": "app",
+        "behaviour": "check"
+      },
+      {
+        "name": "Inventory",
+        "description": "Inventory opacity: In-store staff cannot confirm real-time stock across other store locations or online warehouse, leading to lost sales when a store is out of stock.",
+        "channel": "online",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Promotions",
+        "description": "Promotions inefficiency: Weekly promotional flyers are printed and distributed at cost, with no ability to personalise, A/B test, or measure conversion against individual customer behaviour.",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Seller Onboarding",
+        "description": "Seller Onboarding | GSTIN-verified registration, business type (individual/company/brand), bank account, KYC documents. Zen category approval workflow — each seller approved per category by Zen category managers. | Not open marketplace — curated seller approval per category",
+        "channel": "app",
+        "behaviour": "General user"
+      },
+      {
+        "name": "App Launch Time",
+        "description": "App Launch Time | < 3s cold start on mid-range Android (₹8,000 device) | Mid-range Android is Zen's primary customer device profile | Firebase Perf Mon",
+        "channel": "App",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Zen",
+        "description": "Zen – Retails customers cannot browse, purchase, or manage orders digitally. Physical stores cannot surface real-time stock, promotions, or personalised offers at the point of sale. Third-party seller",
+        "behaviour": "browse"
+      },
+      {
+        "name": "Store",
+        "description": "Store staff resistance to C&C desk process changes | Medium | Medium | Change management programme. Store manager incentive tied to C&C completion rate. Pilot in 10 volunteer stores first.",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Seller",
+        "description": "Seller onboarding quality — fake/counterfeit listings | Medium | High | GSTIN-mandatory verification, AI content moderation (Rekognition), Zen category manager approval workflow.",
+        "channel": "app",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Scan",
+        "description": "Scan & Shop: Customer scans shelf barcode in-store → app surfaces product info, reviews, loyalty points, and \"Add to cart for home delivery\" option when stock is low or heavy to carry.",
+        "channel": "app",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Store Mode",
+        "description": "Store Mode: When customer's GPS detects they are within 100m of a Zen store, app switches to \"Store Mode\" — shows aisle map, active in-store promotions, self-checkout QR, and loyalty check-in.",
+        "channel": "app",
+        "behaviour": "check"
+      },
+      {
+        "name": "Offline",
+        "description": "Offline-first mobile: App caches home page content, catalogue browse, and loyalty balance locally. Customers can browse products without connectivity; purchase requires connectivity.",
+        "channel": "mobile",
+        "behaviour": "browse"
+      },
+      {
+        "name": "Black Friday",
+        "description": "Black Friday / Diwali mode: Admin-triggered \"sale mode\" pre-configures aggressive auto-scaling, disables non-critical features (recommendations, reviews loading), and activates a static catalogue fall",
+        "behaviour": "browse"
+      },
+      {
+        "name": "Chief Executive Officer",
+        "description": "Chief Executive Officer | [Name] | |",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Chief Technology Officer",
+        "description": "Chief Technology Officer | [Name] | |",
+        "behaviour": "General user"
+      },
+      {
+        "name": "Chief Marketing Officer",
+        "description": "Chief Marketing Officer | [Name] | |",
+        "behaviour": "General user"
+      },
+      {
+        "name": "QA Engineers",
+        "description": "QA Engineers | 6 | Test automation (Playwright, Appium), performance testing (k6), UAT coordination",
+        "traffic_share": 6
+      },
+      {
+        "name": "UX/UI Designers",
+        "description": "UX/UI Designers | 4 | Design system, wireframes, usability testing, accessibility audit, store mode UX",
+        "traffic_share": 4
+      },
+      {
+        "name": "Security Engineer",
+        "description": "Security Engineer | 2 | Pen testing, VAPT, PCI-DSS controls, DPDP Act compliance controls",
+        "traffic_share": 2
+      },
+      {
+        "name": "Product Owner + Business Analysts",
+        "description": "Product Owner + Business Analysts | 3 | Requirements, acceptance criteria, stakeholder management, backlog prioritisation",
+        "traffic_share": 3
+      },
+      {
+        "name": "Solution Architect + Cloud Architect",
+        "description": "Solution Architect + Cloud Architect | 2 | AWS design, microservices architecture, integration design with Oracle/WMS/SAP",
+        "traffic_share": 2
+      },
+      {
+        "name": "Backend Engineers",
+        "description": "Backend Engineers (Java + Node.js) | 12 | Core microservices: Catalog, Orders, Payments, Inventory, Loyalty, Notifications",
+        "traffic_share": 12
+      },
+      {
+        "name": "Integration Engineers",
+        "description": "Integration Engineers | 4 | Oracle Retail, Manhattan WMS, SAP, Razorpay, logistics APIs, Salesforce",
+        "traffic_share": 4
+      },
+      {
+        "name": "ML / Data Engineers",
+        "description": "ML / Data Engineers | 3 | Recommendation engine, demand forecasting, personalisation, search relevance",
+        "traffic_share": 3
+      },
+      {
+        "name": "DevOps / Platform Engineers",
+        "description": "DevOps / Platform Engineers | 4 | EKS, CI/CD, monitoring, cost optimisation, security, DR runbooks",
+        "traffic_share": 4
+      },
+      {
+        "name": "Project Manager / Scrum Master",
+        "description": "Project Manager / Scrum Master | 2 | Agile delivery, sprint ceremonies, risk log, steering committee reporting",
+        "traffic_share": 2
+      }
+    ],
+    "chunks_retrieved": 17,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "6.3 Retail-Specific Operational Requirements",
+      "Table 16 (embedded in document)",
+      "4.7 Marketing & Promotions Engine",
+      "4.5 In-Store Digital Integration",
+      "4.1 Customer App — Home & Discovery",
+      "Table 18 (embedded in document)",
+      "Table 4 (embedded in document)",
+      "5.1 System Architecture Principles",
+      "Table 13 (embedded in document)",
+      "Table 3 (embedded in document)",
+      "2.2 The Business Problem"
+    ],
+    "avg_relevance": 0.264,
+    "llm_enriched": true
+  },
+  "journeys": {
+    "category": "journeys",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Home Delivery Standard",
+        "steps": [
+          "Customer places order",
+          "Order is fulfilled from nearest Zen warehouse or dark store",
+          "Courier delivers order to customer"
+        ],
+        "entry_point": "Customer places order",
+        "exit_point": "Order delivered to customer",
+        "conversion_rate": null,
+        "avg_duration": "3 to 5 days",
+        "drop_off_points": []
+      },
+      {
+        "name": "Home Delivery Express",
+        "steps": [
+          "Customer places order",
+          "Order is fulfilled from store or micro fulfilment",
+          "Order is delivered same day or next day"
+        ],
+        "entry_point": "Customer places order",
+        "exit_point": "Order delivered to customer",
+        "conversion_rate": null,
+        "avg_duration": "Same day or next day",
+        "drop_off_points": []
+      },
+      {
+        "name": "Click and Collect",
+        "steps": [
+          "Customer orders online",
+          "Customer selects a Zen store for collection",
+          "Order is prepared",
+          "Customer receives ready for collection notification",
+          "Customer presents QR code at store",
+          "Staff scans QR code and hands over parcel",
+          "Order is marked collected"
+        ],
+        "entry_point": "Customer orders online",
+        "exit_point": "Order collected",
+        "conversion_rate": null,
+        "avg_duration": "2 hours ready SLA",
+        "drop_off_points": [
+          "Uncollected orders auto cancel after 48 hours"
+        ]
+      },
+      {
+        "name": "Hyperlocal Store Delivery",
+        "steps": [
+          "Customer places order",
+          "Zen store staff deliver within 5 km radius using own fleet"
+        ],
+        "entry_point": "Customer places order",
+        "exit_point": "Order delivered to customer",
+        "conversion_rate": null,
+        "avg_duration": "60 to 90 min",
+        "drop_off_points": []
+      },
+      {
+        "name": "Seller Fulfilled Delivery",
+        "steps": [
+          "Customer places order",
+          "Third party seller packs order",
+          "Third party seller ships order directly to customer"
+        ],
+        "entry_point": "Customer places order",
+        "exit_point": "Order delivered to customer",
+        "conversion_rate": null,
+        "avg_duration": "Seller defined SLA",
+        "drop_off_points": []
+      },
+      {
+        "name": "Scheduled Slot Delivery",
+        "steps": [
+          "Customer places order",
+          "Customer pre selects a 2 hour delivery slot",
+          "Order is delivered in the chosen slot"
+        ],
+        "entry_point": "Customer places order",
+        "exit_point": "Order delivered to customer",
+        "conversion_rate": null,
+        "avg_duration": "Customer chosen slot",
+        "drop_off_points": []
+      },
+      {
+        "name": "Customer App Home Discovery",
+        "steps": [
+          "Customer opens home screen",
+          "Home screen adapts to nearest store",
+          "Home screen adapts to purchase history",
+          "Home screen adapts to current time of day",
+          "Home screen adapts to active promotions",
+          "Home screen adapts to loyalty tier"
+        ],
+        "entry_point": "Customer opens home screen",
+        "exit_point": "Customer views personalized home content",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": []
+      },
+      {
+        "name": "Order Tracking Home Delivery",
+        "steps": [
+          "Customer places home delivery order",
+          "Order status moves to Packed",
+          "Order status moves to Dispatched",
+          "Order status moves to Out for Delivery",
+          "Order status moves to Delivered",
+          "Customer views live GPS map for last mile"
+        ],
+        "entry_point": "Home delivery order placed",
+        "exit_point": "Order delivered",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": []
+      },
+      {
+        "name": "Order Tracking Click and Collect",
+        "steps": [
+          "Customer places click and collect order",
+          "Order status moves to Preparing",
+          "Order status moves to Ready for Collection",
+          "Customer receives push notification SMS and email",
+          "Customer collects order at store",
+          "Order status moves to Collected"
+        ],
+        "entry_point": "Click and collect order placed",
+        "exit_point": "Order collected",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": [
+          "Uncollected orders auto cancel after 48 hours"
+        ]
+      },
+      {
+        "name": "Store Assisted Ordering",
+        "steps": [
+          "Customer visits store",
+          "Staff uses in store tablet",
+          "Staff places order on behalf of customer"
+        ],
+        "entry_point": "Customer visits store",
+        "exit_point": "Order placed on behalf of customer",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": []
+      },
+      {
+        "name": "Internal Pilot Ordering",
+        "steps": [
+          "Zen staff test ordering",
+          "Checkout flow is validated",
+          "Bug free checkout flow is confirmed"
+        ],
+        "entry_point": "Zen staff start test ordering",
+        "exit_point": "Pilot checkout flow approved",
+        "conversion_rate": null,
+        "avg_duration": null,
+        "drop_off_points": [
+          "Checkout bugs",
+          "Page load slower than 3 seconds"
+        ]
+      }
+    ],
+    "chunks_retrieved": 15,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 17 (embedded in document)",
+      "4.4 Order Management & Post-Purchase",
+      "Table 9 (embedded in document)",
+      "4.3 Shopping Cart & Checkout",
+      "4.1 Customer App — Home & Discovery",
+      "Table 10 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "Table 18 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "2.3 Proposed Solution — Zen-Digital-App"
+    ],
+    "avg_relevance": 0.239,
+    "llm_enriched": true
+  },
+  "transactions": {
+    "category": "transactions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Search index update within 60 seconds of stock change",
+        "type": "Write",
+        "journey": "5.1 System Architecture Principles",
+        "expected_latency": "within 60 seconds",
+        "description": "Digital platform consumes inventory events and updates the search index within 60 seconds of any stock change."
+      },
+      {
+        "name": "Login 10",
+        "type": "Write",
+        "journey": "6.2 Security & Compliance",
+        "expected_latency": "10-minute OTP expiry; 5-attempt lockout",
+        "description": "Account security: OTP-based login with 10-minute expiry and 5-attempt lockout."
+      },
+      {
+        "name": "Download",
+        "type": "Write",
+        "journey": "Table 11 (embedded in document)",
+        "expected_latency": "",
+        "description": "Order Confirmation includes Order ID, itemised breakdown by fulfilment type, C&C QR code for store collection, Zen Coins earned, and estimated delivery per group."
+      },
+      {
+        "name": "Search ranking and promotional eligibility",
+        "type": "Read",
+        "journey": "Table 13 (embedded in document)",
+        "expected_latency": "",
+        "description": "Seller quality score (0–100) determines search ranking and promotional eligibility."
+      },
+      {
+        "name": "Real-time GST calculation per line item",
+        "type": "Read",
+        "journey": "Checkout / Tax Calculation",
+        "expected_latency": "real-time",
+        "description": "Avalara GST provides real-time GST calculation per line item."
+      },
+      {
+        "name": "HSN code validation",
+        "type": "Read",
+        "journey": "Checkout / Tax Validation",
+        "expected_latency": "real-time",
+        "description": "Avalara GST validates HSN codes."
+      },
+      {
+        "name": "E-invoice generation",
+        "type": "Write",
+        "journey": "Order Management & Post-Purchase",
+        "expected_latency": "real-time",
+        "description": "Avalara GST generates e-invoices for orders."
+      },
+      {
+        "name": "Self-checkout QR code validation at store exit",
+        "type": "Read",
+        "journey": "Self-checkout / Store Exit",
+        "expected_latency": "",
+        "description": "Nedap EAS validates self-checkout QR codes at the store exit for self-checkout orders."
+      },
+      {
+        "name": "Purchase orders for marketplace seller payouts",
+        "type": "Write",
+        "journey": "ERP / Finance",
+        "expected_latency": "",
+        "description": "SAP S/4HANA handles purchase orders for marketplace seller payouts."
+      },
+      {
+        "name": "GST filing data",
+        "type": "Write",
+        "journey": "ERP / Finance",
+        "expected_latency": "",
+        "description": "SAP S/4HANA receives GST filing data."
+      },
+      {
+        "name": "Vendor master",
+        "type": "Read",
+        "journey": "ERP / Finance",
+        "expected_latency": "",
+        "description": "SAP S/4HANA maintains vendor master data."
+      },
+      {
+        "name": "Coin balance",
+        "type": "Read",
+        "journey": "Loyalty",
+        "expected_latency": "real-time",
+        "description": "Zen Internal (Oracle Loyalty) provides coin balance."
+      },
+      {
+        "name": "Earn transactions",
+        "type": "Write",
+        "journey": "Loyalty",
+        "expected_latency": "real-time",
+        "description": "Zen Internal (Oracle Loyalty) processes earn transactions."
+      },
+      {
+        "name": "Burn transactions",
+        "type": "Write",
+        "journey": "Loyalty",
+        "expected_latency": "real-time",
+        "description": "Zen Internal (Oracle Loyalty) processes burn transactions."
+      },
+      {
+        "name": "Tier upgrade events",
+        "type": "Write",
+        "journey": "Loyalty",
+        "expected_latency": "real-time",
+        "description": "Zen Internal (Oracle Loyalty) processes tier upgrade events."
+      },
+      {
+        "name": "Member profile",
+        "type": "Read",
+        "journey": "Loyalty",
+        "expected_latency": "real-time",
+        "description": "Zen Internal (Oracle Loyalty) provides member profile data."
+      },
+      {
+        "name": "UPI payment",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports UPI payments."
+      },
+      {
+        "name": "Card payment",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports card payments."
+      },
+      {
+        "name": "Net banking payment",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports net banking payments."
+      },
+      {
+        "name": "Wallet payment",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports wallet payments."
+      },
+      {
+        "name": "EMI payment",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports EMI payments."
+      },
+      {
+        "name": "COD flag management",
+        "type": "Write",
+        "journey": "Payment",
+        "expected_latency": "real-time",
+        "description": "Razorpay / PayU supports COD flag management."
+      },
+      {
+        "name": "AWB generation",
+        "type": "Write",
+        "journey": "Logistics",
+        "expected_latency": "",
+        "description": "Shiprocket / Delhivery supports AWB generation."
+      },
+      {
+        "name": "Tracking events",
+        "type": "Read",
+        "journey": "Logistics",
+        "expected_latency": "",
+        "description": "Shiprocket / Delhivery provides tracking events."
+      },
+      {
+        "name": "NDR management",
+        "type": "Write",
+        "journey": "Logistics",
+        "expected_latency": "",
+        "description": "Shiprocket / Delhivery supports NDR management."
+      },
+      {
+        "name": "Hyperlocal delivery dispatch",
+        "type": "Write",
+        "journey": "Logistics",
+        "expected_latency": "",
+        "description": "Shiprocket / Delhivery supports hyperlocal delivery dispatch."
+      },
+      {
+        "name": "C&C slot availability per store per 2-hour block",
+        "type": "Read",
+        "journey": "Store Capacity Management",
+        "expected_latency": "real-time",
+        "description": "Custom Zen internal store capacity management provides C&C slot availability per store per 2-hour block."
+      },
+      {
+        "name": "Locker availability",
+        "type": "Read",
+        "journey": "Store Capacity Management",
+        "expected_latency": "real-time",
+        "description": "Custom Zen internal store capacity management provides locker availability."
+      },
+      {
+        "name": "Customer 360 sync",
+        "type": "Write",
+        "journey": "CRM",
+        "expected_latency": "",
+        "description": "Salesforce Marketing Cloud handles Customer 360 sync."
+      },
+      {
+        "name": "Abandoned cart triggers",
+        "type": "Write",
+        "journey": "CRM",
+        "expected_latency": "",
+        "description": "Salesforce Marketing Cloud handles abandoned cart triggers."
+      },
+      {
+        "name": "Email/SMS campaign execution",
+        "type": "Write",
+        "journey": "CRM",
+        "expected_latency": "",
+        "description": "Salesforce Marketing Cloud handles email/SMS campaign execution."
+      },
+      {
+        "name": "Price sync",
+        "type": "Write",
+        "journey": "POS Integration",
+        "expected_latency": "real-time",
+        "description": "Oracle Retail ORPOS handles real-time price sync."
+      },
+      {
+        "name": "Promotion sync",
+        "type": "Write",
+        "journey": "POS Integration",
+        "expected_latency": "real-time",
+        "description": "Oracle Retail ORPOS handles real-time promotion sync."
+      },
+      {
+        "name": "In-store barcode lookup",
+        "type": "Read",
+        "journey": "POS Integration",
+        "expected_latency": "real-time",
+        "description": "Oracle Retail ORPOS supports in-store barcode lookup."
+      },
+      {
+        "name": "Self-checkout payment confirmation",
+        "type": "Write",
+        "journey": "POS Integration",
+        "expected_latency": "real-time",
+        "description": "Oracle Retail ORPOS handles self-checkout payment confirmation."
+      },
+      {
+        "name": "Stock levels per SKU per warehouse",
+        "type": "Read",
+        "journey": "Warehouse Management",
+        "expected_latency": "real-time",
+        "description": "Manhattan Associates WMS provides stock levels per SKU per warehouse."
+      },
+      {
+        "name": "Pick/pack status",
+        "type": "Read",
+        "journey": "Warehouse Management",
+        "expected_latency": "real-time",
+        "description": "Manhattan Associates WMS provides pick/pack status."
+      },
+      {
+        "name": "Dispatch confirmation",
+        "type": "Write",
+        "journey": "Warehouse Management",
+        "expected_latency": "real-time",
+        "description": "Manhattan Associates WMS provides dispatch confirmation."
+      },
+      {
+        "name": "Returns receipt",
+        "type": "Write",
+        "journey": "Warehouse Management",
+        "expected_latency": "real-time",
+        "description": "Manhattan Associates WMS provides returns receipt."
+      },
+      {
+        "name": "Order confirmation details",
+        "type": "Write",
+        "journey": "Order Management & Post-Purchase",
+        "expected_latency": "",
+        "description": "Order confirmation includes Order ID, itemised breakdown by fulfilment type, C&C QR code, Zen Coins earned, and estimated delivery per group."
+      },
+      {
+        "name": "GST invoice generation",
+        "type": "Write",
+        "journey": "Order Management & Post-Purchase",
+        "expected_latency": "",
+        "description": "GST invoices are auto-generated for every order."
+      },
+      {
+        "name": "GST invoice PDF download",
+        "type": "Write",
+        "journey": "Order Management & Post-Purchase",
+        "expected_latency": "",
+        "description": "GST invoice PDF is downloadable for business purchasers."
+      },
+      {
+        "name": "Credit note issuance for returns",
+        "type": "Write",
+        "journey": "Order Management & Post-Purchase",
+        "expected_latency": "",
+        "description": "Credit notes are auto-issued for returns."
+      }
+    ],
+    "chunks_retrieved": 18,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 11 (embedded in document)",
+      "4.4 Order Management & Post-Purchase",
+      "6.2 Security & Compliance",
+      "Table 20 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "Table 1 (embedded in document)",
+      "5.1 System Architecture Principles",
+      "Table 13 (embedded in document)"
+    ],
+    "avg_relevance": 0.284,
+    "llm_enriched": true
+  },
+  "dependencies": {
+    "category": "dependencies",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Payment Gateway",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "Primary payment processing for UPI, card, net banking, wallet, EMI, and COD flag management",
+        "impact_if_unavailable": "Payment initiation and transaction processing may fail",
+        "owner": "Razorpay (primary), PayU (fallback)"
+      },
+      {
+        "name": "OTP Service",
+        "type": "external system dependency",
+        "protocol": "OTP-based login",
+        "sla": "10-minute expiry, 5-attempt lockout",
+        "impact_if_unavailable": "Account login and additional verification may fail",
+        "owner": "Not specified"
+      },
+      {
+        "name": "AWS API Gateway + Kong",
+        "type": "external system dependency",
+        "protocol": "API Gateway",
+        "sla": "Rate limiting, JWT validation, request routing, WAF integration",
+        "impact_if_unavailable": "API traffic routing and security controls may be impaired",
+        "owner": "AWS / Kong"
+      },
+      {
+        "name": "Oracle Retail ORPOS",
+        "type": "external system dependency",
+        "protocol": "REST API + Kafka event stream",
+        "sla": "Price sync real-time; promotion sync; in-store barcode lookup; self-checkout payment confirmation",
+        "impact_if_unavailable": "Store price, promotion, barcode lookup, and self-checkout confirmation flows may be impacted",
+        "owner": "Oracle Retail"
+      },
+      {
+        "name": "Oracle Retail",
+        "type": "external system dependency",
+        "protocol": "REST/event-driven adapters",
+        "sla": "Store systems exposed via Integration Middleware layer",
+        "impact_if_unavailable": "Store system integrations may be disrupted",
+        "owner": "Oracle"
+      },
+      {
+        "name": "Oracle Retail ORPOS",
+        "type": "external system dependency",
+        "protocol": "REST/event-driven adapters",
+        "sla": "Store systems exposed via Integration Middleware layer",
+        "impact_if_unavailable": "Store system integrations may be disrupted",
+        "owner": "Oracle"
+      },
+      {
+        "name": "SAP S/4HANA",
+        "type": "external system dependency",
+        "protocol": "Batch SFTP + REST API",
+        "sla": "Purchase orders, GST filing data, vendor master",
+        "impact_if_unavailable": "Marketplace seller payouts, GST filing, and vendor master sync may be impacted",
+        "owner": "SAP"
+      },
+      {
+        "name": "Zen Internal (Oracle Loyalty)",
+        "type": "external system dependency",
+        "protocol": "REST API (real-time)",
+        "sla": "Coin balance, earn transactions, burn transactions, tier upgrade events, member profile",
+        "impact_if_unavailable": "Loyalty balance and member profile updates may be impacted",
+        "owner": "Zen Internal"
+      },
+      {
+        "name": "Mock oracle API",
+        "type": "external system dependency",
+        "protocol": "API",
+        "sla": "For development",
+        "impact_if_unavailable": "Development/testing may be impacted",
+        "owner": "oracle"
+      },
+      {
+        "name": "Manhattan Associates WMS",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "Stock levels per SKU per warehouse, pick/pack status, dispatch confirmation, returns receipt",
+        "impact_if_unavailable": "Inventory visibility, fulfillment, dispatch, and returns processing may be impacted",
+        "owner": "Manhattan Associates"
+      },
+      {
+        "name": "Razorpay",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "Primary payment gateway for UPI, card, net banking, wallet, EMI, and COD flag management",
+        "impact_if_unavailable": "Primary payment processing may fail",
+        "owner": "Razorpay"
+      },
+      {
+        "name": "PayU",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "Fallback payment gateway for UPI, card, net banking, wallet, EMI, and COD flag management",
+        "impact_if_unavailable": "Fallback payment processing may fail",
+        "owner": "PayU"
+      },
+      {
+        "name": "Shiprocket",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+        "impact_if_unavailable": "AWB generation, tracking, NDR handling, and dispatch coordination may be impacted",
+        "owner": "Shiprocket"
+      },
+      {
+        "name": "Delhivery",
+        "type": "external system dependency",
+        "protocol": "REST API + Webhook",
+        "sla": "Direct logistics integration for AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+        "impact_if_unavailable": "Delivery tracking and dispatch operations may be impacted",
+        "owner": "Delhivery"
+      },
+      {
+        "name": "Salesforce Marketing Cloud",
+        "type": "external system dependency",
+        "protocol": "REST API + event stream",
+        "sla": "Customer 360 sync, abandoned cart triggers, email/SMS campaign execution",
+        "impact_if_unavailable": "CRM sync and campaign execution may be impacted",
+        "owner": "Salesforce"
+      },
+      {
+        "name": "Avalara GST",
+        "type": "external system dependency",
+        "protocol": "REST API",
+        "sla": "Real-time GST calculation per line item, HSN code validation, e-invoice generation",
+        "impact_if_unavailable": "GST calculation, HSN validation, and e-invoice generation may be impacted",
+        "owner": "Avalara"
+      },
+      {
+        "name": "Nedap (EAS)",
+        "type": "external system dependency",
+        "protocol": "BLE / store local API",
+        "sla": "Self-checkout QR code validation at store exit for self-checkout orders",
+        "impact_if_unavailable": "Store exit validation for self-checkout orders may be impacted",
+        "owner": "Nedap"
+      },
+      {
+        "name": "GSTN",
+        "type": "external system dependency",
+        "protocol": "Real-time filing",
+        "sla": "All invoices filed to GSTN in real-time",
+        "impact_if_unavailable": "GST invoice filing may be delayed or fail",
+        "owner": "GSTN"
+      },
+      {
+        "name": "NPCI",
+        "type": "external system dependency",
+        "protocol": "UPI guidelines validation",
+        "sla": "UPI transactions validated against NPCI guidelines",
+        "impact_if_unavailable": "UPI payment validation may be impacted",
+        "owner": "NPCI"
+      },
+      {
+        "name": "AWS ap-south-1 (Mumbai)",
+        "type": "external system dependency",
+        "protocol": "AWS region",
+        "sla": "Primary region for all services and Indian customer PII storage",
+        "impact_if_unavailable": "Primary production services and data locality requirements may be impacted",
+        "owner": "AWS"
+      },
+      {
+        "name": "AWS ap-southeast-1 (Singapore)",
+        "type": "external system dependency",
+        "protocol": "AWS region",
+        "sla": "DR region",
+        "impact_if_unavailable": "Disaster recovery capability may be impacted",
+        "owner": "AWS"
+      },
+      {
+        "name": "Kafka",
+        "type": "external system dependency",
+        "protocol": "Event stream",
+        "sla": "Inventory updates published in real-time; search index updated within 60 seconds of stock change",
+        "impact_if_unavailable": "Inventory propagation and search index freshness may be impacted",
+        "owner": "Kafka"
+      }
+    ],
+    "chunks_retrieved": 13,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "4.5 In-Store Digital Integration",
+      "4.7 Marketing & Promotions Engine",
+      "4.4 Order Management & Post-Purchase",
+      "6.2 Security & Compliance",
+      "Table 20 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "5.1 System Architecture Principles"
+    ],
+    "avg_relevance": 0.356,
+    "llm_enriched": true
+  },
+  "volumetrics": {
+    "category": "volumetrics",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "metric": "Peak Concurrency",
+        "value": 5000000,
+        "unit": "simultaneous users",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Monthly Active Users (App + Web)",
+        "value": 1500000,
+        "unit": "users/month",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Order Processing Rate",
+        "value": 20000,
+        "unit": "orders/minute",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Platform Uptime",
+        "value": 99.95,
+        "unit": "percent",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Platform Downtime",
+        "value": 4.4,
+        "unit": "hours/year",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.95
+      },
+      {
+        "metric": "Peak traffic multiple",
+        "value": 8,
+        "unit": "x normal traffic",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.93
+      },
+      {
+        "metric": "Bounce rate",
+        "value": 62,
+        "unit": "percent",
+        "source_section": "Table 16 (embedded in document)",
+        "confidence": 0.92
+      },
+      {
+        "metric": "5M MAU milestone",
+        "value": 5000000,
+        "unit": "MAU",
+        "source_section": "Table 17 (embedded in document)",
+        "confidence": 0.98
+      },
+      {
+        "metric": "Digital GMV as % of total revenue",
+        "value": 8,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Digital GMV as % of total revenue",
+        "value": 25,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Monthly Active Users (App + Web)",
+        "value": 6000000,
+        "unit": "users/month",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Click & Collect orders / month",
+        "value": 80000,
+        "unit": "orders/month",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Click & Collect orders / month",
+        "value": 400000,
+        "unit": "orders/month",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Third-party seller GMV contribution",
+        "value": 0,
+        "unit": "₹/year",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.98
+      },
+      {
+        "metric": "Third-party seller GMV contribution",
+        "value": 600,
+        "unit": "Cr/year",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.98
+      },
+      {
+        "metric": "Customer NPS (digital channel)",
+        "value": 55,
+        "unit": "+",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.97
+      },
+      {
+        "metric": "Customer NPS (digital channel)",
+        "value": 70,
+        "unit": "+",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.97
+      },
+      {
+        "metric": "Order fulfilment rate (digital)",
+        "value": 96,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Order fulfilment rate (digital)",
+        "value": 99,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Store inventory accuracy (post WMS integration)",
+        "value": 91,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "Store inventory accuracy (post WMS integration)",
+        "value": 98,
+        "unit": "percent",
+        "source_section": "Table 5 (embedded in document)",
+        "confidence": 0.99
+      },
+      {
+        "metric": "WMS sync latency SLA",
+        "value": 60,
+        "unit": "seconds",
+        "source_section": "Table 19 (embedded in document)",
+        "confidence": 0.96
+      }
+    ],
+    "chunks_retrieved": 11,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 5 (embedded in document)",
+      "Table 16 (embedded in document)",
+      "Table 17 (embedded in document)",
+      "Table 21 (embedded in document)",
+      "Table 14 (embedded in document)",
+      "6.3 Retail-Specific Operational Requirements"
+    ],
+    "avg_relevance": 0.271,
+    "llm_enriched": true
+  },
+  "nfrs": {
+    "category": "nfrs",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Catalogue Browse API latency",
+        "category": "performance",
+        "target": "< 200ms P99",
+        "unit": "ms",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "Page Load Time (Web)",
+        "category": "performance",
+        "target": "LCP < 2.5s (P95) on 4G mobile connection",
+        "unit": "s",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "Hyperlocal Store Delivery",
+        "category": "performance",
+        "target": "90 min",
+        "unit": "min",
+        "source_section": "Table 9 (embedded in document)"
+      },
+      {
+        "name": "Inventory Check API latency (cached)",
+        "category": "performance",
+        "target": "< 100ms P99",
+        "unit": "ms",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "Inventory Check API latency (live WMS)",
+        "category": "performance",
+        "target": "< 500ms",
+        "unit": "ms",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "Checkout API end-to-end latency",
+        "category": "performance",
+        "target": "< 3s end-to-end (cart → order confirmed)",
+        "unit": "s",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "App Launch Time",
+        "category": "performance",
+        "target": "< 3s cold start on mid-range Android (₹8,000 device)",
+        "unit": "s",
+        "source_section": "Table 16 (embedded in document)"
+      },
+      {
+        "name": "WMS sync latency SLA",
+        "category": "performance",
+        "target": "< 60s",
+        "unit": "s",
+        "source_section": "Table 19 (embedded in document)"
+      },
+      {
+        "name": "Price parity guarantee",
+        "category": "security",
+        "target": "Online price must match or be lower than in-store price",
+        "unit": "N/A",
+        "source_section": "6.3 Retail-Specific Operational Requirements"
+      },
+      {
+        "name": "Inventory integrity",
+        "category": "availability",
+        "target": "Digital platform must not oversell",
+        "unit": "N/A",
+        "source_section": "6.3 Retail-Specific Operational Requirements"
+      },
+      {
+        "name": "Inventory reservation hold expiry",
+        "category": "performance",
+        "target": "15-minute expiry",
+        "unit": "min",
+        "source_section": "6.3 Retail-Specific Operational Requirements"
+      },
+      {
+        "name": "Store capacity management hard limits",
+        "category": "availability",
+        "target": "Prevent overbooking of store pick desks",
+        "unit": "N/A",
+        "source_section": "6.3 Retail-Specific Operational Requirements"
+      },
+      {
+        "name": "Black Friday / Diwali mode auto-scaling",
+        "category": "scalability",
+        "target": "Aggressive auto-scaling",
+        "unit": "N/A",
+        "source_section": "6.3 Retail-Specific Operational Requirements"
+      }
+    ],
+    "chunks_retrieved": 11,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 12 (embedded in document)",
+      "Table 16 (embedded in document)",
+      "Table 13 (embedded in document)",
+      "Table 9 (embedded in document)",
+      "Table 15 (embedded in document)",
+      "5.1 System Architecture Principles",
+      "6.3 Retail-Specific Operational Requirements",
+      "2.2 The Business Problem"
+    ],
+    "avg_relevance": 0.288,
+    "llm_enriched": true
+  },
+  "assumptions": {
+    "category": "assumptions",
+    "status": "EXTRACTED",
+    "data": [
+      {
+        "name": "Digital GMV as % of total revenue",
+        "value": "8%",
+        "rationale": "Strategic Objective in Table 5 lists Year 1 Target for Digital GMV as % of total revenue as 8%.",
+        "category": "business"
+      },
+      {
+        "name": "Oracle Retail API documentation for price sync endpoint",
+        "value": "awaiting IT team to share specs",
+        "rationale": "Open Item 1 in Table 21 states Oracle Retail API documentation for price sync endpoint is awaiting IT team to share specs.",
+        "category": "operational"
+      },
+      {
+        "name": "C&C slot availability pulled live from store capacity management system",
+        "value": "live pull from store capacity management system",
+        "rationale": "Table 11 states C&C slot availability is pulled live from the store capacity management system.",
+        "category": "technical"
+      },
+      {
+        "name": "GST invoice mandatory",
+        "value": "mandatory",
+        "rationale": "Table 11 Order Confirmation specifies GST invoice mandatory.",
+        "category": "compliance"
+      },
+      {
+        "name": "C&C QR code validity",
+        "value": "48 hours from ready notification",
+        "rationale": "Table 11 Order Confirmation states the C&C QR code must be valid for 48 hours from ready notification.",
+        "category": "business"
+      },
+      {
+        "name": "Inventory updates published to Kafka in real-time",
+        "value": "real-time",
+        "rationale": "System Architecture Principles state inventory updates from store POS and WMS are published to Kafka in real-time.",
+        "category": "technical"
+      },
+      {
+        "name": "Digital platform updates search index within 60 seconds of stock change",
+        "value": "within 60 seconds",
+        "rationale": "System Architecture Principles specify the digital platform consumes inventory events and updates search index within 60 seconds of any stock change.",
+        "category": "performance"
+      },
+      {
+        "name": "Product image requirements for PDP",
+        "value": "minimum 4 angles + 1 video",
+        "rationale": "PDP section specifies product images must include minimum 4 angles plus 1 video.",
+        "category": "content"
+      },
+      {
+        "name": "Grocery PDP content requirements",
+        "value": "front-of-pack + nutritional panel mandatory",
+        "rationale": "PDP section states grocery items require front-of-pack and nutritional panel images.",
+        "category": "content"
+      },
+      {
+        "name": "Apparel PDP content requirements",
+        "value": "flat-lay + model shot + size chart image",
+        "rationale": "PDP section states apparel requires flat-lay, model shot, and size chart image.",
+        "category": "content"
+      },
+      {
+        "name": "Electronics EMI option threshold",
+        "value": "Electronics ≥ ₹3,000",
+        "rationale": "PDP pricing block states bank EMI options are shown for Electronics at or above ₹3,000.",
+        "category": "business"
+      },
+      {
+        "name": "Hyperlocal delivery eligibility",
+        "value": "within 5 km of eligible store",
+        "rationale": "PDP availability widget states Hyperlocal delivery is available if within 5 km of an eligible store.",
+        "category": "business"
+      },
+      {
+        "name": "Home Delivery Standard SLA",
+        "value": "3–5 days",
+        "rationale": "Table 9 lists Home Delivery — Standard SLA as 3–5 days.",
+        "category": "operational"
+      },
+      {
+        "name": "Home Delivery Express SLA",
+        "value": "Same-day / Next-day",
+        "rationale": "Table 9 lists Home Delivery — Express SLA as same-day or next-day.",
+        "category": "operational"
+      },
+      {
+        "name": "Click & Collect SLA",
+        "value": "2-hour ready SLA",
+        "rationale": "Table 9 lists Click & Collect as 2-hour ready SLA.",
+        "category": "operational"
+      },
+      {
+        "name": "Click & Collect eligible categories",
+        "value": "All non-bulky categories",
+        "rationale": "Table 9 states Click & Collect is eligible for all non-bulky categories.",
+        "category": "business"
+      },
+      {
+        "name": "Click & Collect slot availability",
+        "value": "2-hour slot availability",
+        "rationale": "Table 11 Fulfilment Selection states store selector for C&C items shows 2-hour slot availability.",
+        "category": "operational"
+      },
+      {
+        "name": "Store inventory accuracy target",
+        "value": "91%",
+        "rationale": "Table 5 lists Year 1 Target for store inventory accuracy (post WMS integration) as 91%.",
+        "category": "business"
+      },
+      {
+        "name": "Manhattan WMS webhook SLA confirmation",
+        "value": "< 60s inventory event latency",
+        "rationale": "Open Item 3 in Table 21 requests written SLA confirmation of less than 60 seconds inventory event latency.",
+        "category": "operational"
+      }
+    ],
+    "chunks_retrieved": 15,
+    "source_sections": [
+      "Table 19 (embedded in document)",
+      "Table 5 (embedded in document)",
+      "Table 21 (embedded in document)",
+      "Table 11 (embedded in document)",
+      "Table 17 (embedded in document)",
+      "4.7 Marketing & Promotions Engine",
+      "Table 9 (embedded in document)",
+      "5.1 System Architecture Principles",
+      "6.3 Retail-Specific Operational Requirements",
+      "4.2 Product Detail Page (PDP)"
+    ],
+    "avg_relevance": 0.202,
+    "llm_enriched": true
+  }
+}

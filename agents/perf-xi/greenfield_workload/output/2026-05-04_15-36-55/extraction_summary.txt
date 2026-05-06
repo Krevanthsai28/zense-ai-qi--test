@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 20
+  Avg Relevance:    0.271
+  Source Sections:  Table 19 (embedded in document), Table 17 (embedded in document), Table 7 (embedded in document), Table 3 (embedded in document), Table 13 (embedded in document)
+  Items Extracted:  28
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 13
+  Avg Relevance:    0.293
+  Source Sections:  3.2 Application Pages & Modules, 8. Glossary, Table 7 (embedded in document), Table 10 (embedded in document), Table 11 (embedded in document)
+  Items Extracted:  14
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 19
+  Avg Relevance:    0.305
+  Source Sections:  4.3 Microservices Specification, Table 19 (embedded in document), 2.2 Business Objectives, Table 7 (embedded in document), Table 13 (embedded in document)
+  Items Extracted:  25
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 16
+  Avg Relevance:    0.35
+  Source Sections:  2.2 Business Objectives, 4.3 Microservices Specification, Table 19 (embedded in document), 4.8 DevOps & Deployment, 2.1 Project Overview
+  Items Extracted:  30
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 16
+  Avg Relevance:    0.244
+  Source Sections:  Table 19 (embedded in document), 4.8 DevOps & Deployment, Table 13 (embedded in document), Table 21 (embedded in document), Table 15 (embedded in document)
+  Items Extracted:  6
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 10
+  Avg Relevance:    0.355
+  Source Sections:  Table 19 (embedded in document), Table 17 (embedded in document), Table 21 (embedded in document), Table 22 (embedded in document), 2.3 Scope Definition
+  Items Extracted:  20
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 19
+  Avg Relevance:    0.195
+  Source Sections:  3.2 Application Pages & Modules, Table 7 (embedded in document), Table 13 (embedded in document), Table 21 (embedded in document), Table 10 (embedded in document)
+  Items Extracted:  18
+

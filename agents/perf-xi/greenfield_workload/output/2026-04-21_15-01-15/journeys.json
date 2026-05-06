@@ -1,0 +1,63 @@
+{
+  "category": "journeys",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "New Application Workflow",
+      "steps": [
+        "Customer Initiation",
+        "Application Capture",
+        "Document Collection",
+        "Credit Decision",
+        "Manual Review"
+      ],
+      "entry_point": "Customer Initiation",
+      "exit_point": "Card Activation",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": null
+    },
+    {
+      "name": "Assisted Application",
+      "steps": [
+        "Agent Initiation",
+        "Screen Sharing",
+        "Co-Browsing",
+        "Application Submission"
+      ],
+      "entry_point": "Agent Initiation",
+      "exit_point": "Application Submission",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": null
+    },
+    {
+      "name": "Credit Card Application Processing",
+      "steps": [
+        "Customer Onboarding",
+        "Application Processing",
+        "Card Issuance",
+        "Card Activation"
+      ],
+      "entry_point": "Customer Onboarding",
+      "exit_point": "Card Activation",
+      "conversion_rate": null,
+      "avg_duration": null,
+      "drop_off_points": null
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "Table 12 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "3.2 Application Pages & Modules",
+    "8. Glossary",
+    "Table 7 (embedded in document)",
+    "2.1 Project Overview",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.293,
+  "llm_enriched": true
+}

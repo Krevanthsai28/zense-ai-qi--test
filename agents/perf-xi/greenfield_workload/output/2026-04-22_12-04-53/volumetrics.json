@@ -1,0 +1,264 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Monthly unique visitors",
+      "value": "500,000",
+      "unit": "visitors/month",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Section: Table",
+      "value": "3",
+      "unit": "section/table reference",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.2
+    },
+    {
+      "metric": "Peak Load",
+      "value": "2x projected peak load",
+      "unit": "multiplier",
+      "source_section": "8.3 Scalability",
+      "confidence": 0.95
+    },
+    {
+      "metric": "Throughput",
+      "value": "> 50",
+      "unit": "TPS",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Page Views",
+      "value": "2.5",
+      "unit": "page views/session",
+      "source_section": "4.1 Journey 1: Product Browse and Compare",
+      "confidence": 0.2
+    },
+    {
+      "metric": "Peak status-check window is",
+      "value": "9 AM to 11 AM",
+      "unit": "time window",
+      "source_section": "4.5 Journey 5: Application Status Tracking",
+      "confidence": 0.99
+    },
+    {
+      "metric": "User",
+      "value": "15%",
+      "unit": "percent",
+      "source_section": "4.5 Journey 5: Application Status Tracking",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Daily unique visitors (average)",
+      "value": "18,000",
+      "unit": "visitors/day",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Daily unique visitors (peak)",
+      "value": "32,000",
+      "unit": "visitors/day",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Peak hour percentage",
+      "value": "12%",
+      "unit": "percent of daily traffic",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Peak hour concurrent sessions",
+      "value": "2,200 - 2,800",
+      "unit": "concurrent sessions",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Campaign traffic multiplier",
+      "value": "1.8x",
+      "unit": "multiplier",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Applications started per month",
+      "value": "85,000",
+      "unit": "applications/month",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Applications submitted per month",
+      "value": "55,000",
+      "unit": "applications/month",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Status checks per month",
+      "value": "176,000",
+      "unit": "checks/month",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Channel split: Mobile",
+      "value": "60%",
+      "unit": "percent",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Channel split: Desktop",
+      "value": "40%",
+      "unit": "percent",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Average session duration",
+      "value": "6",
+      "unit": "minutes",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Campaign periods per year",
+      "value": "6",
+      "unit": "campaigns/year",
+      "source_section": "Table 3 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Peak concurrent users",
+      "value": "3,000",
+      "unit": "users",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Error rate under peak load",
+      "value": "< 0.5%",
+      "unit": "percent",
+      "source_section": "Table 5 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Overall start-to-submit conversion",
+      "value": "65%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Average completion time for new applicants",
+      "value": "8",
+      "unit": "minutes",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Average completion time for existing customers",
+      "value": "4",
+      "unit": "minutes",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Step 1 drop-off rate",
+      "value": "5%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Step 2 drop-off rate",
+      "value": "8%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Step 3 drop-off rate",
+      "value": "10%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Step 4 drop-off rate",
+      "value": "3%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Step 5 review drop-off rate",
+      "value": "2%",
+      "unit": "percent",
+      "source_section": "4.3 Journey 3: Application Form Submission",
+      "confidence": 0.99
+    },
+    {
+      "metric": "January New Year Offer Campaign traffic impact",
+      "value": "1.8x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "March Financial Year-End Push traffic impact",
+      "value": "1.5x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "May Summer Travel Card Campaign traffic impact",
+      "value": "1.6x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "August Festive Season Pre-Launch traffic impact",
+      "value": "1.4x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "October-November Diwali / Festive Season Campaign traffic impact",
+      "value": "2.2x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "December Year-End Shopping Campaign traffic impact",
+      "value": "1.7x",
+      "unit": "multiplier",
+      "source_section": "Table 6 (embedded in document)",
+      "confidence": 0.99
+    }
+  ],
+  "chunks_retrieved": 12,
+  "source_sections": [
+    "3.2 Existing Customer (Secondary Persona)",
+    "Table 6 (embedded in document)",
+    "Table 5 (embedded in document)",
+    "Table 3 (embedded in document)",
+    "4.3 Journey 3: Application Form Submission",
+    "4.5 Journey 5: Application Status Tracking",
+    "8.3 Scalability",
+    "4.1 Journey 1: Product Browse and Compare"
+  ],
+  "avg_relevance": 0.402,
+  "llm_enriched": true
+}

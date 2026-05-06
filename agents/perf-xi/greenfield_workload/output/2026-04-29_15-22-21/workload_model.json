@@ -1,0 +1,530 @@
+{
+  "primary_pattern": "multi_step_onboarding",
+  "traffic_distribution": {
+    "monthly_visitors": {
+      "low": 1000,
+      "high": 20000,
+      "mid": 10500,
+      "assumption_ref": "NO_REF"
+    },
+    "daily_visitors": {
+      "low": 33,
+      "high": 666,
+      "mid": 350,
+      "formula": "monthly_visitors / 30",
+      "assumption_ref": "NO_REF"
+    },
+    "peak_hour_users": {
+      "low": 5,
+      "high": 166,
+      "mid": 85,
+      "formula": "daily_visitors × peak_hour_share%",
+      "assumption_refs": [
+        "NO_REF",
+        "NO_REF"
+      ]
+    }
+  },
+  "hourly_distribution": {
+    "profile_used": "multi_step_onboarding",
+    "hourly_breakdown": {
+      "00:00": {
+        "visitors": 0,
+        "share_pct": 0.24
+      },
+      "01:00": {
+        "visitors": 0,
+        "share_pct": 0.12
+      },
+      "02:00": {
+        "visitors": 0,
+        "share_pct": 0.12
+      },
+      "03:00": {
+        "visitors": 0,
+        "share_pct": 0.12
+      },
+      "04:00": {
+        "visitors": 0,
+        "share_pct": 0.12
+      },
+      "05:00": {
+        "visitors": 0,
+        "share_pct": 0.24
+      },
+      "06:00": {
+        "visitors": 1,
+        "share_pct": 0.47
+      },
+      "07:00": {
+        "visitors": 4,
+        "share_pct": 1.18
+      },
+      "08:00": {
+        "visitors": 11,
+        "share_pct": 3.32
+      },
+      "09:00": {
+        "visitors": 17,
+        "share_pct": 4.98
+      },
+      "10:00": {
+        "visitors": 20,
+        "share_pct": 5.92
+      },
+      "11:00": {
+        "visitors": 22,
+        "share_pct": 6.52
+      },
+      "12:00": {
+        "visitors": 24,
+        "share_pct": 6.87
+      },
+      "13:00": {
+        "visitors": 21,
+        "share_pct": 6.16
+      },
+      "14:00": {
+        "visitors": 18,
+        "share_pct": 5.33
+      },
+      "15:00": {
+        "visitors": 16,
+        "share_pct": 4.74
+      },
+      "16:00": {
+        "visitors": 17,
+        "share_pct": 4.98
+      },
+      "17:00": {
+        "visitors": 19,
+        "share_pct": 5.69
+      },
+      "18:00": {
+        "visitors": 24,
+        "share_pct": 7.11
+      },
+      "19:00": {
+        "visitors": 31,
+        "share_pct": 8.89
+      },
+      "20:00": {
+        "visitors": 34,
+        "share_pct": 9.72
+      },
+      "21:00": {
+        "visitors": 29,
+        "share_pct": 8.29
+      },
+      "22:00": {
+        "visitors": 20,
+        "share_pct": 5.92
+      },
+      "23:00": {
+        "visitors": 10,
+        "share_pct": 2.96
+      }
+    },
+    "note": "Relative weights normalised to daily total"
+  },
+  "concurrency_model": {
+    "session_duration_minutes": 22.5,
+    "session_duration_seconds": 1350.0,
+    "arrival_rate_per_sec": {
+      "mid": 0.024,
+      "high": 0.046,
+      "formula": "peak_hour_users / 3600"
+    },
+    "concurrent_sessions": {
+      "mid": 31,
+      "high": 62,
+      "formula": "Little's Law: arrival_rate × session_duration_sec",
+      "assumption_refs": [
+        "ASM-001",
+        "ASM-002"
+      ]
+    },
+    "active_connections": {
+      "low": 4,
+      "high": 15,
+      "formula": "concurrent_sessions × active_connection_ratio",
+      "assumption_refs": [
+        "ASM-002"
+      ]
+    }
+  },
+  "transaction_mix": {
+    "pattern_used": "multi_step_onboarding",
+    "domain": "enterprise_admin_platform",
+    "transaction_source": "brd_extracted",
+    "peak_requests_per_sec": {
+      "mid": 0.14,
+      "high": 0.28,
+      "formula": "arrival_rate_per_sec × avg_api_calls (6)",
+      "avg_api_calls_source": "domain heuristic for 'enterprise_admin_platform' (6 calls/session)"
+    },
+    "transactions": {
+      "Validate performance and scalability of the payment API gateway": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Validate Application Performance": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Verify SLAs": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Identify bottlenecks and areas for improvement": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Validate End-to-End Payment API Gateway Performance": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Verify Service Level Agreement": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Assess risks related to insufficient testing timeframe": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Load Testing": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load users": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Validate SLAs": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Process Test Scope": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Process to ensure a successful": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Track KPIs": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Load Testing Scope": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Validate SLA response time": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Validate its performance and reliability": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Load Stress": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load Testing Metrics": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load Time": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Receive a response from the system": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Load SLAs and provides a seamless": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "End-to-end payment API gateway testing": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Stress Testing": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Environment setup and execution within a production-like target environment": {
+        "share_pct": 4.48,
+        "tps_mid": 0.0063,
+        "tps_peak": 0.0125,
+        "type": "Read"
+      },
+      "Performance Analysis": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Batch jobs and admin portal exclusion": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Concurrent users KPI": {
+        "share_pct": 2.99,
+        "tps_mid": 0.0042,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      }
+    }
+  },
+  "tps_bands": {
+    "system_tps": {
+      "min": 0.0018,
+      "avg": 0.0316,
+      "peak": 0.28,
+      "formula": "peak = arrival_rate_per_sec × 6 avg_api_calls; avg = daily_visitors × 0.65 / (12×3600) × 6; min = daily_visitors × 0.003 / 3600 × 6"
+    },
+    "per_transaction": {
+      "Validate performance and scalability of the payment API gateway": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Validate Application Performance": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Verify SLAs": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Identify bottlenecks and areas for improvement": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Validate End-to-End Payment API Gateway Performance": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Verify Service Level Agreement": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Assess risks related to insufficient testing timeframe": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Load Testing": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load users": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Validate SLAs": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Process Test Scope": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Process to ensure a successful": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Track KPIs": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Load Testing Scope": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Validate SLA response time": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Validate its performance and reliability": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Load Stress": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load Testing Metrics": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Load Time": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "Receive a response from the system": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Load SLAs and provides a seamless": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Read"
+      },
+      "End-to-end payment API gateway testing": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Write"
+      },
+      "Stress Testing": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Environment setup and execution within a production-like target environment": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0014,
+        "tps_peak": 0.0125,
+        "type": "Read"
+      },
+      "Performance Analysis": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Batch jobs and admin portal exclusion": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      },
+      "Concurrent users KPI": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0009,
+        "tps_peak": 0.0084,
+        "type": "Write"
+      }
+    }
+  },
+  "campaign_scenario": {
+    "uplift_multiplier": {
+      "low": 2.0,
+      "mid": 2.5,
+      "high": 3.0,
+      "assumption_ref": "NO_REF",
+      "note": "Uplift capped at 3x for a credit-card acquisition portal. Typical email/SMS campaign burst drives 2x–3x above peak organic traffic. Values above 3x require explicit BRD evidence."
+    },
+    "campaign_peak_users": {
+      "mid": 415,
+      "high": 498,
+      "formula": "peak_hour_users_high × uplift_multiplier"
+    },
+    "campaign_concurrent_sessions": {
+      "mid": 155,
+      "high": 186,
+      "formula": "concurrent_sessions_high × uplift_multiplier"
+    },
+    "campaign_tps": {
+      "mid": 0.7,
+      "high": 0.84,
+      "formula": "peak_system_tps × uplift_multiplier"
+    },
+    "burst_duration_hours": 2,
+    "note": "Campaign burst for domain 'enterprise_admin_platform'. Uplift is capped at the domain-typical ceiling. Provide explicit BRD evidence if a higher multiplier applies."
+  },
+  "model_notes": "All values are model estimates derived from assumption register. Every figure references the assumption_id it was calculated from. Architect must review flagged assumptions before treating figures as targets."
+}

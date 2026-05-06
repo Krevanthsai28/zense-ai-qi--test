@@ -1,0 +1,571 @@
+{
+  "executive_summary": "==========================================================================================\n  PERFORMANCE MODEL  —  EXECUTIVE SNAPSHOT\n==========================================================================================\n  Application        :  Healthcare Patient Portal\n  Pattern            :  Payment Flow  (MEDIUM confidence)\n  Secondary patterns  :  None at meaningful confidence\n------------------------------------------------------------------------------------------\n  WORKLOAD AT A GLANCE\n------------------------------------------------------------------------------------------\n  Monthly Visitors   :  10,000 - 100,000\n  Peak-Hour Users    :  39 - 600\n  Concurrent (peak)  :  115\n  System TPS (peak)  :  1.3\n  Campaign Burst TPS :  3.4  (1.5x - 2.5x uplift)\n------------------------------------------------------------------------------------------\n  MODEL CONFIDENCE\n------------------------------------------------------------------------------------------\n  Overall Rating     :  [ HIGH  ]  HIGH  (85%)\n  BRD Coverage       :  83%  of assumptions direct from BRD\n  Benchmark Defaults :  17%  of assumptions from industry benchmarks\n  Total Assumptions  :  95  (16 flagged for review)\n------------------------------------------------------------------------------------------\n  TEST STRATEGY\n------------------------------------------------------------------------------------------\n  Scenarios          :  4  test scenarios recommended\n  Est. Run Time      :  11.0 hours total execution\n------------------------------------------------------------------------------------------\n  >> Model ready for architect review and approval\n==========================================================================================\n",
+  "executive_summary_json": {
+    "application": "Healthcare Patient Portal",
+    "pattern": {
+      "primary": "Payment Flow",
+      "primary_confidence": "MEDIUM",
+      "secondary": []
+    },
+    "workload_at_a_glance": {
+      "monthly_visitors": {
+        "low": 10000,
+        "high": 100000,
+        "mid": 55000,
+        "assumption_ref": "VOL-001"
+      },
+      "peak_hour_users": {
+        "low": 39,
+        "high": 600,
+        "mid": 320,
+        "formula": "daily_visitors × peak_hour_share%",
+        "assumption_refs": [
+          "VOL-001",
+          "VOL-003"
+        ]
+      },
+      "concurrent_peak": 115,
+      "system_tps_peak": 1.34,
+      "campaign_burst_tps": 3.35,
+      "campaign_uplift": {
+        "low": 1.5,
+        "high": 2.5
+      }
+    },
+    "model_confidence": {
+      "overall_label": "HIGH",
+      "overall_score": 0.846,
+      "brd_coverage_pct": 83.2,
+      "benchmark_defaults_pct": 16.8,
+      "total_assumptions": 95,
+      "flagged_for_review": 16,
+      "critical_gap_present": false
+    },
+    "test_strategy": {
+      "total_scenarios": 4,
+      "estimated_duration_hours": 11.0
+    },
+    "action_required": false
+  },
+  "justification_narrative": "\n==========================================================================================\nWORKLOAD MODEL JUSTIFICATION\n==========================================================================================\n\nThe workload model was built from BRD-extracted values (provenance: BUSINESSINPUT /\nRAGEXTRACTED) and industry benchmark defaults (provenance: BENCHMARKDEFAULT) applied\nwhere the BRD lacked explicit figures. The pattern 'Payment Flow' determined the hourly\ntraffic distribution profile and transaction mix percentages.\n\n\nTraffic Distribution\n--------------------\n\nMonthly visitors: 10,000 to 100,000. Daily active visitors: 333 to 3,333. Peak-hour\nvisitors: 39 to 600. Peak hour modelled at hour N/A, reflecting the lunch and early-\nevening usage pattern typical of retail financial applications.\n\n\nVolumetric Assumptions\n----------------------\n\n  [VOL-001] Table 14: 14  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-002] Concurrent Users: 5,000  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-003] Hospitals adopting PHMS: 14  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-004] Clinics adopting PHMS: 38  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-005] Internet connectivity minimum: 50  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-006] Patients served annually: 2 million  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-007] Disparate systems: 7  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n  [VOL-008] Page load time: 2  |  Provenance: RAGEXTRACTED\n      Rationale: Extracted from BRD via RAG retrieval.\n\n\nTPS and Concurrency\n-------------------\n\nSystem TPS — min: 0.0, avg: 0.2, peak: 1.3. Peak concurrent sessions: 61 to 115. Derived\nvia Little's Law from peak-hour arrival rate and average session duration in the\nassumption register.\n\n\nCampaign Burst Scenario\n-----------------------\n\nCampaign uplift multiplier: 1.5x to 2.5x above baseline traffic, based on observed\nemail/SMS campaign spikes for retail financial portals. Campaign peak TPS: 2.7 to 3.4.\n\n\nNFR Targets\n-----------\n\n  [NFR-001] Page Load Time Target: < 3 seconds  |  Provenance: BENCHMARKDEFAULT\n  [NFR-002] API Response Time Target: < 2 seconds (p95)  |  Provenance: BENCHMARKDEFAULT\n  [NFR-003] System Availability Target: 99.9%  |  Provenance: BENCHMARKDEFAULT\n  [NFR-004] OTP / Verification Delivery SLA: < 30 seconds  |  Provenance:\n  BENCHMARKDEFAULT\n  [NFR-005] Document Upload Completion Time: < 10 seconds for files up to 5 MB  |\n  Provenance: BENCHMARKDEFAULT\n",
+  "confidence_section": "\n==========================================================================================\nMODEL CONFIDENCE ASSESSMENT\n==========================================================================================\n\nOverall model confidence: HIGH (85%). Weighted across seven extraction categories.\nVolumetrics (28%) and NFRs (22%) carry the highest weight as direct inputs to TPS and\nconcurrency calculations.\n\n83% of assumptions sourced from BRD (BUSINESSINPUT / RAGEXTRACTED). 17% from benchmark\ndefaults (BENCHMARKDEFAULT). No critical category cap was applied.\n\n\nSection Scores\n--------------\n\n  Category                 Score  Rating    Quality       Items      Wt\n  --------------------------------------------------------------------\n  userroles                85%  HIGH      AMBER            19     8%\n  journeys                  85%  HIGH      AMBER             3    12%\n  transactions              85%  HIGH      AMBER            27    15% ()\n  volumetrics               85%  HIGH      AMBER            15    28% ()\n  nfrs                      85%  HIGH      AMBER            10    22% ()\n  assumptions               85%  HIGH      AMBER             5    10%\n  dependencies              85%  HIGH      AMBER            15     5%\n  --------------------------------------------------------------------\n  OVERALL                   85%  HIGH\n  () Critical category — RED caps overall score at MEDIUM\n\n\nHigh Confidence\n---------------\n\nExtracted at high confidence, no additional input needed: user_roles, journeys,\ntransactions, volumetrics, nfrs, assumptions, dependencies.\n",
+  "benchmark_rationale": "\n==========================================================================================\nBENCHMARK DEFAULTS APPLIED\n==========================================================================================\n\n16 benchmark defaults applied to fill BRD gaps. All are labelled BENCHMARKDEFAULT in the\nassumption register and require architect review.\n\nAMBER categories (partial BRD data): userroles, journeys, transactions, dependencies,\nvolumetrics, nfrs, assumptions. Defaults supplement extracted values.\n\n\nDefault Register\n----------------\n\n  [VOL-001] Monthly Unique Visitors\n      Value      : 10,000 – 100,000\n      Confidence : LOW\n      Source     : Industry benchmark: patient / clinic portal\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical range for a patient / clinic\n      portal. Adjust based on target market size. BRD had partial data for volumetrics.\n\n  [VOL-002] Daily Active Users\n      Value      : 5% – 8%\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal DAU:MAU ratio\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency\n      for a patient / clinic portal. BRD had partial data for volumetrics.\n\n  [VOL-003] Peak Hour Traffic Share\n      Value      : 12% – 18% of daily traffic in peak hour\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal hourly traffic distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Peak driven by morning appointment slots\n      (08:00–10:00). BRD had partial data for volumetrics.\n\n  [VOL-004] Primary Flow Completion Rate\n      Value      : 30% – 60%\n      Confidence : LOW\n      Source     : Benchmark: patient / clinic portal primary user funnel\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user\n      flow in a patient / clinic portal. BRD had partial data for volumetrics.\n\n  [VOL-005] Workflow Completion Rate\n      Value      : 60% – 80%\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal multi-step workflow completion\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a\n      patient / clinic portal. BRD had partial data for volumetrics.\n\n  [VOL-006] Campaign Traffic Uplift Multiplier\n      Value      : 1.5x – 2.5x\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal campaign / event traffic spike\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing\n      campaigns for a patient / clinic portal. BRD had partial data for volumetrics.\n\n  [NFR-001] Page Load Time Target\n      Value      : < 3 seconds\n      Confidence : HIGH\n      Source     : Industry standard: Google Core Web Vitals LCP threshold\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally\n      applicable across all domains. BRD had partial data for nfrs.\n\n  [NFR-002] API Response Time Target\n      Value      : < 2 seconds (p95)\n      Confidence : HIGH\n      Source     : Benchmark: patient / clinic portal API SLA\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a\n      patient / clinic portal based on user tolerance. BRD had partial data for nfrs.\n\n  [NFR-003] System Availability Target\n      Value      : 99.9%\n      Confidence : HIGH\n      Source     : Benchmark: patient / clinic portal SLA\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Availability target for a patient /\n      clinic portal based on business criticality. BRD had partial data for nfrs.\n\n  [NFR-004] OTP / Verification Delivery SLA\n      Value      : < 30 seconds\n      Confidence : MEDIUM\n      Source     : Benchmark: SMS / email verification SLA (domain-agnostic)\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s;\n      30 s target is safe across domains. BRD had partial data for nfrs.\n\n  [NFR-005] Document Upload Completion Time\n      Value      : < 10 seconds for files up to 5 MB\n      Confidence : MEDIUM\n      Source     : Benchmark: file upload UX research (domain-agnostic)\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour\n      across all user types. BRD had partial data for nfrs.\n\n  [ASM-001] Average Session Duration\n      Value      : 8 – 15 minutes\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal session analysis\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Typical session length for a patient /\n      clinic portal based on workflow complexity. BRD had partial data for assumptions.\n\n  [ASM-002] Concurrent Sessions Ratio\n      Value      : 15% – 25% of hourly active users\n      Confidence : MEDIUM\n      Source     : Benchmark: Little's Law approximation for session overlap\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate\n      determines concurrency. BRD had partial data for assumptions.\n\n  [ASM-003] Retry Rate\n      Value      : 10% – 20% of initial requests\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal transactional retry patterns\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume;\n      plan for 1.2x multiplier. BRD had partial data for assumptions.\n\n  [ASM-004] Repeat Engagement Frequency\n      Value      : 2 – 4 return visits per active task\n      Confidence : LOW\n      Source     : Benchmark: patient / clinic portal post-action return behaviour\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress\n      after initiating a workflow. BRD had partial data for assumptions.\n\n  [ASM-005] Mobile Channel Share\n      Value      : 55% – 70% mobile, 30% – 45% desktop\n      Confidence : MEDIUM\n      Source     : Benchmark: patient / clinic portal device distribution\n      Rationale  : [AMBER GAP — PARTIAL BRD DATA] Channel split for a patient / clinic\n      portal based on typical user demographics. BRD had partial data for assumptions.\n",
+  "llm_narrative": "A healthcare patient portal with a payment flow typically shows moderate but highly variable demand because most users visit for routine tasks such as viewing statements, updating information, or making a payment after receiving a bill. A monthly visitor range of 10,000 to 100,000 is reasonable for a greenfield portal serving a single provider, a regional network, or a mid-sized payer-facing population. The peak-hour user range of 39 to 600 follows naturally from that monthly volume when only a small fraction of users are active at the same time, with most traffic concentrated in business hours, after statement delivery, and near payment due dates.\n\nThe peak system TPS of 1.34 is plausible for a payment flow because not every user action becomes a transaction against the backend. A single user session often generates several page views and API calls, but only a subset are true transactional steps such as authentication, balance retrieval, payment submission, receipt generation, and audit logging. The average system TPS of 0.1655 reflects long idle periods between bursts, which is typical for patient portals where usage is intermittent rather than continuous. The peak concurrent sessions of 115 are consistent with 39 to 600 peak-hour users when session duration is longer than a single request and when some users remain logged in while reviewing statements or completing payment details.\n\nThe campaign TPS of 3.35 and uplift of 1.5x to 2.5x are reasonable if the portal sends billing reminders, open enrollment notices, or payment-due campaigns that temporarily concentrate activity. These figures assume that a campaign can multiply normal traffic, but not create an order-of-magnitude spike because healthcare payment behavior is usually constrained by billing cycles and patient intent.\n\nThe architect must validate several assumptions before using these numbers as test targets. The most important are the actual monthly active user base, the percentage of visitors who reach the payment flow, the average session length, the number of backend calls per payment, the proportion of authenticated versus anonymous traffic, and the expected campaign schedule. The model also depends on whether payments are processed in-house or through a third-party gateway, because external latency and retries can materially change TPS and concurrency. The 85 percent confidence is credible for a greenfield estimate, but the 16 flagged assumptions mean these values should be treated as planning targets until confirmed by product, billing, and operations stakeholders.",
+  "llm_assumptions_review": "The highest-impact assumptions here are the traffic volumes, peak concentration, completion rates, and availability targets, because they drive capacity, concurrency, and resilience design. Monthly unique visitors at 10,000 to 100,000 is plausible for a healthcare patient portal, but the range is wide and the upper end may be low for a large provider network. If wrong, the system may be underprovisioned for login, appointment, lab result, and message bursts, or overbuilt if the real base is smaller. Validate it against actual portal analytics, patient population size, active patient counts, and comparable portals by facility size.\n\nDaily active users at 5% to 8% is reasonable but should be treated as a placeholder. If it is too low, concurrency, cache sizing, and database load will be underestimated. Validate with current portal usage, monthly-to-daily conversion, and segment by registered versus truly active users.\n\nPeak hour traffic share at 12% to 18% is reasonable for healthcare, where users often cluster around morning and lunch periods. If wrong, peak CPU, thread pools, queue depth, and database contention will be mis-sized. Validate with time-of-day traffic logs and appointment release or lab-result notification patterns.\n\nPrimary flow completion rate at 30% to 60% is plausible only if the flow includes multi-step tasks such as registration, password reset, or appointment booking. If too low, test volume and abandonment behavior will be misrepresented. Validate by funnel analytics for each key journey. Workflow completion rate at 60% to 80% is reasonable for simpler tasks, but still needs confirmation from production funnels.\n\nCampaign traffic uplift at 1.5x to 2.5x is reasonable for reminders or open enrollment, but if underestimated it can cause short-lived saturation. Validate against prior outreach campaigns and notification volumes.\n\nPage load under 3 seconds and API p95 under 2 seconds are reasonable targets for a patient portal and should be kept. If missed, patient satisfaction and task completion will drop. Validate against business SLAs and user experience expectations.\n\nAvailability at 99.9% is appropriate and important because patients may need access outside business hours. If wrong, outage tolerance and redundancy design will be insufficient. Validate with clinical and business stakeholders.\n\nOTP delivery under 30 seconds is reasonable. If wrong, login abandonment rises. Validate with the SMS/email provider and real delivery telemetry.\n\nDocument upload under 10 seconds for 5 MB is reasonable. If wrong, users will retry or abandon uploads. Validate with network conditions and storage pipeline tests.\n\nAverage session duration of 8 to 15 minutes is reasonable. If wrong, concurrency and session state sizing will be off. Validate with current analytics and task-based journey timing.",
+  "explainability_json": {
+    "justification": {
+      "primary_pattern": "Payment Flow",
+      "traffic_distribution": {
+        "monthly_visitors": {
+          "low": 10000,
+          "high": 100000,
+          "mid": 55000,
+          "assumption_ref": "VOL-001"
+        },
+        "daily_visitors": {
+          "low": 333,
+          "high": 3333,
+          "mid": 1833,
+          "formula": "monthly_visitors / 30",
+          "assumption_ref": "VOL-001"
+        },
+        "peak_hour_users": {
+          "low": 39,
+          "high": 600,
+          "mid": 320,
+          "formula": "daily_visitors × peak_hour_share%",
+          "assumption_refs": [
+            "VOL-001",
+            "VOL-003"
+          ]
+        },
+        "peak_hour": null
+      },
+      "volumetric_assumptions": [
+        {
+          "id": "VOL-001",
+          "name": "Table 14",
+          "value": "14",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-002",
+          "name": "Concurrent Users",
+          "value": "5,000",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-003",
+          "name": "Hospitals adopting PHMS",
+          "value": "14",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-004",
+          "name": "Clinics adopting PHMS",
+          "value": "38",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-005",
+          "name": "Internet connectivity minimum",
+          "value": "50",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-006",
+          "name": "Patients served annually",
+          "value": "2 million",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-007",
+          "name": "Disparate systems",
+          "value": "7",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        },
+        {
+          "id": "VOL-008",
+          "name": "Page load time",
+          "value": "2",
+          "provenance": "RAG_EXTRACTED",
+          "rationale": "Extracted from BRD via RAG retrieval."
+        }
+      ],
+      "tps_and_concurrency": {
+        "system_tps": {
+          "min": 0.0092,
+          "avg": 0.1655,
+          "peak": 1.34,
+          "formula": "peak = arrival_rate_per_sec × 6 avg_api_calls; avg = daily_visitors × 0.65 / (12×3600) × 6; min = daily_visitors × 0.003 / 3600 × 6"
+        },
+        "concurrent_sessions": {
+          "mid": 61,
+          "high": 115,
+          "formula": "Little's Law: arrival_rate × session_duration_sec",
+          "assumption_refs": [
+            "ASM-001",
+            "ASM-002"
+          ]
+        }
+      },
+      "campaign_scenario": {
+        "uplift_multiplier": {
+          "low": 1.5,
+          "mid": 2.0,
+          "high": 2.5,
+          "assumption_ref": "VOL-006",
+          "note": "Uplift capped at 3x for a credit-card acquisition portal. Typical email/SMS campaign burst drives 2x–3x above peak organic traffic. Values above 3x require explicit BRD evidence."
+        },
+        "campaign_tps": {
+          "mid": 2.68,
+          "high": 3.35,
+          "formula": "peak_system_tps × uplift_multiplier"
+        }
+      },
+      "nfr_assumptions": [
+        {
+          "id": "NFR-001",
+          "name": "Page Load Time Target",
+          "value": "< 3 seconds",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-002",
+          "name": "API Response Time Target",
+          "value": "< 2 seconds (p95)",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-003",
+          "name": "System Availability Target",
+          "value": "99.9%",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-004",
+          "name": "OTP / Verification Delivery SLA",
+          "value": "< 30 seconds",
+          "provenance": "BENCHMARK_DEFAULT"
+        },
+        {
+          "id": "NFR-005",
+          "name": "Document Upload Completion Time",
+          "value": "< 10 seconds for files up to 5 MB",
+          "provenance": "BENCHMARK_DEFAULT"
+        }
+      ]
+    },
+    "confidence_assessment": {
+      "overall": {
+        "score": 0.846,
+        "label": "HIGH",
+        "brd_coverage_pct": 83.2,
+        "benchmark_defaults_pct": 16.8,
+        "critical_gap_present": false
+      },
+      "sections": {
+        "user_roles": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 19,
+          "weight": 0.08,
+          "critical": false
+        },
+        "journeys": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 3,
+          "weight": 0.12,
+          "critical": false
+        },
+        "transactions": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 27,
+          "weight": 0.15,
+          "critical": true
+        },
+        "volumetrics": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 15,
+          "weight": 0.28,
+          "critical": true
+        },
+        "nfrs": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 10,
+          "weight": 0.22,
+          "critical": true
+        },
+        "assumptions": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 5,
+          "weight": 0.1,
+          "critical": false
+        },
+        "dependencies": {
+          "score": 0.85,
+          "label": "HIGH",
+          "gap_quality": "AMBER",
+          "items_extracted": 15,
+          "weight": 0.05,
+          "critical": false
+        }
+      },
+      "high_confidence": [
+        "user_roles",
+        "journeys",
+        "transactions",
+        "volumetrics",
+        "nfrs",
+        "assumptions",
+        "dependencies"
+      ],
+      "medium_confidence": [],
+      "low_confidence": []
+    },
+    "benchmark_defaults": {
+      "total": 16,
+      "red_categories": [],
+      "amber_categories": [
+        "user_roles",
+        "journeys",
+        "transactions",
+        "dependencies",
+        "volumetrics",
+        "nfrs",
+        "assumptions"
+      ],
+      "defaults": [
+        {
+          "id": "VOL-001",
+          "name": "Monthly Unique Visitors",
+          "value": "10,000 – 100,000",
+          "confidence": "LOW",
+          "source": "Industry benchmark: patient / clinic portal",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Typical range for a patient / clinic portal. Adjust based on target market size. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-002",
+          "name": "Daily Active Users",
+          "value": "5% – 8%",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal DAU:MAU ratio",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Reflects typical return visit frequency for a patient / clinic portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-003",
+          "name": "Peak Hour Traffic Share",
+          "value": "12% – 18% of daily traffic in peak hour",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal hourly traffic distribution",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Peak driven by morning appointment slots (08:00–10:00). BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-004",
+          "name": "Primary Flow Completion Rate",
+          "value": "30% – 60%",
+          "confidence": "LOW",
+          "source": "Benchmark: patient / clinic portal primary user funnel",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Completion rate for the primary user flow in a patient / clinic portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-005",
+          "name": "Workflow Completion Rate",
+          "value": "60% – 80%",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal multi-step workflow completion",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Full journey completion rate for a patient / clinic portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "VOL-006",
+          "name": "Campaign Traffic Uplift Multiplier",
+          "value": "1.5x – 2.5x",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal campaign / event traffic spike",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Expected burst multiplier from marketing campaigns for a patient / clinic portal. BRD had partial data for volumetrics."
+        },
+        {
+          "id": "NFR-001",
+          "name": "Page Load Time Target",
+          "value": "< 3 seconds",
+          "confidence": "HIGH",
+          "source": "Industry standard: Google Core Web Vitals LCP threshold",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] 3 s LCP threshold; universally applicable across all domains. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-002",
+          "name": "API Response Time Target",
+          "value": "< 2 seconds (p95)",
+          "confidence": "HIGH",
+          "source": "Benchmark: patient / clinic portal API SLA",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] p95 response time appropriate for a patient / clinic portal based on user tolerance. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-003",
+          "name": "System Availability Target",
+          "value": "99.9%",
+          "confidence": "HIGH",
+          "source": "Benchmark: patient / clinic portal SLA",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Availability target for a patient / clinic portal based on business criticality. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-004",
+          "name": "OTP / Verification Delivery SLA",
+          "value": "< 30 seconds",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: SMS / email verification SLA (domain-agnostic)",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Users abandon verification after 60 s; 30 s target is safe across domains. BRD had partial data for nfrs."
+        },
+        {
+          "id": "NFR-005",
+          "name": "Document Upload Completion Time",
+          "value": "< 10 seconds for files up to 5 MB",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: file upload UX research (domain-agnostic)",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Uploads over 10 s cause retry behaviour across all user types. BRD had partial data for nfrs."
+        },
+        {
+          "id": "ASM-001",
+          "name": "Average Session Duration",
+          "value": "8 – 15 minutes",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal session analysis",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Typical session length for a patient / clinic portal based on workflow complexity. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-002",
+          "name": "Concurrent Sessions Ratio",
+          "value": "15% – 25% of hourly active users",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: Little's Law approximation for session overlap",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Session duration × arrival rate determines concurrency. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-003",
+          "name": "Retry Rate",
+          "value": "10% – 20% of initial requests",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal transactional retry patterns",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Retry load amplifies transaction volume; plan for 1.2x multiplier. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-004",
+          "name": "Repeat Engagement Frequency",
+          "value": "2 – 4 return visits per active task",
+          "confidence": "LOW",
+          "source": "Benchmark: patient / clinic portal post-action return behaviour",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Users return to check status / progress after initiating a workflow. BRD had partial data for assumptions."
+        },
+        {
+          "id": "ASM-005",
+          "name": "Mobile Channel Share",
+          "value": "55% – 70% mobile, 30% – 45% desktop",
+          "confidence": "MEDIUM",
+          "source": "Benchmark: patient / clinic portal device distribution",
+          "rationale": "[AMBER GAP — PARTIAL BRD DATA] Channel split for a patient / clinic portal based on typical user demographics. BRD had partial data for assumptions."
+        }
+      ]
+    },
+    "test_strategy_summary": {
+      "total_scenarios": 4,
+      "estimated_duration_hours": 11.0,
+      "primary_pattern_basis": "payment_flow",
+      "scenarios": [
+        {
+          "id": "SCN-001",
+          "name": "Baseline Load Test",
+          "type": "baseline",
+          "target_tps": 0.17,
+          "target_users": 61,
+          "sustain_minutes": 60,
+          "criticality": 5
+        },
+        {
+          "id": "SCN-002",
+          "name": "Peak Load Test",
+          "type": "peak",
+          "target_tps": 1.34,
+          "target_users": 115,
+          "sustain_minutes": 60,
+          "criticality": 5
+        },
+        {
+          "id": "SCN-008",
+          "name": "Dependency Degradation Test",
+          "type": "chaos_dependency",
+          "target_tps": 0.17,
+          "target_users": 61,
+          "sustain_minutes": 60,
+          "criticality": 4
+        },
+        {
+          "id": "SCN-007",
+          "name": "Endurance / Soak Test",
+          "type": "endurance",
+          "target_tps": 0.17,
+          "target_users": 61,
+          "sustain_minutes": 480,
+          "criticality": 3
+        }
+      ]
+    }
+  },
+  "confidence_scores": {
+    "sections": {
+      "user_roles": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 19,
+        "minimum_expected": 1,
+        "weight": 0.08,
+        "description": "User role identification",
+        "critical": false
+      },
+      "journeys": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 3,
+        "minimum_expected": 1,
+        "weight": 0.12,
+        "description": "User journey mapping",
+        "critical": false
+      },
+      "transactions": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 27,
+        "minimum_expected": 3,
+        "weight": 0.15,
+        "description": "Business transaction catalogue",
+        "critical": true
+      },
+      "volumetrics": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 15,
+        "minimum_expected": 2,
+        "weight": 0.28,
+        "description": "Traffic and load volumetrics",
+        "critical": true
+      },
+      "nfrs": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 10,
+        "minimum_expected": 2,
+        "weight": 0.22,
+        "description": "Non-functional requirements/SLAs",
+        "critical": true
+      },
+      "assumptions": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 5,
+        "minimum_expected": 1,
+        "weight": 0.1,
+        "description": "Business assumptions",
+        "critical": false
+      },
+      "dependencies": {
+        "score": 0.85,
+        "label": "HIGH",
+        "gap_quality": "AMBER",
+        "items_extracted": 15,
+        "minimum_expected": 1,
+        "weight": 0.05,
+        "description": "External system dependencies",
+        "critical": false
+      }
+    },
+    "overall": {
+      "score": 0.846,
+      "label": "HIGH",
+      "brd_coverage_pct": 83.2,
+      "benchmark_defaults_pct": 16.8,
+      "critical_gap_present": false
+    }
+  },
+  "assumptions_register_ref": {
+    "total": 95,
+    "flagged_for_review": 16,
+    "by_provenance": {
+      "RAG_EXTRACTED": 79,
+      "BENCHMARK_DEFAULT": 16
+    }
+  },
+  "model_metadata": {
+    "primary_pattern": "Payment Flow",
+    "application_type": "Healthcare Patient Portal",
+    "overall_confidence_label": "HIGH",
+    "overall_confidence_score": 0.846,
+    "brd_coverage_pct": 83.2,
+    "benchmark_defaults_pct": 16.8,
+    "llm_model_used": "gpt-5.4-mini",
+    "llm_enriched": true,
+    "generated_at": "2026-04-29 23:49:30"
+  }
+}

@@ -255,6 +255,29 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     pattern_report = mapper.run()
     mapper.save_report(pattern_report)
 
+    # Enrich pattern_report with domain and application name for explainability
+    pattern_report["domain"] = active_domain
+    # Extract application name: prefer headings that look like a document title
+    # (no leading section numbers like "1.", "2.1", etc.)
+    import re as _re
+    _SKIP_WORDS = {"introduction", "overview", "purpose", "scope", "background",
+                   "context", "contents", "table of contents", "revision history"}
+    _SECTION_NUM = _re.compile(r'^\d+[\.\d]*\s+')
+    _app_name = ""
+    for _sec in sections[:10]:
+        _heading = (getattr(_sec, "heading", "") or "").strip()
+        if not _heading:
+            continue
+        # skip numbered section headings
+        if _SECTION_NUM.match(_heading):
+            continue
+        # skip generic document structure headings
+        if any(w in _heading.lower() for w in _SKIP_WORDS):
+            continue
+        _app_name = _heading
+        break
+    pattern_report["application_name"] = _app_name
+
     assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
@@ -270,7 +293,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     wl_engine.save_model(workload_model)
 
     # ── Layer 5a: Test Strategy ─────────────────────────────────────────────
-    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, output_dir=run_output_dir)
+    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, extraction_results=results, output_dir=run_output_dir)
     test_strategy = strategy_gen.run()
     strategy_gen.save_strategy(test_strategy)
 
@@ -292,6 +315,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     except Exception:
         traceback.print_exc()
         expl_report = {}
+
 
     # ── Build frontend-compatible response ──────────────────────────────────
     summary = gap_report.get("summary", {})

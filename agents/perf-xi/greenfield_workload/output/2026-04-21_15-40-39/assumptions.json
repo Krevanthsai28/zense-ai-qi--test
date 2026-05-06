@@ -1,0 +1,60 @@
+{
+  "category": "assumptions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Application Queue",
+      "value": "Configurable work queues",
+      "rationale": "Auto-assignment based on analyst workload, skill matrix, and application complexity scoring",
+      "category": "planning"
+    },
+    {
+      "name": "Eligible Card Variants",
+      "value": "System returns eligible card variants",
+      "rationale": "Based on initial data points",
+      "category": "technical"
+    },
+    {
+      "name": "EMI Calculator Widget",
+      "value": "Interactive calculator",
+      "rationale": "Showing monthly EMI projections based on balance transfer amount and tenure selection",
+      "category": "operational"
+    },
+    {
+      "name": "Bureau API Downtime",
+      "value": "Medium",
+      "rationale": "Bureau API downtime during peak hours causing application processing delays",
+      "category": "risk"
+    },
+    {
+      "name": "PCI-DSS Audit Findings",
+      "value": "Low",
+      "rationale": "PCI-DSS audit findings requiring architectural rework",
+      "category": "compliance"
+    },
+    {
+      "name": "Employment and Income Validation",
+      "value": "Income >= minimum threshold per card variant",
+      "rationale": "Employment tenure >= 6 months",
+      "category": "validation"
+    }
+  ],
+  "chunks_retrieved": 19,
+  "source_sections": [
+    "6.2 Assumptions",
+    "Table 12 (embedded in document)",
+    "3.3.1 New Application Workflow",
+    "3.2 Application Pages & Modules",
+    "Table 2 (embedded in document)",
+    "4.4 API Design Standards",
+    "Table 21 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "Table 7 (embedded in document)",
+    "5. Non-Functional Requirements (Technical)",
+    "Table 10 (embedded in document)",
+    "Table 11 (embedded in document)",
+    "Table 6 (embedded in document)"
+  ],
+  "avg_relevance": 0.195,
+  "llm_enriched": true
+}

@@ -1,0 +1,196 @@
+{
+  "category": "dependencies",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Payment Gateway",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "Primary payment processing for UPI, card, net banking, wallet, EMI, and COD flag management",
+      "impact_if_unavailable": "Payment initiation and transaction processing may fail",
+      "owner": "Razorpay (primary), PayU (fallback)"
+    },
+    {
+      "name": "OTP Service",
+      "type": "external system dependency",
+      "protocol": "OTP-based login",
+      "sla": "10-minute expiry; 5-attempt lockout",
+      "impact_if_unavailable": "Users may be unable to complete login and account verification",
+      "owner": "Not specified"
+    },
+    {
+      "name": "AWS API Gateway + Kong",
+      "type": "external system dependency",
+      "protocol": "API Gateway",
+      "sla": "Rate limiting, JWT validation, request routing, WAF integration",
+      "impact_if_unavailable": "API traffic routing, authentication, and protection controls may be unavailable",
+      "owner": "AWS / Kong"
+    },
+    {
+      "name": "Oracle Retail ORPOS",
+      "type": "external system dependency",
+      "protocol": "REST API + Kafka event stream",
+      "sla": "Real-time price sync, promotion sync, in-store barcode lookup, self-checkout payment confirmation",
+      "impact_if_unavailable": "Store price, promotion, barcode lookup, and self-checkout confirmation sync may be delayed or unavailable",
+      "owner": "Oracle Retail"
+    },
+    {
+      "name": "Oracle Retail / Manhattan WMS / Zen POS Integration Middleware",
+      "type": "external system dependency",
+      "protocol": "REST/event-driven adapters",
+      "sla": "Store systems exposed through dedicated integration middleware; no direct coupling",
+      "impact_if_unavailable": "Store system integrations may be disrupted",
+      "owner": "Oracle Retail, Manhattan Associates, Zen internal"
+    },
+    {
+      "name": "SAP S/4HANA",
+      "type": "external system dependency",
+      "protocol": "Batch SFTP + REST API",
+      "sla": "Purchase orders for marketplace seller payouts, GST filing data, vendor master",
+      "impact_if_unavailable": "ERP/finance data exchange and GST filing support may be delayed or unavailable",
+      "owner": "SAP"
+    },
+    {
+      "name": "Zen Internal (Oracle Loyalty)",
+      "type": "external system dependency",
+      "protocol": "REST API (real-time)",
+      "sla": "Coin balance, earn transactions, burn transactions, tier upgrade events, member profile",
+      "impact_if_unavailable": "Loyalty balance and member profile updates may be unavailable",
+      "owner": "Zen internal"
+    },
+    {
+      "name": "Mock Oracle API",
+      "type": "external system dependency",
+      "protocol": "API",
+      "sla": "For development",
+      "impact_if_unavailable": "Development/testing of Oracle integration may be blocked",
+      "owner": "oracle"
+    },
+    {
+      "name": "REST API Loyalty Engine",
+      "type": "external system dependency",
+      "protocol": "REST API",
+      "sla": "Loyalty engine integration",
+      "impact_if_unavailable": "Loyalty-related integration may be unavailable",
+      "owner": "Zen internal"
+    },
+    {
+      "name": "NPCI",
+      "type": "external system dependency",
+      "protocol": "Not specified",
+      "sla": "UPI transactions validated against NPCI guidelines; VPA verified before payment initiation; 3-attempt lockout on failed UPI PIN",
+      "impact_if_unavailable": "UPI payment validation and processing may be impacted",
+      "owner": "NPCI"
+    },
+    {
+      "name": "GSTN",
+      "type": "external system dependency",
+      "protocol": "Real-time filing",
+      "sla": "All invoices filed to GSTN in real-time",
+      "impact_if_unavailable": "GST invoice filing may be delayed or fail",
+      "owner": "GSTN"
+    },
+    {
+      "name": "AWS ap-south-1 (Mumbai)",
+      "type": "external system dependency",
+      "protocol": "AWS cloud region",
+      "sla": "All Indian customer PII stored within AWS ap-south-1 (Mumbai)",
+      "impact_if_unavailable": "Data residency and service hosting requirements may be impacted",
+      "owner": "AWS"
+    },
+    {
+      "name": "AWS ap-southeast-1 (Singapore)",
+      "type": "external system dependency",
+      "protocol": "AWS cloud region",
+      "sla": "Primary region in ap-south-1 (Mumbai) and DR in ap-southeast-1 (Singapore)",
+      "impact_if_unavailable": "Disaster recovery capability may be impacted",
+      "owner": "AWS"
+    },
+    {
+      "name": "Kafka",
+      "type": "external system dependency",
+      "protocol": "Event stream",
+      "sla": "Inventory updates published to Kafka in real-time; search index updated within 60 seconds of stock change",
+      "impact_if_unavailable": "Inventory propagation and search index freshness may be delayed",
+      "owner": "Not specified"
+    },
+    {
+      "name": "Salesforce Marketing Cloud",
+      "type": "external system dependency",
+      "protocol": "REST API + event stream",
+      "sla": "Customer 360 sync, abandoned cart triggers, email/SMS campaign execution",
+      "impact_if_unavailable": "CRM sync and campaign execution may be delayed or unavailable",
+      "owner": "Salesforce"
+    },
+    {
+      "name": "Avalara GST",
+      "type": "external system dependency",
+      "protocol": "REST API",
+      "sla": "Real-time GST calculation per line item, HSN code validation, e-invoice generation",
+      "impact_if_unavailable": "Tax calculation, HSN validation, and e-invoice generation may be unavailable",
+      "owner": "Avalara"
+    },
+    {
+      "name": "Shiprocket",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+      "impact_if_unavailable": "Logistics label generation, tracking, and dispatch coordination may be impacted",
+      "owner": "Shiprocket"
+    },
+    {
+      "name": "Delhivery",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "AWB generation, tracking events, NDR management, hyperlocal delivery dispatch",
+      "impact_if_unavailable": "Logistics label generation, tracking, and dispatch coordination may be impacted",
+      "owner": "Delhivery"
+    },
+    {
+      "name": "Nedap (EAS)",
+      "type": "external system dependency",
+      "protocol": "BLE / store local API",
+      "sla": "Self-checkout QR code validation at store exit for self-checkout orders",
+      "impact_if_unavailable": "Self-checkout exit validation may fail",
+      "owner": "Nedap"
+    },
+    {
+      "name": "Oracle Retail ORPOS",
+      "type": "external system dependency",
+      "protocol": "REST API + Kafka event stream",
+      "sla": "Price sync, promotion sync, in-store barcode lookup, self-checkout payment confirmation",
+      "impact_if_unavailable": "Store price, promotion, barcode lookup, and self-checkout confirmation sync may be delayed or unavailable",
+      "owner": "Oracle Retail"
+    },
+    {
+      "name": "Manhattan Associates WMS",
+      "type": "external system dependency",
+      "protocol": "REST API + Webhook",
+      "sla": "Stock levels per SKU per warehouse, pick/pack status, dispatch confirmation, returns receipt",
+      "impact_if_unavailable": "Warehouse stock, fulfillment, dispatch, and returns updates may be delayed or unavailable",
+      "owner": "Manhattan Associates"
+    },
+    {
+      "name": "Zen POS",
+      "type": "external system dependency",
+      "protocol": "REST/event-driven adapters",
+      "sla": "Store system integration via middleware",
+      "impact_if_unavailable": "Store POS integration may be disrupted",
+      "owner": "Zen internal"
+    }
+  ],
+  "chunks_retrieved": 13,
+  "source_sections": [
+    "Table 20 (embedded in document)",
+    "4.5 In-Store Digital Integration",
+    "Table 14 (embedded in document)",
+    "4.7 Marketing & Promotions Engine",
+    "4.4 Order Management & Post-Purchase",
+    "Table 15 (embedded in document)",
+    "Table 19 (embedded in document)",
+    "5.1 System Architecture Principles",
+    "6.2 Security & Compliance"
+  ],
+  "avg_relevance": 0.356,
+  "llm_enriched": true
+}

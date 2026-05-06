@@ -1,0 +1,32 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Concurrent Users",
+      "value": 5000,
+      "unit": "users",
+      "source_section": "Table 11 (embedded in document)",
+      "confidence": "HIGH"
+    },
+    {
+      "metric": "Annual Patients",
+      "value": 2000000,
+      "unit": "patients",
+      "source_section": "2. Executive Summary",
+      "confidence": "HIGH"
+    }
+  ],
+  "chunks_retrieved": 9,
+  "source_sections": [
+    "Table 11 (embedded in document)",
+    "Table 15 (embedded in document)",
+    "3.3 Assumptions",
+    "Table 6 (embedded in document)",
+    "Table 14 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "2. Executive Summary"
+  ],
+  "avg_relevance": 0.151,
+  "llm_enriched": true
+}

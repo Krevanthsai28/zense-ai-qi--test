@@ -1,0 +1,259 @@
+{
+  "scenarios": [
+    {
+      "scenario_id": "SCN-001",
+      "name": "Baseline Load Test",
+      "type": "baseline",
+      "objective": "Establish baseline response times and resource utilisation for E-Commerce Platform under average daytime load (8.28 TPS, 1,583 concurrent users). Confirm all BRD SLA targets are met under normal operating conditions.",
+      "rationale": "A baseline must be established before any other test type is meaningful. The Payment Flow pattern indicates: Sharp transaction peaks; timeout-driven retry spikes. Baseline provides the reference for all subsequent comparisons and validates that the system is correctly sized for average load.",
+      "criticality": 5,
+      "workload_profile": {
+        "target_tps": 8.28,
+        "target_concurrent_users": 1583,
+        "ramp_up_minutes": 15,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "All services deployed to production-equivalent environment",
+        "Test data seeded for all BRD-defined user personas",
+        "APM and monitoring agents active",
+        "External dependencies health-checked"
+      ],
+      "exit_criteria": [
+        "60-minute run completed with error rate < 1%",
+        "Catalogue Browse API latency: < 200ms P99",
+        "Page Load Time (Web): LCP < 2.5s (P95) on 4G mobile connection",
+        "Hyperlocal Store Delivery: 90 min",
+        "Inventory Check API latency: < 100ms P99 (cached), < 500ms (live WMS)",
+        "No memory or connection leaks detected"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-002",
+      "name": "Peak Load Test",
+      "type": "peak",
+      "objective": "Validate E-Commerce Platform behaviour under peak-hour load (66.66 TPS, 2,999 concurrent users). Confirm all SLA targets are maintained at the highest expected normal traffic level.",
+      "rationale": "Peak load (66.66 TPS) represents the highest sustained traffic under normal operation. Pattern: Sharp transaction peaks; timeout-driven retry spikes. Key bottleneck risk: Gateway latency directly degrades user experience. Failure here directly impacts user experience and business outcomes.",
+      "criticality": 5,
+      "workload_profile": {
+        "target_tps": 66.66,
+        "target_concurrent_users": 2999,
+        "ramp_up_minutes": 6,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Baseline test passed",
+        "Infrastructure scaled to production specification",
+        "Database at representative production data volume",
+        "BRD-defined NFRs confirmed with client"
+      ],
+      "exit_criteria": [
+        "60-minute peak run completed",
+        "Error rate < 0.5%",
+        "No circuit breakers triggered",
+        "Catalogue Browse API latency: < 200ms P99",
+        "Page Load Time (Web): LCP < 2.5s (P95) on 4G mobile connection",
+        "Hyperlocal Store Delivery: 90 min",
+        "Inventory Check API latency: < 100ms P99 (cached), < 500ms (live WMS)"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-006",
+      "name": "Critical Path Test",
+      "type": "critical_path",
+      "objective": "Isolate and stress-test the highest-criticality journeys in E-Commerce Platform (Search index update within 60 seconds of stock change, Login 10, Earn transactions) at peak concurrency (2,999 users, 66.66 TPS). Confirm the critical path meets latency and reliability targets.",
+      "rationale": "The critical path transactions carry the highest business risk. Read/write profile: 20% read, 80% write. Testing these in isolation identifies bottlenecks that are masked in mixed-workload tests.",
+      "criticality": 5,
+      "workload_profile": {
+        "target_tps": 66.66,
+        "target_concurrent_users": 2999,
+        "ramp_up_minutes": 5,
+        "sustain_minutes": 45,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Full critical journey scripted end-to-end",
+        "External dependency mocked with SLA-compliant responses: Payment Gateway, OTP Service, AWS API Gateway + Kong",
+        "Database write throughput benchmarked"
+      ],
+      "exit_criteria": [
+        "Critical transaction p95 latency within NFR target",
+        "Zero data loss under concurrent load",
+        "Catalogue Browse API latency: < 200ms P99",
+        "Page Load Time (Web): LCP < 2.5s (P95) on 4G mobile connection"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-003",
+      "name": "Stress Test",
+      "type": "stress",
+      "objective": "Determine the breaking point of E-Commerce Platform by driving load beyond peak (83.32 TPS, 3,748 concurrent users). Confirm graceful degradation and identify failure modes.",
+      "rationale": "Stress testing beyond the Payment Flow peak load identifies capacity limits, failure modes, and whether the system degrades gracefully or catastrophically. Pattern peak behaviour: Festival/campaign payment surges.",
+      "criticality": 4,
+      "workload_profile": {
+        "target_tps": 83.32,
+        "target_concurrent_users": 3748,
+        "ramp_up_minutes": 6,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Peak test passed",
+        "Alerting and auto-scaling policies configured",
+        "Rollback plan prepared"
+      ],
+      "exit_criteria": [
+        "System breaking point identified or load ceiling confirmed",
+        "Graceful degradation confirmed (no data corruption)",
+        "No unhandled exceptions or cascading failures",
+        "Recovery confirmed after load reduction"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-005",
+      "name": "Spike / Burst Test",
+      "type": "spike",
+      "objective": "Validate E-Commerce Platform response to a sudden traffic spike (199.98 TPS burst, 8,997 concurrent users). Burst uplift: 1.5×–3.0×. Confirm auto-scaling and graceful degradation.",
+      "rationale": "The Payment Flow pattern indicates: Festival/campaign payment surges. Campaign/event-driven burst multiplier is 1.5×–3.0× — the system must auto-scale or queue requests gracefully without data loss or cascading failure.",
+      "criticality": 4,
+      "workload_profile": {
+        "target_tps": 199.98,
+        "target_concurrent_users": 8997,
+        "ramp_up_minutes": 5,
+        "sustain_minutes": 30,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Peak test passed",
+        "Auto-scaling policies active and tested",
+        "Rate limiting and queue depth limits set"
+      ],
+      "exit_criteria": [
+        "Spike handled without system crash",
+        "No data loss during spike",
+        "Auto-scaling responds within 2 minutes of spike onset",
+        "Recovery to baseline latency within 15 minutes"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-007",
+      "name": "Dependency Degradation Test",
+      "type": "dependency_stress",
+      "objective": "Inject latency and partial failure into Payment Gateway, OTP Service, AWS API Gateway + Kong and confirm E-Commerce Platform degrades gracefully with appropriate fallback behaviour.",
+      "rationale": "The BRD identifies 4 external integration(s). These are outside the team's control and must not cause cascading failure. Timeout settings, circuit breakers, and fallback messages must be validated under load.",
+      "criticality": 4,
+      "workload_profile": {
+        "target_tps": 8.28,
+        "target_concurrent_users": 1583,
+        "ramp_up_minutes": 6,
+        "sustain_minutes": 60,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Fault injection framework available (e.g. Toxiproxy)",
+        "Circuit breaker thresholds configured per BRD",
+        "Fallback behaviour defined for each dependency"
+      ],
+      "exit_criteria": [
+        "Application remains available when any single dependency degrades",
+        "Circuit breaker triggers correctly at configured threshold",
+        "User-facing error messages displayed (not raw exceptions)",
+        "Recovery confirmed when dependency returns to health"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    },
+    {
+      "scenario_id": "SCN-004",
+      "name": "Endurance / Soak Test",
+      "type": "endurance",
+      "objective": "Run E-Commerce Platform at sustained average load (8.28 TPS, 1,583 concurrent users) for 4 hours to detect slow resource leaks and gradual performance degradation.",
+      "rationale": "Short-duration tests miss slow memory leaks and connection pool exhaustion. A 4-hour soak at average load surfaces GC pressure, thread growth, and connection leaks that would cause production incidents within days of go-live.",
+      "criticality": 3,
+      "workload_profile": {
+        "target_tps": 8.28,
+        "target_concurrent_users": 1583,
+        "ramp_up_minutes": 24,
+        "sustain_minutes": 240,
+        "ramp_down_minutes": 5
+      },
+      "entry_criteria": [
+        "Baseline and peak tests passed",
+        "JVM/runtime heap and thread monitoring enabled",
+        "Connection pool monitoring active",
+        "Log rotation confirmed for long-run duration"
+      ],
+      "exit_criteria": [
+        "4-hour run completed without manual intervention",
+        "Response time drift < 10% over run duration",
+        "Heap / memory growth < 5% over run duration",
+        "No connection pool exhaustion events"
+      ],
+      "critical_transactions": [
+        "Search index update within 60 seconds of stock change",
+        "Login 10",
+        "Earn transactions"
+      ],
+      "pattern_basis": "payment_flow"
+    }
+  ],
+  "summary": {
+    "total_scenarios": 7,
+    "by_type": {
+      "baseline": 1,
+      "peak": 1,
+      "critical_path": 1,
+      "stress": 1,
+      "spike": 1,
+      "dependency_stress": 1,
+      "endurance": 1
+    },
+    "recommended_execution_order": [
+      "SCN-001",
+      "SCN-002",
+      "SCN-006",
+      "SCN-003",
+      "SCN-005",
+      "SCN-007",
+      "SCN-004"
+    ],
+    "estimated_total_duration_hours": 9.2,
+    "primary_pattern_basis": "payment_flow"
+  }
+}
