@@ -5,6 +5,8 @@ import type {
   BrownfieldResult,
   GreenfieldConfig,
   GreenfieldResult,
+  LoadProfile,
+  LoadProfileConfig,
   ScriptAutomationConfig,
   ScriptAutomationResult,
   ScriptLogicPreview,
@@ -164,22 +166,31 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
   // Filepath mode: proxy through BFF
   if (config.sourceType === "file" && config.uploadFilePath) {
     const bfKbIds = config.kbProjectIds ?? [];
+    const proxyFields: Record<string, string> = {
+      source_type: config.sourceType,
+      settings: JSON.stringify(config.settings),
+      persona_mode: config.personaMode ?? "auto",
+      kb_enabled: String(bfKbIds.length > 0),
+      kb_project_ids: bfKbIds.length > 0 ? bfKbIds.join(",") : "global",
+      ...buildLLMFields(config.llmProviderId, config.llmModel, config.llmTemperature),
+    };
+    if (config.personaMode === "manual" && config.journeys?.length) {
+      proxyFields.journeys = JSON.stringify(config.journeys);
+    }
     return proxyUpload<BrownfieldResult>({
       targetUrl: `${BASE_URL}/brownfield/analyze`,
       files: { file: config.uploadFilePath },
-      fields: {
-        source_type: config.sourceType,
-        settings: JSON.stringify(config.settings),
-        kb_enabled: String(bfKbIds.length > 0),
-        kb_project_ids: bfKbIds.length > 0 ? bfKbIds.join(",") : "global",
-        ...buildLLMFields(config.llmProviderId, config.llmModel, config.llmTemperature),
-      },
+      fields: proxyFields,
     });
   }
 
   const form = new FormData();
   form.append("source_type", config.sourceType);
   form.append("settings", JSON.stringify(config.settings));
+  form.append("persona_mode", config.personaMode ?? "auto");
+  if (config.personaMode === "manual" && config.journeys?.length) {
+    form.append("journeys", JSON.stringify(config.journeys));
+  }
 
   if (config.sourceType === "file") {
     if (!config.uploadFile) {
@@ -210,6 +221,36 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
   }
 
   return res.json() as Promise<BrownfieldResult>;
+}
+
+// ─── Load Profile ─────────────────────────────────────────────────────────────
+
+export async function generateLoadProfile(config: LoadProfileConfig): Promise<LoadProfile> {
+  const body = {
+    mode: config.mode,
+    target_vu: config.target_vu ?? null,
+    observed_tps: config.observed_tps,
+    ramp_up_min: config.ramp_up_min,
+    steady_state_min: config.steady_state_min,
+    ramp_down_min: config.ramp_down_min,
+    think_sigma_factor: config.think_sigma_factor ?? 0,
+    think_override_min_ms: config.think_override_min_ms ?? null,
+    think_override_max_ms: config.think_override_max_ms ?? null,
+    persona_model: config.persona_model,
+    endpoints: config.endpoints,
+  };
+
+  const res = await fetch(`${BASE_URL}/brownfield/load-profile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
+  }
+
+  return res.json() as Promise<LoadProfile>;
 }
 
 // ─── Script Automation ───────────────────────────────────────────────────────

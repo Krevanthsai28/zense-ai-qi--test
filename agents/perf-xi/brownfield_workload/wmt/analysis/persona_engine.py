@@ -1,9 +1,16 @@
-from typing import List,Dict
+from typing import List,Dict,Optional
 from dataclasses import dataclass,field
 from collections import defaultdict
 import sys,math
-sys.path.insert(0,r'C:\Users\loges\OneDrive\Desktop\Infra')
 from wmt.models.trace_record import TraceRecord,SignalType
+
+
+@dataclass
+class JourneyDef:
+    """User-defined journey for manual persona mode."""
+    persona: str
+    steps: List[str]
+    think_time_ms: int = 3000
 
 @dataclass
 class PersonaJourney:
@@ -109,13 +116,26 @@ def _elbow_k(vectors: List[List[float]], min_k: int, max_k: int) -> int:
     best_k = diffs2.index(max_d2) + min_k + 1
     return best_k
 
+def _is_subsequence(steps: List[str], path: List[str]) -> bool:
+    """Return True if every step in `steps` appears in `path` in order (non-contiguous match)."""
+    it = iter(path)
+    return all(step in it for step in steps)
+
+
 class PersonaEngine:
     def __init__(self, min_k:int=2, max_k:int=8, min_session_len:int=2, bot_filter:bool=True):
         self.min_k=min_k; self.max_k=max_k
         self.min_session_len=min_session_len
         self.bot_filter=bot_filter
 
-    def run(self, records: List[TraceRecord]) -> PersonaModel:
+    def run(self, records: List[TraceRecord], mode: str = 'auto',
+            journeys: Optional[List[JourneyDef]] = None) -> PersonaModel:
+        """Dispatch to auto (K-means) or manual (journey matching) persona detection."""
+        if mode == 'manual' and journeys:
+            return self._run_manual(records, journeys)
+        return self._run_auto(records)
+
+    def _run_auto(self, records: List[TraceRecord]) -> PersonaModel:
         model = PersonaModel()
         if self.bot_filter:
             records = [r for r in records if not r.quality.is_bot]
@@ -189,4 +209,124 @@ class PersonaEngine:
                 concurrency_vu=N
             ))
             print(f'  {name}: {len(sids):,} sessions ({share}%) — entry: {entry}')
+        return model
+
+    def _run_manual(self, records: List[TraceRecord], journeys: List[JourneyDef]) -> PersonaModel:
+        """Match sessions against user-defined journey step sequences (subsequence match)."""
+        model = PersonaModel()
+        if self.bot_filter:
+            records = [r for r in records if not r.quality.is_bot]
+        sessions = _stitch_sessions(records)
+        sessions = {sid: sess for sid, sess in sessions.items() if len(sess) >= self.min_session_len}
+        model.total_sessions = len(sessions)
+
+        with_signal = sum(1 for r in records if r.resolved_session_id)
+        model.session_coverage = round(with_signal / len(records) * 100, 1) if records else 0
+        sig_counts: Dict[str, int] = defaultdict(int)
+        for r in records:
+            sig_counts[r.signal_used.value] += 1
+        model.signal_used = max(sig_counts, key=sig_counts.get) if sig_counts else 'none'
+
+        if model.total_sessions == 0:
+            model.available = False
+            model.unavailable_reason = 'No valid sessions found'
+            return model
+
+        # Assign each session to the first matching journey (first-match, no double-counting).
+        # bucket[i] → list of session lists matched to journeys[i]
+        buckets: Dict[int, List[List[TraceRecord]]] = {i: [] for i in range(len(journeys))}
+        unmatched: List[List[TraceRecord]] = []
+
+        for sess in sessions.values():
+            path = _extract_path(sess)
+            matched = False
+            for i, jdef in enumerate(journeys):
+                if _is_subsequence(jdef.steps, path):
+                    buckets[i].append(sess)
+                    matched = True
+                    break
+            if not matched:
+                unmatched.append(sess)
+
+        # Build PersonaJourney for each defined journey.
+        for i, jdef in enumerate(journeys):
+            cluster_sessions = buckets[i]
+            if not cluster_sessions:
+                continue
+            trans: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+            think: Dict[str, list] = defaultdict(list)
+            for sess in cluster_sessions:
+                for j in range(len(sess) - 1):
+                    a = sess[j].endpoint
+                    b = sess[j + 1].endpoint
+                    trans[a][b] += 1
+                    gap = (sess[j + 1].timestamp - sess[j].timestamp).total_seconds() * 1000
+                    gap -= sess[j].duration_ms
+                    if 0 < gap < 300000:
+                        think[a].append(gap)
+            trans_prob = {}
+            for a, targets in trans.items():
+                total = sum(targets.values())
+                trans_prob[a] = {b: round(c / total, 3) for b, c in targets.items()}
+            think_stats = {}
+            for ep, times in think.items():
+                if times:
+                    mean = sum(times) / len(times)
+                    std = (sum((t - mean) ** 2 for t in times) / len(times)) ** 0.5
+                    think_stats[ep] = {'mean_ms': round(mean, 1), 'std_ms': round(std, 1), 'count': len(times)}
+            all_durs = [r.duration_ms for s in cluster_sessions for r in s]
+            obs_secs = max(1, (
+                max(r.timestamp for s in cluster_sessions for r in s) -
+                min(r.timestamp for s in cluster_sessions for r in s)
+            ).total_seconds())
+            lam = len(all_durs) / obs_secs
+            W = (sum(all_durs) / len(all_durs) / 1000) if all_durs else 1
+            N = max(1, round(lam * W))
+            entries = [s[0].endpoint for s in cluster_sessions if s]
+            exits = [s[-1].endpoint for s in cluster_sessions if s]
+            entry = max(set(entries), key=entries.count) if entries else (jdef.steps[0] if jdef.steps else '')
+            exit_ = max(set(exits), key=exits.count) if exits else (jdef.steps[-1] if jdef.steps else '')
+            share = round(len(cluster_sessions) / model.total_sessions * 100, 1)
+            avg_len = round(sum(len(s) for s in cluster_sessions) / len(cluster_sessions), 1)
+            model.personas.append(PersonaJourney(
+                name=jdef.persona, cluster_id=i,
+                session_count=len(cluster_sessions), traffic_share=share,
+                dominant_path=jdef.steps[:6], entry_endpoint=entry,
+                exit_endpoint=exit_, avg_session_len=avg_len,
+                think_times=think_stats, transitions=trans_prob,
+                concurrency_vu=N,
+            ))
+            print(f'  [manual] {jdef.persona}: {len(cluster_sessions):,} sessions ({share}%)')
+
+        # Uncategorised bucket.
+        if unmatched:
+            all_durs = [r.duration_ms for s in unmatched for r in s]
+            obs_secs = max(1, (
+                max(r.timestamp for s in unmatched for r in s) -
+                min(r.timestamp for s in unmatched for r in s)
+            ).total_seconds())
+            lam = len(all_durs) / obs_secs
+            W = (sum(all_durs) / len(all_durs) / 1000) if all_durs else 1
+            N = max(1, round(lam * W))
+            ep_freq: Dict[str, int] = defaultdict(int)
+            for s in unmatched:
+                for ep in _extract_path(s):
+                    ep_freq[ep] += 1
+            dominant = sorted(ep_freq, key=ep_freq.get, reverse=True)[:6]
+            entries_u = [s[0].endpoint for s in unmatched if s]
+            exits_u = [s[-1].endpoint for s in unmatched if s]
+            entry_u = max(set(entries_u), key=entries_u.count) if entries_u else ''
+            exit_u = max(set(exits_u), key=exits_u.count) if exits_u else ''
+            share_u = round(len(unmatched) / model.total_sessions * 100, 1)
+            avg_len_u = round(sum(len(s) for s in unmatched) / len(unmatched), 1)
+            model.personas.append(PersonaJourney(
+                name='Uncategorised', cluster_id=len(journeys),
+                session_count=len(unmatched), traffic_share=share_u,
+                dominant_path=dominant, entry_endpoint=entry_u,
+                exit_endpoint=exit_u, avg_session_len=avg_len_u,
+                think_times={}, transitions={},
+                concurrency_vu=N,
+            ))
+            print(f'  [manual] Uncategorised: {len(unmatched):,} sessions ({share_u}%)')
+
         return model
