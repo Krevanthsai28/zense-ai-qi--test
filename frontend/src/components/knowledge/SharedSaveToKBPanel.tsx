@@ -33,11 +33,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import {
-  getLLMConfigForProvider,
-  getDefaultLLMConfig,
-  getLLMExtraConfig,
-} from "@/modules/integrations/services/integration.service";
+// LLM/embedding integration is no longer built in the browser — the backend's
+// /api/kb/items/bulk endpoint resolves it server-side from encrypted tenant
+// config, so the request body sent here never carries raw API keys.
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -234,33 +232,6 @@ export function SharedSaveToKBPanel({
     }
   };
 
-  // Build integration config from LLM provider
-  const buildIntegration = () => {
-    const llmConfig = providerId
-      ? getLLMConfigForProvider(providerId)
-      : getDefaultLLMConfig();
-    if (!llmConfig) return undefined;
-
-    const extraConfig = getLLMExtraConfig(llmConfig.providerId);
-
-    if (llmConfig.providerId === "azure-foundry") {
-      return {
-        embedding_provider: "azure",
-        azure_endpoint: extraConfig?.embeddingEndpoint || llmConfig.endpoint,
-        azure_api_key: llmConfig.apiKey,
-        azure_model: extraConfig?.embeddingModel || "text-embedding-3-small",
-      };
-    }
-    if (llmConfig.providerId === "gemini") {
-      return {
-        embedding_provider: "google",
-        google_api_key: llmConfig.apiKey,
-        google_model: extraConfig?.embeddingModel || "gemini-embedding-2",
-      };
-    }
-    return undefined;
-  };
-
   const handleSave = async () => {
     if (!selectedProjectId) {
       setSaveResult({ success: false, message: "Please select a Knowledge Base" });
@@ -280,7 +251,6 @@ export function SharedSaveToKBPanel({
         agent_source: agentSource,
         items,
         skip_duplicates: true,
-        integration: buildIntegration(),
       });
 
       if (result.success) {

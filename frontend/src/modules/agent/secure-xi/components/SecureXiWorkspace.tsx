@@ -145,7 +145,7 @@ export function SecureXiWorkspace() {
   const handleRun = useCallback(() => {
     const agents = resolveAgents(selectedCapabilities);
     setStep("results");
-    run(form, agents, { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
+    run(form, agents, { model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
   }, [form, selectedCapabilities, run, llmPicker, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(

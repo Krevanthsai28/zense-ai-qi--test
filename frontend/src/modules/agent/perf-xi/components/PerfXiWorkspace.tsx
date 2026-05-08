@@ -178,7 +178,7 @@ export function PerfXiWorkspace() {
       activeJourneyId,
       selectedTool,
       editedLogic as Record<string, unknown>,
-      { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature },
+      { model: llmPicker.model, temperature: llmPicker.temperature },
     );
   };
 

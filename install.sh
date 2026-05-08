@@ -220,6 +220,9 @@ install_node() {
   cd "$ROOT"
 }
 
+# 0. Common Backend (Node/Express + Prisma)
+install_node "backend" "$ROOT/backend"
+
 # 1. Frontend
 install_node "frontend" "$ROOT/frontend"
 
@@ -305,6 +308,188 @@ copy_env_example "$AGENTS/Accessibility"                    "agents/Accessibilit
 copy_env_example "$AGENTS/auto-playpilot/autopilot-ui"      "agents/auto-playpilot/autopilot-ui"
 copy_env_example "$AGENTS/deepspeci"                        "agents/deepspeci"
 copy_env_example "$AGENTS/secure-xi"                        "agents/secure-xi"
+
+# ── Common Backend — Podman Postgres + .env + Prisma ─────────────────────────
+# The Node backend uses its own PostgreSQL database (db `zense_ai_qi`,
+# port 5432) — separate from the Knowledge Base pgvector container at
+# port 5433. We spin up a `zenseai-backend-db` Podman container, write a
+# matching `backend/.env`, then run `prisma migrate` and `prisma seed`.
+
+BACKEND_DIR="$ROOT/backend"
+
+# Container + DB config — change here if you want different credentials.
+BACKEND_DB_CONTAINER="zenseai-backend-db"
+BACKEND_DB_IMAGE="docker.io/postgres:16"
+BACKEND_DB_USER="zenseai_backend"
+BACKEND_DB_PASSWORD="zenseai_backend_password"
+BACKEND_DB_NAME="zense_ai_qi"
+BACKEND_DB_PORT="5432"
+
+start_backend_postgres() {
+  echo ""
+  if ! command -v podman &>/dev/null; then
+    echo "⚠ [backend-db] Podman not found — skipping backend Postgres setup."
+    echo "  Install Podman, or run a system Postgres on $BACKEND_DB_PORT and edit backend/.env yourself."
+    return 1
+  fi
+
+  # macOS: ensure the Podman machine is up before we try to talk to it.
+  if [[ "$OSTYPE" == darwin* ]]; then
+    if ! podman info &>/dev/null; then
+      echo "▶ [backend-db] Starting Podman machine..."
+      podman machine init 2>/dev/null || true
+      podman machine start 2>/dev/null || true
+    fi
+  fi
+
+  if ! podman info &>/dev/null; then
+    echo "✗ [backend-db] Podman is installed but not running. Start it and re-run install.sh."
+    return 1
+  fi
+
+  if podman ps --format '{{.Names}}' | grep -q "^${BACKEND_DB_CONTAINER}$"; then
+    echo "  ✓ [backend-db] Container '${BACKEND_DB_CONTAINER}' already running"
+  elif podman ps -a --format '{{.Names}}' | grep -q "^${BACKEND_DB_CONTAINER}$"; then
+    echo "▶ [backend-db] Starting existing container '${BACKEND_DB_CONTAINER}'..."
+    podman start "${BACKEND_DB_CONTAINER}" >/dev/null
+  else
+    echo "▶ [backend-db] Creating Podman container '${BACKEND_DB_CONTAINER}'..."
+    podman run -d \
+      --name "${BACKEND_DB_CONTAINER}" \
+      -e POSTGRES_USER="${BACKEND_DB_USER}" \
+      -e POSTGRES_PASSWORD="${BACKEND_DB_PASSWORD}" \
+      -e POSTGRES_DB="${BACKEND_DB_NAME}" \
+      -p "${BACKEND_DB_PORT}:5432" \
+      --health-cmd="pg_isready -U ${BACKEND_DB_USER} -d ${BACKEND_DB_NAME}" \
+      --health-interval=10s \
+      --health-timeout=5s \
+      --health-retries=5 \
+      "${BACKEND_DB_IMAGE}" >/dev/null
+  fi
+
+  # Wait for Postgres to accept connections
+  echo "  Waiting for Postgres to accept connections..."
+  for i in {1..30}; do
+    if podman exec "${BACKEND_DB_CONTAINER}" pg_isready -U "${BACKEND_DB_USER}" -d "${BACKEND_DB_NAME}" -q 2>/dev/null; then
+      echo "  ✓ [backend-db] Postgres ready on localhost:${BACKEND_DB_PORT} (db: ${BACKEND_DB_NAME})"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "  ✗ [backend-db] Postgres did not become ready within 30s"
+  return 1
+}
+
+generate_secret_b64() {
+  # 32 random bytes → base64. Prefer node (already a hard prereq); fall back to openssl.
+  if command -v node &>/dev/null; then
+    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  elif command -v openssl &>/dev/null; then
+    openssl rand -base64 32
+  else
+    # Last-resort fallback — not cryptographically strong but better than the
+    # placeholder value. Prereq check guarantees node, so this branch is rare.
+    echo "$(date +%s%N)$(hostname)$RANDOM" | shasum -a 256 | head -c 44
+  fi
+}
+
+write_backend_env() {
+  local env_file="$BACKEND_DIR/.env"
+  local example="$BACKEND_DIR/.env.example"
+
+  if [ -f "$env_file" ]; then
+    echo "  ✓ [backend] backend/.env already exists — leaving it alone (delete it first to regenerate)"
+    return 0
+  fi
+
+  if [ ! -f "$example" ]; then
+    echo "  ✗ [backend] backend/.env.example missing — cannot scaffold backend/.env"
+    return 1
+  fi
+
+  echo "▶ [backend] Generating backend/.env from .env.example..."
+  cp "$example" "$env_file"
+
+  local db_url="postgresql://${BACKEND_DB_USER}:${BACKEND_DB_PASSWORD}@localhost:${BACKEND_DB_PORT}/${BACKEND_DB_NAME}?schema=public"
+  local enc_key
+  enc_key=$(generate_secret_b64)
+  local jwt_access
+  jwt_access=$(generate_secret_b64)
+  local jwt_refresh
+  jwt_refresh=$(generate_secret_b64)
+
+  # Use python to do the substitution — it handles arbitrary base64 / URL chars
+  # without us having to escape sed delimiters. python3 is in `check_prereqs`.
+  PY_BIN="python3"
+  command -v python3 &>/dev/null || PY_BIN="python"
+
+  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" <<'PY'
+import sys, re, pathlib
+env_file, db_url, enc_key, jwt_a, jwt_r = sys.argv[1:]
+path = pathlib.Path(env_file)
+text = path.read_text()
+
+def replace_kv(text, key, value):
+    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(f'{key}="{value}"', text, count=1)
+    return text + f'\n{key}="{value}"\n'
+
+text = replace_kv(text, 'DATABASE_URL', db_url)
+text = replace_kv(text, 'ENCRYPTION_KEY', enc_key)
+text = replace_kv(text, 'JWT_ACCESS_SECRET', jwt_a)
+text = replace_kv(text, 'JWT_REFRESH_SECRET', jwt_r)
+path.write_text(text)
+PY
+  echo "  ✓ [backend] backend/.env written with Postgres creds + freshly generated secrets"
+}
+
+run_prisma_setup() {
+  cd "$BACKEND_DIR"
+  echo ""
+  echo "▶ [backend] Generating Prisma client..."
+  if ! npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /'; then
+    echo "  ✗ [backend] prisma:generate failed"
+    cd "$ROOT"
+    return 1
+  fi
+
+  # Check if the migrations dir already has a baseline; if so, deploy instead of dev.
+  local has_migrations=0
+  [ -d "$BACKEND_DIR/prisma/migrations" ] && \
+    [ -n "$(ls -A "$BACKEND_DIR/prisma/migrations" 2>/dev/null | grep -v '^migration_lock' || true)" ] && \
+    has_migrations=1
+
+  echo "▶ [backend] Applying Prisma migrations..."
+  if [ "$has_migrations" = "1" ]; then
+    if ! npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /'; then
+      echo "  ✗ [backend] prisma migrate deploy failed"
+      cd "$ROOT"
+      return 1
+    fi
+  else
+    if ! npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /'; then
+      echo "  ✗ [backend] prisma migrate dev failed"
+      cd "$ROOT"
+      return 1
+    fi
+  fi
+
+  echo "▶ [backend] Seeding agents master + bootstrap admin..."
+  if npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /'; then
+    echo "  ✓ [backend] Database migrated & seeded"
+  else
+    echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"
+  fi
+  cd "$ROOT"
+}
+
+if start_backend_postgres; then
+  write_backend_env
+  run_prisma_setup
+else
+  echo "  ⚠ [backend] Skipping .env scaffold and Prisma setup — bring up Postgres on :${BACKEND_DB_PORT} and re-run."
+fi
 
 # ── Knowledge Base Podman data setup ──────────────────────────────────────────
 echo ""

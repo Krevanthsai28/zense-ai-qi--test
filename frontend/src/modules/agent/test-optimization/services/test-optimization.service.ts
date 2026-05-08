@@ -1,17 +1,14 @@
 import type { OptimizationFile, OptimizationFileType, OptimizeResponse, LLMConfig } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const EXT_TYPE_MAP: Record<string, OptimizationFileType> = {
   xlsx: "excel",
-  xls:  "excel",
+  xls: "excel",
   html: "html",
-  htm:  "html",
-  txt:  "text",
-  md:   "text",
-  csv:  "text",
+  htm: "html",
+  txt: "text",
+  md: "text",
+  csv: "text",
   json: "json",
 };
 
@@ -41,35 +38,37 @@ export async function readAsOptimizationFile(file: File): Promise<OptimizationFi
   });
 }
 
-export async function optimise(files: OptimizationFile[], config?: LLMConfig): Promise<OptimizeResponse> {
-  const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-    ?? getDefaultLLMConfig();
-  const isAzure = llmConfig?.providerId === "azure-foundry";
-
+/**
+ * Run the test-case-optimization agent through the Node backend.
+ *
+ * The backend resolves the tenant's LLM credentials server-side and forwards
+ * to the upstream Python service. The browser only sends model/temperature
+ * (no API keys, no provider routing).
+ */
+export async function optimise(
+  files: OptimizationFile[],
+  config?: LLMConfig,
+): Promise<OptimizeResponse> {
   const body: Record<string, unknown> = {
     files,
-    modelName: config?.llm_model ?? llmConfig?.model,
     temperature: config?.llm_temperature ?? 0.3,
-    ...(isAzure && {
-      llm_provider: "azure_foundry",
-      llm_api_key: llmConfig?.apiKey,
-      llm_endpoint: llmConfig?.endpoint,
-    }),
-    ...(!isAzure && llmConfig?.providerId && {
-      llm_provider: llmConfig.providerId,
-      llm_api_key: llmConfig?.apiKey,
-    }),
   };
+  if (config?.llm_model) body.modelName = config.llm_model;
 
-  const res = await fetch(`${BASE_URL}/api/test-case-optimization`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const result = await executeAgent<OptimizeResponse | { success: false; error: string }>({
+    agentCode: "test-optimization",
+    input: body,
+    runId: getCurrentPipelineRunId() ?? undefined,
   });
 
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Optimisation failed: ${res.status}`);
+  const data = result.data;
+  if (
+    data &&
+    typeof data === "object" &&
+    "success" in data &&
+    (data as { success: unknown }).success === false
+  ) {
+    throw new Error((data as { error?: string }).error ?? "Optimisation failed");
   }
   return data as OptimizeResponse;
 }

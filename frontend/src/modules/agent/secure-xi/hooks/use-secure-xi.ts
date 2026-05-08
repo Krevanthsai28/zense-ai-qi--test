@@ -14,7 +14,11 @@ export interface UseSecureXiReturn {
   progress: ProgressState;
   result: PipelineReport | null;
   error: string | null;
-  run: (input: SecureXiInput, selectedAgents?: string[], options?: { providerId?: string; model?: string; temperature?: number }) => Promise<void>;
+  run: (
+    input: SecureXiInput,
+    selectedAgents?: string[],
+    options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
+  ) => Promise<void>;
   reset: () => void;
 }
 
@@ -36,7 +40,11 @@ export function useSecureXi(): UseSecureXiReturn {
   const [result, setResult] = useState<PipelineReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = useCallback(async (input: SecureXiInput, selectedAgents?: string[], options?: { providerId?: string; model?: string; temperature?: number }) => {
+  const run = useCallback(async (
+    input: SecureXiInput,
+    selectedAgents?: string[],
+    options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
+  ) => {
     setError(null);
     setResult(null);
     setProgress({ stage: "discovering_assets", percent: 5 });

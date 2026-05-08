@@ -32,14 +32,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
-import { FilePathInput, FilePathModeToggle } from '@/components/ui/file-path-input';
 import {
   Plus,
   RefreshCw,
   Trash2,
   Play,
   CheckCircle,
-  X,
   XCircle,
   Clock,
   AlertCircle,
@@ -53,7 +51,6 @@ import {
   deleteConnector,
   testConnection,
   uploadFile,
-  uploadFilePath,
   crawlUrls,
 } from '../api';
 import type { Connector, ConnectorType, SyncStatus, CreateConnectorRequest } from '../types';
@@ -395,51 +392,30 @@ function AddConnectorDialog({
 
 function FileUploadPanel({ projectId }: { projectId: string }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [filePaths, setFilePaths] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState<{ file: string; success: boolean; message: string }[]>([]);
-  const [filePathMode, setFilePathMode] = useState(false);
 
   async function handleUpload() {
-    if (filePathMode ? filePaths.length === 0 : files.length === 0) return;
+    if (files.length === 0) return;
 
     setUploading(true);
     const newResults: typeof results = [];
 
-    if (filePathMode) {
-      // Use proxy BFF for each file path
-      for (const p of filePaths) {
-        try {
-          const result = await uploadFilePath(projectId, p);
-          const fileName = p.split('/').pop() || p;
-          const chunks = (result as any).chunksStored ?? 0;
-          const skipped = (result as any).chunksSkipped ?? 0;
-          let msg = `Indexed ${chunks} chunk${chunks !== 1 ? 's' : ''} for search`;
-          if (skipped > 0) msg += ` (${skipped} duplicate${skipped !== 1 ? 's' : ''} skipped)`;
-          newResults.push({ file: fileName, success: true, message: msg });
-        } catch (error) {
-          newResults.push({ file: p.split('/').pop() || p, success: false, message: error instanceof Error ? error.message : String(error) });
-        }
+    for (const file of files) {
+      try {
+        const result = await uploadFile(projectId, file);
+        let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
+        if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
+        newResults.push({ file: file.name, success: true, message: msg });
+      } catch (error) {
+        newResults.push({ file: file.name, success: false, message: error instanceof Error ? error.message : String(error) });
       }
-      setFilePaths([]);
-    } else {
-      for (const file of files) {
-        try {
-          const result = await uploadFile(projectId, file);
-          let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
-          if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
-          newResults.push({ file: file.name, success: true, message: msg });
-        } catch (error) {
-          newResults.push({ file: file.name, success: false, message: error instanceof Error ? error.message : String(error) });
-        }
-      }
-      setFiles([]);
     }
+    setFiles([]);
 
     setResults(newResults);
     setUploading(false);
 
-    // Show summary toast
     const successCount = newResults.filter(r => r.success).length;
     const failCount = newResults.filter(r => !r.success).length;
     if (failCount > 0 && successCount === 0) {
@@ -454,65 +430,44 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle>Upload Files</CardTitle>
-            <CardDescription>
-              Upload documents to extract and index into the knowledge base.
-              Supports PDF, DOCX, Excel, Markdown, and text files.
-            </CardDescription>
-          </div>
-          <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} />
+        <div>
+          <CardTitle>Upload Files</CardTitle>
+          <CardDescription>
+            Upload documents to extract and index into the knowledge base.
+            Supports PDF, DOCX, Excel, Markdown, and text files.
+          </CardDescription>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {filePathMode ? (
-          <div className="space-y-3">
-            <FilePathInput
-              onPathCollected={(p) => setFilePaths((prev) => [...prev, p])}
-              placeholder="/path/to/document.pdf"
-            />
-          </div>
-        ) : (
-          <div
-            className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              setFiles([...files, ...Array.from(e.dataTransfer.files)]);
-            }}
-            onClick={() => document.getElementById('file-input')?.click()}
-          >
-            <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-4" />
-            <p>Drag & drop files here, or click to browse</p>
-            <input
-              id="file-input"
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])}
-            />
-          </div>
-        )}
+        <div
+          className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            setFiles([...files, ...Array.from(e.dataTransfer.files)]);
+          }}
+          onClick={() => document.getElementById('file-input')?.click()}
+        >
+          <Upload className="h-10 w-10 mx-auto text-muted-foreground mb-4" />
+          <p>Drag & drop files here, or click to browse</p>
+          <input
+            id="file-input"
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])])}
+          />
+        </div>
 
-        {(filePathMode ? filePaths.length > 0 : files.length > 0) && (
+        {files.length > 0 && (
           <div className="space-y-2">
-            <Label>Selected Files ({filePathMode ? filePaths.length : files.length})</Label>
+            <Label>Selected Files ({files.length})</Label>
             <ul className="space-y-1">
-              {filePathMode
-                ? filePaths.map((p, i) => (
-                    <li key={i} className="text-sm text-muted-foreground flex items-center justify-between">
-                      <span>{p.split('/').pop()}</span>
-                      <button type="button" onClick={() => setFilePaths((prev) => prev.filter((_, j) => j !== i))} className="text-xs text-muted-foreground hover:text-destructive">
-                        <X className="w-3 h-3" />
-                      </button>
-                    </li>
-                  ))
-                : files.map((file, i) => (
-                    <li key={i} className="text-sm text-muted-foreground">
-                      {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                    </li>
-                  ))}
+              {files.map((file, i) => (
+                <li key={i} className="text-sm text-muted-foreground">
+                  {file.name} ({(file.size / 1024).toFixed(1)} KB)
+                </li>
+              ))}
             </ul>
             <Button onClick={handleUpload} disabled={uploading} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
               {uploading ? 'Uploading...' : 'Upload All'}

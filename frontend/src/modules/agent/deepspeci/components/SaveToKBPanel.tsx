@@ -37,11 +37,9 @@ import { cn } from "@/lib/utils";
 import type { UserStory, KnowledgeBase, StoryApprovalStatus, ACApprovals } from "../types";
 import {
   fetchKBProjects,
-  createKBProject,
-  bulkSaveToKB,
   type KBBulkSaveItem,
 } from "../services/deepspeci.service";
-import { getLLMConfigForProvider, getDefaultLLMConfig, getLLMExtraConfig } from "@/modules/integrations/services/integration.service";
+import { createKBProject, bulkSaveKBItems } from "@/lib/kbClient";
 import { useSector } from "@/modules/sector";
 
 // Domain options — restricted to the 4 supported sectors
@@ -190,14 +188,14 @@ export function SaveToKBPanel({
     setCreateError("");
 
     try {
-      const result = await createKBProject({
+      await createKBProject({
         external_id: newKBId.trim(),
         name: newKBName.trim(),
         description: newKBDescription.trim() || undefined,
         domain: newKBDomain,
       });
 
-      if (result.success) {
+      {
         // Track this ID so it bypasses sector domain filtering
         const createdId = newKBId.trim();
         const newCreatedIds = new Set(userCreatedIds).add(createdId);
@@ -279,37 +277,13 @@ export function SaveToKBPanel({
         };
       });
 
-      // Build integration config from frontend settings for embedding provider
-      // Only includes embedding config if a model is explicitly configured
-      const llmConfig = providerId ? getLLMConfigForProvider(providerId) : getDefaultLLMConfig();
-      let integration: Record<string, unknown> | undefined;
-      
-      if (llmConfig?.providerId === "azure-foundry") {
-        // For Azure, require explicit embedding model configuration
-        const extra = getLLMExtraConfig(llmConfig.providerId);
-        if (extra?.embeddingModel) {
-          integration = {
-            embedding_provider: "azure",
-            azure_endpoint: extra.embeddingEndpoint || llmConfig.endpoint,
-            azure_api_key: llmConfig.apiKey,
-            azure_model: extra.embeddingModel,
-          };
-        }
-      } else if (llmConfig?.providerId === "gemini") {
-        // For Google, use default Gemini embedding model
-        integration = {
-          embedding_provider: "google",
-          google_api_key: llmConfig.apiKey,
-          google_model: "models/gemini-embedding-001",
-        };
-      }
-
-      const result = await bulkSaveToKB({
+      // Embedding integration is resolved server-side by the Node backend's
+      // /api/kb/items/bulk endpoint — no API keys flow through the browser.
+      const result = await bulkSaveKBItems({
         project_id: selectedProjectId,
         agent_source: "deepspeci",
         items,
         skip_duplicates: true,
-        integration,
       });
 
       if (result.success) {

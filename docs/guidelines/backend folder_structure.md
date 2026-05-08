@@ -1,5 +1,10 @@
 # ✅ Backend Structure (Enterprise + Pluggable + Future-proof)
 
+> **Status:** This structure is **implemented** in `backend/` (Node 22 +
+> Express 5 + Prisma 7 + PostgreSQL, ESM, `tsx watch` in dev). The
+> annotations marked 🔥/🚀 in this doc are aspirational — what's currently
+> wired is called out in **Implementation Notes** at the bottom.
+
 ```bash
 backend/
 ├── src/
@@ -310,3 +315,19 @@ Later, when:
 /backend
 /workers   ← separate service
 ```
+
+---
+
+# 🧭 Implementation Notes — what's actually in `backend/` today
+
+| Area | Implemented | Notes |
+|------|------------|-------|
+| Modules | ✅ `auth`, `tenant`, `sector`, `project`, `pipeline`, `pipeline-run`, `agent`, `agent-output`, `execution`, `activity`, `report`, `llm-integration`, `llm`, `kb`, `ria`, `source-integration` | One concrete `<name>.agent.ts` impl per agent in `agent/registry/` |
+| Agent registry/factory | ✅ `agent/registry/agent-factory.ts`, `agent.interface.ts` | Factory powers JSON `executeAgent`; SSE / multipart routes use the generic `step-runner` directly |
+| Orchestrator | ✅ `orchestrator/step-runner.ts` exposes `runStep`, `runMultipartStep`, `streamStep` | `pipeline-executor.ts` is a follow-up |
+| Integrations | ✅ `integrations/ai/{upstream-http,upstream-sse,upstream-multipart,llm-injection,agent-routing}.ts` and `integrations/llm-completion/{openai,google,anthropic,azure-foundry}.client.ts` | `storage/` is a placeholder |
+| Queues / workers | ❌ Not yet — Bull + Redis is a planned upgrade. Today the API process performs the SSE relay synchronously | Will move under `queues/workers/` per this doc when added |
+| Database | ✅ Prisma 7 + PostgreSQL; migrations in `backend/prisma/migrations/`; seeds in `backend/src/database/seeds/seed-agents-master.ts` | snake_case columns via `@map`; generated client emitted to `src/generated/prisma` |
+| Middlewares | ✅ `auth`, `validate`, error handler | `tenant.middleware` is folded into `auth.middleware`; `rate-limit` and `logger` are deferred |
+| Crypto | ✅ AES-256-GCM helper in `shared/utils/crypto.util.ts` | All integration secrets encrypted at rest |
+| Server entry | ✅ `server.ts` only — single-process for now | Worker `worker.bootstrap.ts` will land with the queue work |

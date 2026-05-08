@@ -7,7 +7,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { PipelineBuilder } from "@/modules/project/components/PipelineBuilder";
 import type { Project, PipelineAgent } from "@/modules/project/types";
-import { getProjects, saveProject } from "../services/project.service";
+import {
+  getProjectAsync,
+  updateProjectAsync,
+  updatePipelineAsync,
+  createPipelineAsync,
+} from "../services/project.service";
 
 interface ProjectEditProps {
   projectId: string;
@@ -25,16 +30,31 @@ export function ProjectEdit({ projectId }: ProjectEditProps) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const projects = getProjects();
-    const found = projects.find((p) => p.id === projectId);
-    if (found) {
-      setProject(found);
-      setProjectName(found.name);
-      setProjectDescription(found.description || "");
-      setProjectStatus(found.status);
-      setPipeline(found.pipelines?.[0]?.agents || []);
-    }
-    setLoading(false);
+    let cancelled = false;
+    getProjectAsync(projectId)
+      .then((found) => {
+        if (cancelled) return;
+        if (found) {
+          setProject(found);
+          setProjectName(found.name);
+          setProjectDescription(found.description || "");
+          setProjectStatus(found.status);
+          setPipeline(found.pipelines?.[0]?.agents || []);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error("Failed to load project", {
+            description: err instanceof Error ? err.message : String(err),
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
 
   const handleSavePipeline = (updatedPipeline: PipelineAgent[]) => {
@@ -54,34 +74,36 @@ export function ProjectEdit({ projectId }: ProjectEditProps) {
     setIsSaving(true);
 
     try {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-
-      const updatedProject: Project = {
-        ...project,
+      // 1. Patch the project's scalar fields.
+      await updateProjectAsync(projectId, {
         name: projectName,
         description: projectDescription,
         status: projectStatus,
-        updatedAt: new Date().toISOString(),
-        pipelineCount: pipeline.length > 0 ? 1 : 0,
-        pipelines: pipeline.length > 0 ? [{
-          id: project.pipelines?.[0]?.id || `pipeline-${Date.now()}`,
-          name: project.pipelines?.[0]?.name || "Main Pipeline",
-          status: project.pipelines?.[0]?.status || "active",
-          agents: pipeline,
-          createdAt: project.pipelines?.[0]?.createdAt || new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        }] : [],
-      };
+      });
 
-      saveProject(updatedProject);
-      
+      // 2. Sync the (single) pipeline. Create one if missing, otherwise update.
+      const existingPipeline = project.pipelines?.[0];
+      if (pipeline.length > 0) {
+        if (existingPipeline) {
+          await updatePipelineAsync(existingPipeline.id, { agents: pipeline });
+        } else {
+          await createPipelineAsync(projectId, {
+            name: "Main Pipeline",
+            status: "active",
+            agents: pipeline,
+          });
+        }
+      }
+
       setSaveSuccess(true);
       await new Promise((resolve) => setTimeout(resolve, 500));
-      
+
       router.push(`/projects/${projectId}`);
     } catch (error) {
       console.error("Error saving project:", error);
-      toast.error("Failed to save project", { description: "Please try again." });
+      toast.error("Failed to save project", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
       setIsSaving(false);
     }
   };

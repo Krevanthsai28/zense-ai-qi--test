@@ -1,0 +1,245 @@
+import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
+import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
+import { AppError } from "../../core/errors/index.js";
+import { logger } from "../../core/logger/index.js";
+import type {
+  KBProjectDTO,
+  KBCreateProjectInput,
+  KBBulkSaveInput,
+  KBBulkSaveResponse,
+} from "./kb.types.js";
+
+const KB_BASE_URL_ENV = "KNOWLEDGE_BASE_URL";
+
+/** Upstream paths that need the embedding integration injected into the body. */
+const INTEGRATION_BODY_PATHS = new Set([
+  "/api/search",
+  "/api/retrieve",
+  "/api/smart-retrieve",
+  "/api/ingest",
+]);
+
+interface EmbeddingIntegration {
+  embedding_provider: string;
+  google_api_key?: string;
+  google_model?: string;
+  azure_api_key?: string;
+  azure_endpoint?: string;
+  azure_model?: string;
+}
+
+/**
+ * Build the KB embedding-integration block from the tenant's LLM config.
+ * Mirrors what the frontend used to do via `buildEmbeddingIntegration()`,
+ * except the raw API key never leaves the server.
+ */
+async function buildEmbeddingIntegration(
+  tenantId: string,
+): Promise<EmbeddingIntegration | null> {
+  const llm = await llmIntegrationService.getDefaultConfigWithKey(tenantId);
+  if (!llm) return null;
+
+  if (llm.providerCode === "google") {
+    return {
+      embedding_provider: "google",
+      google_api_key: llm.apiKey,
+      google_model: llm.embeddingModel ?? "models/gemini-embedding-001",
+    };
+  }
+  if (llm.providerCode === "azure-foundry") {
+    if (!llm.embeddingModel) return null; // Azure needs an explicit deployment
+    return {
+      embedding_provider: "azure",
+      azure_api_key: llm.apiKey,
+      azure_endpoint: llm.embeddingEndpoint ?? llm.endpoint ?? "",
+      azure_model: llm.embeddingModel,
+    };
+  }
+  return null;
+}
+
+async function callKB<T>(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  body?: unknown,
+): Promise<{ status: number; data: T }> {
+  const url = `${resolveBaseUrl(KB_BASE_URL_ENV)}${path}`;
+  const init: RequestInit = {
+    method,
+    headers: { "content-type": "application/json", accept: "application/json" },
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+
+  const response = await fetch(url, init);
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { raw: text };
+    }
+  }
+  if (!response.ok) {
+    logger.warn(`[kb] ${method} ${url} → ${response.status}`, {
+      bodyPreview: text.slice(0, 300),
+    });
+    throw new AppError(
+      `Knowledge Base ${method} ${path} returned ${response.status}: ${text.slice(0, 200)}`,
+      502,
+    );
+  }
+  return { status: response.status, data: parsed as T };
+}
+
+function normalizePath(rawPath: string): string {
+  if (!rawPath.startsWith("/")) rawPath = `/${rawPath}`;
+  // The upstream KB uses `/api/...` paths everywhere. The frontend strips its
+  // own `/api/` prefix when targeting our backend, then we re-add it here.
+  if (!rawPath.startsWith("/api/")) rawPath = `/api${rawPath}`;
+  return rawPath;
+}
+
+function pathBase(path: string): string {
+  // Strip query string for whitelist matching.
+  const q = path.indexOf("?");
+  return q === -1 ? path : path.slice(0, q);
+}
+
+export const kbService = {
+  async listProjects(): Promise<KBProjectDTO[]> {
+    const { data } = await callKB<KBProjectDTO[] | { projects: KBProjectDTO[] }>(
+      "/api/projects/",
+      "GET",
+    );
+    if (Array.isArray(data)) return data;
+    return data.projects ?? [];
+  },
+
+  async createProject(input: KBCreateProjectInput): Promise<KBProjectDTO> {
+    const { data } = await callKB<KBProjectDTO | { project: KBProjectDTO }>(
+      "/api/projects/",
+      "POST",
+      input,
+    );
+    return "project" in data ? data.project : (data as KBProjectDTO);
+  },
+
+  /**
+   * Forward a bulk-save to the KB, injecting the tenant's resolved embedding
+   * integration server-side so the browser never has to pass raw keys.
+   */
+  async bulkSaveItems(
+    tenantId: string,
+    input: KBBulkSaveInput,
+  ): Promise<KBBulkSaveResponse> {
+    const integration = await buildEmbeddingIntegration(tenantId);
+    const body: Record<string, unknown> = {
+      agent_source: input.agent_source ?? "default",
+      items: input.items,
+      skip_duplicates: input.skip_duplicates ?? true,
+    };
+    if (integration) body.integration = integration;
+    const { data } = await callKB<KBBulkSaveResponse>(
+      `/api/projects/${encodeURIComponent(input.project_id)}/items/bulk`,
+      "POST",
+      body,
+    );
+    return data;
+  },
+
+  /**
+   * Generic JSON proxy. Forwards the (path, method, body) verbatim to the
+   * upstream KB, with one twist: bodies destined for retrieval/search/ingest
+   * paths get the tenant's embedding integration injected so the upstream
+   * generates embeddings in the same vector space items were stored under.
+   *
+   * Returns the upstream JSON body unchanged.
+   */
+  async forwardJson(
+    tenantId: string,
+    rawPath: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    body: unknown,
+  ): Promise<unknown> {
+    const upstreamPath = normalizePath(rawPath);
+    const base = pathBase(upstreamPath);
+
+    let outgoing = body;
+    if (
+      INTEGRATION_BODY_PATHS.has(base) &&
+      method !== "GET" &&
+      method !== "DELETE" &&
+      typeof body === "object" &&
+      body !== null
+    ) {
+      const integration = await buildEmbeddingIntegration(tenantId);
+      if (integration) {
+        outgoing = { ...(body as Record<string, unknown>), integration };
+      }
+    }
+
+    const { data } = await callKB<unknown>(upstreamPath, method, outgoing);
+    return data;
+  },
+
+  /**
+   * Multipart proxy — for the KB upload endpoint. Re-encodes the parsed
+   * multipart payload as a fresh FormData with the embedding integration
+   * appended as form fields (`embedding_provider`, `google_api_key`, …).
+   */
+  async forwardMultipart(
+    tenantId: string,
+    rawPath: string,
+    fields: Record<string, unknown>,
+    files: { fieldname: string; originalname: string; mimetype: string; buffer: Buffer }[],
+  ): Promise<unknown> {
+    const upstreamPath = normalizePath(rawPath);
+    const url = `${resolveBaseUrl(KB_BASE_URL_ENV)}${upstreamPath}`;
+
+    const form = new FormData();
+    for (const [key, raw] of Object.entries(fields)) {
+      if (raw === undefined || raw === null) continue;
+      if (Array.isArray(raw)) {
+        for (const v of raw) form.append(key, String(v));
+      } else {
+        form.append(key, String(raw));
+      }
+    }
+    for (const file of files) {
+      const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
+      form.append(file.fieldname, blob, file.originalname);
+    }
+    const integration = await buildEmbeddingIntegration(tenantId);
+    if (integration) {
+      for (const [k, v] of Object.entries(integration)) {
+        if (v !== undefined) form.append(k, v);
+      }
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { accept: "application/json" },
+      body: form,
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text.length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { raw: text };
+      }
+    }
+    if (!response.ok) {
+      logger.warn(`[kb] multipart POST ${url} → ${response.status}`, {
+        bodyPreview: text.slice(0, 300),
+      });
+      throw new AppError(
+        `Knowledge Base upload returned ${response.status}: ${text.slice(0, 200)}`,
+        502,
+      );
+    }
+    return parsed;
+  },
+};

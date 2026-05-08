@@ -3,21 +3,10 @@ import type {
   GenerateConfig,
   SSEEvent,
 } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_CASEGENI_URL ?? "http://localhost:8001";
-
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure_foundry",
-  "gemini": "google",
-  "google-gemini": "google",
-  "openai": "openai",
-  "claude": "openai",  // Claude via OpenAI-compatible API
-  "llama": "ollama",
-  "mistral": "ollama",
-};
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -30,9 +19,13 @@ export interface StreamCallbacks {
 }
 
 /**
- * Opens a POST SSE stream to /generate/stream.
- * Returns an AbortController — call `.abort()` to cancel the fetch.
- * For user-visible cancellation, call cancelGeneration(taskId) instead.
+ * Stream CaseGeni generation through the Node backend (SSE pass-through).
+ * The backend resolves the tenant's LLM credentials server-side; this
+ * service only sends the user-facing config (layers, test types, KB
+ * settings, model choice).
+ *
+ * Requires an active pipeline run (the workspace must have set
+ * `sessionStorage.pipelineContext` before navigating in).
  */
 export function streamGenerate(
   text: string,
@@ -42,97 +35,63 @@ export function streamGenerate(
   const controller = new AbortController();
 
   (async () => {
+    const runId = getCurrentPipelineRunId();
+    if (!runId) {
+      callbacks.onError(
+        "No active pipeline run — open this agent through a project pipeline.",
+      );
+      return;
+    }
+
+    const requestBody: Record<string, unknown> = {
+      text,
+      execution_mode: "online",
+      reviewer_mode: "online",
+      layers: config.layers,
+      test_types: config.test_types,
+      nf_subtypes: config.nf_subtypes ?? [],
+      execution_tags: config.execution_tags ?? ["Smoke", "Regression"],
+      max_test_count: config.max_test_count,
+      max_per_ac: config.max_per_ac ?? 10,
+      use_llm: true,
+      llm_temperature: config.llm_temperature ?? 1.0,
+      kb_enabled: config.kb_enabled ?? false,
+      kb_project_ids: config.kb_project_ids ?? [],
+    };
+    if (config.llm_model) requestBody.llm_model = config.llm_model;
+    if (config.sector_hint) requestBody.sector_hint = config.sector_hint;
+
     try {
-      // Get LLM config — prefer the user's selected provider, fall back to default
-      const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-        ?? getDefaultLLMConfig();
-      const isAzure = llmConfig?.providerId === "azure-foundry";
-      const mappedProvider = llmConfig?.providerId 
-        ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId) 
-        : "google";
-
-      const response = await fetch(`${BASE_URL}/generate/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          execution_mode: "online",
-          reviewer_mode: "online",
-          layers: config.layers,
-          test_types: config.test_types,
-          nf_subtypes: config.nf_subtypes ?? [],
-          execution_tags: config.execution_tags ?? ["Smoke", "Regression"],
-          max_test_count: config.max_test_count,
-          max_per_ac: config.max_per_ac ?? 10,
-          use_llm: true,
-          llm_model: config.llm_model || llmConfig?.model || "gemini-2.5-flash",
-          llm_api_key: llmConfig?.apiKey ?? "",
-          llm_temperature: config.llm_temperature ?? 1.0,
-          llm_provider: mappedProvider,
-          // Sector hint for domain detection
-          sector_hint: config.sector_hint || undefined,
-          // Knowledge Base settings
-          kb_enabled: config.kb_enabled ?? false,
-          kb_project_ids: config.kb_project_ids ?? [],
-          // Azure AI Foundry — add endpoint when provider is azure
-          ...(isAzure && llmConfig?.endpoint && {
-            llm_endpoint: llmConfig.endpoint,
-          }),
-        }),
+      await streamAgent({
+        agentCode: "casegeni",
+        input: requestBody,
+        runId,
         signal: controller.signal,
-      });
-
-      if (!response.ok || !response.body) {
-        callbacks.onError(`Server error: ${response.status}`);
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-
-          try {
-            const event = JSON.parse(raw) as SSEEvent;
-            switch (event.event) {
-              case "started":
-                callbacks.onStarted(event.task_id);
-                break;
-              case "progress":
-                callbacks.onProgress(event.stage, event.percent, event.detail);
-                break;
-              case "complete":
-                callbacks.onComplete(event.result);
-                break;
-              case "error":
-                callbacks.onError(event.detail);
-                break;
-              case "cancelled":
-                callbacks.onCancelled();
-                break;
-            }
-          } catch {
-            // skip malformed lines
+        onEvent: (ev) => {
+          const payload = ev.data as SSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress":
+              callbacks.onProgress(payload.stage, payload.percent, payload.detail);
+              break;
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
-      callbacks.onError(
-        err instanceof Error ? err.message : "Connection failed",
-      );
+      callbacks.onError(err instanceof Error ? err.message : "Connection failed");
     }
   })();
 

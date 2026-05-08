@@ -1,0 +1,297 @@
+/**
+ * Agent execution via the Node/Express backend.
+ *
+ * The backend routes the call to the right upstream Python/Node agent,
+ * injects the tenant's LLM credentials server-side, and persists the result
+ * as an `AgentOutput` (when run-scoped) or `Execution` (when one-off).
+ *
+ * - `executeAgent(...)` — synchronous HTTP. Returns the final output.
+ * - `streamAgent(...)`  — SSE pass-through. Forwards every upstream event to
+ *   the caller via `onEvent`, then resolves with the final event's data.
+ *
+ * The frontend never sees raw LLM API keys. They live encrypted in the backend
+ * and are decrypted just-in-time for each upstream call.
+ */
+
+import { apiPost, apiClient, ApiRequestError } from "./apiClient";
+
+export interface ExecuteAgentArgs {
+  agentCode: string;
+  input: unknown;
+  /** When set, persists output under this pipeline run. Required for streaming. */
+  runId?: string;
+  /**
+   * Optional alt-path key — selects from the agent's `altPaths` registry on
+   * the backend (e.g. perf-xi: greenfield/brownfield/script-logic/script-generate).
+   */
+  subPath?: string;
+  /** Forwarded as `x-correlation-id` upstream for log correlation. */
+  correlationId?: string;
+}
+
+export interface AgentExecutionResult<T = unknown> {
+  /** The upstream agent's response payload. */
+  data: T;
+  durationMs: number | null;
+  /** Run-scoped: AgentOutput row id. One-off: Execution row id. */
+  recordId: string;
+}
+
+interface RunScopedExecuteResponse {
+  id: string;
+  data: unknown;
+  durationMs: number;
+}
+
+interface OneOffExecuteResponse {
+  executionId: string;
+  data: unknown;
+  durationMs: number | null;
+}
+
+/**
+ * Execute an agent via the backend. If `runId` is provided, the result is
+ * persisted as an AgentOutput under that pipeline run (with full activity
+ * logging). Otherwise the call uses `/api/executions` for one-off invocations.
+ */
+export async function executeAgent<T = unknown>(
+  args: ExecuteAgentArgs,
+): Promise<AgentExecutionResult<T>> {
+  const qs = args.subPath ? `?subPath=${encodeURIComponent(args.subPath)}` : "";
+  if (args.runId) {
+    const out = await apiPost<RunScopedExecuteResponse>(
+      `/pipeline-runs/${args.runId}/agents/${args.agentCode}/execute${qs}`,
+      { input: args.input },
+    );
+    return {
+      data: out.data as T,
+      durationMs: out.durationMs,
+      recordId: out.id,
+    };
+  }
+
+  const out = await apiPost<OneOffExecuteResponse>(
+    `/agents/${args.agentCode}/execute${qs}`,
+    { input: args.input },
+  );
+  return {
+    data: out.data as T,
+    durationMs: out.durationMs,
+    recordId: out.executionId,
+  };
+}
+
+// ─── Multipart execute ─────────────────────────────────────────────────────
+
+export interface ExecuteMultipartAgentArgs {
+  agentCode: string;
+  /** Caller-built FormData. Files + text fields. LLM creds are injected server-side. */
+  formData: FormData;
+  /** Required — multipart execution is run-scoped only (persists AgentOutput). */
+  runId: string;
+  subPath?: string;
+  correlationId?: string;
+}
+
+/**
+ * Execute an agent with a multipart payload (file uploads + form fields).
+ * The backend parses the multipart, injects LLM credentials as form fields,
+ * then forwards to the upstream agent. Returns the upstream response.
+ */
+export async function executeAgentMultipart<T = unknown>(
+  args: ExecuteMultipartAgentArgs,
+): Promise<AgentExecutionResult<T>> {
+  const baseUrl = apiClient.baseUrl();
+  const qs = args.subPath ? `?subPath=${encodeURIComponent(args.subPath)}` : "";
+  const url = `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/execute-multipart${qs}`;
+
+  const headers: Record<string, string> = { accept: "application/json" };
+  const stored =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem("zenseai_api_token") ?? undefined
+      : undefined;
+  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
+  const token = stored ?? envToken;
+  if (token) headers["authorization"] = `Bearer ${token}`;
+  if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers, // do NOT set content-type — fetch sets the multipart boundary
+    body: args.formData,
+    credentials: "include",
+  });
+
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { raw: text };
+    }
+  }
+  if (!response.ok) {
+    throw new ApiRequestError(
+      (parsed as { message?: string })?.message ?? `Multipart execute failed (${response.status})`,
+      response.status,
+      parsed,
+    );
+  }
+
+  const env = parsed as {
+    success: boolean;
+    data?: { id: string; data: unknown; durationMs: number };
+  };
+  const out = env.data;
+  if (!env.success || !out) {
+    throw new ApiRequestError("Multipart execute returned no output", response.status, parsed);
+  }
+  return {
+    data: out.data as T,
+    durationMs: out.durationMs,
+    recordId: out.id,
+  };
+}
+
+// ─── Streaming (SSE) ────────────────────────────────────────────────────────
+
+export interface StreamEvent {
+  /** SSE `event:` field, or null when the event has no name. */
+  name: string | null;
+  /** Parsed JSON payload, or the raw string when not JSON. */
+  data: unknown;
+  /** Original event raw text (for debug/passthrough). */
+  raw: string;
+}
+
+export interface StreamAgentArgs {
+  agentCode: string;
+  input: unknown;
+  /** Required — backend's streaming endpoint is run-scoped. */
+  runId: string;
+  /** Called for every SSE event the upstream emits, in order. */
+  onEvent?: (event: StreamEvent) => void;
+  /** Optional abort signal — closing it aborts the upstream call. */
+  signal?: AbortSignal;
+  correlationId?: string;
+}
+
+/**
+ * Stream an agent's SSE output through the backend. Resolves with the
+ * final `data` event's payload once the upstream stream ends cleanly.
+ * Throws on upstream error or aborted client.
+ */
+export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T | null> {
+  const baseUrl = apiClient.baseUrl();
+  const url = `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/stream`;
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "text/event-stream",
+  };
+
+  // Pull the same token apiClient uses (localStorage wins, env fallback).
+  const stored =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem("zenseai_api_token") ?? undefined
+      : undefined;
+  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
+  const token = stored ?? envToken;
+  if (token) headers["authorization"] = `Bearer ${token}`;
+  if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
+
+  const init: RequestInit = {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ input: args.input }),
+  };
+  if (args.signal) init.signal = args.signal;
+
+  const response = await fetch(url, init);
+
+  if (!response.ok || !response.body) {
+    const text = await response.text().catch(() => "");
+    throw new ApiRequestError(
+      `Stream failed (${response.status}): ${text.slice(0, 200)}`,
+      response.status,
+      text,
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let lastEvent: StreamEvent | null = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop() ?? "";
+    for (const block of events) {
+      const ev = parseEventBlock(block);
+      if (ev.data === null && ev.name === null) continue;
+      const parsed: StreamEvent = {
+        name: ev.name,
+        data: tryJSON(ev.data),
+        raw: block,
+      };
+      lastEvent = parsed;
+      args.onEvent?.(parsed);
+    }
+  }
+
+  if (!lastEvent) return null;
+  return lastEvent.data as T;
+}
+
+function parseEventBlock(block: string): { name: string | null; data: string | null } {
+  let name: string | null = null;
+  const dataLines: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) {
+      name = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+  return {
+    name,
+    data: dataLines.length > 0 ? dataLines.join("\n") : null,
+  };
+}
+
+function tryJSON(s: string | null): unknown {
+  if (s === null) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}
+
+// ─── Pipeline-context helper ────────────────────────────────────────────────
+
+interface StoredPipelineContext {
+  pipelineRunId?: string | null;
+  pipelineId?: string;
+  projectId?: string;
+}
+
+/**
+ * Read the active pipeline run id from sessionStorage. Frontend workspaces
+ * stash this via `sessionStorage.setItem("pipelineContext", ...)` before
+ * navigating into an agent page.
+ */
+export function getCurrentPipelineRunId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem("pipelineContext");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredPipelineContext;
+    return parsed.pipelineRunId ?? null;
+  } catch {
+    return null;
+  }
+}

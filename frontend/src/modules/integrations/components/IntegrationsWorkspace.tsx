@@ -27,8 +27,8 @@ import type { LLMProvider, ExternalSource, ConnectedLLM, ConnectedSource, LLMPro
 import {
   getConnectedLLMs,
   saveConnectedLLMs,
+  onConnectedLLMsChange,
   saveLLMApiKey,
-  getLLMApiKey,
   deleteLLMApiKey,
   getLLMModel,
   getLLMExtraConfig,
@@ -119,20 +119,17 @@ export function IntegrationsWorkspace() {
 
   // ── Load persisted data on mount ───────────────────────────────────────────
   useEffect(() => {
-    setConnectedLLMs(getConnectedLLMs());
+    const sync = () => {
+      setConnectedLLMs(getConnectedLLMs());
+      const azureDefault = getLLMModel("azure-foundry");
+      if (azureDefault) setCurrentAzureDefaultModel(azureDefault);
+    };
+    sync();
     setConnectedSources(getConnectedSources());
-    // Load current Azure default model
-    const azureDefault = getLLMModel("azure-foundry");
-    if (azureDefault) {
-      setCurrentAzureDefaultModel(azureDefault);
-    }
-    // Auto-fetch Gemini models so "View All Models" shows on card after page refresh
-    const geminiKey = getLLMApiKey("gemini");
-    if (geminiKey) {
-      fetchGeminiModels(geminiKey)
-        .then((result) => setGeminiFetchedModels(result.models))
-        .catch(() => {/* silently ignore — user can manually refresh */});
-    }
+    // Re-sync when the in-memory LLM cache changes (e.g. after backend hydrate
+    // completes mid-render or another tab updates).
+    const unsubscribe = onConnectedLLMsChange(sync);
+    return unsubscribe;
   }, []);
 
   // ── Auto-discover disabled: user adds models manually or clicks Auto-Discover
@@ -267,7 +264,8 @@ export function IntegrationsWorkspace() {
   const openLLMEdit = (connected: ConnectedLLM) => {
     setSelectedLLM(connected);
     setEditingLLM(connected);
-    setLlmApiKey(getLLMApiKey(connected.id) || "");
+    // Form starts empty — leaving it blank on save preserves the stored key.
+    setLlmApiKey("");
     setShowApiKey(false);
     setLlmSelectedModel(getLLMModel(connected.id) || connected.models[0] || "");
     if (connected.id === "gemini") {
@@ -1460,7 +1458,8 @@ export function IntegrationsWorkspace() {
                         value={currentEmbed}
                         onValueChange={(val) => {
                           const extra = getLLMExtraConfig(defaultPickerProvider.id) || {};
-                          saveLLMApiKey(defaultPickerProvider.id, getLLMApiKey(defaultPickerProvider.id) || "", getLLMModel(defaultPickerProvider.id) || undefined, { ...extra, embeddingModel: val });
+                          // Empty apiKey tells the backend to preserve the existing encrypted key.
+                          saveLLMApiKey(defaultPickerProvider.id, "", getLLMModel(defaultPickerProvider.id) || undefined, { ...extra, embeddingModel: val });
                           setConnectedLLMs(prev => prev.map(l => l.id === defaultPickerProvider.id ? { ...l, extraConfig: { ...l.extraConfig, embeddingModel: val } } : l));
                         }}
                       >

@@ -43,7 +43,12 @@ import { toast } from "sonner";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, PipelineAgent } from "../types";
-import { getProjects, deleteProject, saveProject } from "../services/project.service";
+import {
+  getProjectAsync,
+  updateProjectAsync,
+  deleteProjectAsync,
+  createPipelineRunAsync,
+} from "../services/project.service";
 import {
   getPipelineData,
   clearPipelineData,
@@ -54,6 +59,7 @@ import {
   getAgentRunHistory,
   getAgentRunById,
   deletePipelineRun,
+  hydrateProjectFromBackendAsync,
   type AgentOutput,
   type PipelineRun,
 } from "../services/pipeline-data.service";
@@ -134,19 +140,29 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
-  const markProjectActive = () => {
-    const projects = getProjects();
-    const found = projects.find((p) => p.id === projectId);
-    if (found && found.status !== "active") {
-      saveProject({ ...found, status: "active", updatedAt: new Date().toISOString() });
-      setProject((prev) => prev ? { ...prev, status: "active" } : prev);
+  const markProjectActive = async () => {
+    if (!project || project.status === "active") return;
+    try {
+      await updateProjectAsync(projectId, { status: "active" });
+      setProject((prev) => (prev ? { ...prev, status: "active" } : prev));
+    } catch {
+      // Silent — non-critical UX
     }
   };
 
-  const loadData = () => {
-    const projects = getProjects();
-    const found = projects.find((p) => p.id === projectId);
-    setProject(found || null);
+  const loadData = async () => {
+    try {
+      const found = await getProjectAsync(projectId);
+      setProject(found);
+    } catch (err) {
+      toast.error("Failed to load project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Pull fresh pipeline runs + agent outputs from the backend so the sync
+    // localStorage reads below see real data.
+    await hydrateProjectFromBackendAsync(projectId);
 
     const pipelineData = getPipelineData(projectId);
     if (pipelineData) {
@@ -161,16 +177,26 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   };
 
   /** Navigate into an agent in "start/rerun" mode — creates pipeline run if needed. */
-  const startAgent = (agentId: string, forceNewPipeline = false) => {
+  const startAgent = async (agentId: string, forceNewPipeline = false) => {
     let pipRunId = currentPipelineRunId;
 
     if (forceNewPipeline || !pipRunId) {
-      pipRunId = createPipelineRun(projectId);
+      try {
+        const beRun = await createPipelineRunAsync(projectId, {});
+        pipRunId = beRun.id;
+      } catch (err) {
+        toast.error("Failed to start pipeline run", {
+          description: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+      // Mirror locally with the backend UUID so legacy reads stay aligned.
+      createPipelineRun(projectId, undefined, pipRunId);
       setCurrentPipelineRunId(pipRunId);
       setPipelineRuns(getPipelineRuns(projectId));
     }
 
-    markProjectActive();
+    void markProjectActive();
     sessionStorage.setItem("pipelineContext", JSON.stringify({
       projectId,
       projectName: project?.name,
@@ -197,25 +223,41 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
 
   // ── lifecycle ──────────────────────────────────────────────────────────────
 
-  useEffect(() => { loadData(); }, [projectId]);
+  useEffect(() => {
+    void loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
 
   useEffect(() => {
-    const onFocus = () => loadData();
+    const onFocus = () => void loadData();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   useEffect(() => {
-    const onVisibility = () => { if (document.visibilityState === "visible") loadData(); };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const handleDeleteProject = () => {
+  const handleDeleteProject = async () => {
     setIsDeleting(true);
-    deleteProject(projectId);
-    toast.success("Project deleted", { description: `"${project?.name}" has been permanently removed.` });
-    router.push("/projects");
+    try {
+      await deleteProjectAsync(projectId);
+      toast.success("Project deleted", {
+        description: `"${project?.name}" has been permanently removed.`,
+      });
+      router.push("/projects");
+    } catch (err) {
+      toast.error("Failed to delete project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      setIsDeleting(false);
+    }
   };
 
   if (loading) {
@@ -444,10 +486,18 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
             {/* Human in Loop toggle */}
             <div className="flex items-center gap-2">
               <button
-                onClick={() => {
-                  const updated = { ...project, humanInLoop: !project.humanInLoop, updatedAt: new Date().toISOString() };
-                  saveProject(updated);
-                  setProject(updated);
+                onClick={async () => {
+                  const next = !project.humanInLoop;
+                  setProject({ ...project, humanInLoop: next });
+                  try {
+                    await updateProjectAsync(projectId, { humanInLoop: next });
+                  } catch (err) {
+                    // Revert on failure
+                    setProject({ ...project, humanInLoop: !next });
+                    toast.error("Failed to update", {
+                      description: err instanceof Error ? err.message : String(err),
+                    });
+                  }
                 }}
                 className={cn(
                   "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",

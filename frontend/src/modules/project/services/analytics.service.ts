@@ -65,13 +65,37 @@ export interface PipelineRunSummary {
   durationMs?: number;
 }
 
-// ── KB Analytics (from API) ───────────────────────────────────────
+// ── KB Analytics (via backend proxy) ─────────────────────────────
+// All KB calls go through `/api/kb/proxy/...` on the ZenseAI.QI backend so
+// raw embedding keys never leave the server.
 
-const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || "http://localhost:8009";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
+const TOKEN_STORAGE_KEY = "zenseai_api_token";
+
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers["Authorization"] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
+
+function kbProxyUrl(upstreamPath: string): string {
+  const stripped = upstreamPath.replace(/^\/api\//, "");
+  return `${API_BASE_URL}/kb/proxy/${stripped}`;
+}
 
 export async function fetchKBStats(projectId: string): Promise<KBStatsData | null> {
   try {
-    const res = await fetch(`${KB_BASE_URL}/api/projects/${projectId}/stats`);
+    const res = await fetch(kbProxyUrl(`/api/projects/${projectId}/stats`), {
+      headers: authHeaders(),
+    });
     if (!res.ok) return null;
     const data = await res.json();
     return {
@@ -87,7 +111,9 @@ export async function fetchKBStats(projectId: string): Promise<KBStatsData | nul
 
 export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]> {
   try {
-    const res = await fetch(`${KB_BASE_URL}/api/analytics/kb-growth/${projectId}`);
+    const res = await fetch(kbProxyUrl(`/api/analytics/kb-growth/${projectId}`), {
+      headers: authHeaders(),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return (data.points ?? []).map((p: { date: string; count: number; cumulative: number }) => ({
@@ -102,7 +128,9 @@ export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]>
 
 export async function fetchFeedbackStats(projectId: string) {
   try {
-    const res = await fetch(`${KB_BASE_URL}/api/feedback/stats/${projectId}`);
+    const res = await fetch(kbProxyUrl(`/api/feedback/stats/${projectId}`), {
+      headers: authHeaders(),
+    });
     if (!res.ok) return null;
     return await res.json();
   } catch {

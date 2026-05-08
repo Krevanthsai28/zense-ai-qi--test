@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderPlus, Save, Loader2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { saveProject } from "../services/project.service";
-import { logActivity } from "../services/activity.service";
+import { toast } from "sonner";
+import { createProjectAsync } from "../services/project.service";
 import { useSector } from "@/modules/sector";
 
 export function ProjectCreate() {
@@ -18,27 +18,26 @@ export function ProjectCreate() {
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    if (!sector) {
+      toast.error("Please select a sector first");
+      return;
+    }
     setIsSaving(true);
     try {
-      await new Promise((r) => setTimeout(r, 600));
-      const projectId = `proj-${Date.now()}`;
-      saveProject({
-        id: projectId,
+      const created = await createProjectAsync({
         name: name.trim(),
-        description: description.trim(),
+        description: description.trim() || undefined,
         status: "draft",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        pipelineCount: 0,
-        pipelines: [],
         humanInLoop: true,
-        sectorId: sector ?? undefined,
+        sectorId: sector,
       });
-      logActivity(projectId, { type: "project_created", description: `Project "${name.trim()}" created` });
       setSaveSuccess(true);
       await new Promise((r) => setTimeout(r, 400));
-      router.push(`/projects/${projectId}`);
-    } catch {
+      router.push(`/projects/${created.id}`);
+    } catch (err) {
+      toast.error("Failed to create project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
       setIsSaving(false);
     }
   };
