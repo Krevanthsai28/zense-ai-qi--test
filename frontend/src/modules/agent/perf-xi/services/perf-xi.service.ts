@@ -45,14 +45,8 @@ function normaliseLogic(preview: ScriptLogicPreview): ScriptLogicPreview {
   };
 }
 
-function requireRunId(): string {
-  const runId = getCurrentPipelineRunId();
-  if (!runId) {
-    throw new Error(
-      "No active pipeline run — open this agent through a project pipeline.",
-    );
-  }
-  return runId;
+function getOptionalRunId(): string | undefined {
+  return getCurrentPipelineRunId() ?? undefined;
 }
 
 // ─── Greenfield ──────────────────────────────────────────────────────────────
@@ -77,7 +71,7 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   const result = await executeAgentMultipart<GreenfieldResult>({
     agentCode: "perf-xi",
     subPath: "greenfield",
-    runId: requireRunId(),
+    runId: getOptionalRunId(),
     formData: form,
   });
   return result.data;
@@ -113,7 +107,7 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
   const result = await executeAgentMultipart<BrownfieldResult>({
     agentCode: "perf-xi",
     subPath: "brownfield",
-    runId: requireRunId(),
+    runId: getOptionalRunId(),
     formData: form,
   });
   return result.data;
@@ -139,7 +133,7 @@ export async function generateScriptLogic(
   const result = await executeAgentMultipart<ScriptLogicPreview>({
     agentCode: "perf-xi",
     subPath: "script-logic",
-    runId: requireRunId(),
+    runId: getOptionalRunId(),
     formData: form,
   });
   return normaliseLogic(result.data);

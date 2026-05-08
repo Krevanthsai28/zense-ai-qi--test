@@ -12,18 +12,30 @@ import type {
   PipelineAgentInput,
 } from "./pipeline.types.js";
 
+/**
+ * Resolve agent codes to DB IDs. Sub-path codes like
+ * `auto-playpilot:framework-scripts` are mapped to the base agent
+ * `auto-playpilot` for DB lookup, then the result map is keyed by the
+ * *original* code so callers can use it directly.
+ */
 async function resolveAgentCodes(codes: string[], tx: Prisma.TransactionClient) {
   const unique = Array.from(new Set(codes));
+  // Map original → base code (strip `:subPath` suffix)
+  const baseCodeOf = (c: string) => c.split(":")[0]!;
+  const baseCodes = Array.from(new Set(unique.map(baseCodeOf)));
+
   const agents = await tx.agent.findMany({
-    where: { code: { in: unique }, isActive: true },
+    where: { code: { in: baseCodes }, isActive: true },
     select: { id: true, code: true },
   });
-  if (agents.length !== unique.length) {
+  if (agents.length !== baseCodes.length) {
     const found = new Set(agents.map((a) => a.code));
-    const missing = unique.filter((c) => !found.has(c));
+    const missing = baseCodes.filter((c) => !found.has(c));
     throw new BadRequestError(`Unknown agent code(s): ${missing.join(", ")}`);
   }
-  const byCode = new Map(agents.map((a) => [a.code, a.id]));
+  const baseToId = new Map(agents.map((a) => [a.code, a.id]));
+  // Return a map keyed by the original code (including sub-path)
+  const byCode = new Map(unique.map((c) => [c, baseToId.get(baseCodeOf(c))!]));
   return byCode;
 }
 
@@ -40,6 +52,7 @@ async function replaceAgents(
     agents.map((a) => ({
       pipelineId,
       agentId: byCode.get(a.agentCode)!,
+      agentCode: a.agentCode, // preserve original code including sub-path
       position: a.position,
       configured: a.configured ?? false,
       config: (a.config as Prisma.InputJsonValue | undefined) ?? null,

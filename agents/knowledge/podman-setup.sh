@@ -79,6 +79,7 @@ cmd_start() {
         log_info "Creating new container '${CONTAINER_NAME}'..."
         podman run -d \
             --name "${CONTAINER_NAME}" \
+            --tls-verify=false \
             -e POSTGRES_USER="${DB_USER}" \
             -e POSTGRES_PASSWORD="${DB_PASSWORD}" \
             -e POSTGRES_DB="${DB_NAME}" \

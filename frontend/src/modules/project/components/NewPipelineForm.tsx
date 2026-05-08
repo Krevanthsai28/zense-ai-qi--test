@@ -55,6 +55,7 @@ export function NewPipelineForm({ projectId }: NewPipelineFormProps) {
         name: pipelineName.trim(),
         description: description.trim() || undefined,
         agents,
+        humanInLoop: true,
       });
       toast.success("Pipeline created", {
         description: `"${pipeline.name}" with ${agents.length} capabilities`,

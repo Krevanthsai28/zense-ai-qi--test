@@ -43,12 +43,6 @@ export function streamAnalysis(
 
   (async () => {
     const runId = getCurrentPipelineRunId();
-    if (!runId) {
-      callbacks.onError(
-        "No active pipeline run — open this agent through a project pipeline.",
-      );
-      return;
-    }
 
     const requestBody: Record<string, unknown> = {
       text,
@@ -65,7 +59,7 @@ export function streamAnalysis(
       await streamAgent({
         agentCode: "deepspeci",
         input: requestBody,
-        runId,
+        runId: runId ?? undefined,
         signal: controller.signal,
         onEvent: (ev) => {
           // The backend forwards upstream SSE verbatim. DeepSpeci uses an

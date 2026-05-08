@@ -91,7 +91,9 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
 };
 
 export function getRouting(agentCode: string): AgentRouting | undefined {
-  return AGENT_ROUTING[agentCode];
+  // Fall back to the base code (strip ":subPath") so sub-flow agents like
+  // "auto-playpilot:framework-scripts" resolve to the "auto-playpilot" routing.
+  return AGENT_ROUTING[agentCode] ?? AGENT_ROUTING[agentCode.split(":")[0]!];
 }
 
 /**

@@ -5,7 +5,7 @@ import { NotFoundError, AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
 
 export const executionService = {
-  async executeAgent(tenantId: string, userId: string, agentCode: string, input: unknown) {
+  async executeAgent(tenantId: string, userId: string, agentCode: string, input: unknown, subPath?: string) {
     // 1. Validate agent exists and is enabled for tenant
     const agent = await agentService.validateAgentForTenant(tenantId, agentCode);
 
@@ -35,6 +35,7 @@ export const executionService = {
         tenantId,
         userId,
         correlationId: execution.id,
+        subPath,
       });
 
       // 5. Save result and mark COMPLETED

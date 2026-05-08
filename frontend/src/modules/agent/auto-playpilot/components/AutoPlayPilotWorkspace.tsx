@@ -50,7 +50,7 @@ export function AutoPlayPilotWorkspace() {
   const { status, config, result, error, progress, setConfig, run, reset, cancel, setResult } =
     useAutoPlayPilot();
   const { Icon, gradient } = getAgentIcon("auto-playpilot");
-  const { context: pipelineContext, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -104,9 +104,9 @@ export function AutoPlayPilotWorkspace() {
     }
   }, [pipelineContext?.projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory("auto-playpilot");
@@ -125,7 +125,7 @@ export function AutoPlayPilotWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Check for pipeline input from CaseGeni - use projectId to avoid re-running on every render
   useEffect(() => {

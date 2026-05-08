@@ -46,13 +46,16 @@ export const stepRunner = {
       throw new BadRequestError(`Agent '${args.agentCode}' has no streaming endpoint`);
     }
 
-    // Resolve tenant LLM and inject into request body.
-    const llm = await llmIntegrationService.getDefaultConfigWithKey(args.ctx.tenantId);
+    // Resolve tenant LLM + evaluation LLM and inject into request body.
+    const [llm, evalLlm] = await Promise.all([
+      llmIntegrationService.getDefaultConfigWithKey(args.ctx.tenantId),
+      llmIntegrationService.getEvaluationConfigWithKey(args.ctx.tenantId),
+    ]);
     const baseBody =
       typeof args.input === "object" && args.input !== null
         ? (args.input as Record<string, unknown>)
         : { input: args.input };
-    const body = llm ? mergeLLMConfigIntoBody(baseBody, llm) : baseBody;
+    const body = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
 
     const headers: Record<string, string> = {};
     if (args.ctx.correlationId) headers["x-correlation-id"] = args.ctx.correlationId;

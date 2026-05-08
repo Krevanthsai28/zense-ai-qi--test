@@ -137,6 +137,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     getOwnOutput,
     getRunHistory,
     selectRun,
+    hydrated,
   } = usePipelineContext();
 
   // ── Shared state ────────────────────────────────────────────────────────
@@ -261,9 +262,9 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     }
   }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, pipelineAgentId]);
 
-  // ── View previous results ───────────────────────────────────────────────
+  // ── View previous results — wait for hydration ─────────────────────────
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory(pipelineAgentId);
@@ -277,7 +278,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
         setSelectedRunId(target.runId || null);
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
 
   // ── Close popovers on outside click ─────────────────────────────────────
   useEffect(() => {
@@ -526,7 +527,8 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       {status === "idle" && children({
         config,
         setConfig,
-        run,
+        run: (tcFiles: File[], tdFiles: File[], apiFiles: File[]) =>
+          run(tcFiles, tdFiles, apiFiles, pipelineAgentId),
         llmPicker,
         pipelineInput,
         usePipelineInput,

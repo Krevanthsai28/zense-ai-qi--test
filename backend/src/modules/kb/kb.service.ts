@@ -135,6 +135,7 @@ export const kbService = {
   ): Promise<KBBulkSaveResponse> {
     const integration = await buildEmbeddingIntegration(tenantId);
     const body: Record<string, unknown> = {
+      project_id: input.project_id,
       agent_source: input.agent_source ?? "default",
       items: input.items,
       skip_duplicates: input.skip_duplicates ?? true,

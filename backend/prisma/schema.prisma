@@ -243,7 +243,7 @@ model Pipeline {
   name        String
   description String?
   status      PipelineStatus @default(DRAFT)
-  humanInLoop Boolean        @default(false) @map("human_in_loop")
+  humanInLoop Boolean        @default(true) @map("human_in_loop")
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
@@ -264,6 +264,7 @@ model PipelineAgent {
   id         String   @id @default(uuid())
   pipelineId String   @map("pipeline_id")
   agentId    String   @map("agent_id")
+  agentCode  String?  @map("agent_code") // original code including sub-path (e.g. "auto-playpilot:framework-scripts")
   position   Int
   configured Boolean  @default(false)
   config     Json?
@@ -273,7 +274,7 @@ model PipelineAgent {
   pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   agent    Agent    @relation(fields: [agentId], references: [id], onDelete: Restrict)
 
-  @@unique([pipelineId, agentId])
+  @@unique([pipelineId, position])
   @@index([pipelineId])
   @@index([agentId])
   @@map("pipeline_agents")

@@ -87,8 +87,8 @@ export interface ExecuteMultipartAgentArgs {
   agentCode: string;
   /** Caller-built FormData. Files + text fields. LLM creds are injected server-side. */
   formData: FormData;
-  /** Required — multipart execution is run-scoped only (persists AgentOutput). */
-  runId: string;
+  /** When set, persists output under this pipeline run. When omitted, uses one-off multipart. */
+  runId?: string;
   subPath?: string;
   correlationId?: string;
 }
@@ -97,13 +97,18 @@ export interface ExecuteMultipartAgentArgs {
  * Execute an agent with a multipart payload (file uploads + form fields).
  * The backend parses the multipart, injects LLM credentials as form fields,
  * then forwards to the upstream agent. Returns the upstream response.
+ *
+ * When `runId` is provided, output is persisted as an AgentOutput.
+ * When omitted, uses the one-off `/api/agents/:code/execute-multipart` endpoint.
  */
 export async function executeAgentMultipart<T = unknown>(
   args: ExecuteMultipartAgentArgs,
 ): Promise<AgentExecutionResult<T>> {
   const baseUrl = apiClient.baseUrl();
   const qs = args.subPath ? `?subPath=${encodeURIComponent(args.subPath)}` : "";
-  const url = `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/execute-multipart${qs}`;
+  const url = args.runId
+    ? `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/execute-multipart${qs}`
+    : `${baseUrl}/agents/${args.agentCode}/execute-multipart${qs}`;
 
   const headers: Record<string, string> = { accept: "application/json" };
   const stored =
@@ -141,7 +146,7 @@ export async function executeAgentMultipart<T = unknown>(
 
   const env = parsed as {
     success: boolean;
-    data?: { id: string; data: unknown; durationMs: number };
+    data?: { id?: string; data: unknown; durationMs?: number };
   };
   const out = env.data;
   if (!env.success || !out) {
@@ -149,8 +154,8 @@ export async function executeAgentMultipart<T = unknown>(
   }
   return {
     data: out.data as T,
-    durationMs: out.durationMs,
-    recordId: out.id,
+    durationMs: out.durationMs ?? null,
+    recordId: out.id ?? "",
   };
 }
 
@@ -168,8 +173,8 @@ export interface StreamEvent {
 export interface StreamAgentArgs {
   agentCode: string;
   input: unknown;
-  /** Required — backend's streaming endpoint is run-scoped. */
-  runId: string;
+  /** When set, persists output under this pipeline run. When omitted, uses one-off streaming. */
+  runId?: string;
   /** Called for every SSE event the upstream emits, in order. */
   onEvent?: (event: StreamEvent) => void;
   /** Optional abort signal — closing it aborts the upstream call. */
@@ -181,10 +186,16 @@ export interface StreamAgentArgs {
  * Stream an agent's SSE output through the backend. Resolves with the
  * final `data` event's payload once the upstream stream ends cleanly.
  * Throws on upstream error or aborted client.
+ *
+ * When `runId` is provided, output is persisted as an AgentOutput.
+ * When omitted, uses the one-off `/api/agents/:code/stream` endpoint
+ * (no persistence — for individual agent execution).
  */
 export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T | null> {
   const baseUrl = apiClient.baseUrl();
-  const url = `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/stream`;
+  const url = args.runId
+    ? `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/stream`
+    : `${baseUrl}/agents/${args.agentCode}/stream`;
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "text/event-stream",

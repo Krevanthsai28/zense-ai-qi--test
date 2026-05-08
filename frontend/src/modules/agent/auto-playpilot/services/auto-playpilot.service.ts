@@ -114,16 +114,11 @@ export async function saveConfig(
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
 
   const runId = getCurrentPipelineRunId();
-  if (!runId) {
-    throw new Error(
-      "No active pipeline run — open this agent through a project pipeline.",
-    );
-  }
 
   const result = await executeAgentMultipart<SaveConfigResponse>({
     agentCode: "auto-playpilot",
     subPath: "save-config",
-    runId,
+    runId: runId ?? undefined,
     formData: form,
   });
 
@@ -149,9 +144,11 @@ export async function saveConfig(
  */
 export async function generateProject(
   configId: string,
+  /** Pipeline agent ID including sub-path (e.g. "auto-playpilot:framework-scripts"). */
+  pipelineAgentId?: string,
 ): Promise<GenerateProjectResponse> {
   const result = await executeAgent<GenerateProjectResponse>({
-    agentCode: "auto-playpilot",
+    agentCode: pipelineAgentId ?? "auto-playpilot",
     input: { configId },
     runId: getCurrentPipelineRunId() ?? undefined,
   });

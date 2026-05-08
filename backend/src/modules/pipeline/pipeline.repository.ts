@@ -72,7 +72,7 @@ export const pipelineRepository = {
   },
 
   insertAgents(
-    rows: { pipelineId: string; agentId: string; position: number; configured: boolean; config: Prisma.InputJsonValue | null }[],
+    rows: { pipelineId: string; agentId: string; agentCode?: string; position: number; configured: boolean; config: Prisma.InputJsonValue | null }[],
     tx: Prisma.TransactionClient,
   ) {
     if (rows.length === 0) return Promise.resolve({ count: 0 });
@@ -80,6 +80,7 @@ export const pipelineRepository = {
       data: rows.map((r) => ({
         pipelineId: r.pipelineId,
         agentId: r.agentId,
+        ...(r.agentCode !== undefined && { agentCode: r.agentCode }),
         position: r.position,
         configured: r.configured,
         ...(r.config !== null && { config: r.config }),

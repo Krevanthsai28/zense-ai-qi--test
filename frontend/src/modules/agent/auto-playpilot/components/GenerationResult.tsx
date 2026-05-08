@@ -107,7 +107,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
-  const { context: pipelineContext, saveOutput, validateOutput, backUrl } = usePipelineContext();
+  const { context: pipelineContext, saveOutput, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const [savedToProject, setSavedToProject] = useState(false);
   const [filesTab, setFilesTab] = useState<"files" | "traceability">("files");
   
@@ -678,6 +678,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   onClick={() => {
                     // Mark as validated (pass runId for historical runs)
                     validateOutput(pipelineAgentId, selectedRunId ?? undefined);
+                    completePipeline();
                     // Navigate back to pipeline/project
                     router.push(backUrl);
                   }}

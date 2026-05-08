@@ -91,6 +91,7 @@ export function ProjectEdit({ projectId }: ProjectEditProps) {
             name: "Main Pipeline",
             status: "active",
             agents: pipeline,
+            humanInLoop: true,
           });
         }
       }

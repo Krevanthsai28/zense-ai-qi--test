@@ -120,14 +120,6 @@ export function streamValidation(
   const controller = new AbortController();
 
   const runId = getCurrentPipelineRunId();
-  if (!runId) {
-    setTimeout(() => {
-      callbacks.onError?.(
-        "No active pipeline run — open this agent through a project pipeline.",
-      );
-    }, 0);
-    return controller;
-  }
 
   const body: Record<string, unknown> = {
     ...input,
@@ -142,7 +134,7 @@ export function streamValidation(
       await streamAgent({
         agentCode: "game-xi",
         input: body,
-        runId,
+        runId: runId ?? undefined,
         signal: controller.signal,
         onEvent: (ev) => {
           const payload = ev.data as Record<string, unknown> | null;

@@ -64,13 +64,11 @@ function AgentSnapshotFlow({
         // This handles the case where validated status is in storage but not in currentAgentOutputs state
         if (pipelineId && agentRuns && agentRuns[agent.agentId]?.length > 0) {
           hasRun = true;
+          // Only the latest (last) run determines the agent's status
           const runIds = agentRuns[agent.agentId];
-          const storageValidated = runIds.every(runId => {
-            const run = getAgentRunById(pipelineId, agent.agentId, runId);
-            return run?.validated === true;
-          });
-          // Use storage validation if currentAgentOutputs didn't have validated=true
-          if (!isValidated && storageValidated) {
+          const lastRunId = runIds[runIds.length - 1];
+          const lastRun = getAgentRunById(pipelineId, agent.agentId, lastRunId);
+          if (!isValidated && lastRun?.validated === true) {
             isValidated = true;
           }
         }
@@ -88,18 +86,16 @@ function AgentSnapshotFlow({
               isReady = prevOutput?.validated === true;
             }
           } else if (pipelineId && agentRuns) {
-            // For historical runs - check storage
+            // For historical runs - check storage (last run only)
             if (i === 0) {
               isReady = true;
             } else {
               const prevAgent = agents[i - 1];
               const prevRunIds = agentRuns[prevAgent.agentId] ?? [];
               if (prevRunIds.length > 0) {
-                const prevAllValidated = prevRunIds.every(runId => {
-                  const run = getAgentRunById(pipelineId, prevAgent.agentId, runId);
-                  return run?.validated === true;
-                });
-                isReady = prevAllValidated;
+                const lastId = prevRunIds[prevRunIds.length - 1];
+                const lastRun = getAgentRunById(pipelineId, prevAgent.agentId, lastId);
+                isReady = lastRun?.validated === true;
               }
             }
           }
@@ -215,9 +211,34 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
     void getProjectActivitiesAsync(projectId);
 
     const data = getPipelineData(pipelineId);
-    setAgentOutputs(data?.outputs ?? {});
-    setCurrentPipelineRunId(getCurrentPipelineRunId(pipelineId));
+    const activeRunId = getCurrentPipelineRunId(pipelineId);
+    setCurrentPipelineRunId(activeRunId);
     setPipelineRuns(getPipelineRuns(pipelineId));
+
+    // Scope agentOutputs to the current pipeline run so outputs from
+    // previous/deleted runs don't leak into the active pipeline view.
+    if (activeRunId && data) {
+      const activeRun = data.pipelineRuns.find(r => r.pipelineRunId === activeRunId);
+      if (activeRun) {
+        const scoped: Record<string, AgentOutput> = {};
+        for (const [agentId, runIds] of Object.entries(activeRun.agentRuns)) {
+          if (runIds.length > 0) {
+            const lastRunId = runIds[runIds.length - 1];
+            const fromHistory = data.runHistory?.[agentId]?.runs.find(r => r.runId === lastRunId);
+            if (fromHistory) {
+              scoped[agentId] = fromHistory;
+            } else if (data.outputs[agentId]?.runId === lastRunId) {
+              scoped[agentId] = data.outputs[agentId];
+            }
+          }
+        }
+        setAgentOutputs(scoped);
+      } else {
+        setAgentOutputs({});
+      }
+    } else {
+      setAgentOutputs(data?.outputs ?? {});
+    }
     setLoading(false);
   }, [projectId, pipelineId]);
 

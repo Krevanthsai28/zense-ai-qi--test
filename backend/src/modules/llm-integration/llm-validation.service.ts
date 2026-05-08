@@ -74,7 +74,7 @@ export const llmValidationService = {
         providerCode: input.providerCode,
         model: input.model,
         messages: [{ role: "user", content: "ping" }],
-        maxTokens: 1,
+        maxTokens: 5,
         temperature: 0,
       });
       return {

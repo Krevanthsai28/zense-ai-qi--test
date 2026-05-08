@@ -27,7 +27,7 @@ export function DeepSpeciWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset, setResult } =
     useDeepSpeci();
   const { Icon, gradient, iconColor } = getAgentIcon("deepspeci");
-  const { context: pipelineContext, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<GenerationConfig>(DEFAULT_GENERATION_CONFIG);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -68,9 +68,10 @@ export function DeepSpeciWorkspace() {
     }
   }, [pipelineContext?.projectId]);
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration so the
+  // in-memory cache has backend data available for getRunHistory / getOwnOutput.
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory("deepspeci");
@@ -89,7 +90,7 @@ export function DeepSpeciWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Auto-save result when analysis completes (if running from pipeline)
   // Only save if we're running a new analysis, not viewing previous results

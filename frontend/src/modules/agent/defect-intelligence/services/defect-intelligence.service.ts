@@ -75,12 +75,6 @@ export function streamAnalyze(
 
   (async () => {
     const runId = getCurrentPipelineRunId();
-    if (!runId) {
-      callbacks.onError(
-        "No active pipeline run — open this agent through a project pipeline.",
-      );
-      return;
-    }
 
     const requestBody: Record<string, unknown> = {
       files,
@@ -94,7 +88,7 @@ export function streamAnalyze(
       await streamAgent({
         agentCode: "defect-intelligence",
         input: requestBody,
-        runId,
+        runId: runId ?? undefined,
         signal: controller.signal,
         onEvent: (ev) => {
           const payload = ev.data as SSEEvent | null;

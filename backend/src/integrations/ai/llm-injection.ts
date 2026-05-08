@@ -14,6 +14,7 @@ import type { ResolvedLLMConfig } from "../../modules/llm-integration/llm-integr
 export function mergeLLMConfigIntoBody(
   body: Record<string, unknown> | null | undefined,
   llm: ResolvedLLMConfig,
+  evalLlm?: ResolvedLLMConfig | null,
 ): Record<string, unknown> {
   const inputBody = body ?? {};
 
@@ -27,6 +28,29 @@ export function mergeLLMConfigIntoBody(
   if (llm.embeddingModel) injected["llm_embedding_model"] = llm.embeddingModel;
   if (llm.embeddingEndpoint) injected["llm_embedding_endpoint"] = llm.embeddingEndpoint;
   if (llm.evaluationModel) injected["llm_evaluation_model"] = llm.evaluationModel;
+
+  // Evaluation LLM — if a dedicated evaluation provider exists, use its
+  // credentials; otherwise fall back to the default provider's credentials
+  // with the evaluationModel override.
+  if (evalLlm) {
+    injected["eval_llm_provider"] = evalLlm.providerCode;
+    injected["eval_llm_model"] = evalLlm.model;
+    injected["eval_llm_api_key"] = evalLlm.apiKey;
+    if (evalLlm.endpoint) injected["eval_llm_endpoint"] = evalLlm.endpoint;
+  } else if (llm.evaluationModel) {
+    // No separate eval provider — reuse the default provider's credentials
+    // but swap in the evaluation model name.
+    injected["eval_llm_provider"] = llm.providerCode;
+    injected["eval_llm_model"] = llm.evaluationModel;
+    injected["eval_llm_api_key"] = llm.apiKey;
+    if (llm.endpoint) injected["eval_llm_endpoint"] = llm.endpoint;
+  }
+
+  // Flat camelCase fields (used by Node agents like auto-playpilot).
+  injected["llmProvider"] = llm.providerCode;
+  injected["llmModel"] = llm.model;
+  injected["llmApiKey"] = llm.apiKey;
+  if (llm.endpoint) injected["llmEndpoint"] = llm.endpoint;
 
   // Also expose under a structured `llm` object for agents that prefer it.
   injected["llm"] = {

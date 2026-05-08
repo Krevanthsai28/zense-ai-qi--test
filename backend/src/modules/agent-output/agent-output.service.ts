@@ -25,13 +25,14 @@ export const agentOutputService = {
       throw new BadRequestError(`Cannot save output to a ${run.status} run`);
     }
 
-    // Resolve agent UUID from code.
+    // Resolve agent UUID from base code (strip sub-path like ":framework-scripts").
+    const baseCode = input.agentCode.split(":")[0]!;
     const agent = await prisma.agent.findUnique({
-      where: { code: input.agentCode },
+      where: { code: baseCode },
       select: { id: true, code: true, name: true, isActive: true },
     });
     if (!agent || !agent.isActive) {
-      throw new BadRequestError(`Unknown or inactive agent code: ${input.agentCode}`);
+      throw new BadRequestError(`Unknown or inactive agent code: ${baseCode}`);
     }
 
     return prisma.$transaction(async (tx) => {
@@ -41,7 +42,7 @@ export const agentOutputService = {
           projectId: run.projectId,
           pipelineRunId: run.id,
           agentId: agent.id,
-          agentCode: agent.code,
+          agentCode: input.agentCode, // preserve full sub-path code
           data: input.data,
           validated: input.validated ?? false,
           errorMessage: input.errorMessage,

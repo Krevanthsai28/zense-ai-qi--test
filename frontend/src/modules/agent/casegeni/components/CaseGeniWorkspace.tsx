@@ -126,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -161,9 +161,9 @@ export function CaseGeniWorkspace() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       hasSavedResult.current = true; // Prevent auto-save treating this as a new run
       const history = getRunHistory("casegeni");
@@ -182,7 +182,7 @@ export function CaseGeniWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Check for pipeline input from DeepSpeci
   useEffect(() => {

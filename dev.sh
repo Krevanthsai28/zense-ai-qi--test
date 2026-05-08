@@ -51,7 +51,7 @@ trap cleanup SIGINT SIGTERM
 # proxy, encrypted LLM-config storage, KB proxy, RIA proxy. Frontend talks to
 # this; this fans out to the Python/Node agent services below.
 cd "$ROOT/backend"
-PORT=3001 npm run dev 2>&1 | sed 's/^/[backend]       /' &
+PORT=3001 npm run dev < /dev/null 2>&1 | sed 's/^/[backend]       /' &
 
 # ── 1. Frontend (Next.js — port 3000) ─────────────────────────────────────
 cd "$ROOT/frontend"

@@ -38,7 +38,7 @@ function toPipelineAgent(row: PipelineAgent & { agent: Agent }): PipelineAgentDT
   return {
     id: row.id,
     agentId: row.agentId,
-    agentCode: row.agent.code,
+    agentCode: row.agentCode ?? row.agent.code, // prefer stored sub-path code
     agentName: row.agent.name,
     position: row.position,
     configured: row.configured,

@@ -14,9 +14,10 @@ const overrides: Record<string, () => IAgent> = {
 };
 
 export function getAgent(agentCode: string): IAgent | undefined {
-  const override = overrides[agentCode];
+  const baseCode = agentCode.split(":")[0]!;
+  const override = overrides[agentCode] ?? overrides[baseCode];
   if (override) return override();
-  if (AGENT_ROUTING[agentCode]) return new PassthroughAgent(agentCode);
+  if (AGENT_ROUTING[agentCode] ?? AGENT_ROUTING[baseCode]) return new PassthroughAgent(agentCode);
   return undefined;
 }
 

@@ -356,6 +356,7 @@ start_backend_postgres() {
     echo "▶ [backend-db] Creating Podman container '${BACKEND_DB_CONTAINER}'..."
     podman run -d \
       --name "${BACKEND_DB_CONTAINER}" \
+      --tls-verify=false \
       -e POSTGRES_USER="${BACKEND_DB_USER}" \
       -e POSTGRES_PASSWORD="${BACKEND_DB_PASSWORD}" \
       -e POSTGRES_DB="${BACKEND_DB_NAME}" \
