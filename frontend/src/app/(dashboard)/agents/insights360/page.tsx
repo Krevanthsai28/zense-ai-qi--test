@@ -1,5 +1,5 @@
-import { UnderConstruction } from "@/components/ui/under-construction";
+import { AnalyticsDashboard } from "../../analytics/components/AnalyticsDashboard";
 
 export default function Insights360Page() {
-  return <UnderConstruction title="Insights360" />;
+  return <AnalyticsDashboard />;
 }
