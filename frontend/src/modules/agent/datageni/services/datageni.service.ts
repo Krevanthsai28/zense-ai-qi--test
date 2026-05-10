@@ -2,10 +2,6 @@
  * DataGeni service — SSE client for /generate/stream and config/health helpers.
  * Mirrors the streamGenerate pattern used by CaseGeni.
  */
-import {
-  getDefaultLLMConfig,
-  getLLMConfigForProvider,
-} from "@/modules/integrations/services/integration.service";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   CompliancePackInfo,
@@ -117,12 +113,10 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
 
   (async () => {
     try {
-      const llmConfig =
-        (args.providerId ? getLLMConfigForProvider(args.providerId) : null) ??
-        getDefaultLLMConfig();
-
-      const mappedProvider = llmConfig?.providerId
-        ? PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId
+      // LLM credentials are resolved server-side from agents/.env.
+      // Frontend only forwards the selected provider/model hints.
+      const mappedProvider = args.providerId
+        ? PROVIDER_MAP[args.providerId] ?? args.providerId
         : "google";
 
       // Compact test case payload — only fields the backend reads
@@ -151,9 +145,9 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
           sector_hint: args.sectorHint ?? null,
           use_llm: args.useLLM,
           llm_provider: mappedProvider,
-          llm_model: args.llmModel ?? llmConfig?.model ?? null,
-          llm_api_key: llmConfig?.apiKey ?? null,
-          llm_endpoint: llmConfig?.endpoint ?? null,
+          llm_model: args.llmModel ?? null,
+          llm_api_key: null,
+          llm_endpoint: null,
           llm_temperature: args.llmTemperature ?? 0.4,
           engine: args.engine ?? "faker",
           kb_project_ids: args.kbProjectIds ?? [],
