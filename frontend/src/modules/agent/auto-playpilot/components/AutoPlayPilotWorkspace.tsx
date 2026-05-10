@@ -19,6 +19,7 @@ import type { GenerationResult as GenerationResultType } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
+import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useSector } from "@/modules/sector";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/auto-playpilot.service";
@@ -163,23 +164,6 @@ export function AutoPlayPilotWorkspace() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [showSettings]);
 
-  // Close knowledge panel when clicking outside
-  useEffect(() => {
-    if (!showKnowledgePanel) return;
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Element;
-      if (
-        knowledgePanelRef.current &&
-        !knowledgePanelRef.current.contains(target) &&
-        !target?.closest?.("[data-radix-popper-content-wrapper]")
-      ) {
-        setShowKnowledgePanel(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [showKnowledgePanel]);
-
   const handleBackToProject = () => {
     if (pipelineContext) {
       clearContext();
@@ -292,30 +276,32 @@ export function AutoPlayPilotWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => {
-                    setConfig({
-                      ...config,
-                      kb_project_ids: ids,
-                      kb_enabled: ids.length > 0,
-                    });
-                  }}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={isRunning}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgePanelRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => {
+                  setConfig({
+                    ...config,
+                    kb_project_ids: ids,
+                    kb_enabled: ids.length > 0,
+                  });
+                }}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={isRunning}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable on idle, read-only label otherwise */}

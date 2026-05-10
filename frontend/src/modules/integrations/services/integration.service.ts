@@ -215,11 +215,20 @@ export async function saveLLMApiKey(
 
 /**
  * Update the default chat model for a provider — fire-and-forget; the backend
- * is the source of truth.
+ * is the source of truth.  Also patches the in-memory cache so the UI reflects
+ * the change instantly (cache-change event triggers component re-renders).
  */
 export function updateLLMDefaultModel(providerId: string, model: string): void {
   if (typeof window === "undefined") return;
   const normalizedProviderId = normalizeProviderId(providerId);
+
+  // Patch the in-memory cache immediately so getLLMModel() returns the new
+  // value and any subscribed components re-render via the cache-changed event.
+  const updated = connectedLLMsCache.map((l) =>
+    normalizeProviderId(l.id) === normalizedProviderId ? { ...l, model } : l,
+  );
+  saveConnectedLLMs(updated);
+
   pushLLMConfigToBackend(normalizedProviderId, undefined, model).catch((err) =>
     console.error("[Integration] Failed to update default model:", err),
   );
@@ -234,6 +243,15 @@ export function updateLLMEvaluationModel(providerId: string, model: string | und
   const normalizedProviderId = normalizeProviderId(providerId);
   const code = toBackendLLMCode(normalizedProviderId);
   if (!code) return;
+
+  // Patch the in-memory cache so the UI updates immediately.
+  const updated = connectedLLMsCache.map((l) =>
+    normalizeProviderId(l.id) === normalizedProviderId
+      ? { ...l, extraConfig: { ...l.extraConfig, evaluationModel: model } }
+      : l,
+  );
+  saveConnectedLLMs(updated);
+
   // Sending `null` clears the field on the backend; backend zod allows nullable.
   apiPut(`/integrations/llm/${code}`, { evaluationModel: model ?? null }).catch((err) =>
     console.error("[Integration] Failed to update evaluation model:", err),

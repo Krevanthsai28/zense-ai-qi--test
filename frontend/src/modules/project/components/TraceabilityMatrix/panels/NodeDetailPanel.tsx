@@ -9,6 +9,7 @@ import { useState } from "react";
 interface NodeDetailPanelProps {
   node: TraceabilityNode | null;
   onClose: () => void;
+  displayRunId?: string;
 }
 
 const NODE_ICONS: Record<TraceabilityNodeType, typeof FileText> = {
@@ -55,7 +56,7 @@ const NODE_LABELS: Record<TraceabilityNodeType, string> = {
   test_script: "Test Script",
 };
 
-export function NodeDetailPanel({ node, onClose }: NodeDetailPanelProps) {
+export function NodeDetailPanel({ node, onClose, displayRunId }: NodeDetailPanelProps) {
   const [copied, setCopied] = useState(false);
 
   if (!node) return null;
@@ -109,7 +110,7 @@ export function NodeDetailPanel({ node, onClose }: NodeDetailPanelProps) {
         <div>
           <p className="text-xs font-medium text-muted-foreground mb-1">Pipeline Run</p>
           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400 text-xs font-mono">
-            {node.pipelineRunId}
+            {displayRunId || node.pipelineRunId}
           </span>
         </div>
 

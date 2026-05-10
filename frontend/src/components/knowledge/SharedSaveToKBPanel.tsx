@@ -166,11 +166,12 @@ export function SharedSaveToKBPanel({
     setLoadingProjects(true);
     try {
       let kbs = await fetchProjects();
-      // Filter by sector domains if specified
-      if (filterDomains && filterDomains.length > 0) {
+      // Filter by sector domains — use explicit filterDomains, or fall back to active sector's kbDomains
+      const effectiveFilterDomains = filterDomains ?? sectorConfig?.kbDomains;
+      if (effectiveFilterDomains && effectiveFilterDomains.length > 0) {
         kbs = kbs.filter(kb => {
           const d = (kb.domain || 'other').toLowerCase();
-          return filterDomains.some(fd => fd.toLowerCase() === d);
+          return effectiveFilterDomains.some(fd => fd.toLowerCase() === d);
         });
       }
       setProjects(kbs);
@@ -182,11 +183,11 @@ export function SharedSaveToKBPanel({
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedProjectId]);
+  }, [fetchProjects, selectedProjectId, filterDomains, sectorConfig?.kbDomains]);
 
   useEffect(() => {
     loadProjects();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount-only; sector is set before panel opens
 
   // Auto-generate ID from name
   const handleNameChange = (name: string) => {

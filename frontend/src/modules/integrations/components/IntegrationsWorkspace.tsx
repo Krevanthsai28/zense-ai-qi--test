@@ -264,8 +264,8 @@ export function IntegrationsWorkspace() {
   const openLLMEdit = (connected: ConnectedLLM) => {
     setSelectedLLM(connected);
     setEditingLLM(connected);
-    // Form starts empty — leaving it blank on save preserves the stored key.
-    setLlmApiKey("");
+    // Pre-fill with masked key so the eye-toggle reveals it; save treats this as "unchanged".
+    setLlmApiKey(connected.apiKeyMasked || "");
     setShowApiKey(false);
     setLlmSelectedModel(getLLMModel(connected.id) || connected.models[0] || "");
     if (connected.id === "gemini") {
@@ -288,7 +288,12 @@ export function IntegrationsWorkspace() {
   };
 
   const saveLLM = async () => {
-    if (!selectedLLM || !llmApiKey || !llmSelectedModel) return;
+    if (!selectedLLM || !llmSelectedModel) return;
+    // Require API key only for new connections — on edit the backend preserves the existing encrypted key.
+    // If the value still equals the masked placeholder, treat it as unchanged.
+    const keyIsUnchanged = editingLLM && (llmApiKey === editingLLM.apiKeyMasked || !llmApiKey);
+    const effectiveKey = keyIsUnchanged ? "" : llmApiKey;
+    if (!editingLLM && !effectiveKey) return;
     const isAzure = selectedLLM.id === "azure-foundry";
     if (isAzure) {
       const err = validateAzureEndpoint(azureEndpoint);
@@ -318,7 +323,7 @@ export function IntegrationsWorkspace() {
         : (selectedLLM.id === "gemini" && geminiFetchedModels.length > 0)
           ? geminiFetchedModels.map(m => m.id)
           : selectedLLM.models,
-      apiKeyMasked: maskKey(llmApiKey),
+      apiKeyMasked: effectiveKey ? maskKey(effectiveKey) : editingLLM?.apiKeyMasked || "",
       extraConfig,
     };
 
@@ -337,7 +342,7 @@ export function IntegrationsWorkspace() {
     setSaveSyncing(true);
     setSaveSyncResult(null);
 
-    const result = await saveLLMApiKey(selectedLLM.id, llmApiKey, llmSelectedModel, extraConfig);
+    const result = await saveLLMApiKey(selectedLLM.id, effectiveKey, llmSelectedModel, extraConfig);
 
     if (result.synced) {
       setSaveSyncResult({ status: "success", message: `${selectedLLM.name} saved & synced to backend` });
@@ -903,7 +908,7 @@ export function IntegrationsWorkspace() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="llm-api-key">API Key</Label>
+                <Label htmlFor="llm-api-key">API Key {editingLLM && <span className="text-xs text-muted-foreground font-normal ml-1">Leave blank to keep existing</span>}</Label>
                 <div className="relative">
                   <Input
                     id="llm-api-key"
@@ -1075,7 +1080,7 @@ export function IntegrationsWorkspace() {
                     </div>
 
                     <p className="text-xs text-muted-foreground">
-                      Add your deployment names below, or use <strong>Auto-Discover</strong> to detect them.
+                      Add your deployment names below.
                     </p>
 
                     {/* Manual model entry */}
@@ -1141,40 +1146,6 @@ export function IntegrationsWorkspace() {
                         })}
                       </div>
                     )}
-
-                    {/* Auto-discover section */}
-                    <div className="border-t pt-3 mt-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs text-muted-foreground font-medium">Or auto-discover from endpoint</span>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleDiscoverModels}
-                          disabled={azureDiscovering || !azureEndpoint || !llmApiKey}
-                          className="gap-1.5 h-7 text-xs"
-                        >
-                          {azureDiscovering ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <RefreshCw className="w-3 h-3" />
-                          )}
-                          {azureDiscovering ? "Discovering..." : "Auto-Discover"}
-                        </Button>
-                      </div>
-
-                      {/* Discovery results banner */}
-                      {azureValidatedIds.length > 0 && (
-                        <div className="flex items-start gap-2 p-2 rounded-lg border border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20 text-xs text-green-700 dark:text-green-300">
-                          <Sparkles className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                          <span className="font-medium">Found {azureMatchedCount} deployed model{azureMatchedCount !== 1 ? "s" : ""} — added above.</span>
-                        </div>
-                      )}
-                      {azureDiscoverError && (
-                        <p className="text-xs text-destructive flex items-center gap-1 mt-1">
-                          <AlertCircle className="w-3 h-3" /> {azureDiscoverError}
-                        </p>
-                      )}
-                    </div>
 
                     {azureSelectedModels.length === 0 && (
                       <p className="text-xs text-destructive flex items-center gap-1">
@@ -1280,7 +1251,7 @@ export function IntegrationsWorkspace() {
                 <Button
                   onClick={saveLLM}
                   disabled={
-                    !llmApiKey ||
+                    (!editingLLM && !llmApiKey) ||
                     !llmSelectedModel ||
                     (selectedLLM.id === "azure-foundry" && (
                       !!azureEndpointError ||

@@ -26,6 +26,7 @@ import {
   getAgentRunById, updatePipelineRunSnapshot,
   getLatestRunIdForAgent,
   hydrateProjectFromBackendAsync,
+  formatDisplayRunId,
   type AgentOutput, type PipelineRun, type AgentSnapshot,
 } from "../services/pipeline-data.service";
 
@@ -170,6 +171,14 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
   const [historyPage, setHistoryPage] = useState(1);
   const [historySearch, setHistorySearch] = useState("");
   const [historyDateFilter, setHistoryDateFilter] = useState("");
+
+  // Helper to resolve a human-readable display ID for a pipeline run
+  const displayRunId = (runId: string | null | undefined): string => {
+    if (!runId) return "";
+    const run = pipelineRuns.find(r => r.pipelineRunId === runId);
+    const code = run?.runCode ?? runId;
+    return project?.name ? formatDisplayRunId(project.name, code) : code;
+  };
 
   // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -453,7 +462,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold">{pipeline.name}</h3>
-                {currentPipelineRunId && <PipelineRunBadge pipelineRunId={currentPipelineRunId} />}
+                {currentPipelineRunId && <PipelineRunBadge pipelineRunId={displayRunId(currentPipelineRunId)} />}
               </div>
               <p className="text-sm text-muted-foreground">{pipelineAgents.length} capabilities configured</p>
             </div>
@@ -674,7 +683,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
         ) : (() => {
           const ITEMS_PER_PAGE = 5;
           let filtered = historySearch.trim()
-            ? pipelineRuns.filter((r) => r.pipelineRunId.toLowerCase().includes(historySearch.trim().toLowerCase()))
+            ? pipelineRuns.filter((r) => {
+                const dId = displayRunId(r.pipelineRunId);
+                const q = historySearch.trim().toLowerCase();
+                return dId.toLowerCase().includes(q) || r.pipelineRunId.toLowerCase().includes(q) || (r.runCode && r.runCode.toLowerCase().includes(q));
+              })
             : pipelineRuns;
           if (historyDateFilter) {
             filtered = filtered.filter((r) => {
@@ -738,7 +751,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                     <div key={pipRun.pipelineRunId}>
                       <button onClick={() => togglePipelineRunExpand(pipRun.pipelineRunId)} className="w-full flex items-center justify-between p-4 hover:bg-muted/30 transition-colors text-left">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <PipelineRunBadge pipelineRunId={pipRun.pipelineRunId} className="shrink-0" />
+                          <PipelineRunBadge pipelineRunId={displayRunId(pipRun.pipelineRunId)} className="shrink-0" />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0",
@@ -930,7 +943,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium text-sm whitespace-pre-line leading-tight">{agent.name}</p>
-                          {pipRunId && <PipelineRunBadge pipelineRunId={pipRunId} />}
+                          {pipRunId && <PipelineRunBadge pipelineRunId={displayRunId(pipRunId)} />}
                           {isLatest && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">Latest</span>}
                           {isV
                             ? <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">Validated</span>

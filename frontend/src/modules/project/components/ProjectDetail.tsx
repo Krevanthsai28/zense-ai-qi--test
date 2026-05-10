@@ -60,6 +60,7 @@ import {
   getAgentRunById,
   deletePipelineRun,
   hydrateProjectFromBackendAsync,
+  formatDisplayRunId,
   type AgentOutput,
   type PipelineRun,
 } from "../services/pipeline-data.service";
@@ -137,6 +138,14 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   const [expandedPipelineRuns, setExpandedPipelineRuns] = useState<Set<string>>(new Set());
   const [pipelineHistoryPage, setPipelineHistoryPage] = useState(1);
   const [activeTab, setActiveTab] = useState<"pipelines" | "traceability">("pipelines");
+
+  // Helper to resolve a human-readable display ID for a pipeline run
+  const displayRunId = (runId: string | null | undefined): string => {
+    if (!runId) return "";
+    const run = pipelineRuns.find(r => r.pipelineRunId === runId);
+    const code = run?.runCode ?? runId;
+    return project?.name ? formatDisplayRunId(project.name, code) : code;
+  };
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -473,7 +482,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold">{pipeline?.name || "Main Pipeline"}</h3>
                 {currentPipelineRunId && (
-                  <PipelineRunBadge pipelineRunId={currentPipelineRunId} />
+                  <PipelineRunBadge pipelineRunId={displayRunId(currentPipelineRunId)} />
                 )}
               </div>
               <p className="text-sm text-muted-foreground">
@@ -730,7 +739,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
 
               const handleDeletePipelineRun = (e: React.MouseEvent) => {
                 e.stopPropagation();
-                if (confirm(`Delete pipeline run ${pipRun.pipelineRunId} and all its associated capability runs?`)) {
+                if (confirm(`Delete pipeline run ${displayRunId(pipRun.pipelineRunId)} and all its associated capability runs?`)) {
                   const deleted = deletePipelineRun(projectId, pipRun.pipelineRunId);
                   if (deleted) {
                     setPipelineRuns(getPipelineRuns(projectId));
@@ -739,7 +748,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                     if (pipelineData) {
                       setAgentOutputs(pipelineData.outputs);
                     }
-                    toast.success("Pipeline run deleted", { description: `Run ${pipRun.pipelineRunId} removed.` });
+                    toast.success("Pipeline run deleted", { description: `Run ${displayRunId(pipRun.pipelineRunId)} removed.` });
                   }
                 }
               };
@@ -753,7 +762,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                       className="flex-1 flex items-center justify-between p-4 hover:bg-muted/30 transition-colors text-left"
                     >
                       <div className="flex items-center gap-3">
-                        <PipelineRunBadge pipelineRunId={pipRun.pipelineRunId} />
+                        <PipelineRunBadge pipelineRunId={displayRunId(pipRun.pipelineRunId)} />
                         <div>
                           <div className="flex items-center gap-2">
                             <span className={cn(
@@ -785,7 +794,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                     <button
                       onClick={handleDeletePipelineRun}
                       className="p-2 mr-2 rounded-md opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-all"
-                      title={`Delete ${pipRun.pipelineRunId}`}
+                      title={`Delete ${displayRunId(pipRun.pipelineRunId)}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1000,7 +1009,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium text-sm">{agent.name}</p>
-                          {pipRunId && <PipelineRunBadge pipelineRunId={pipRunId} />}
+                          {pipRunId && <PipelineRunBadge pipelineRunId={displayRunId(pipRunId)} />}
                           {isLatest && (
                             <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">Latest</span>
                           )}

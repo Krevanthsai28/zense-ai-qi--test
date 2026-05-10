@@ -39,6 +39,7 @@ export interface AgentExecSummary {
     projectId: string;
     projectName: string;
     pipelineRunId?: string;
+    pipelineRunCode?: string;
     validated: boolean;
   }[];
 }
@@ -56,6 +57,7 @@ export interface ProjectSummary {
 
 export interface PipelineRunSummary {
   pipelineRunId: string;
+  runCode?: string;
   projectId: string;
   projectName: string;
   startedAt: string;
@@ -167,13 +169,14 @@ export function getAgentExecutionSummaries(projectIds?: string[]): AgentExecSumm
 
       for (const run of history.runs) {
         summary.totalRuns++;
-        const pipRunId = findPipelineRunForAgent(pd, agentId, run.runId || "");
+        const pipMatch = findPipelineRunForAgent(pd, agentId, run.runId || "");
         summary.recentRuns.push({
           runId: run.runId || "",
           timestamp: run.timestamp,
           projectId,
           projectName,
-          pipelineRunId: pipRunId || undefined,
+          pipelineRunId: pipMatch?.pipelineRunId || undefined,
+          pipelineRunCode: pipMatch?.runCode || undefined,
           validated: run.validated ?? false,
         });
       }
@@ -253,6 +256,7 @@ export function getPipelineRunSummaries(projectIds?: string[]): PipelineRunSumma
       }
       summaries.push({
         pipelineRunId: run.pipelineRunId,
+        runCode: run.runCode,
         projectId,
         projectName,
         startedAt: run.startedAt,
@@ -293,10 +297,10 @@ function findPipelineRunForAgent(
   pd: PipelineData,
   agentId: string,
   runId: string,
-): string | null {
+): { pipelineRunId: string; runCode?: string } | null {
   for (const pipRun of pd.pipelineRuns) {
     if (pipRun.agentRuns[agentId]?.includes(runId)) {
-      return pipRun.pipelineRunId;
+      return { pipelineRunId: pipRun.pipelineRunId, runCode: pipRun.runCode };
     }
   }
   return null;

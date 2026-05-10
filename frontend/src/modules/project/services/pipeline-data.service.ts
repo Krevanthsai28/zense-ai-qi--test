@@ -35,7 +35,8 @@ export interface AgentSnapshot {
 }
 
 export interface PipelineRun {
-  pipelineRunId: string;              // "PIP001", "PIP002" …
+  pipelineRunId: string;              // backend UUID (or legacy "PIP001")
+  runCode: string;                    // "PIP001", "PIP002" — display-friendly code
   startedAt: string;                  // ISO timestamp
   completedAt?: string;
   status: "in_progress" | "completed";
@@ -55,6 +56,30 @@ export interface PipelineData {
 }
 
 // ─── Low-level helpers ────────────────────────────────────────────────────────
+
+/**
+ * Derive short initials from a project name for display run IDs.
+ * "SauceDemo Regression" → "SR", "Mobile Banking App" → "MBA", "api" → "API"
+ */
+export function getProjectInitials(projectName: string): string {
+  const words = projectName.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "PRJ";
+  if (words.length === 1) {
+    // Single word: take up to 3 uppercase chars
+    return words[0].slice(0, 3).toUpperCase();
+  }
+  // Multiple words: first letter of each (max 4)
+  return words.slice(0, 4).map(w => w[0].toUpperCase()).join("");
+}
+
+/**
+ * Build a human-friendly display ID for a pipeline run.
+ * e.g. "SR-PIP001", "MBA-PIP003"
+ */
+export function formatDisplayRunId(projectName: string, runCode: string): string {
+  const initials = getProjectInitials(projectName);
+  return `${initials}-${runCode}`;
+}
 
 export function getAllPipelineData(): Record<string, PipelineData> {
   return pipelineDataCache;
@@ -221,10 +246,12 @@ export function createPipelineRun(
   }
 
   const num = d.nextPipelineRunNumber;
-  const pipelineRunId = preferredId ?? `PIP${String(num).padStart(3, "0")}`;
+  const runCode = `PIP${String(num).padStart(3, "0")}`;
+  const pipelineRunId = preferredId ?? runCode;
 
   d.pipelineRuns.unshift({
     pipelineRunId,
+    runCode,
     startedAt: new Date().toISOString(),
     status: "in_progress",
     agentRuns: {},
@@ -274,7 +301,7 @@ export function completePipelineRun(projectId: string): void {
     const durationMs = run.completedAt && run.startedAt
       ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
       : undefined;
-    notifyPipelineCompleted(run.pipelineRunId, agentCount, durationMs);
+    notifyPipelineCompleted(run.runCode || run.pipelineRunId, agentCount, durationMs);
   }
   save(allData);
 }
@@ -812,6 +839,7 @@ function toFEPipelineRun(dto: BackendPipelineRunDTO): PipelineRun {
     : undefined;
   return {
     pipelineRunId: dto.id, // backend UUID — matches what's stashed in sessionStorage
+    runCode: dto.runCode,  // "PIP001" — human-readable run code
     startedAt: dto.startedAt,
     ...(dto.completedAt !== null && { completedAt: dto.completedAt }),
     status,
