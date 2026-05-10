@@ -41,7 +41,7 @@ import {
   resolveAgentRoute,
 } from "@/modules/project/utils/agent-routes";
 import { getAgentIcon } from "../../agent-icons";
-import { getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { hasLLMConfigured } from "@/modules/integrations/services/integration.service";
 import {
   LLMProviderModelPicker,
   getDefaultLLMPickerValue,
@@ -70,7 +70,7 @@ export function DataGeniWorkspace() {
   const router = useRouter();
   const { sector, sectorConfig } = useSector();
   const { Icon, gradient } = getAgentIcon("datageni");
-  const llmConfig = useMemo(() => getDefaultLLMConfig(), []);
+  const llmConfig = useMemo(() => hasLLMConfigured(), []);
   const {
     context: pipelineContext,
     backUrl,
