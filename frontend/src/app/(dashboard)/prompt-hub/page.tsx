@@ -159,6 +159,12 @@ export default function PromptHubPage() {
   const [playgroundOutput, setPlaygroundOutput] = useState('');
   const [playgroundLoading, setPlaygroundLoading] = useState(false);
 
+  // Prompt Validator
+  interface ValidationCheck { label: string; score: number; max: number; status: 'pass' | 'warn' | 'fail' | 'info'; detail: string; }
+  interface ValidationResult { overall: number; checks: ValidationCheck[]; isAgentPrompt: boolean; suggestions: string[]; }
+  const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
+  const [showValidation, setShowValidation] = useState(false);
+
   // Knowledge Base grounding
   interface KBProject { id: string; name: string; description: string | null; items_count: number; }
   const [kbProjects, setKbProjects] = useState<KBProject[]>([]);
@@ -359,6 +365,8 @@ export default function PromptHubPage() {
     setPlaygroundOutput('');
     setEditMode(false);
     setEditedTemplate('');
+    setValidationResult(null);
+    setShowValidation(false);
   }
 
   function getRenderedPrompt(forProvider?: string): string {
@@ -378,6 +386,101 @@ export default function PromptHubPage() {
       text = `## Knowledge Base Context (from: ${projectName})\n\nUse the following project-specific context to ground your response:\n\n${kbRetrievedContent}\n\n---\n\n## Prompt\n\n${text}`;
     }
     return text;
+  }
+
+  // ─── Prompt Validator ──────────────────────────────────────────────────────────
+  function validatePrompt() {
+    if (!selectedPrompt) return;
+    const rendered = getRenderedPrompt();
+    const providerId = llmPicker.providerId;
+    const profile = LLM_FORMAT_PROFILES[providerId];
+    const checks: ValidationCheck[] = [];
+    const suggestions: string[] = [];
+
+    // 1. Token Estimation (rough: 1 token ≈ 4 chars)
+    const estimatedTokens = Math.ceil(rendered.length / 4);
+    const MODEL_LIMITS: Record<string, number> = { openai: 128000, gemini: 1000000, claude: 200000, llama: 8192, mistral: 32000, cohere: 128000, 'azure-foundry': 128000 };
+    const modelLimit = MODEL_LIMITS[providerId] || 128000;
+    const tokenPct = Math.min(100, Math.round((estimatedTokens / modelLimit) * 100));
+    const tokenStatus = tokenPct > 90 ? 'fail' : tokenPct > 60 ? 'warn' : 'pass';
+    checks.push({ label: 'Token Count', score: tokenStatus === 'pass' ? 20 : tokenStatus === 'warn' ? 12 : 5, max: 20, status: tokenStatus, detail: `~${estimatedTokens.toLocaleString()} tokens (${tokenPct}% of ${providerId || 'model'} context window: ${modelLimit.toLocaleString()})` });
+    if (tokenPct > 60) suggestions.push(`Prompt uses ${tokenPct}% of context window — consider trimming for better response quality.`);
+
+    // 2. Format Compliance
+    let formatScore = 15;
+    let formatStatus: 'pass' | 'warn' | 'fail' | 'info' = 'pass';
+    let formatDetail = '';
+    if (providerId && profile) {
+      const hasXmlTags = /<\w+>/.test(rendered) && /<\/\w+>/.test(rendered);
+      const hasInstMarkers = /\[INST\]/.test(rendered);
+      const hasHashHeaders = /^# /m.test(rendered);
+      const hasBoldHeaders = /\*\*[A-Z]/.test(rendered);
+
+      if (providerId === 'claude' && !hasXmlTags) { formatScore = 8; formatStatus = 'warn'; formatDetail = 'Claude prefers XML tags (<task>, <instructions>) — currently not detected'; suggestions.push('Add XML tags for Claude: wrap sections in <task>, <instructions>, <output_format>'); }
+      else if (providerId === 'mistral' && !hasInstMarkers) { formatScore = 8; formatStatus = 'warn'; formatDetail = 'Mistral works best with [INST] markers — not detected'; suggestions.push('Wrap instructions in [INST]...[/INST] markers for Mistral.'); }
+      else if (providerId === 'openai' && !hasHashHeaders) { formatScore = 10; formatStatus = 'warn'; formatDetail = 'OpenAI GPT responds well to # markdown headers for structure'; suggestions.push('Use # System Role / # Task headers for OpenAI.'); }
+      else if (providerId === 'gemini' && !hasBoldHeaders) { formatScore = 12; formatStatus = 'warn'; formatDetail = 'Gemini handles **bold headers** and multi-part prompts well'; }
+      else { formatDetail = `✓ Prompt format matches ${profile.description}`; }
+    } else { formatScore = 10; formatStatus = 'info'; formatDetail = 'No model selected — using generic format'; suggestions.push('Select an LLM model to get format-specific optimization.'); }
+    checks.push({ label: 'Format Compliance', score: formatScore, max: 15, status: formatStatus, detail: formatDetail });
+
+    // 3. Variable Completeness — a variable is "filled" if it has ANY value (default counts)
+    const totalVars = selectedPrompt.variables.length;
+    const filledVars = selectedPrompt.variables.filter(v => (variableValues[v.key] || v.default || '').trim().length > 0).length;
+    const hasPlaceholders = /\[[A-Z][a-z_ ]+\]/.test(rendered); // leftover [Placeholder] markers
+    const emptyVars = selectedPrompt.variables.filter(v => !(variableValues[v.key] || v.default || '').trim());
+    const varScore = totalVars === 0 ? 15 : Math.round((filledVars / totalVars) * 15);
+    const varStatus = totalVars === 0 ? 'pass' : filledVars === totalVars ? 'pass' : filledVars > 0 ? 'warn' : 'fail';
+    checks.push({ label: 'Variable Completeness', score: varScore, max: 15, status: varStatus, detail: totalVars === 0 ? 'No variables — prompt is static' : `${filledVars}/${totalVars} variables have values${emptyVars.length > 0 ? ` (empty: ${emptyVars.map(v => v.label).join(', ')})` : hasPlaceholders ? ' (some placeholders remain in output)' : ' ✓'}` });
+    if (emptyVars.length > 0) suggestions.push(`Fill empty variables: ${emptyVars.map(v => v.label).join(', ')}. Use the Variables panel above.`);
+    else if (hasPlaceholders) suggestions.push('Some placeholder markers remain — check variable values resolve correctly.');
+
+    // 4. Structure Quality
+    const hasRole = /role|you are|act as/i.test(rendered);
+    const hasTask = /task|objective|goal|instruction/i.test(rendered);
+    const hasConstraints = /constraint|rule|must|never|always|requirement/i.test(rendered);
+    const hasOutputFormat = /output|format|response|provide|generate/i.test(rendered);
+    const hasSections = (rendered.match(/^#{1,3} /gm) || []).length >= 2 || (rendered.match(/\*\*[A-Z]/g) || []).length >= 2;
+    let structScore = 0;
+    if (hasRole) structScore += 5;
+    if (hasTask) structScore += 5;
+    if (hasConstraints) structScore += 5;
+    if (hasOutputFormat) structScore += 3;
+    if (hasSections) structScore += 2;
+    structScore = Math.min(20, structScore);
+    const structStatus = structScore >= 15 ? 'pass' : structScore >= 10 ? 'warn' : 'fail';
+    const structParts = [hasRole && 'Role', hasTask && 'Task', hasConstraints && 'Constraints', hasOutputFormat && 'Output', hasSections && 'Sections'].filter(Boolean);
+    checks.push({ label: 'Structure Quality', score: structScore, max: 20, status: structStatus, detail: `Found: ${structParts.join(', ')}${structScore < 15 ? ' — consider adding missing sections' : ''}` });
+    if (!hasRole) suggestions.push('Add a clear role definition (e.g., "You are an expert...").');
+    if (!hasConstraints) suggestions.push('Add constraints/rules to bound the output quality.');
+
+    // 5. Model Compatibility (complexity vs model capability)
+    const promptComplexity = (rendered.match(/\n/g) || []).length; // line count as proxy
+    const hasMultiPhase = /phase|step \d|stage/i.test(rendered);
+    const hasTableStructure = /\|.*\|.*\|/m.test(rendered);
+    let compatScore = 15;
+    let compatStatus: 'pass' | 'warn' | 'fail' | 'info' = 'pass';
+    let compatDetail = '';
+    if (providerId === 'llama' && (promptComplexity > 100 || hasMultiPhase)) { compatScore = 8; compatStatus = 'warn'; compatDetail = 'Complex multi-phase prompt may exceed Llama\'s capability — consider simplifying or using GPT-4/Claude'; suggestions.push('This prompt is complex — Llama may struggle. Consider GPT-4 or Claude for multi-phase prompts.'); }
+    else if ((providerId === 'openai' || providerId === 'claude' || providerId === 'gemini') && promptComplexity < 10 && !hasMultiPhase) { compatScore = 12; compatStatus = 'info'; compatDetail = 'Simple prompt — you could use a smaller/cheaper model'; suggestions.push('This prompt is simple enough for a smaller model — save costs with Llama or Mistral.'); }
+    else { compatDetail = `✓ Prompt complexity matches ${providerId || 'selected model'} capability`; }
+    checks.push({ label: 'Model Compatibility', score: compatScore, max: 15, status: compatStatus, detail: compatDetail });
+
+    // 6. Actionability — does it require external input?
+    const requiresFileInput = /\{\{inputPath\}\}|\{\{outputPath\}\}|source.*path|framework.*path|provide.*path|upload/i.test(rendered);
+    const requiresRepoAccess = /repository|codebase|scan.*directory|analyze.*project|source.*code/i.test(rendered);
+    const isMigrationPrompt = selectedPrompt.category === 'framework-migration';
+    const requiresRealCode = /migrate.*existing|convert.*test.*suite|migration.*guide|before.*after.*example|full.*example.*convert/i.test(rendered);
+    const isAgentPrompt = requiresFileInput || requiresRepoAccess || isMigrationPrompt || requiresRealCode;
+    let actionScore = isAgentPrompt ? 10 : 15;
+    let actionStatus: 'pass' | 'warn' | 'info' = isAgentPrompt ? 'info' : 'pass';
+    let actionDetail = isAgentPrompt ? '⚡ Agent Prompt — requires real source code/project to produce meaningful output. Copy to IDE for execution.' : '✓ Self-contained — can run in playground';
+    checks.push({ label: 'Actionability', score: actionScore, max: 15, status: actionStatus, detail: actionDetail });
+    if (isAgentPrompt) suggestions.push('This prompt needs real source code/project context — use it in your IDE (Copilot, Cursor, Windsurf) rather than the playground.');
+
+    const overall = Math.round((checks.reduce((sum, c) => sum + c.score, 0) / checks.reduce((sum, c) => sum + c.max, 0)) * 100);
+    setValidationResult({ overall, checks, isAgentPrompt, suggestions });
+    setShowValidation(true);
   }
 
   async function copyPrompt(prompt?: Prompt) {
@@ -732,14 +835,67 @@ export default function PromptHubPage() {
                   )}
                 </div>
 
-                {/* Playground trigger */}
-                <div className="p-4">
-                  <Button className="w-full gap-2" size="sm" onClick={runPlayground} disabled={playgroundLoading || !llmPicker.providerId}>
-                    {playgroundLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                    Test with {llmPicker.model || 'LLM'}
+                {/* Validate & Playground */}
+                <div className="p-4 space-y-2">
+                  <Button className="w-full gap-2" size="sm" variant="outline" onClick={validatePrompt}>
+                    <span className="text-base">🔍</span> Validate Prompt
                   </Button>
+                  {(validationResult?.isAgentPrompt || selectedPrompt.category === 'framework-migration') ? (
+                    <p className="text-[10px] text-amber-600 font-medium bg-amber-50 dark:bg-amber-950 rounded px-2 py-1.5">⚡ Agent prompt — requires real source code. Copy to your IDE (Copilot, Cursor) for execution.</p>
+                  ) : (
+                    <Button className="w-full gap-2" size="sm" onClick={runPlayground} disabled={playgroundLoading || !llmPicker.providerId}>
+                      {playgroundLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                      Test with {llmPicker.model || 'LLM'}
+                    </Button>
+                  )}
                   {selectedPrompt.modelHint && <p className="text-[10px] text-muted-foreground mt-2">💡 Hint: {selectedPrompt.modelHint}</p>}
                 </div>
+
+                {/* Validation Scorecard */}
+                {showValidation && validationResult && (
+                  <div className="px-4 pb-4 border-t pt-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Validation Score</h4>
+                      <button className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => setShowValidation(false)}>✕ Close</button>
+                    </div>
+                    {/* Overall score badge */}
+                    <div className={`text-center py-2 rounded-md mb-3 ${validationResult.overall >= 80 ? 'bg-emerald-50 dark:bg-emerald-950' : validationResult.overall >= 60 ? 'bg-amber-50 dark:bg-amber-950' : 'bg-red-50 dark:bg-red-950'}`}>
+                      <span className={`text-2xl font-bold ${validationResult.overall >= 80 ? 'text-emerald-600' : validationResult.overall >= 60 ? 'text-amber-600' : 'text-red-600'}`}>{validationResult.overall}</span>
+                      <span className="text-xs text-muted-foreground">/100</span>
+                    </div>
+                    {/* Individual checks */}
+                    <div className="space-y-1.5">
+                      {validationResult.checks.map((check, i) => (
+                        <div key={i} className="flex items-start gap-2">
+                          <span className="text-xs mt-0.5">{check.status === 'pass' ? '✅' : check.status === 'warn' ? '⚠️' : check.status === 'fail' ? '❌' : 'ℹ️'}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex justify-between">
+                              <span className="text-[10px] font-medium">{check.label}</span>
+                              <span className="text-[10px] text-muted-foreground">{check.score}/{check.max}</span>
+                            </div>
+                            <p className="text-[9px] text-muted-foreground leading-snug">{check.detail}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {/* Suggestions */}
+                    {validationResult.suggestions.length > 0 && (
+                      <div className="mt-3 pt-2 border-t">
+                        <p className="text-[10px] font-semibold text-muted-foreground mb-1">💡 Suggestions</p>
+                        <ul className="space-y-0.5">
+                          {validationResult.suggestions.map((s, i) => (
+                            <li key={i} className="text-[9px] text-muted-foreground leading-snug">• {s}</li>
+                          ))}
+                        </ul>
+                        {validationResult.overall < 80 && (
+                          <Button size="sm" variant="outline" className="w-full mt-2 h-7 text-[10px] gap-1.5" onClick={() => { setEditMode(true); setEditedTemplate(getRenderedPrompt()); setShowValidation(false); }}>
+                            <PenLine className="h-3 w-3" /> Edit & Fix Prompt
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Right: Prompt output — takes all remaining space */}

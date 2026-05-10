@@ -3,10 +3,10 @@ import { Prompt } from "./types";
 export const FRAMEWORK_MIGRATION_PROMPTS: Prompt[] = [
   {
     id: "fm-selenium-to-playwright",
-    title: "Selenium to Playwright Migration",
-    description: "Convert Selenium test automation code to Playwright with best practices for the target language.",
+    title: "Selenium to Playwright Migration Guide",
+    description: "Generate a comprehensive migration guide from Selenium to Playwright with concept mappings, locator conversions, page object examples, and a migration checklist.",
     category: "framework-migration",
-    tags: ["selenium", "playwright", "migration", "automation"],
+    tags: ["selenium", "playwright", "migration", "automation", "guide"],
     difficulty: "intermediate",
     modelHint: "GPT-4, Gemini 2.5, Claude 3.5+",
     variables: [
@@ -60,6 +60,87 @@ Show Selenium → Playwright equivalents for:
 - [ ] Validation criteria
 
 Provide COMPLETE, RUNNABLE code examples for each section.`,
+  },
+  {
+    id: "fm-selenium-to-playwright-execution",
+    title: "Selenium → Playwright Migration Execution",
+    description: "Execute an end-to-end migration of an existing Selenium framework to Playwright. Analyzes source framework, maps every component, executes migration with locator/URL/config preservation, and produces a migration report with accuracy metrics.",
+    category: "framework-migration",
+    tags: ["selenium", "playwright", "migration", "execution", "bdd", "pom", "report"],
+    difficulty: "advanced",
+    modelHint: "Claude Opus 4.6, GPT-4, Gemini 2.5 Pro",
+    variables: [
+      { key: "MIGRATION_PATH", label: "Migration Path", type: "select", options: ["Playwright-BDD TypeScript (preserve .feature files)", "Playwright-POM TypeScript (convert to test() blocks)"], default: "Playwright-BDD TypeScript (preserve .feature files)" },
+      { key: "SOURCE_PATH", label: "Source Framework Path", type: "text", default: "" },
+      { key: "OUTPUT_PATH", label: "Migrated Output Path", type: "text", default: "" },
+      { key: "LOCATOR_STRATEGY", label: "Locator Strategy", type: "select", options: ["preserve (keep XPath as XPath, CSS as CSS)", "modernize (convert to getByRole, getByTestId)"], default: "preserve (keep XPath as XPath, CSS as CSS)" },
+    ],
+    template: `You are an expert test automation migration engineer. Perform an end-to-end framework migration.
+
+## Migration Configuration
+- **Migration Path:** {{MIGRATION_PATH}}
+- **Source Framework:** {{SOURCE_PATH}}
+- **Output Path:** {{OUTPUT_PATH}}
+- **Locator Strategy:** {{LOCATOR_STRATEGY}}
+
+## Instructions
+
+Execute a 10-phase migration following this workflow:
+
+### Phase 1: Framework Detection
+Scan the source path and auto-detect: project type, language, automation tool, test runner, BDD framework, design pattern, reporting, CI/CD. Create a full component inventory (page classes, step definitions, feature files, utilities, configs, hooks, runners, test data).
+
+### Phase 2: Feasibility Analysis
+Score migration feasibility (0-100%). Classify every component as: Fully Migratable, Partially Migratable, or Not Migratable.
+
+### Phase 3: Incompatibility Report
+List every source library/tool not supported in the target stack with alternatives.
+
+### Phase 4: Migration Options
+Present Standard Migration (idiomatic target structure) vs Custom Migration (retain source structure).
+
+### Phase 5: Component Mapping
+Generate three tables from the ACTUAL source files detected (not hardcoded examples):
+- **Table A:** Source → Target path mapping with category and action (Migrate/Copy/Merge/Eliminate/New)
+- **Table B:** Transformation type, method/locator counts, migration status per file
+- **Table C:** Notes and risks for files needing attention
+
+**Every file with Action = Eliminate MUST include a detailed reason.**
+
+### Phase 6: User Validation
+STOP and present the mapping for review before proceeding. Wait for approval.
+
+### Phase 7: Migration Execution
+
+**Critical rules:**
+- **Locator Strategy = preserve:** Locator types MUST stay the same (XPath→XPath, CSS→CSS). Flag any conversion as CRITICAL MISMATCH.
+- **Locator Strategy = modernize:** Convert to Playwright-idiomatic locators (getByRole, getByTestId) where possible. Tag as [MODERNIZED].
+- **URLs & configs:** Preserve ALL values exactly — only change syntax/format.
+- **Zero-omission:** Every method, class, and component must be accounted for. Flag anything that cannot be migrated.
+- **Feature files (BDD path):** Copy byte-for-byte as-is with ZERO modifications.
+- **Feature files (POM path):** Convert each scenario to test() blocks, each Feature to test.describe().
+
+**Execution order:** Build config → Project config → Env config → Test data → Models → Utilities → Base pages → Page Objects → Step definitions → Feature files → Hooks → Runners → Reporting → CI/CD.
+
+### Phase 8: Migration Report
+Tag every component with: [FULLY MIGRATED], [PARTIALLY MIGRATED], [SKIPPED], [ELIMINATED], or [CRITICAL MISMATCH].
+
+Generate:
+- Component-level details (class, method, locator granularity)
+- Unmigrated components report
+- Critical mismatch flags
+- Migration accuracy metrics (files, methods, locators, URLs, configs)
+
+### Phase 9: Best Practices
+Identify anti-patterns in source, suggest target framework improvements.
+
+### Phase 10: Summary Dashboard
+Produce a migration accuracy score with full breakdown.
+
+## Output
+1. **Migrated framework** at the output path — ready to run
+2. **Migration report** (Markdown) with all 10 phases
+3. **Stakeholder HTML report** — self-contained, professional layout`,
   },
   {
     id: "fm-cypress-to-playwright",
