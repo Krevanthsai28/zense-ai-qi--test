@@ -123,10 +123,10 @@ def _build_llm_config(req: GenerateRequest) -> dict:
       3. Frontend-provided API key with Google Gemini
       4. Backend .env Google API key
     Raises ValueError if no LLM API key is available."""
-    llm_provider = os.getenv("LLM_PROVIDER", "google").lower()
+    llm_provider = os.getenv("LLM_PROVIDER", "google").lower().replace("-", "_")
 
     # ── Azure AI Foundry (services.ai.azure.com) — routes by model family ──
-    effective_azure_provider = req.llm_provider or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
+    effective_azure_provider = (req.llm_provider or "").lower().replace("-", "_") or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
     if effective_azure_provider == "azure_foundry":
         endpoint = (req.llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "")
         api_key = (req.llm_api_key or "").strip() or os.getenv("AZURE_OPENAI_API_KEY", "")

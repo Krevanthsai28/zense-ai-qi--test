@@ -84,7 +84,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showLLMErrorDetails, setShowLLMErrorDetails] = useState(false);
-  const { context: pipelineContext, validateOutput, updateOutput, backUrl } = usePipelineContext();
+  const { context: pipelineContext, validateOutput, updateOutput, completePipeline, backUrl } = usePipelineContext();
 
   // ── AC Approval state ──────────────────────────────────────────────────────
   const [acApprovals, setACApprovals] = useState<ACApprovals>(
@@ -592,6 +592,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   onClick={() => {
                     updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
                     validateOutput("deepspeci", selectedRunId ?? undefined);
+                    completePipeline();
                     router.push(backUrl);
                   }}
                   className="gap-2 shrink-0"

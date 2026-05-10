@@ -12,13 +12,21 @@ import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, Pipeline, PipelineAgent } from "../types";
-import { getProject, saveProject, updatePipeline } from "../services/project.service";
-import { logActivity } from "../services/activity.service";
+import { toast } from "sonner";
+import {
+  getProjectAsync,
+  updateProjectAsync,
+  updatePipelineAsync,
+  createPipelineRunAsync,
+} from "../services/project.service";
+import { logActivity, getProjectActivitiesAsync } from "../services/activity.service";
 import {
   getPipelineData, clearCurrentOutputs, createPipelineRun,
   getCurrentPipelineRunId, getPipelineRuns, getAgentRunHistory,
   getAgentRunById, updatePipelineRunSnapshot,
   getLatestRunIdForAgent,
+  hydrateProjectFromBackendAsync,
+  formatDisplayRunId,
   type AgentOutput, type PipelineRun, type AgentSnapshot,
 } from "../services/pipeline-data.service";
 
@@ -57,13 +65,11 @@ function AgentSnapshotFlow({
         // This handles the case where validated status is in storage but not in currentAgentOutputs state
         if (pipelineId && agentRuns && agentRuns[agent.agentId]?.length > 0) {
           hasRun = true;
+          // Only the latest (last) run determines the agent's status
           const runIds = agentRuns[agent.agentId];
-          const storageValidated = runIds.every(runId => {
-            const run = getAgentRunById(pipelineId, agent.agentId, runId);
-            return run?.validated === true;
-          });
-          // Use storage validation if currentAgentOutputs didn't have validated=true
-          if (!isValidated && storageValidated) {
+          const lastRunId = runIds[runIds.length - 1];
+          const lastRun = getAgentRunById(pipelineId, agent.agentId, lastRunId);
+          if (!isValidated && lastRun?.validated === true) {
             isValidated = true;
           }
         }
@@ -81,18 +87,16 @@ function AgentSnapshotFlow({
               isReady = prevOutput?.validated === true;
             }
           } else if (pipelineId && agentRuns) {
-            // For historical runs - check storage
+            // For historical runs - check storage (last run only)
             if (i === 0) {
               isReady = true;
             } else {
               const prevAgent = agents[i - 1];
               const prevRunIds = agentRuns[prevAgent.agentId] ?? [];
               if (prevRunIds.length > 0) {
-                const prevAllValidated = prevRunIds.every(runId => {
-                  const run = getAgentRunById(pipelineId, prevAgent.agentId, runId);
-                  return run?.validated === true;
-                });
-                isReady = prevAllValidated;
+                const lastId = prevRunIds[prevRunIds.length - 1];
+                const lastRun = getAgentRunById(pipelineId, prevAgent.agentId, lastId);
+                isReady = lastRun?.validated === true;
               }
             }
           }
@@ -168,38 +172,99 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
   const [historySearch, setHistorySearch] = useState("");
   const [historyDateFilter, setHistoryDateFilter] = useState("");
 
+  // Helper to resolve a human-readable display ID for a pipeline run
+  const displayRunId = (runId: string | null | undefined): string => {
+    if (!runId) return "";
+    const run = pipelineRuns.find(r => r.pipelineRunId === runId);
+    const code = run?.runCode ?? runId;
+    return project?.name ? formatDisplayRunId(project.name, code) : code;
+  };
+
   // ── helpers ─────────────────────────────────────────────────────────────────
 
-  const markProjectActive = useCallback(() => {
-    const p = getProject(projectId);
-    if (p && p.status !== "active") {
-      saveProject({ ...p, status: "active", updatedAt: new Date().toISOString() });
-      setProject(prev => prev ? { ...prev, status: "active" } : prev);
-    }
-    // Also mark the pipeline as active
-    updatePipeline(projectId, pipelineId, { status: "active" });
-    setPipeline(prev => prev ? { ...prev, status: "active" } : prev);
+  const markProjectActive = useCallback(async () => {
+    setProject((prev) => {
+      if (prev && prev.status !== "active") {
+        // Optimistic — fire-and-forget update; UI reverts via reload if it fails.
+        void updateProjectAsync(projectId, { status: "active" }).catch(() => {});
+        return { ...prev, status: "active" };
+      }
+      return prev;
+    });
+    setPipeline((prev) => {
+      if (prev && prev.status !== "active") {
+        void updatePipelineAsync(pipelineId, { status: "active" }).catch(() => {});
+        return { ...prev, status: "active" };
+      }
+      return prev;
+    });
   }, [projectId, pipelineId]);
 
-  const loadData = useCallback(() => {
-    const p = getProject(projectId);
-    setProject(p ?? null);
-    const pip = p?.pipelines?.find(pl => pl.id === pipelineId) ?? null;
-    setPipeline(pip);
+  const loadData = useCallback(async () => {
+    try {
+      const p = await getProjectAsync(projectId);
+      setProject(p);
+      const pip = p?.pipelines?.find((pl) => pl.id === pipelineId) ?? null;
+      setPipeline(pip);
+    } catch (err) {
+      toast.error("Failed to load pipeline", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Hydrate pipeline runs + agent outputs from the backend; the per-pipeline
+    // localStorage cache is refreshed in-place so the sync reads below see
+    // fresh data without changing their call style.
+    await hydrateProjectFromBackendAsync(projectId);
+    // Activities — fire-and-forget refresh; sync reads will pick it up.
+    void getProjectActivitiesAsync(projectId);
+
     const data = getPipelineData(pipelineId);
-    setAgentOutputs(data?.outputs ?? {});
-    setCurrentPipelineRunId(getCurrentPipelineRunId(pipelineId));
+    const activeRunId = getCurrentPipelineRunId(pipelineId);
+    setCurrentPipelineRunId(activeRunId);
     setPipelineRuns(getPipelineRuns(pipelineId));
+
+    // Scope agentOutputs to the current pipeline run so outputs from
+    // previous/deleted runs don't leak into the active pipeline view.
+    if (activeRunId && data) {
+      const activeRun = data.pipelineRuns.find(r => r.pipelineRunId === activeRunId);
+      if (activeRun) {
+        const scoped: Record<string, AgentOutput> = {};
+        for (const [agentId, runIds] of Object.entries(activeRun.agentRuns)) {
+          if (runIds.length > 0) {
+            const lastRunId = runIds[runIds.length - 1];
+            const fromHistory = data.runHistory?.[agentId]?.runs.find(r => r.runId === lastRunId);
+            if (fromHistory) {
+              scoped[agentId] = fromHistory;
+            } else if (data.outputs[agentId]?.runId === lastRunId) {
+              scoped[agentId] = data.outputs[agentId];
+            }
+          }
+        }
+        setAgentOutputs(scoped);
+      } else {
+        setAgentOutputs({});
+      }
+    } else {
+      setAgentOutputs(data?.outputs ?? {});
+    }
     setLoading(false);
   }, [projectId, pipelineId]);
 
-  useEffect(() => { loadData(); }, [loadData]);
   useEffect(() => {
-    const onFocus = () => loadData();
-    const onVis = () => { if (document.visibilityState === "visible") loadData(); };
+    void loadData();
+  }, [loadData]);
+  useEffect(() => {
+    const onFocus = () => void loadData();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
-    return () => { window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis); };
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [loadData]);
 
   /** Navigate to an agent to execute it — creates pipeline run lazily if needed.
@@ -210,43 +275,70 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
    *  Does NOT create a new run if the current run exists but has no executions yet
    *  (this avoids creating multiple empty runs when user clicks Start multiple times)
    */
-  const startAgent = useCallback((agentId: string, forceNewPipeline = false) => {
-    let pipRunId = currentPipelineRunId;
-    const snapshot: AgentSnapshot[] = (pipeline?.agents ?? []).map(a => ({ agentId: a.agentId, name: a.name }));
-    
-    // Only create a new pipeline run if explicitly requested OR no run exists at all
-    // Reuse the current run if it exists (even if empty) to avoid duplicate history entries
-    const needsNewRun = forceNewPipeline || !pipRunId;
-    
-    if (needsNewRun) {
-      pipRunId = createPipelineRun(pipelineId, snapshot);
-      setCurrentPipelineRunId(pipRunId);
-      setPipelineRuns(getPipelineRuns(pipelineId));
-      logActivity(projectId, {
-        type: "pipeline_run_started",
-        pipelineId,
-        pipelineName: pipeline?.name,
-        description: `Pipeline run ${pipRunId} started in "${pipeline?.name ?? "pipeline"}"`,
-      });
-    } else if (pipRunId) {
-      // Update the agent snapshot to reflect any pipeline changes
-      // This keeps the current run in sync with pipeline modifications
-      updatePipelineRunSnapshot(pipelineId, snapshot);
-      setPipelineRuns(getPipelineRuns(pipelineId));
-    }
-    
-    markProjectActive();
-    sessionStorage.setItem("pipelineContext", JSON.stringify({
-      projectId,
-      projectName: project?.name,
-      pipelineId,
-      pipelineName: pipeline?.name,
-      humanInLoop: pipeline?.humanInLoop ?? project?.humanInLoop,
-      pipelineRunId: pipRunId,
-      pipelineAgentIds: pipeline?.agents?.map(a => a.agentId) ?? [],
-    }));
-    router.push(resolveAgentRoute(agentId));
-  }, [currentPipelineRunId, pipelineId, projectId, project, pipeline, markProjectActive, router]);
+  const startAgent = useCallback(
+    async (agentId: string, forceNewPipeline = false) => {
+      let pipRunId = currentPipelineRunId;
+      const snapshot: AgentSnapshot[] = (pipeline?.agents ?? []).map((a) => ({
+        agentId: a.agentId,
+        name: a.name,
+      }));
+
+      const needsNewRun = forceNewPipeline || !pipRunId;
+
+      if (needsNewRun) {
+        // Create the backend pipeline run (UUID-keyed) — this is what agent
+        // execute/stream endpoints look up. The legacy localStorage record is
+        // kept for un-migrated UI bits.
+        try {
+          const beRun = await createPipelineRunAsync(projectId, {
+            pipelineId,
+            agentSnapshot: snapshot.map((s, i) => ({
+              agentCode: s.agentId,
+              agentName: s.name,
+              position: i,
+            })),
+          });
+          pipRunId = beRun.id;
+        } catch (err) {
+          toast.error("Failed to start pipeline run", {
+            description: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
+        // Mirror the run locally so the existing pipeline-data.service flows
+        // (run history, agent outputs cache) continue to work. We pass the
+        // backend UUID so the local key matches the backend run id.
+        createPipelineRun(pipelineId, snapshot, pipRunId);
+        setCurrentPipelineRunId(pipRunId);
+        setPipelineRuns(getPipelineRuns(pipelineId));
+        logActivity(projectId, {
+          type: "pipeline_run_started",
+          pipelineId,
+          pipelineName: pipeline?.name,
+          description: `Pipeline run started in "${pipeline?.name ?? "pipeline"}"`,
+        });
+      } else if (pipRunId) {
+        updatePipelineRunSnapshot(pipelineId, snapshot);
+        setPipelineRuns(getPipelineRuns(pipelineId));
+      }
+
+      void markProjectActive();
+      sessionStorage.setItem(
+        "pipelineContext",
+        JSON.stringify({
+          projectId,
+          projectName: project?.name,
+          pipelineId,
+          pipelineName: pipeline?.name,
+          humanInLoop: pipeline?.humanInLoop ?? project?.humanInLoop,
+          pipelineRunId: pipRunId,
+          pipelineAgentIds: pipeline?.agents?.map((a) => a.agentId) ?? [],
+        }),
+      );
+      router.push(resolveAgentRoute(agentId));
+    },
+    [currentPipelineRunId, pipelineId, projectId, project, pipeline, markProjectActive, router],
+  );
 
   /** Open existing agent results — optionally a specific historical run. 
    *  Also passes whether this is the latest run in the current pipeline run.
@@ -370,7 +462,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold">{pipeline.name}</h3>
-                {currentPipelineRunId && <PipelineRunBadge pipelineRunId={currentPipelineRunId} />}
+                {currentPipelineRunId && <PipelineRunBadge pipelineRunId={displayRunId(currentPipelineRunId)} />}
               </div>
               <p className="text-sm text-muted-foreground">{pipelineAgents.length} capabilities configured</p>
             </div>
@@ -380,10 +472,17 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             {/* Human-in-Loop toggle */}
             <div className="flex items-center gap-2">
               <button
-                onClick={() => {
-                  const updated = { humanInLoop: !pipeline.humanInLoop };
-                  updatePipeline(projectId, pipelineId, updated);
-                  setPipeline(prev => prev ? { ...prev, ...updated } : prev);
+                onClick={async () => {
+                  const next = !pipeline.humanInLoop;
+                  setPipeline((prev) => (prev ? { ...prev, humanInLoop: next } : prev));
+                  try {
+                    await updatePipelineAsync(pipelineId, { humanInLoop: next });
+                  } catch (err) {
+                    setPipeline((prev) => (prev ? { ...prev, humanInLoop: !next } : prev));
+                    toast.error("Failed to update", {
+                      description: err instanceof Error ? err.message : String(err),
+                    });
+                  }
                 }}
                 className={cn("relative inline-flex h-6 w-11 items-center rounded-full transition-colors", pipeline.humanInLoop ? "bg-primary" : "bg-muted")}
               >
@@ -584,7 +683,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
         ) : (() => {
           const ITEMS_PER_PAGE = 5;
           let filtered = historySearch.trim()
-            ? pipelineRuns.filter((r) => r.pipelineRunId.toLowerCase().includes(historySearch.trim().toLowerCase()))
+            ? pipelineRuns.filter((r) => {
+                const dId = displayRunId(r.pipelineRunId);
+                const q = historySearch.trim().toLowerCase();
+                return dId.toLowerCase().includes(q) || r.pipelineRunId.toLowerCase().includes(q) || (r.runCode && r.runCode.toLowerCase().includes(q));
+              })
             : pipelineRuns;
           if (historyDateFilter) {
             filtered = filtered.filter((r) => {
@@ -648,7 +751,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                     <div key={pipRun.pipelineRunId}>
                       <button onClick={() => togglePipelineRunExpand(pipRun.pipelineRunId)} className="w-full flex items-center justify-between p-4 hover:bg-muted/30 transition-colors text-left">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <PipelineRunBadge pipelineRunId={pipRun.pipelineRunId} className="shrink-0" />
+                          <PipelineRunBadge pipelineRunId={displayRunId(pipRun.pipelineRunId)} className="shrink-0" />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0",
@@ -840,7 +943,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium text-sm whitespace-pre-line leading-tight">{agent.name}</p>
-                          {pipRunId && <PipelineRunBadge pipelineRunId={pipRunId} />}
+                          {pipRunId && <PipelineRunBadge pipelineRunId={displayRunId(pipRunId)} />}
                           {isLatest && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">Latest</span>}
                           {isV
                             ? <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">Validated</span>

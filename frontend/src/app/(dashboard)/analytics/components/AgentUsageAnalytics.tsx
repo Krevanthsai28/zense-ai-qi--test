@@ -12,6 +12,7 @@ import {
   getAgentExecutionSummaries,
   type AgentExecSummary,
 } from '@/modules/project/services/analytics.service';
+import { formatDisplayRunId } from '@/modules/project/services/pipeline-data.service';
 import { useSector } from '@/modules/sector/context';
 import { getProjects } from '@/modules/project/services/project.service';
 
@@ -149,7 +150,7 @@ export function AgentUsageAnalytics() {
                     {run.agentName}
                   </td>
                   <td className="py-2 text-muted-foreground">{run.projectName}</td>
-                  <td className="py-2 text-muted-foreground">{run.pipelineRunId || '—'}</td>
+                  <td className="py-2 text-muted-foreground">{run.pipelineRunCode ? formatDisplayRunId(run.projectName, run.pipelineRunCode) : '—'}</td>
                   <td className="py-2 text-muted-foreground text-xs">
                     {new Date(run.timestamp).toLocaleString()}
                   </td>

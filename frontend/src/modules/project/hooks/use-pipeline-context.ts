@@ -6,8 +6,14 @@ import {
   saveAgentOutput,
   updateAgentOutputData,
   validateAgentOutput,
+  validateAgentOutputAsync,
+  completePipelineRun,
+  completePipelineRunAsync,
+  syncBackendOutputId,
+  hydrateProjectFromBackendAsync,
   getAgentOutput,
   getAgentRunHistory,
+  getPipelineRuns,
   selectAgentRun,
   deleteAgentRun,
   type AgentOutput,
@@ -31,6 +37,7 @@ export interface PipelineContext {
 
 export function usePipelineContext() {
   const [context, setContext] = useState<PipelineContext | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const projectIdRef       = useRef<string | null>(null);
   const dataKeyRef         = useRef<string | null>(null); // pipelineId ?? projectId
   const pipelineRunIdRef   = useRef<string | null>(null);
@@ -46,13 +53,22 @@ export function usePipelineContext() {
         projectIdRef.current     = parsed.projectId;
         dataKeyRef.current       = parsed.pipelineId ?? parsed.projectId;
         pipelineRunIdRef.current = parsed.pipelineRunId ?? null;
+
+        // Hydrate the in-memory cache from the backend so getRunHistory /
+        // getOwnOutput have data even on fresh page loads or direct navigation.
+        hydrateProjectFromBackendAsync(parsed.projectId)
+          .then(() => setHydrated(true))
+          .catch(() => setHydrated(true));
       } catch {
         setContext(null);
         contextRef.current       = null;
         projectIdRef.current     = null;
         dataKeyRef.current       = null;
         pipelineRunIdRef.current = null;
+        setHydrated(true);
       }
+    } else {
+      setHydrated(true);
     }
   }, []);
 
@@ -79,7 +95,7 @@ export function usePipelineContext() {
     return getAgentInput(dataKeyRef.current, agentId, previousRunId);
   }, []);
 
-  /** Save agent output and log activity. */
+  /** Save agent output and log activity. Syncs backend output ID into cache. */
   const saveOutput = useCallback((agentId: string, data: unknown, validated = false): string => {
     if (!dataKeyRef.current) return "";
     const runId = saveAgentOutput(
@@ -97,6 +113,9 @@ export function usePipelineContext() {
         agentId,
         description: `${agentId} executed`,
       });
+      // Sync the backend-generated output ID into the cache so subsequent
+      // validate calls use the correct UUID.
+      syncBackendOutputId(projectIdRef.current, agentId).catch(() => {});
     }
     return runId;
   }, []);
@@ -105,6 +124,8 @@ export function usePipelineContext() {
     if (!dataKeyRef.current) return;
     validateAgentOutput(dataKeyRef.current, agentId, runId);
     if (projectIdRef.current) {
+      // Persist validation to the backend DB
+      validateAgentOutputAsync(projectIdRef.current, agentId, runId).catch(() => {});
       logActivity(projectIdRef.current, {
         type: "agent_validated",
         pipelineId: contextRef.current?.pipelineId,
@@ -128,7 +149,18 @@ export function usePipelineContext() {
 
   const getRunHistory = useCallback((agentId: string): AgentOutput[] => {
     if (!dataKeyRef.current) return [];
-    return getAgentRunHistory(dataKeyRef.current, agentId);
+    const all = getAgentRunHistory(dataKeyRef.current, agentId);
+
+    // Scope to the current pipeline run so the dropdown only shows runs
+    // from this pipeline, not from other pipelines in the same project.
+    const runId = pipelineRunIdRef.current;
+    if (!runId) return all;
+    const runs = getPipelineRuns(dataKeyRef.current);
+    const currentRun = runs.find(r => r.pipelineRunId === runId);
+    if (!currentRun) return all;
+    const allowedIds = new Set(currentRun.agentRuns[agentId] ?? []);
+    if (allowedIds.size === 0) return all; // no mapping yet — show all
+    return all.filter(r => r.runId && allowedIds.has(r.runId));
   }, []);
 
   const selectRun = useCallback((agentId: string, runId: string): boolean => {
@@ -141,14 +173,27 @@ export function usePipelineContext() {
     return deleteAgentRun(dataKeyRef.current, agentId, runId);
   }, []);
 
+  /** Mark the current pipeline run as completed (cache + backend). */
+  const completePipeline = useCallback((): void => {
+    if (!dataKeyRef.current) return;
+    const pipelineRunId = pipelineRunIdRef.current;
+    completePipelineRun(dataKeyRef.current);
+    if (pipelineRunId) {
+      completePipelineRunAsync(pipelineRunId).catch(() => {});
+    }
+  }, []);
+
   return {
     context,
+    /** True once the backend hydration is complete and cache data is available. */
+    hydrated,
     backUrl,
     clearContext,
     getInputFromPreviousAgent,
     saveOutput,
     updateOutput,
     validateOutput,
+    completePipeline,
     getOwnOutput,
     getRunHistory,
     selectRun,

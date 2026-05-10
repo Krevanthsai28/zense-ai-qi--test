@@ -1,4 +1,3 @@
-import { proxyUpload, type InlineFile } from "@/lib/proxy-upload";
 import type {
   ProjectConfig,
   SaveConfigResponse,
@@ -6,7 +5,11 @@ import type {
   ListConfigsResponse,
   ListProjectsResponse,
 } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import {
+  executeAgent,
+  executeAgentMultipart,
+  getCurrentPipelineRunId,
+} from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
@@ -25,6 +28,15 @@ export async function checkHealth(): Promise<{
 
 // ─── Save Config ─────────────────────────────────────────────────────────────
 
+/**
+ * Save the auto-playpilot project configuration through the Node backend.
+ * The backend forwards the multipart payload to the upstream service with
+ * tenant LLM credentials injected as form fields.
+ *
+ * NOTE: filePathMode (server-side file reads, a corporate DLP workaround) is
+ * not supported through the backend execute-multipart endpoint — files must be
+ * provided as `File` objects.
+ */
 export async function saveConfig(
   config: ProjectConfig,
   testCaseFiles: File[],
@@ -32,16 +44,14 @@ export async function saveConfig(
   // TODO: backend enhancement needed — API doc files not yet supported by backend
   _apiDocFiles: File[],
 ): Promise<SaveConfigResponse> {
-  const form = new FormData();
-  
-  // Get LLM config — prefer the user's selected provider, fall back to default
-  const llmConfig = (config.llmProviderId ? getLLMConfigForProvider(config.llmProviderId) : null)
-    ?? getDefaultLLMConfig();
+  if (config.filePathMode) {
+    throw new Error(
+      "filePathMode is not supported through the backend yet — please attach files directly.",
+    );
+  }
 
-  // Preserve the selected mode.
-  // In framework mode, the backend already supports generating the framework
-  // first and then real scripts when test cases are provided.
-  // Only the dedicated existing-framework page should run in test-script mode.
+  const form = new FormData();
+
   const effectiveMode = config.mode;
 
   // Auto-generate appName/projectName — backend requires these fields
@@ -76,31 +86,12 @@ export async function saveConfig(
   // BDD (Cucumber/Gherkin) support
   if (config.bddEnabled) form.append("bddEnabled", "true");
 
-  // Generation Settings - LLM Model and Temperature (use from integration if not specified)
-  form.append("llmModel", config.llmModel ?? llmConfig?.model ?? "gemini-2.5-flash");
-  if (config.llmTemperature !== undefined) form.append("llmTemperature", String(config.llmTemperature));
-  
-  // LLM API Key and Provider from integrations
-  if (llmConfig?.apiKey) form.append("llmApiKey", llmConfig.apiKey);
-  
-  // Send provider ID to backend for proper LLM routing
-  if (llmConfig?.providerId) {
-    // Map frontend provider IDs to backend provider names
-    const providerMap: Record<string, string> = {
-      "azure-foundry": "azure_foundry",
-      "google-gemini": "google",
-      "openai": "openai",
-      "ollama": "ollama",
-      "anthropic": "openai", // Claude via OpenAI-compatible API
-    };
-    const backendProvider = providerMap[llmConfig.providerId] || llmConfig.providerId;
-    form.append("llmProvider", backendProvider);
-    
-    // Azure-specific config
-    if (llmConfig.providerId === "azure-foundry" && llmConfig.endpoint) {
-      form.append("llmEndpoint", llmConfig.endpoint);
-    }
-  }
+  // Generation Settings — LLM model/temperature only. Provider + key are
+  // injected server-side as `llm_provider` / `llm_api_key` form fields by
+  // the backend's multipart relay.
+  if (config.llmModel) form.append("llmModel", config.llmModel);
+  if (config.llmTemperature !== undefined)
+    form.append("llmTemperature", String(config.llmTemperature));
 
   // Code conversion fields
   // Web UI credentials — always send locatorStrategy so backend validates correctly
@@ -114,111 +105,58 @@ export async function saveConfig(
   if (config.codeSourceLang) form.append("codeSourceLang", config.codeSourceLang);
   if (config.codeDestLang) form.append("codeDestLang", config.codeDestLang);
 
-  // Filepath mode: send local paths instead of uploading files (DLP workaround)
-  if (config.filePathMode) {
-    // PipelineConfigForm case: in-memory test case files + paths for data/docs
-    // Use the proxy BFF so the browser never uploads file data
-    if (testCaseFiles.length > 0 && (config.testDataFilePaths?.length || config.apiDocFilePaths?.length)) {
-      // Convert in-memory test case files to base64 for the proxy
-      const inlineTestCases: InlineFile[] = await Promise.all(
-        testCaseFiles.map(async (f) => {
-          const buf = await f.arrayBuffer();
-          const base64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
-          return { fileName: f.name, mimeType: f.type || "application/json", base64 };
-        }),
-      );
-
-      // Build fields from the form data we would have appended
-      const fields: Record<string, string | string[]> = {};
-      fields.appName = form.get("appName") as string;
-      fields.projectName = form.get("projectName") as string;
-      fields.mode = form.get("mode") as string;
-      fields.framework = config.framework;
-      fields.language = config.language;
-      const testType = config.testTypes.length > 0 ? config.testTypes.join(",") : "Web UI";
-      fields.testType = testType;
-      fields.testTypes = config.testTypes;
-      fields.reports = config.reports;
-      if (config.pipeline) fields.pipeline = config.pipeline;
-      if (config.additionalTesting) fields.additionalTesting = config.additionalTesting;
-      if (config.documentation) fields.documentation = config.documentation;
-      if (config.maintainTestData) fields.maintainTestData = config.maintainTestData;
-      if (config.repoUrl) fields.repoUrl = config.repoUrl;
-      if (config.repoBranch) fields.repoBranch = config.repoBranch;
-      if (config.repoToken) fields.repoToken = config.repoToken;
-      if (config.bddEnabled) fields.bddEnabled = "true";
-      fields.llmModel = config.llmModel ?? llmConfig?.model ?? "gemini-2.5-flash";
-      if (config.llmTemperature !== undefined) fields.llmTemperature = String(config.llmTemperature);
-      if (llmConfig?.apiKey) fields.llmApiKey = llmConfig.apiKey;
-      if (llmConfig?.providerId) {
-        const providerMap: Record<string, string> = {
-          "azure-foundry": "azure_foundry", "google-gemini": "google",
-          "openai": "openai", "ollama": "ollama", "anthropic": "openai",
-        };
-        fields.llmProvider = providerMap[llmConfig.providerId] || llmConfig.providerId;
-        if (llmConfig.providerId === "azure-foundry" && llmConfig.endpoint) {
-          fields.llmEndpoint = llmConfig.endpoint;
-        }
-      }
-      const kbIds = config.kb_project_ids ?? [];
-      fields.kb_enabled = String(kbIds.length > 0);
-      fields.kb_project_ids = kbIds.length > 0 ? kbIds.join(",") : "global";
-
-      // Build file paths map
-      const filePaths: Record<string, string[]> = {};
-      if (config.testDataFilePaths?.length) filePaths.testDataFiles = config.testDataFilePaths;
-      if (config.apiDocFilePaths?.length) filePaths.apiDocFiles = config.apiDocFilePaths;
-
-      const data = await proxyUpload<SaveConfigResponse>({
-        targetUrl: `${BASE_URL}/api/save-config`,
-        files: filePaths,
-        inlineFiles: { testCaseFiles: inlineTestCases },
-        fields,
-      });
-      if (!data.success) throw new Error((data as Record<string, string>).error ?? "Save failed");
-      return data;
-    }
-
-    // ConfigForm case: all files are local paths, backend reads from disk
-    form.append("filePathMode", "true");
-    (config.testCaseFilePaths ?? []).forEach((p) => form.append("testCaseFilePaths", p));
-    (config.testDataFilePaths ?? []).forEach((p) => form.append("testDataFilePaths", p));
-  } else {
-    testCaseFiles.forEach((f) => form.append("testCaseFiles", f));
-    testDataFiles.forEach((f) => form.append("testDataFiles", f));
-  }
+  testCaseFiles.forEach((f) => form.append("testCaseFiles", f));
+  testDataFiles.forEach((f) => form.append("testDataFiles", f));
 
   // KB retrieval fields
   const kbIds = config.kb_project_ids ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
 
-  const res = await fetch(`${BASE_URL}/api/save-config`, {
-    method: "POST",
-    body: form,
+  const runId = getCurrentPipelineRunId();
+
+  const result = await executeAgentMultipart<SaveConfigResponse>({
+    agentCode: "auto-playpilot",
+    subPath: "save-config",
+    runId: runId ?? undefined,
+    formData: form,
   });
 
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Save failed: ${res.status}`);
+  const data = result.data;
+  if (!data.success) {
+    throw new Error(
+      (data as { error?: string }).error ?? "Save failed",
+    );
   }
-  return data as SaveConfigResponse;
+  return data;
 }
 
 // ─── Generate Project ─────────────────────────────────────────────────────────
 
+/**
+ * Trigger project generation via the Node backend. The backend resolves and
+ * injects the tenant's LLM credentials server-side. This is the JSON-only
+ * trigger; the upstream auto-playpilot service uses the previously-saved
+ * config (stored when `saveConfig` was called).
+ *
+ * NOTE: `saveConfig` (multipart with file uploads) still goes direct to
+ * upstream until backend multipart support lands (F5.4).
+ */
 export async function generateProject(
   configId: string,
+  /** Pipeline agent ID including sub-path (e.g. "auto-playpilot:framework-scripts"). */
+  pipelineAgentId?: string,
 ): Promise<GenerateProjectResponse> {
-  const res = await fetch(`${BASE_URL}/api/generate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ configId }),
+  const result = await executeAgent<GenerateProjectResponse>({
+    agentCode: pipelineAgentId ?? "auto-playpilot",
+    input: { configId },
+    runId: getCurrentPipelineRunId() ?? undefined,
   });
-
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Generation failed: ${res.status}`);
+  const data = result.data;
+  if (!data || (typeof data === "object" && "success" in data && !data.success)) {
+    throw new Error(
+      (data as { error?: string })?.error ?? "Generation failed",
+    );
   }
   return data as GenerateProjectResponse;
 }

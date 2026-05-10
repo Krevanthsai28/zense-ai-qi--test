@@ -27,6 +27,7 @@ import {
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
+import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { GenerationResult } from "./GenerationResult";
@@ -137,6 +138,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     getOwnOutput,
     getRunHistory,
     selectRun,
+    hydrated,
   } = usePipelineContext();
 
   // ── Shared state ────────────────────────────────────────────────────────
@@ -261,9 +263,9 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     }
   }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, pipelineAgentId]);
 
-  // ── View previous results ───────────────────────────────────────────────
+  // ── View previous results — wait for hydration ─────────────────────────
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory(pipelineAgentId);
@@ -277,23 +279,20 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
         setSelectedRunId(target.runId || null);
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
 
   // ── Close popovers on outside click ─────────────────────────────────────
   useEffect(() => {
-    if (!showSettings && !showKnowledgePanel) return;
+    if (!showSettings) return;
     const handler = (e: MouseEvent) => {
       const target = e.target as Element;
       if (showSettings && settingsRef.current && !settingsRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
         setShowSettings(false);
       }
-      if (showKnowledgePanel && knowledgePanelRef.current && !knowledgePanelRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
-        setShowKnowledgePanel(false);
-      }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [showSettings, showKnowledgePanel]);
+  }, [showSettings]);
 
   // ── Increment badge count on completion ─────────────────────────────────
   useEffect(() => {
@@ -391,24 +390,26 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               )}
               <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
             </Button>
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => setConfig({ ...config, kb_project_ids: ids, kb_enabled: ids.length > 0 })}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={isRunning}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgePanelRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => setConfig({ ...config, kb_project_ids: ids, kb_enabled: ids.length > 0 })}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={isRunning}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings */}
@@ -526,7 +527,8 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       {status === "idle" && children({
         config,
         setConfig,
-        run,
+        run: (tcFiles: File[], tdFiles: File[], apiFiles: File[]) =>
+          run(tcFiles, tdFiles, apiFiles, pipelineAgentId),
         llmPicker,
         pipelineInput,
         usePipelineInput,

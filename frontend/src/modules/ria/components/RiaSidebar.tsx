@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { saveFeedback, updateFeedbackCorrection, getRecentCorrections } from "../services/ria-feedback.service";
 import { buildProjectContext } from "../services/ria-project-context.service";
-import { isRiaConfigured, getRiaConfigErrors, buildRiaLLMPayload } from "../services/ria-config.service";
+import { isRiaConfigured, getRiaConfigErrors, getRiaConfig } from "../services/ria-config.service";
 import { cn } from "@/lib/utils";
 import { RiaMarkdown } from "./RiaMarkdown";
 import { useRia } from "../store/ria-context";
@@ -583,15 +583,18 @@ export function RiaSidebar() {
       ? `${text}\n\n[SYSTEM CONTEXT — user feedback from past sessions:${corrections}]`
       : text;
 
+    const riaCfg = getRiaConfig();
     await streamRiaChat(
       {
         message: enrichedMessage,
         history: history.slice(-20),
-        page_context: currentPage,
-        project_id: effectiveProjectId || undefined,
-        project_context: effectiveProjectId ? buildProjectContext(effectiveProjectId) : undefined,
-        rag_mode: ragMode,
-        llm_config: buildRiaLLMPayload() || undefined,
+        pageContext: currentPage,
+        projectId: effectiveProjectId || undefined,
+        projectContext: effectiveProjectId ? buildProjectContext(effectiveProjectId) : undefined,
+        ragMode,
+        kbDomains: riaCfg?.kbDomains,
+        model: riaCfg?.model,
+        lightModel: riaCfg?.lightModel,
       },
       (chunk) => {
         accumulated += chunk;

@@ -15,11 +15,46 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PROMPTS, CATEGORY_META, type Prompt, type PromptCategory } from './data';
-import { getLLMConfigForProvider } from '@/modules/integrations/services/integration.service';
+import { complete as llmComplete } from '@/lib/llmClient';
+import { ApiRequestError } from '@/lib/apiClient';
+
+// FE provider id → backend kebab code (mirrors integration.service's BACKEND_LLM_CODE_MAP)
+const FE_TO_BACKEND_PROVIDER: Record<string, string> = {
+  gemini: 'google',
+  google: 'google',
+  openai: 'openai',
+  claude: 'anthropic',
+  anthropic: 'anthropic',
+  'azure-foundry': 'azure-foundry',
+};
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, type LLMPickerValue } from '@/components/ui/llm-provider-model-picker';
 import { toast } from 'sonner';
 
-const KB_URL = process.env.NEXT_PUBLIC_KNOWLEDGE_URL || 'http://localhost:8009';
+// All KB calls go through the ZenseAI.QI backend proxy at /api/kb/proxy/*.
+// The backend forwards to upstream KB (port 8009) and injects embedding
+// credentials server-side for paths that need them.
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
+const TOKEN_STORAGE_KEY = 'zenseai_api_token';
+
+function kbAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers['Authorization'] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
+
+function kbProxyUrl(upstreamPath: string): string {
+  // Drop the upstream `/api/` prefix; backend re-adds it.
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${API_BASE_URL}/kb/proxy/${stripped}`;
+}
 
 // ─── LLM Prompt Formatting Profiles ─────────────────────────────────────────────
 // Keyed by provider ID from integrations page (openai, gemini, claude, llama, mistral, cohere, azure-foundry)
@@ -232,7 +267,9 @@ export default function PromptHubPage() {
 
   async function fetchKBProjects() {
     try {
-      const res = await fetch(`${KB_URL}/api/projects?limit=50`);
+      const res = await fetch(kbProxyUrl('/api/projects?limit=50'), {
+        headers: kbAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         setKbProjects(data.projects || []);
@@ -244,9 +281,9 @@ export default function PromptHubPage() {
     if (!selectedKbProject) { setKbRetrievedContent(''); setKbStatus(''); return; }
     setKbLoading(true);
     try {
-      const res = await fetch(`${KB_URL}/api/search`, {
+      const res = await fetch(kbProxyUrl('/api/search'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           query: promptText.slice(0, 500),
           project_id: selectedKbProject,
@@ -290,7 +327,9 @@ export default function PromptHubPage() {
 
   async function fetchRatings() {
     try {
-      const res = await fetch(`${KB_URL}/api/prompt-hub/ratings?user_id=default`);
+      const res = await fetch(kbProxyUrl('/api/prompt-hub/ratings?user_id=default'), {
+        headers: kbAuthHeaders(),
+      });
       if (res.ok) {
         const data: RatingData[] = await res.json();
         const map: Record<string, RatingData> = {};
@@ -302,7 +341,9 @@ export default function PromptHubPage() {
 
   async function fetchStats() {
     try {
-      const res = await fetch(`${KB_URL}/api/prompt-hub/stats`);
+      const res = await fetch(kbProxyUrl('/api/prompt-hub/stats'), {
+        headers: kbAuthHeaders(),
+      });
       if (res.ok) {
         const data: PromptStats[] = await res.json();
         const map: Record<string, PromptStats> = {};
@@ -314,16 +355,18 @@ export default function PromptHubPage() {
 
   async function fetchCommunityPrompts() {
     try {
-      const res = await fetch(`${KB_URL}/api/prompt-hub/community`);
+      const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
+        headers: kbAuthHeaders(),
+      });
       if (res.ok) setCommunityPrompts(await res.json());
     } catch { /* graceful */ }
   }
 
   async function ratePrompt(promptId: string, rating: number) {
     try {
-      const res = await fetch(`${KB_URL}/api/prompt-hub/rate`, {
+      const res = await fetch(kbProxyUrl('/api/prompt-hub/rate'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, rating, user_id: 'default' }),
       });
       if (res.ok) {
@@ -336,9 +379,9 @@ export default function PromptHubPage() {
 
   async function trackUsage(promptId: string, action: string) {
     try {
-      await fetch(`${KB_URL}/api/prompt-hub/usage`, {
+      await fetch(kbProxyUrl('/api/prompt-hub/usage'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, action, user_id: 'default', variables: variableValues }),
       });
     } catch { /* fire-and-forget */ }
@@ -527,73 +570,44 @@ export default function PromptHubPage() {
     toast.success(`${pack.label} downloaded (${prompts.length} prompts)`);
   }
 
-  // Playground — test prompt against the selected configured LLM
+  // Playground — test prompt through the backend's /api/llm/complete endpoint.
+  // The backend resolves the tenant's LLM credentials server-side; the
+  // browser never holds raw API keys.
   async function runPlayground() {
     if (!selectedPrompt) return;
 
-    const config = getLLMConfigForProvider(llmPicker.providerId);
-    if (!config) {
-      setPlaygroundOutput('⚠️ No LLM provider configured.\n\nGo to Integrations → LLM Providers to connect at least one provider, then try again.');
+    const providerCode = FE_TO_BACKEND_PROVIDER[llmPicker.providerId];
+    if (!providerCode) {
+      setPlaygroundOutput(
+        `⚠️ Provider "${llmPicker.providerId}" is not yet supported by the backend playground. Supported: google, openai, anthropic, azure-foundry.`,
+      );
       return;
     }
 
-    const providerId = llmPicker.providerId;
-    // Override model with picker selection
-    config.model = llmPicker.model;
-
     setPlaygroundLoading(true);
     setPlaygroundOutput('');
-    trackUsage(selectedPrompt.id, `playground_${providerId}`);
+    trackUsage(selectedPrompt.id, `playground_${llmPicker.providerId}`);
 
     try {
-      const prompt = getRenderedPrompt();
-      const temperature = llmPicker.temperature;
-      let apiUrl: string, headers: Record<string, string>, body: any;
-
-      if (providerId === 'claude') {
-        apiUrl = 'https://api.anthropic.com/v1/messages';
-        headers = { 'Content-Type': 'application/json', 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
-        body = { model: config.model, max_tokens: 4096, temperature, messages: [{ role: 'user', content: prompt }] };
-      } else if (providerId === 'gemini') {
-        apiUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-        headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.apiKey}` };
-        body = { model: config.model, messages: [{ role: 'user', content: prompt }], max_tokens: 4096, temperature };
-      } else if (providerId === 'azure-foundry') {
-        // Clean the endpoint: strip trailing slashes and known path suffixes
-        let base = (config.endpoint || '').split('?')[0].replace(/\/+$/, '');
-        const suffixes = ['/anthropic/v1/messages', '/models/chat/completions', '/openai/responses', '/openai/v1/chat/completions', '/openai/v1', '/chat/completions'];
-        for (const suffix of suffixes) {
-          if (base.endsWith(suffix)) { base = base.slice(0, -suffix.length).replace(/\/+$/, ''); }
-        }
-
-        if (base.includes('cognitiveservices.azure.com')) {
-          apiUrl = `${base}/openai/deployments/${config.model}/chat/completions?api-version=2024-12-01-preview`;
-          headers = { 'Content-Type': 'application/json', 'api-key': config.apiKey };
-          body = { messages: [{ role: 'system', content: 'You are an expert QA engineering assistant.' }, { role: 'user', content: prompt }], max_completion_tokens: 4096, temperature };
-        } else {
-          apiUrl = `${base}/openai/v1/chat/completions`;
-          headers = { 'Content-Type': 'application/json', 'api-key': config.apiKey };
-          body = { model: config.model, messages: [{ role: 'system', content: 'You are an expert QA engineering assistant.' }, { role: 'user', content: prompt }], max_completion_tokens: 4096, temperature };
-        }
-      } else {
-        // OpenAI, Llama (via OpenAI-compatible), Mistral, Cohere
-        const baseUrl = providerId === 'mistral' ? 'https://api.mistral.ai/v1' : providerId === 'cohere' ? 'https://api.cohere.com/v2' : 'https://api.openai.com/v1';
-        apiUrl = `${baseUrl}/chat/completions`;
-        headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.apiKey}` };
-        body = { model: config.model, messages: [{ role: 'system', content: 'You are an expert QA engineering assistant.' }, { role: 'user', content: prompt }], max_completion_tokens: 4096, temperature };
-      }
-
-      const res = await fetch(apiUrl, { method: 'POST', headers, body: JSON.stringify(body) });
-
-      if (!res.ok) { setPlaygroundOutput(`❌ LLM Error (${res.status}):\n${await res.text()}`); return; }
-      const data = await res.json();
-
-      const content = providerId === 'claude'
-        ? data.content?.[0]?.text
-        : data.choices?.[0]?.message?.content;
-      setPlaygroundOutput(content || 'No response received.');
-    } catch (err: any) {
-      setPlaygroundOutput(`❌ Error: ${err.message}`);
+      const result = await llmComplete({
+        providerCode,
+        model: llmPicker.model,
+        temperature: llmPicker.temperature,
+        maxTokens: 4096,
+        messages: [
+          { role: 'system', content: 'You are an expert QA engineering assistant.' },
+          { role: 'user', content: getRenderedPrompt() },
+        ],
+      });
+      setPlaygroundOutput(result.content || 'No response received.');
+    } catch (err) {
+      const msg =
+        err instanceof ApiRequestError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      setPlaygroundOutput(`❌ ${msg}`);
     } finally {
       setPlaygroundLoading(false);
     }
@@ -603,9 +617,9 @@ export default function PromptHubPage() {
   async function submitCommunityPrompt() {
     if (!newPrompt.title || !newPrompt.template) { toast.error('Title and template required'); return; }
     try {
-      const res = await fetch(`${KB_URL}/api/prompt-hub/community`, {
+      const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ ...newPrompt, tags: [], variables: [], author_id: 'default', author_name: 'QI User' }),
       });
       if (res.ok) {

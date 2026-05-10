@@ -1,73 +1,41 @@
 import type { PipelineReport, SecureXiInput } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
 
-// Map our internal provider IDs to secure-xi provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  claude: "claude",
-  openai: "openai",
-  gemini: "openai", // Gemini uses OpenAI-compatible endpoint — backend handles it
-  "azure-foundry": "azure_foundry",
-  grok: "grok",
-  llama: "ollama_cli",
-  mistral: "ollama_cli",
-};
-
+/**
+ * Run the secure-xi agent through the Node backend. The browser sends only
+ * the analysis payload + selected agents — LLM credentials are injected
+ * server-side from the tenant's default config.
+ */
 export async function runAnalysis(
   input: SecureXiInput,
   selectedAgents?: string[],
-  options?: { providerId?: string; model?: string; temperature?: number; kbProjectIds?: string[] },
+  options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
 ): Promise<PipelineReport> {
-  // Get LLM config — prefer the user's selected provider, fall back to default
-  const llmConfig = (options?.providerId ? getLLMConfigForProvider(options.providerId) : null)
-    ?? getDefaultLLMConfig();
-
-  const llmOverride = llmConfig
-    ? {
-        provider: PROVIDER_MAP[llmConfig.providerId] ?? "openai",
-        model: options?.model ?? llmConfig.model,
-        api_key: llmConfig.apiKey,
-        temperature: options?.temperature ?? 1.0,
-        // For Azure: pass endpoint as base_url (secure-xi backend uses base_url for the endpoint)
-        ...(llmConfig.endpoint ? { base_url: llmConfig.endpoint } : {}),
-      }
-    : undefined;
-
-  // Evaluation model (LLM-as-a-Judge for severity/confidence scoring)
-  const evalConfig = getEvaluationLLMConfig();
-  const evalLlmOverride = evalConfig
-    ? {
-        provider: PROVIDER_MAP[evalConfig.providerId] ?? "openai",
-        model: evalConfig.model,
-        api_key: evalConfig.apiKey,
-        ...(evalConfig.endpoint ? { base_url: evalConfig.endpoint } : {}),
-      }
-    : undefined;
-
-  const res = await fetch(`${BASE_URL}/run`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      tenant_id: "TENANT_DEFAULT",
-      payload: input,
-      ...(llmOverride ? { llm: llmOverride } : {}),
-      ...(evalLlmOverride ? { eval_llm: evalLlmOverride } : {}),
-      ...(selectedAgents ? { selected_agents: selectedAgents } : {}),
-      kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
-      kb_project_ids: options?.kbProjectIds ?? [],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(
-      (err as Record<string, string>).detail ?? `Analysis failed: ${res.status}`,
-    );
+  const body: Record<string, unknown> = {
+    tenant_id: "TENANT_DEFAULT",
+    payload: input,
+    kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
+    kb_project_ids: options?.kbProjectIds ?? [],
+  };
+  if (selectedAgents) body.selected_agents = selectedAgents;
+  if (options?.model || options?.temperature !== undefined) {
+    body.llm = {
+      ...(options?.model ? { model: options.model } : {}),
+      ...(options?.temperature !== undefined
+        ? { temperature: options.temperature }
+        : { temperature: 1.0 }),
+    };
   }
 
-  return res.json() as Promise<PipelineReport>;
+  const result = await executeAgent<PipelineReport>({
+    agentCode: "secure-xi",
+    input: body,
+    runId: getCurrentPipelineRunId() ?? undefined,
+  });
+  return result.data;
 }
 
 export async function checkHealth(): Promise<{ status: string }> {

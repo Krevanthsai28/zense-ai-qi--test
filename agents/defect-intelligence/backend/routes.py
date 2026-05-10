@@ -90,10 +90,10 @@ def _build_llm_config(req: AnalyzeRequest) -> dict:
     Mirrors CaseGeni's _build_llm_config exactly.
     """
     print(f"[DefectIntel] Request: provider={req.llm_provider}, model={req.llm_model}, has_key={bool(req.llm_api_key)}")
-    llm_provider = os.getenv("LLM_PROVIDER", "google").lower()
+    llm_provider = os.getenv("LLM_PROVIDER", "google").lower().replace("-", "_")
 
     # ── Azure AI Foundry ──
-    effective_azure = req.llm_provider or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
+    effective_azure = (req.llm_provider or "").lower().replace("-", "_") or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
     if effective_azure == "azure_foundry":
         endpoint = (req.llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "")
         api_key = (req.llm_api_key or "").strip() or os.getenv("AZURE_OPENAI_API_KEY", "")

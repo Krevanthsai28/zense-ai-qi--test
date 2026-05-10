@@ -20,7 +20,27 @@ import { useSector } from '@/modules/sector/context';
 
 interface Props { projectId: string; }
 
-const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
+const TOKEN_STORAGE_KEY = 'zenseai_api_token';
+
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers['Authorization'] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
+
+function kbProxyUrl(upstreamPath: string): string {
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${API_BASE_URL}/kb/proxy/${stripped}`;
+}
 
 interface KBProjectEntry { external_id: string; name?: string; domain?: string; items_count?: number; }
 
@@ -28,7 +48,7 @@ interface KBProjectEntry { external_id: string; name?: string; domain?: string; 
 async function resolveKBProjectIdsForSector(sectorId: string | null): Promise<string[]> {
   let kbList: KBProjectEntry[] = [];
   try {
-    const res = await fetch(`${KB_BASE_URL}/api/projects/`);
+    const res = await fetch(kbProxyUrl('/api/projects/'), { headers: authHeaders() });
     if (res.ok) {
       const data = await res.json();
       kbList = Array.isArray(data) ? data : data.projects ?? [];
@@ -74,8 +94,9 @@ async function resolveKBProjectIdsForSector(sectorId: string | null): Promise<st
 
 async function fetchKBHealthDetails(projectId: string) {
   try {
-    // Fetch all items to compute staleness and embedding coverage
-    const res = await fetch(`${KB_BASE_URL}/api/items/${projectId}?limit=500`);
+    const res = await fetch(kbProxyUrl(`/api/items/${projectId}?limit=500`), {
+      headers: authHeaders(),
+    });
     if (!res.ok) return null;
     const data = await res.json();
     return data.items || [];

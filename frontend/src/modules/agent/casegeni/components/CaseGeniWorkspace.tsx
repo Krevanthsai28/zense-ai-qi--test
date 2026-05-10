@@ -17,7 +17,7 @@ import type { AgentOutput } from "@/modules/project/services/pipeline-data.servi
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useSector } from "@/modules/sector";
 import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
@@ -126,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -161,9 +161,9 @@ export function CaseGeniWorkspace() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       hasSavedResult.current = true; // Prevent auto-save treating this as a new run
       const history = getRunHistory("casegeni");
@@ -182,7 +182,7 @@ export function CaseGeniWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Check for pipeline input from DeepSpeci
   useEffect(() => {
@@ -225,10 +225,6 @@ export function CaseGeniWorkspace() {
       // Close Settings popover
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setShowSettings(false);
-      }
-      // Close Knowledge popover
-      if (knowledgeRef.current && !knowledgeRef.current.contains(event.target as Node)) {
-        setShowKnowledgePanel(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -336,30 +332,32 @@ export function CaseGeniWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => {
-                    setConfig({
-                      ...config,
-                      kb_project_ids: ids,
-                      kb_enabled: ids.length > 0,
-                    });
-                  }}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => {
+                  setConfig({
+                    ...config,
+                    kb_project_ids: ids,
+                    kb_enabled: ids.length > 0,
+                  });
+                }}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}

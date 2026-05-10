@@ -114,6 +114,7 @@ function transformPipelineDataToTraceability(
     pipelineRuns.push({
       runId: run.pipelineRunId,
       pipelineRunId: run.pipelineRunId,
+      runCode: run.runCode,
       timestamp: run.startedAt,
       agentType: "deepspeci", // Default, could be determined from outputs
       status: run.status === "completed" ? "completed" : "in_progress",

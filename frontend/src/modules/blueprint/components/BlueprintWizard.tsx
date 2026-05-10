@@ -86,7 +86,9 @@ export default function BlueprintWizard() {
       if (req.polishWithLLM) {
         const provider = llmProviders.find((p) => p.providerId === selectedProvider);
         if (provider) {
-          req = { ...req, llmApiKey: provider.apiKey, llmProvider: provider.providerId, llmModel: selectedModel, llmEndpoint: provider.endpoint };
+          // Raw keys no longer flow through the browser — the blueprint BFF
+          // resolves credentials server-side via the backend's stored config.
+          req = { ...req, llmProvider: provider.providerId, llmModel: selectedModel, llmEndpoint: provider.endpoint };
         } else {
           req = { ...req, polishWithLLM: false };
         }

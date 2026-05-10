@@ -39,7 +39,7 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showSaveToKB, setShowSaveToKB] = useState(false);
-  const { context: pipelineContext, validateOutput, backUrl } = usePipelineContext();
+  const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const { manifest } = result;
 
   const kbEnabled = !!(fetchProjects && createProject && bulkSave);
@@ -255,6 +255,7 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                   <Button
                     onClick={() => {
                       validateOutput("casegeni", selectedRunId ?? undefined);
+                      completePipeline();
                       router.push(backUrl);
                     }}
                     className="gap-2 shrink-0"

@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatDisplayRunId } from "@/modules/project/services/pipeline-data.service";
 import { nodeTypes } from "../nodes/TraceabilityNodes";
 import { 
   getLayoutedElements, 
@@ -89,6 +90,12 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
     );
     
     const flowNodes = toFlowNodes(visibleNodes);
+    // Enrich flow nodes with display run IDs
+    const runCodeMap = new Map(data.pipelineRuns.map(r => [r.pipelineRunId, r.runCode]));
+    for (const fn of flowNodes) {
+      const rc = runCodeMap.get(fn.data.pipelineRunId);
+      if (rc) fn.data.displayRunId = formatDisplayRunId(data.projectName, rc);
+    }
     const flowEdges = toFlowEdges(visibleEdges);
     const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(
       flowNodes,
@@ -178,8 +185,14 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
 
   // Reset layout
   const resetLayout = useCallback(() => {
+    const resetFlowNodes = toFlowNodes(data.nodes);
+    const rcMap = new Map(data.pipelineRuns.map(r => [r.pipelineRunId, r.runCode]));
+    for (const fn of resetFlowNodes) {
+      const rc = rcMap.get(fn.data.pipelineRunId);
+      if (rc) fn.data.displayRunId = formatDisplayRunId(data.projectName, rc);
+    }
     const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(
-      toFlowNodes(data.nodes),
+      resetFlowNodes,
       toFlowEdges(data.edges),
       { direction: "TB", nodeSpacing: 80, rankSpacing: 150 }
     );
@@ -308,7 +321,7 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
                           : "bg-muted text-muted-foreground line-through opacity-50"
                       )}
                     >
-                      {run.pipelineRunId}
+                      {run.runCode ? formatDisplayRunId(data.projectName, run.runCode) : run.pipelineRunId}
                       <span className="text-xs opacity-70">({run.nodeCount})</span>
                     </button>
                   </div>
@@ -355,7 +368,18 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
             </ReactFlow>
             
             {/* Node Detail Panel */}
-            <NodeDetailPanel node={selectedNode} onClose={closeDetailPanel} />
+            <NodeDetailPanel
+              node={selectedNode}
+              onClose={closeDetailPanel}
+              displayRunId={
+                selectedNode
+                  ? (() => {
+                      const run = data.pipelineRuns.find(r => r.pipelineRunId === selectedNode.pipelineRunId);
+                      return run?.runCode ? formatDisplayRunId(data.projectName, run.runCode) : undefined;
+                    })()
+                  : undefined
+              }
+            />
           </>
         )}
       </div>
