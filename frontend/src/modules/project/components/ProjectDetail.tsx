@@ -492,41 +492,45 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Human in Loop toggle */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={async () => {
-                  const next = !project.humanInLoop;
-                  setProject({ ...project, humanInLoop: next });
-                  try {
-                    await updateProjectAsync(projectId, { humanInLoop: next });
-                  } catch (err) {
-                    // Revert on failure
-                    setProject({ ...project, humanInLoop: !next });
-                    toast.error("Failed to update", {
-                      description: err instanceof Error ? err.message : String(err),
-                    });
-                  }
-                }}
-                className={cn(
-                  "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
-                  project.humanInLoop ? "bg-primary" : "bg-muted"
-                )}
-              >
-                <span className={cn(
-                  "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-                  project.humanInLoop ? "translate-x-6" : "translate-x-1"
-                )} />
-              </button>
-              <div className="flex items-center gap-1.5 text-sm">
-                <UserCheck className={cn("w-4 h-4", project.humanInLoop ? "text-primary" : "text-muted-foreground")} />
-                <span className={cn(project.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>
-                  Human in Loop
-                </span>
-              </div>
-            </div>
+            {/* Human in Loop toggle — only meaningful with 2+ agents (handoff between them) */}
+            {pipelineAgents.length > 1 && (
+              <>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      const next = !project.humanInLoop;
+                      setProject({ ...project, humanInLoop: next });
+                      try {
+                        await updateProjectAsync(projectId, { humanInLoop: next });
+                      } catch (err) {
+                        // Revert on failure
+                        setProject({ ...project, humanInLoop: !next });
+                        toast.error("Failed to update", {
+                          description: err instanceof Error ? err.message : String(err),
+                        });
+                      }
+                    }}
+                    className={cn(
+                      "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
+                      project.humanInLoop ? "bg-primary" : "bg-muted"
+                    )}
+                  >
+                    <span className={cn(
+                      "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+                      project.humanInLoop ? "translate-x-6" : "translate-x-1"
+                    )} />
+                  </button>
+                  <div className="flex items-center gap-1.5 text-sm">
+                    <UserCheck className={cn("w-4 h-4", project.humanInLoop ? "text-primary" : "text-muted-foreground")} />
+                    <span className={cn(project.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>
+                      Human in Loop
+                    </span>
+                  </div>
+                </div>
 
-            <div className="h-6 w-px bg-border" />
+                <div className="h-6 w-px bg-border" />
+              </>
+            )}
 
             <Button variant="outline" size="sm" onClick={() => router.push(`/projects/${projectId}/pipeline`)}>
               <Settings className="w-4 h-4 mr-2" />

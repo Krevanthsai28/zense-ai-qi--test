@@ -18,6 +18,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -40,6 +41,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -63,6 +65,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -86,6 +89,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",

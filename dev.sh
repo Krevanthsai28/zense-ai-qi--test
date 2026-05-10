@@ -32,6 +32,7 @@ echo "  Perf-Xi API               → http://localhost:8008"
 echo "  Knowledge Base            → http://localhost:8009  (requires Podman)"
 echo "  RIA Assistant             → http://localhost:8010"
 echo "  Defect Intelligence       → http://localhost:8011"
+echo "  DataGeni                  → http://localhost:8007"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -122,6 +123,10 @@ $UVICORN main:app --host 0.0.0.0 --port 8010 --reload 2>&1 | sed 's/^/[ria]     
 # ── 13. Defect Intelligence (Python FastAPI — port 8011) ───────────────────
 cd "$AGENTS/defect-intelligence"
 $UVICORN backend.main:app --host 0.0.0.0 --port 8011 --reload 2>&1 | sed 's/^/[defect-intel]  /' &
+
+# ── 14. DataGeni — Test Data Generator (FastAPI — port 8007) ────────────────
+cd "$AGENTS/datageni"
+PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8007 --reload 2>&1 | sed 's/^/[datageni]      /' &
 
 # Wait for all background processes
 wait

@@ -44,6 +44,13 @@ const AVAILABLE_AGENTS: AvailableAgent[] = [
     category: "generation",
   },
   {
+    id: "test-reviewer",
+    name: "AI Test Reviewer",
+    description: "Apply policy packs to CaseGeni output and flag gaps before automation",
+    route: "/agents/test-reviewer",
+    category: "analysis",
+  },
+  {
     id: "auto-playpilot:framework-scripts",
     name: "Auto-PlayPilot\nFramework & Scripts",
     description: "Generate a complete test automation framework with scripts from test cases",

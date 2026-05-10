@@ -34,6 +34,8 @@ import {
   getProjectsAsync,
 } from "../services/project.service";
 import { useSector } from "@/modules/sector";
+import { TemplateBrowserModal } from "./TemplateBrowserModal";
+import { Sparkles } from "lucide-react";
 
 const STATUS_COLORS = {
   active: {
@@ -85,6 +87,7 @@ export function ProjectsTable() {
   
   // New Project Modal state
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectDescription, setNewProjectDescription] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -235,10 +238,16 @@ export function ProjectsTable() {
             Manage your test automation projects and pipelines
           </p>
         </div>
-        <Button onClick={() => setShowNewProjectModal(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          New Project
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setShowTemplateModal(true)}>
+            <Sparkles className="w-4 h-4 mr-2" />
+            Use a Template
+          </Button>
+          <Button onClick={() => setShowNewProjectModal(true)}>
+            <Plus className="w-4 h-4 mr-2" />
+            New Project
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -511,6 +520,9 @@ export function ProjectsTable() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Template browser modal */}
+      <TemplateBrowserModal open={showTemplateModal} onOpenChange={setShowTemplateModal} />
 
       {/* Summary footer */}
       {sectorProjects.length > 0 && (

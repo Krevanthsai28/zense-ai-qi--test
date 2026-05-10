@@ -17,6 +17,11 @@ import { StoryCards } from "./StoryCards";
 import { SaveToKBPanel } from "./SaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
+import {
+  getNextAgentInPipeline,
+  getAgentDisplayName,
+  resolveAgentRoute,
+} from "@/modules/project/utils/agent-routes";
 
 interface ResultsDashboardProps {
   result: DeepSpecResult;
@@ -500,17 +505,25 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   Back to Pipeline
                 </Button>
               </>
-            ) : pipelineContext.pipelineAgentIds?.includes("casegeni") ? (
-              // Next agent (casegeni) IS in pipeline - show continue option
+            ) : (() => {
+              const nextAgentId = getNextAgentInPipeline(
+                pipelineContext.pipelineAgentIds,
+                "deepspeci",
+              );
+              const nextAgentName = nextAgentId
+                ? getAgentDisplayName(nextAgentId)
+                : null;
+              return nextAgentId ? (
+              // Next agent IS in pipeline - show continue option
               <>
                 <div className="flex-1">
                   <h3 className="font-medium text-primary">
-                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Case Generation?"}
+                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : `Ready for ${nextAgentName}?`}
                   </h3>
                   <p className="text-sm text-muted-foreground mt-0.5">
                     {pipelineContext.humanInLoop
-                      ? `Review the Acceptance Criteria in the Stories tab, then approve the ones you want to pass to CaseGeni.`
-                      : `Approve the Acceptance Criteria in the Stories tab, then validate to send them to CaseGeni.`
+                      ? `Review the Acceptance Criteria in the Stories tab, then approve the ones you want to pass to ${nextAgentName}.`
+                      : `Approve the Acceptance Criteria in the Stories tab, then validate to send them to ${nextAgentName}.`
                     }
                   </p>
                   {!hasAtLeastOneApproval && (
@@ -521,7 +534,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   )}
                   {hasAtLeastOneApproval && (
                     <p className="text-xs text-green-600 mt-1.5">
-                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved — only these will be passed to CaseGeni.
+                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved — only these will be passed to {nextAgentName}.
                     </p>
                   )}
                 </div>
@@ -557,17 +570,17 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                         previousRunId: selectedRunId ?? undefined,
                         pipelineAgentIds: pipelineContext.pipelineAgentIds,
                       }));
-                      router.push("/agents/casegeni");
+                      router.push(resolveAgentRoute(nextAgentId));
                     }}
                     className="gap-2"
                   >
                     <Send className="w-4 h-4" />
-                    Validate & Continue to CaseGeni
+                    Validate & Continue to {nextAgentName}
                     <ArrowRight className="w-4 h-4" />
                   </Button>
                 </div>
               </>
-            ) : (
+              ) : (
               // casegeni is NOT in pipeline - this is the last agent, show Mark Complete
               <>
                 <div className="flex-1">
@@ -602,7 +615,8 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </>
-            )}
+            );
+            })()}
           </div>
         </div>
       )}

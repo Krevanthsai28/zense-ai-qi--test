@@ -161,8 +161,10 @@ TASK_TOKEN_LIMITS = {
     "testability_analysis":  512,
     "critique":              768,
     # Tier 3 — generation (large JSON output — multiple stories with full ACs)
-    "story_generation":      8192,
-    "story_refinement":      8192,
+    # NOTE: bumped 8192 -> 16384 to prevent mid-token JSON truncation observed
+    # with refined stories that include 10+ ACs per story.
+    "story_generation":      16384,
+    "story_refinement":      16384,
     "ac_rewrite":            2048,
     "validation":            768,
 }

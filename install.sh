@@ -266,6 +266,9 @@ install_python "defect-intelligence" "$AGENTS/defect-intelligence"
 # 13. ZenRia — New AI QA Companion Agent (Python FastAPI — port 8010)
 install_python "zenria" "$AGENTS/ria"
 
+# 14. DataGeni — Schema-aware test data generator (Python FastAPI — port 8007)
+install_python "datageni" "$AGENTS/datageni"
+
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."

@@ -469,31 +469,35 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Human-in-Loop toggle */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={async () => {
-                  const next = !pipeline.humanInLoop;
-                  setPipeline((prev) => (prev ? { ...prev, humanInLoop: next } : prev));
-                  try {
-                    await updatePipelineAsync(pipelineId, { humanInLoop: next });
-                  } catch (err) {
-                    setPipeline((prev) => (prev ? { ...prev, humanInLoop: !next } : prev));
-                    toast.error("Failed to update", {
-                      description: err instanceof Error ? err.message : String(err),
-                    });
-                  }
-                }}
-                className={cn("relative inline-flex h-6 w-11 items-center rounded-full transition-colors", pipeline.humanInLoop ? "bg-primary" : "bg-muted")}
-              >
-                <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", pipeline.humanInLoop ? "translate-x-6" : "translate-x-1")} />
-              </button>
-              <div className="flex items-center gap-1.5 text-sm">
-                <UserCheck className={cn("w-4 h-4", pipeline.humanInLoop ? "text-primary" : "text-muted-foreground")} />
-                <span className={cn(pipeline.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>HITL</span>
-              </div>
-            </div>
-            <div className="h-6 w-px bg-border" />
+            {/* Human-in-Loop toggle — only meaningful with 2+ agents (handoff between them) */}
+            {pipelineAgents.length > 1 && (
+              <>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      const next = !pipeline.humanInLoop;
+                      setPipeline((prev) => (prev ? { ...prev, humanInLoop: next } : prev));
+                      try {
+                        await updatePipelineAsync(pipelineId, { humanInLoop: next });
+                      } catch (err) {
+                        setPipeline((prev) => (prev ? { ...prev, humanInLoop: !next } : prev));
+                        toast.error("Failed to update", {
+                          description: err instanceof Error ? err.message : String(err),
+                        });
+                      }
+                    }}
+                    className={cn("relative inline-flex h-6 w-11 items-center rounded-full transition-colors", pipeline.humanInLoop ? "bg-primary" : "bg-muted")}
+                  >
+                    <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", pipeline.humanInLoop ? "translate-x-6" : "translate-x-1")} />
+                  </button>
+                  <div className="flex items-center gap-1.5 text-sm">
+                    <UserCheck className={cn("w-4 h-4", pipeline.humanInLoop ? "text-primary" : "text-muted-foreground")} />
+                    <span className={cn(pipeline.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>HITL</span>
+                  </div>
+                </div>
+                <div className="h-6 w-px bg-border" />
+              </>
+            )}
             <Button variant="outline" size="sm" onClick={() => router.push(`/projects/${projectId}/pipelines/${pipelineId}/edit`)}>
               <Settings className="w-4 h-4 mr-2" />Edit Pipeline
             </Button>

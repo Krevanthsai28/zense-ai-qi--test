@@ -13,6 +13,7 @@ import { ConfigForm } from "./ConfigForm";
 import { PipelineConfigForm } from "./PipelineConfigForm";
 import { GenerationResult } from "./GenerationResult";
 import { GenerationProgress } from "./GenerationProgress";
+import { EntityPreviewTable } from "./DataGeniFixturePreview";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { GenerationResult as GenerationResultType } from "../types";
@@ -55,6 +56,13 @@ export function AutoPlayPilotWorkspace() {
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
+  const [dataGeniFixture, setDataGeniFixture] = useState<{
+    entities: number;
+    totalRows: number;
+    runId?: string;
+    records?: Record<string, Record<string, unknown>[]>;
+    testCaseToDataMap?: Record<string, { entity: string; rowIndex: number }[]>;
+  } | null>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [showRunHistory, setShowRunHistory] = useState(false);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
@@ -70,6 +78,7 @@ export function AutoPlayPilotWorkspace() {
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
 
   const isRunning = status === "saving" || status === "generating";
+  const [showFixtureDetails, setShowFixtureDetails] = useState(false);
 
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
     const defaults = getDefaultLLMPickerValue();
@@ -143,8 +152,31 @@ export function AutoPlayPilotWorkspace() {
       if (input?.data) {
         setPipelineInput(input.data as CaseGeniOutput);
       }
+
+      // Soft-detect DataGeni output in the same pipeline run. Auto-PlayPilot
+      // doesn't depend on it, but if a DataGeni stage produced fixtures, we
+      // surface them so the user knows the dataset is available.
+      const dgOutput = getOwnOutput("datageni");
+      if (dgOutput?.data) {
+        const dg = dgOutput.data as {
+          records?: Record<string, Record<string, unknown>[]>;
+          test_case_to_data_map?: Record<string, { entity: string; rowIndex: number }[]>;
+          stats?: { total_rows?: number; entities?: number };
+        };
+        const totalRows = dg?.stats?.total_rows ?? Object.values(dg?.records ?? {}).reduce((acc, r) => acc + (r?.length ?? 0), 0);
+        const entities = dg?.stats?.entities ?? Object.keys(dg?.records ?? {}).length;
+        if (totalRows > 0) {
+          setDataGeniFixture({
+            entities,
+            totalRows,
+            runId: dgOutput.runId,
+            records: dg.records,
+            testCaseToDataMap: dg.test_case_to_data_map,
+          });
+        }
+      }
     }
-  }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent]);
+  }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, getOwnOutput]);
 
   // Close settings popover when clicking outside
   // Guard against Radix UI portals (Select dropdowns render outside settingsRef)
@@ -460,6 +492,98 @@ export function AutoPlayPilotWorkspace() {
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {/* DataGeni fixture banner — shown when an upstream DataGeni stage in the
+          same pipeline produced test data. Auto-PlayPilot scripts can attach
+          these fixtures as data-driven test inputs. */}
+      {dataGeniFixture && status === "idle" && (
+        <div className="rounded-lg border-2 border-cyan-300 dark:border-cyan-800 bg-cyan-50/50 dark:bg-cyan-950/20 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowFixtureDetails((v) => !v)}
+            className="w-full flex items-start gap-3 p-3 text-left hover:bg-cyan-100/40 dark:hover:bg-cyan-900/20 transition-colors"
+          >
+            <Database className="w-5 h-5 mt-0.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-cyan-900 dark:text-cyan-100">
+                DataGeni fixtures attached
+              </p>
+              <p className="text-xs text-cyan-800/80 dark:text-cyan-200/80 mt-0.5">
+                {dataGeniFixture.totalRows.toLocaleString()} rows across{" "}
+                {dataGeniFixture.entities} entit
+                {dataGeniFixture.entities === 1 ? "y" : "ies"}
+                {dataGeniFixture.testCaseToDataMap && Object.keys(dataGeniFixture.testCaseToDataMap).length > 0 && (
+                  <> · {Object.keys(dataGeniFixture.testCaseToDataMap).length} test case mappings</>
+                )}
+                . Generated scripts can reference these fixtures for data-driven runs.
+              </p>
+            </div>
+            <ChevronDown
+              className={cn(
+                "w-4 h-4 mt-1 shrink-0 text-cyan-600 dark:text-cyan-400 transition-transform",
+                showFixtureDetails && "rotate-180",
+              )}
+            />
+          </button>
+
+          {showFixtureDetails && (
+            <div className="border-t border-cyan-200 dark:border-cyan-900 p-3 space-y-3 bg-white/40 dark:bg-cyan-950/10">
+              {/* Per-entity preview tables (paginated, 5 rows per page) */}
+              {dataGeniFixture.records && Object.entries(dataGeniFixture.records).map(([entityName, rows]) => (
+                <EntityPreviewTable key={entityName} entityName={entityName} rows={rows} />
+              ))}
+
+              {/* Test-case → data row mapping */}
+              {dataGeniFixture.testCaseToDataMap && Object.keys(dataGeniFixture.testCaseToDataMap).length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-cyan-900 dark:text-cyan-100">
+                    Test case → data mapping
+                  </div>
+                  <div className="overflow-x-auto rounded border border-cyan-200 dark:border-cyan-900 bg-white dark:bg-background max-h-48 overflow-y-auto">
+                    <table className="text-[11px] w-full">
+                      <thead className="bg-cyan-50 dark:bg-cyan-950/40 sticky top-0">
+                        <tr>
+                          <th className="text-left px-2 py-1 font-semibold text-cyan-900 dark:text-cyan-200">
+                            Test case ID
+                          </th>
+                          <th className="text-left px-2 py-1 font-semibold text-cyan-900 dark:text-cyan-200">
+                            Bound rows
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(dataGeniFixture.testCaseToDataMap).slice(0, 50).map(([tcId, mappings]) => (
+                          <tr
+                            key={tcId}
+                            className="border-t border-cyan-100 dark:border-cyan-900/50"
+                          >
+                            <td className="px-2 py-1 font-mono text-foreground whitespace-nowrap">
+                              {tcId}
+                            </td>
+                            <td className="px-2 py-1 text-muted-foreground">
+                              {mappings.map((m, i) => (
+                                <span key={i} className="inline-block mr-1.5">
+                                  <span className="font-mono text-foreground">{m.entity}</span>
+                                  <span className="text-cyan-600 dark:text-cyan-400">[{m.rowIndex}]</span>
+                                </span>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {Object.keys(dataGeniFixture.testCaseToDataMap).length > 50 && (
+                    <p className="text-[10px] text-cyan-700 dark:text-cyan-300">
+                      Showing first 50 of {Object.keys(dataGeniFixture.testCaseToDataMap).length} mappings.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

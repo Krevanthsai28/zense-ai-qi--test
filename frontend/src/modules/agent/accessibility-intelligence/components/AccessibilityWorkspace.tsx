@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain, Database } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain, Database, ArrowLeft, FolderOpen, CheckCircle2, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
@@ -18,8 +19,9 @@ import { AuditDashboard } from "./AuditDashboard";
 import { getAgentIcon } from "../../agent-icons";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/accessibility.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { cn } from "@/lib/utils";
-import type { AccessibilityInput, WizardStep } from "../types";
+import type { AccessibilityInput, AuditReport, WizardStep } from "../types";
 import { DEFAULT_INPUT } from "../types";
 
 const SAMPLE_INPUT: AccessibilityInput = {
@@ -39,8 +41,15 @@ const SAMPLE_INPUT: AccessibilityInput = {
 
 export function AccessibilityWorkspace() {
   const { sectorConfig } = useSector();
-  const { status, progress, report, error, run, cancel, reset: resetAudit } = useAccessibilityAudit();
+  const router = useRouter();
+  const { status, progress, report, error, run, cancel, reset: resetAudit, setReport, setStatus } = useAccessibilityAudit();
   const { Icon, gradient } = getAgentIcon("accessibility-intelligence");
+
+  // Pipeline context (only set when navigated to from a project pipeline)
+  const { context: pipelineContext, backUrl, clearContext, getOwnOutput, getRunHistory, saveOutput, validateOutput } = usePipelineContext();
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const hasLoadedViewResults = useRef(false);
+  const hasSavedResult = useRef(false);
 
   // Wizard state
   const [step, setStep] = useState<WizardStep>("config");
@@ -69,6 +78,48 @@ export function AccessibilityWorkspace() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  // View saved results when launched with viewResults flag (from pipeline detail page)
+  useEffect(() => {
+    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+      hasLoadedViewResults.current = true;
+      hasSavedResult.current = true; // Prevent auto-save treating restored data as new run
+      const history = getRunHistory("accessibility-intelligence");
+      const targetRunId = pipelineContext.selectedRunId;
+      const target = targetRunId
+        ? history.find((r) => r.runId === targetRunId) ?? null
+        : getOwnOutput("accessibility-intelligence");
+      if (target?.data) {
+        setReport(target.data as AuditReport);
+        setStatus("complete");
+        setSelectedRunId(target.runId || null);
+        setStep("results");
+      }
+    }
+  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, setReport, setStatus]);
+
+  // Auto-save the audit report to pipeline data on completion
+  useEffect(() => {
+    if (status === "complete" && report && pipelineContext && !hasSavedResult.current) {
+      hasSavedResult.current = true;
+      const runId = saveOutput("accessibility-intelligence", report, false);
+      if (runId) setSelectedRunId(runId);
+    }
+  }, [status, report, pipelineContext, saveOutput]);
+
+  // Reset save flag when starting a new audit
+  useEffect(() => {
+    if (status === "running") {
+      hasSavedResult.current = false;
+    }
+  }, [status]);
+
+  const handleBackToProject = useCallback(() => {
+    if (pipelineContext) {
+      clearContext();
+      router.push(backUrl);
+    }
+  }, [pipelineContext, clearContext, router, backUrl]);
 
   const resetAll = useCallback(() => {
     resetAudit();
@@ -102,6 +153,31 @@ export function AccessibilityWorkspace() {
 
   return (
     <div className="space-y-6">
+      {/* Pipeline Context Banner */}
+      {pipelineContext && (
+        <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleBackToProject}
+            className="gap-2 text-primary hover:text-primary/80 hover:bg-primary/10"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Project
+          </Button>
+          <div className="h-4 w-px bg-border" />
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <FolderOpen className="w-4 h-4" />
+            <span>{pipelineContext.projectName}</span>
+          </div>
+          {pipelineContext.viewResults && (
+            <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+              Viewing saved run
+            </span>
+          )}
+        </div>
+      )}
+
       {/* LLM Configuration Warning */}
       <LLMConfigWarning />
 
@@ -325,6 +401,52 @@ export function AccessibilityWorkspace() {
                   />
                 )}
                 <AuditDashboard report={report} onReset={resetAll} />
+
+                {/* Pipeline: Validate & Mark Complete (Accessibility is a leaf agent — no downstream) */}
+                {pipelineContext && (
+                  <div className="mt-6 p-4 rounded-xl border-2 border-primary/30 bg-primary/5">
+                    <div className="flex items-center justify-between gap-4">
+                      {pipelineContext.viewResults && pipelineContext.isLatestRun === false ? (
+                        <>
+                          <div>
+                            <h3 className="font-medium text-muted-foreground">Historical Run</h3>
+                            <p className="text-sm text-muted-foreground mt-0.5">
+                              This is a previous accessibility audit. Return to the pipeline to start a new run.
+                            </p>
+                          </div>
+                          <Button
+                            variant="outline"
+                            onClick={handleBackToProject}
+                            className="gap-2 shrink-0"
+                          >
+                            <ArrowRight className="w-4 h-4" />
+                            Back to Pipeline
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <h3 className="font-medium text-primary">Audit Complete</h3>
+                            <p className="text-sm text-muted-foreground mt-0.5">
+                              {report.summary.totalViolations} violation{report.summary.totalViolations === 1 ? "" : "s"} found across {report.summary.totalPages} page{report.summary.totalPages === 1 ? "" : "s"}. Validate this run and return to the project.
+                            </p>
+                          </div>
+                          <Button
+                            onClick={() => {
+                              validateOutput("accessibility-intelligence", selectedRunId ?? undefined);
+                              router.push(backUrl);
+                            }}
+                            className="gap-2 shrink-0"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Validate &amp; Mark Complete
+                            <ArrowRight className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </>

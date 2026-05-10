@@ -752,6 +752,8 @@ export function clearPipelineData(projectId: string): void {
 export function getPreviousAgentId(currentAgentId: string): string | null {
   const agentFlow: Record<string, string> = {
     "casegeni": "deepspeci",
+    "test-reviewer": "casegeni",
+    "datageni": "casegeni",
     "auto-playpilot": "casegeni",
     "auto-playpilot:framework-scripts": "casegeni",
     "auto-playpilot:test-script": "casegeni",

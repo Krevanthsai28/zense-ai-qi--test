@@ -19,6 +19,7 @@ import {
   type AgentOutput,
 } from "../services/pipeline-data.service";
 import { logActivity } from "../services/activity.service";
+import { getProject } from "../services/project.service";
 
 export interface PipelineContext {
   projectId: string;
@@ -35,6 +36,25 @@ export interface PipelineContext {
   pipelineAgentIds?: string[];  // List of agent IDs configured in this pipeline (e.g. ["deepspeci", "casegeni"])
 }
 
+/** Re-read the pipeline's agent list from the project store (localStorage). */
+function resolveLivePipelineAgentIds(
+  projectId: string,
+  pipelineId?: string,
+): string[] | null {
+  if (!projectId) return null;
+  try {
+    const project = getProject(projectId);
+    if (!project?.pipelines || project.pipelines.length === 0) return null;
+    const pipeline = pipelineId
+      ? project.pipelines.find((p) => p.id === pipelineId)
+      : project.pipelines[0];
+    if (!pipeline) return null;
+    return pipeline.agents?.map((a) => a.agentId) ?? [];
+  } catch {
+    return null;
+  }
+}
+
 export function usePipelineContext() {
   const [context, setContext] = useState<PipelineContext | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -48,15 +68,34 @@ export function usePipelineContext() {
     if (stored) {
       try {
         const parsed: PipelineContext = JSON.parse(stored);
-        setContext(parsed);
-        contextRef.current       = parsed;
-        projectIdRef.current     = parsed.projectId;
-        dataKeyRef.current       = parsed.pipelineId ?? parsed.projectId;
-        pipelineRunIdRef.current = parsed.pipelineRunId ?? null;
+        // Re-resolve pipelineAgentIds LIVE from the project store so
+        // edits made to the pipeline (agents added/removed/reordered)
+        // are reflected immediately without requiring a re-launch from
+        // the pipeline page.
+        const liveIds = resolveLivePipelineAgentIds(
+          parsed.projectId,
+          parsed.pipelineId,
+        );
+        const merged: PipelineContext = liveIds
+          ? { ...parsed, pipelineAgentIds: liveIds }
+          : parsed;
+        setContext(merged);
+        contextRef.current       = merged;
+        projectIdRef.current     = merged.projectId;
+        dataKeyRef.current       = merged.pipelineId ?? merged.projectId;
+        pipelineRunIdRef.current = merged.pipelineRunId ?? null;
+        // Persist the refreshed list so subsequent reads see the latest.
+        if (liveIds) {
+          try {
+            sessionStorage.setItem("pipelineContext", JSON.stringify(merged));
+          } catch {
+            // ignore persistence failures
+          }
+        }
 
         // Hydrate the in-memory cache from the backend so getRunHistory /
         // getOwnOutput have data even on fresh page loads or direct navigation.
-        hydrateProjectFromBackendAsync(parsed.projectId)
+        hydrateProjectFromBackendAsync(merged.projectId)
           .then(() => setHydrated(true))
           .catch(() => setHydrated(true));
       } catch {

@@ -46,6 +46,7 @@ from api.routes.traceability import router as traceability_router
 from api.routes.integrations import router as integrations_router
 from api.routes.smart_retrieve import router as smart_retrieve_router
 from api.routes.prompt_hub import router as prompt_hub_router
+from api.routes.test_reviewer import router as test_reviewer_router
 
 
 # Configure logging
@@ -116,6 +117,7 @@ app.include_router(traceability_router, prefix="/api", tags=["Traceability"])
 app.include_router(integrations_router, prefix="/api", tags=["Integrations"])
 app.include_router(smart_retrieve_router, prefix="/api", tags=["Smart Retrieve"])
 app.include_router(prompt_hub_router, prefix="/api", tags=["PromptHub"])
+app.include_router(test_reviewer_router, prefix="/api", tags=["Test Reviewer"])
 
 
 # Root endpoint
