@@ -21,6 +21,8 @@ import {
   FileText,
   Globe,
   Loader2,
+  Maximize2,
+  Minimize2,
   Plus,
   Settings2,
   Sparkles,
@@ -72,6 +74,17 @@ const CATEGORY_STYLES: Record<ScenarioCategory, { label: string; cls: string }> 
 };
 
 const REGION_LABELS: Record<string, string> = { SA: "SA", US: "US" };
+
+/** Friendly progress messages keyed by backend stage name. */
+const STAGE_MESSAGES: Record<string, string> = {
+  context_gathered: "Analysing your brief…",
+  story_drafted:    "Drafting the user story…",
+  scenarios_generated: "Building test scenarios…",
+  kb_retrieved:     "Pulling knowledge base context…",
+  enriching:        "Cooking up the details with AI…",
+  enriched:         "Polishing Given / When / Then…",
+  gap_analysis:     "Comparing against your existing tests…",
+};
 
 interface ChatTurn {
   id: string;
@@ -148,6 +161,7 @@ export function PaymentsRailWorkspace() {
   // ─── Result state ──────────────────────────────────────────────────────
   const [result, setResult] = useState<PaymentsRailResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [artifactExpanded, setArtifactExpanded] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -330,11 +344,10 @@ export function PaymentsRailWorkspace() {
       },
       {
         onStarted: (id) => setTaskId(id),
-        onProgress: (_stage, percent, detail) => {
-          setProgress(`${percent}% — ${detail ?? ""}`.trim());
-          updateTurn(assistantId, {
-            content: `Working on it… ${percent}%${detail ? ` — ${detail}` : ""}`,
-          });
+        onProgress: (stage, _percent, detail) => {
+          const msg = STAGE_MESSAGES[stage] ?? detail ?? "Working…";
+          setProgress(msg);
+          updateTurn(assistantId, { content: msg });
         },
         onComplete: (res) => {
           setResult(res);
@@ -411,7 +424,11 @@ export function PaymentsRailWorkspace() {
         llmTemperature: llmPicker.temperature,
       },
       {
-        onProgress: (_s, _p, d) => setProgress(d ?? "Thinking..."),
+        onProgress: (_s, _p, d) => {
+          const msg = d ?? "Thinking…";
+          setProgress(msg);
+          updateTurn(assistantId, { content: msg });
+        },
         onComplete: (chatResult) => {
           // Apply patches
           if (chatResult.scenario_patches?.length || chatResult.story_patch) {
@@ -603,7 +620,7 @@ export function PaymentsRailWorkspace() {
       {/* Body: Chat (left) + Artifacts (right) */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-0">
         {/* CHAT */}
-        <div className="col-span-12 flex min-h-0 flex-col border-r lg:col-span-7">
+        <div className={cn("col-span-12 flex min-h-0 flex-col border-r", artifactExpanded ? "hidden" : "lg:col-span-7")}>
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6">
             {turns.length === 0 ? (
               <EmptyState />
@@ -612,92 +629,100 @@ export function PaymentsRailWorkspace() {
                 {turns.map((t) => (
                   <ChatBubble key={t.id} turn={t} />
                 ))}
-                {busy && progress && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3 w-3 animate-spin" /> {progress}
-                  </div>
-                )}
               </div>
             )}
           </div>
 
           {/* Composer */}
-          <div className="border-t bg-card px-6 py-2">
-            <div className="mx-auto flex max-w-3xl items-center gap-2">
-              {/* + attach popover */}
-              <div className="relative" ref={settingsPanelRef}>
-                <button
-                  type="button"
-                  onClick={() => setShowSettings((v) => !v)}
+          <div className="shrink-0 border-t bg-card px-6 py-3">
+            <div className="mx-auto max-w-3xl">
+              <div className="relative rounded-2xl border bg-background focus-within:ring-2 focus-within:ring-sky-500">
+                <textarea
+                  value={input}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    e.target.style.height = "auto";
+                    e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); onSend(); }
+                  }}
+                  rows={2}
                   disabled={busy}
-                  title={attachments.length ? `${attachments.length} attachment(s)` : "Attach existing test cases"}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition hover:bg-muted disabled:opacity-50"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-                {attachments.length > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-medium text-white">
-                    {attachments.length}
-                  </span>
-                )}
-                {showSettings && (
-                  <div className="absolute bottom-full left-0 z-50 mb-2 w-[360px] space-y-2 rounded-xl border border-border bg-card p-3 shadow-lg">
-                    <div className="flex items-center gap-2 border-b pb-2 text-sm font-medium">
-                      <Settings2 className="h-4 w-4" /> Existing test cases
-                    </div>
-                    <div
-                      onDragOver={(e) => { e.preventDefault(); }}
-                      onDrop={(e) => { e.preventDefault(); void handleFiles(e.dataTransfer.files); }}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed border-border py-3 text-xs text-muted-foreground transition hover:border-sky-500"
-                    >
-                      {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                      <span>{uploading ? "Uploading..." : "Drop CSV / JSON / XLSX"}</span>
-                      <input ref={fileInputRef} type="file" multiple accept=".csv,.json,.xlsx"
-                        className="hidden" onChange={(e) => void handleFiles(e.target.files)} />
-                    </div>
-                    {attachments.length > 0 && (
-                      <div className="space-y-1">
-                        {attachments.map((a) => (
-                          <div key={a.upload_id} className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-xs">
-                            <FileText className="h-3 w-3 text-muted-foreground" />
-                            <span className="flex-1 truncate font-medium">{a.filename}</span>
-                            <span className="text-muted-foreground">{a.test_case_count} TC</span>
-                            <button type="button" onClick={() => void removeAttachment(a.upload_id)}
-                              className="text-rose-600 hover:text-rose-700">
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                  placeholder={
+                    result
+                      ? "Refine — e.g. 'rewrite PR-SC-003 for a corporate tier'"
+                      : "Describe the payment flow to test..."
+                  }
+                  className="w-full resize-none rounded-2xl bg-transparent px-4 pt-2.5 pb-10 text-sm leading-relaxed focus:outline-none"
+                />
+                {/* Bottom toolbar inside the textarea box */}
+                <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
+                  <div className="flex items-center gap-1">
+                    {/* + attach */}
+                    <div className="relative" ref={settingsPanelRef}>
+                      <button
+                        type="button"
+                        onClick={() => setShowSettings((v) => !v)}
+                        disabled={busy}
+                        title={attachments.length ? `${attachments.length} attachment(s)` : "Attach existing test cases"}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted disabled:opacity-50"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                      {attachments.length > 0 && (
+                        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-medium text-white">
+                          {attachments.length}
+                        </span>
+                      )}
+                      {showSettings && (
+                        <div className="absolute bottom-full left-0 z-50 mb-2 w-[360px] space-y-2 rounded-xl border border-border bg-card p-3 shadow-lg">
+                          <div className="flex items-center gap-2 border-b pb-2 text-sm font-medium">
+                            <Settings2 className="h-4 w-4" /> Existing test cases
                           </div>
-                        ))}
-                      </div>
-                    )}
-                    {uploadError && (
-                      <div className="text-xs text-rose-600">{uploadError}</div>
+                          <div
+                            onDragOver={(e) => { e.preventDefault(); }}
+                            onDrop={(e) => { e.preventDefault(); void handleFiles(e.dataTransfer.files); }}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed border-border py-3 text-xs text-muted-foreground transition hover:border-sky-500"
+                          >
+                            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                            <span>{uploading ? "Uploading..." : "Drop CSV / JSON / XLSX"}</span>
+                            <input ref={fileInputRef} type="file" multiple accept=".csv,.json,.xlsx"
+                              className="hidden" onChange={(e) => void handleFiles(e.target.files)} />
+                          </div>
+                          {attachments.length > 0 && (
+                            <div className="space-y-1">
+                              {attachments.map((a) => (
+                                <div key={a.upload_id} className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-xs">
+                                  <FileText className="h-3 w-3 text-muted-foreground" />
+                                  <span className="flex-1 truncate font-medium">{a.filename}</span>
+                                  <span className="text-muted-foreground">{a.test_case_count} TC</span>
+                                  <button type="button" onClick={() => void removeAttachment(a.upload_id)}
+                                    className="text-rose-600 hover:text-rose-700">
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {uploadError && (
+                            <div className="text-xs text-rose-600">{uploadError}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {busy && (
+                      <button type="button" onClick={onCancel}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-destructive text-destructive-foreground transition hover:bg-destructive/90">
+                        <XCircle className="h-4 w-4" />
+                      </button>
                     )}
                   </div>
-                )}
+                </div>
               </div>
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); onSend(); }
-                }}
-                rows={1}
-                disabled={busy}
-                placeholder={
-                  result
-                    ? "Refine — e.g. 'rewrite PR-SC-003 for a corporate tier'"
-                    : "Describe the payment flow to test..."
-                }
-                className="flex-1 resize-none rounded-full border bg-background px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-              {busy && (
-                <button type="button" onClick={onCancel}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition hover:bg-destructive/90">
-                  <XCircle className="h-4 w-4" />
-                </button>
-              )}
             </div>
             {error && (
               <div className="mx-auto mt-2 max-w-3xl rounded-md border border-rose-500/40 bg-rose-50 px-3 py-1.5 text-xs text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">
@@ -708,11 +733,16 @@ export function PaymentsRailWorkspace() {
         </div>
 
         {/* ARTIFACTS */}
-        <div className="col-span-12 min-h-0 overflow-y-auto bg-muted/20 px-6 py-6 lg:col-span-5">
+        <div className={cn("col-span-12 min-h-0 overflow-y-auto bg-muted/20 px-6 py-6", artifactExpanded ? "lg:col-span-12" : "lg:col-span-5")}>
           {!result ? (
             <ArtifactPlaceholder />
           ) : (
-            <ArtifactPane result={result} groups={scenarioGroups!} />
+            <ArtifactPane
+              result={result}
+              groups={scenarioGroups!}
+              expanded={artifactExpanded}
+              onToggleExpand={() => setArtifactExpanded((v) => !v)}
+            />
           )}
         </div>
       </div>
@@ -764,12 +794,14 @@ function ChatBubble({ turn }: { turn: ChatTurn }) {
   return (
     <div className="flex justify-start">
       <div className="max-w-[88%] space-y-2 rounded-2xl bg-card px-4 py-3 text-sm shadow-sm">
-        {turn.busy && (
+        {turn.busy ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" /> Working...
+            <Loader2 className="h-3 w-3 animate-spin" />
+            <span>{turn.content}</span>
           </div>
+        ) : (
+          <div className="whitespace-pre-wrap leading-relaxed">{turn.content}</div>
         )}
-        <div className="whitespace-pre-wrap leading-relaxed">{turn.content}</div>
         {turn.summary?.gapStats && (
           <div className="mt-2 grid grid-cols-3 gap-2 rounded-md border bg-muted/40 p-2 text-[11px]">
             <Stat label="Duplicates" value={turn.summary.gapStats.duplicate_count} cls="text-amber-700" />
@@ -805,12 +837,32 @@ function ArtifactPlaceholder() {
 function ArtifactPane({
   result,
   groups,
+  expanded,
+  onToggleExpand,
 }: {
   result: PaymentsRailResult;
   groups: Record<ScenarioCategory, TestScenario[]>;
+  expanded: boolean;
+  onToggleExpand: () => void;
 }) {
   return (
-    <div className="space-y-4">
+    <div className={cn("space-y-4", expanded && "mx-auto max-w-5xl")}>
+      {/* Expand / collapse toggle */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-muted-foreground">
+          {result.scenarios.length} scenario{result.scenarios.length === 1 ? "" : "s"} generated
+        </h2>
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          title={expanded ? "Collapse to side panel" : "Expand to full view"}
+          className="flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        >
+          {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          <span>{expanded ? "Collapse" : "Expand"}</span>
+        </button>
+      </div>
+
       {/* User story */}
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">

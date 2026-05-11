@@ -207,7 +207,16 @@ export async function fetchKBProjects(): Promise<KBProject[]> {
     const r = await fetch(`${KB_BASE_URL}/api/projects/`);
     if (!r.ok) return [];
     const data = await r.json();
-    return (data?.projects ?? data ?? []) as KBProject[];
+    const raw = (data?.projects ?? data ?? []) as Record<string, unknown>[];
+    // KB API returns { id: UUID, external_id, items_count } — normalise to
+    // the shape KnowledgeBaseMultiSelect expects.
+    return raw.map((p) => ({
+      id: (p.external_id as string) || (p.id as string),
+      name: p.name as string,
+      description: (p.description as string) ?? undefined,
+      domain: (p.domain as string) ?? undefined,
+      document_count: (p.items_count as number) ?? (p.document_count as number) ?? 0,
+    }));
   } catch {
     return [];
   }
