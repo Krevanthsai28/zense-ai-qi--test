@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from typing import Any, Dict, Optional
 from layer1.rag_store import RAGStore
 from layer2.llm_client import LLMClient, LLMNotConfiguredError
 from config.settings import (
@@ -146,10 +147,9 @@ def _extract_personas(chunks: list[dict]) -> list[dict]:
             seen.add(name)
 
             channel_parts = _CHANNEL_SPLIT.findall(line_clean)
+            _ch_match = _CHANNEL_PATTERN.search(line_clean)
             channel = ", ".join(f"{p}% {c}" for p, c in channel_parts) if channel_parts \
-                else (_CHANNEL_PATTERN.search(line_clean) or type("", (), {"group": lambda s, x: ""})()).group(0)
-            if hasattr(channel, "group"):
-                channel = channel.group(0)
+                else (_ch_match.group(0) if _ch_match else "")
 
             # Derive behaviour from line context
             behaviour_kws = re.findall(
@@ -177,8 +177,11 @@ def _extract_personas(chunks: list[dict]) -> list[dict]:
 # Signals: headings containing "workflow", "flow", numbered process steps.
 # ─────────────────────────────────────────────────────────────────────────────
 
-# BRD Section 3.3 defines 3 core workflows — seeded as fallback so they
-# always appear even if RAG retrieval misses the section.
+# BRD Section 3.3 defines 3 core workflows — seeded as fallback ONLY when the
+# detected domain is credit_card.  For any other domain these seeds are skipped.
+# Root cause fix: these hardcoded seeds were the primary source of stale-domain
+# contamination when a healthcare (or other) document was processed.
+_BRD_SEED_JOURNEYS_DOMAIN = "credit_card"   # guard: only inject for this domain
 _BRD_SEED_JOURNEYS: list[dict] = [
     {
         "name": "New Application Workflow",
@@ -236,15 +239,24 @@ _STEP_BULLET = re.compile(r"^[\s]*(?:\d+[.)]\s*|-\s*|•\s*|\*\s*)", re.MULTILIN
 _DURATION_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(minute|min|second|sec|hour|hr)s?", re.IGNORECASE)
 
 
-def _extract_journeys(chunks: list[dict]) -> list[dict]:
+def _extract_journeys(chunks: list[dict], domain: str = "unknown") -> list[dict]:
     """
     Extract application scenarios/workflows from BRD.
     Journeys are SCENARIOS that happen in the application (section 3.3).
     They are NOT user roles (section 3.1).
-    Seeds with the 3 BRD-defined core workflows, then augments from RAG.
+    Seeds BRD-defined core workflows ONLY when domain == credit_card.
+    For all other domains, extraction is purely RAG-driven with no seeds.
     """
-    seen: set = set(j["name"] for j in _BRD_SEED_JOURNEYS)
-    results: list[dict] = list(_BRD_SEED_JOURNEYS)  # always include BRD seed journeys
+    # ── Domain-gated seed injection ───────────────────────────────────────────
+    # Fix: never inject credit card seeds for non-credit-card domains
+    if domain == _BRD_SEED_JOURNEYS_DOMAIN:
+        seen: set = set(j["name"] for j in _BRD_SEED_JOURNEYS)
+        results: list[dict] = list(_BRD_SEED_JOURNEYS)
+        print(f"[EXTRACTOR] domain='{domain}' matches seed domain — injecting {len(_BRD_SEED_JOURNEYS)} BRD seed journeys")
+    else:
+        seen = set()
+        results = []
+        print(f"[EXTRACTOR] domain='{domain}' — skipping BRD credit-card seed journeys (domain mismatch)")
 
     for chunk in chunks:
         text    = chunk["text"]
@@ -543,7 +555,8 @@ def _extract_nfrs(chunks: list[dict]) -> list[dict]:
                 continue
 
             req_raw = sent_clean[:sent_clean.find(time_val)].strip().rstrip(":=,")
-            requirement = _clean(req_raw)[:80] or _NFR_KEYWORDS.search(sent_clean).group(0)
+            _nfr_m = _NFR_KEYWORDS.search(sent_clean)
+            requirement = _clean(req_raw)[:80] or (_nfr_m.group(0) if _nfr_m else "")
             if requirement in seen:
                 continue
             seen.add(requirement)
@@ -636,33 +649,38 @@ _EXTRACTORS = {
 
 class ExtractionEngine:
     """
-    Layer 2: Multi-pass RAG retrieval + rule-based structured extraction
-    with optional LLM enrichment via Anthropic Claude.
+    Layer 2: Hybrid extraction pipeline.
 
     Pipeline per category:
       1. Multi-query retrieval from RAG store (Ollama embeddings + ChromaDB)
-      2. Rule-based structured extraction (regex/NLP parsers)
-      3. [If API key set] LLM enrichment — Claude validates/fills gaps in
-         the rule-based output using the raw retrieved chunks as context
+      2. Rule-based structured extraction (regex/NLP parsers) — AUTHORITATIVE
+      3. [Only when LLM is available] LLM normalization + supplement pass:
+           - Normalizes field values in rule-based items using BRD text
+           - Supplements items clearly in BRD chunks that rule-based missed
+         Rule-based output is the primary source; LLM only post-processes it.
+         When no LLM is configured the rule-based results are returned as-is.
     """
 
-    def __init__(self, rag_store: RAGStore, llm_client: LLMClient = None, output_dir: str = None):
+    def __init__(self, rag_store: RAGStore, llm_client: Optional[LLMClient] = None, output_dir: Optional[str] = None):
         self.rag = rag_store
+        self.output_dir = output_dir or OUTPUT_DIR
         self.llm = llm_client or LLMClient()
-        self._output_dir = output_dir
-        if not self.llm.is_available():
-            raise LLMNotConfiguredError(
-                "Anthropic API key is required. "
-                "Set ANTHROPIC_API_KEY in your environment or pass --api-key on the CLI."
-            )
+        # Carry forward the active domain from the RAG store so rule-based
+        # extractors (e.g. _extract_journeys) are domain-aware.
+        self._domain: str = getattr(rag_store, "_domain", "unknown")
+        self._llm_available: bool = self.llm.is_available()
+        if self._llm_available:
+            print(f"[EXTRACTOR] Initialized with domain='{self._domain}' — hybrid mode (rules + LLM normalization)")
+        else:
+            print(f"[EXTRACTOR] Initialized with domain='{self._domain}' — rule-based mode (no LLM configured)")
 
-    def extract_category(self, category: str) -> dict:
+    def extract_category(self, category: str) -> Dict[str, Any]:
         """
-        Full extraction pipeline for one category:
+        Hybrid extraction pipeline for one category:
           1. Multi-query RAG retrieval  (Ollama embeddings + ChromaDB)
-          2. Rule-based parse            (regex / NLP — fast baseline)
-          3. LLM enrichment              (Claude merges rule output + raw chunks)
-             → LLM is the authoritative final answer; rule-based is its seed.
+          2. Rule-based parse            (regex / NLP — always runs, always authoritative)
+          3. [If LLM available] Normalization + supplement (LLM refines rule output only)
+             Rule-based items are never discarded; LLM only normalizes/adds evidence-backed items.
         """
         queries = RAG_QUERIES.get(category, [f"{category} information"])
         retrieved_chunks = self.rag.multi_query(queries)
@@ -674,34 +692,81 @@ class ExtractionEngine:
                 "data": [],
                 "chunks_retrieved": 0,
                 "source_sections": [],
-                "llm_enriched": True,
+                "llm_enriched": False,
             }
 
         source_sections = set(
             c["metadata"].get("heading", "Unknown") for c in retrieved_chunks
         )
 
-        # Step 1: Rule-based baseline (seeds the LLM prompt)
+        # ── Step 1: Rule-based baseline (AUTHORITATIVE — always runs) ─────────
+        # Retrieval-first: work exclusively on the chunks retrieved from the
+        # RAG store. Rule-based parsers are the primary extraction path.
         extractor_fn = _EXTRACTORS.get(category)
-        rule_data = extractor_fn(retrieved_chunks) if extractor_fn else []
+        if category == "journeys":
+            rule_data = _extract_journeys(retrieved_chunks, domain=self._domain)
+        elif extractor_fn:
+            rule_data = extractor_fn(retrieved_chunks)
+        else:
+            rule_data = []
 
-        # Step 2: LLM extraction — mandatory, authoritative result
-        context = "\n\n---\n\n".join(c["text"] for c in retrieved_chunks[:8])
-        system_prompt = _LLM_SYSTEM[category]
-        user_prompt = (
-            f"BRD document chunks for category '{category}':\n\n"
-            f"{context}\n\n"
-            f"Rule-based pre-extraction found {len(rule_data) if isinstance(rule_data, list) else 0} items "
-            f"as a starting point:\n"
-            f"{json.dumps(rule_data[:5] if isinstance(rule_data, list) else rule_data, indent=2)}\n\n"
-            f"Extract ALL items for '{category}' from the BRD chunks above. "
-            f"Include everything the rule-based pass found plus anything it missed. "
-            f"Be thorough — do not omit items. Return the complete result as a JSON array."
-        )
-        llm_data = self.llm.call_json(system_prompt, user_prompt, max_tokens=2000)
+        rule_list = rule_data if isinstance(rule_data, list) else []
 
-        # Use LLM output; fall back to rule-based only if LLM returned empty
-        final_data = llm_data if (isinstance(llm_data, list) and len(llm_data) > 0) else rule_data
+        # ── Step 2: LLM normalization + supplement (OPTIONAL — only when LLM is
+        # available).  LLM never replaces rule-based items; it only:
+        #   (a) normalizes field values using explicit BRD text, and
+        #   (b) supplements items clearly present in BRD chunks but missed by rules.
+        # When no LLM is configured the rule-based output is returned as-is.
+        llm_enriched = False
+        final_data = rule_list
+
+        if self._llm_available:
+            context = "\n\n---\n\n".join(c["text"] for c in retrieved_chunks[:8])
+            system_prompt = _LLM_SYSTEM[category]
+            user_prompt = (
+                f"Active domain: {self._domain}\n\n"
+                f"BRD document chunks for category '{category}':\n\n"
+                f"{context}\n\n"
+                f"Rule-based extraction (PRIMARY — do not discard) found {len(rule_list)} items:\n"
+                f"{json.dumps(rule_list, indent=2)}\n\n"
+                f"HYBRID MODE — two tasks only:\n"
+                f"1. NORMALIZE: Return the rule-based items with fields cleaned/filled using values "
+                f"explicitly stated in the BRD chunks above. Keep the same count. Do not add new items here.\n"
+                f"2. SUPPLEMENT: Identify items clearly present in the BRD chunks that the rule-based "
+                f"pass missed. Only include items with direct BRD evidence.\n\n"
+                f"CRITICAL RULES:\n"
+                f"- Do NOT invent, infer, or assume values not in the BRD text above.\n"
+                f"- Do NOT include items from other domains (domain is '{self._domain}').\n"
+                f"- Do NOT hallucinate numbers, names, or requirements not in the BRD.\n\n"
+                f"Return ONLY a JSON object with two keys:\n"
+                f"  \"normalized\": [... normalized rule-based items, same count as input ...]\n"
+                f"  \"supplement\": [... new items found in BRD chunks not in rule-based list ...]\n"
+                f"No markdown. No preamble. JSON only."
+            )
+            try:
+                llm_result = self.llm.call_json(system_prompt, user_prompt, max_tokens=2000)
+
+                if isinstance(llm_result, dict):
+                    _norm = llm_result.get("normalized", [])
+                    _supp = llm_result.get("supplement", [])
+                    llm_normalized = _norm if isinstance(_norm, list) else []
+                    llm_supplement = _supp if isinstance(_supp, list) else []
+                elif isinstance(llm_result, list) and len(llm_result) > 0:
+                    llm_normalized = llm_result
+                    llm_supplement = []
+                else:
+                    llm_normalized = []
+                    llm_supplement = []
+
+                # Primary = LLM-normalized (if non-empty), else raw rule-based
+                primary_items = llm_normalized if llm_normalized else rule_list
+                final_data    = primary_items + llm_supplement
+                if not final_data:
+                    final_data = rule_list
+                llm_enriched = True
+            except Exception as _llm_err:
+                print(f"   [HYBRID] LLM normalization skipped ({_llm_err}); returning rule-based results")
+                final_data = rule_list
 
         return {
             "category": category,
@@ -712,29 +777,28 @@ class ExtractionEngine:
             "avg_relevance": round(
                 sum(c["relevance_score"] for c in retrieved_chunks) / len(retrieved_chunks), 3
             ) if retrieved_chunks else 0,
-            "llm_enriched": True,
+            "llm_enriched": llm_enriched,
         }
 
-    def run_all_extractions(self) -> dict[str, dict]:
+    def run_all_extractions(self) -> Dict[str, Dict[str, Any]]:
         results = {}
         for category in EXTRACTION_CATEGORIES:
             results[category] = self.extract_category(category)
         return results
 
-    def save_results(self, results: Dict[str, Dict]):
-        out_dir = self._output_dir or OUTPUT_DIR
-        os.makedirs(out_dir, exist_ok=True)
+    def save_results(self, results: Dict[str, Dict[str, Any]]):
+        os.makedirs(self.output_dir, exist_ok=True)
 
         for category, result in results.items():
-            filepath = os.path.join(out_dir, f"{category}.json")
+            filepath = os.path.join(self.output_dir, f"{category}.json")
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(result, f, indent=2, ensure_ascii=False)
 
-        combined_path = os.path.join(out_dir, "extraction_report.json")
+        combined_path = os.path.join(self.output_dir, "extraction_report.json")
         with open(combined_path, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, ensure_ascii=False)
 
-        summary_path = os.path.join(out_dir, "extraction_summary.txt")
+        summary_path = os.path.join(self.output_dir, "extraction_summary.txt")
         with open(summary_path, "w", encoding="utf-8") as f:
             f.write("=" * 70 + "\n")
             f.write("GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)\n")
