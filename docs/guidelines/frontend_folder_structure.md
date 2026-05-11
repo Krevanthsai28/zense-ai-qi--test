@@ -1,5 +1,25 @@
 # ✅ Recommended Frontend Structure (Enterprise + Scalable)
 
+> **Status (post common-backend migration):** the layout below is what
+> `frontend/` currently follows. The frontend talks **only** to the Common
+> Backend at `http://localhost:3001/api/...` — never directly to upstream
+> agent services. All credential resolution and tenant scoping happens
+> server-side.
+>
+> The thin clients in `src/lib/` are the only places that make HTTP calls:
+>
+> | Client | Purpose |
+> |--------|---------|
+> | `apiClient.ts` | Bearer-JWT-injecting `apiGet/apiPost/apiPut/apiDelete` over `/api/*` |
+> | `agentClient.ts` | `executeAgent` (JSON), `streamAgent` (SSE), `executeAgentMultipart` (multer-friendly), `getCurrentPipelineRunId` |
+> | `llmClient.ts` | `complete()` against `/api/llm/complete` |
+> | `kbClient.ts` | typed helpers around `/api/kb/projects` & `/api/kb/items/bulk` |
+>
+> The folder structure below is **implemented** — the only deviation from
+> the doc is that `app/api/` is reserved for auth callbacks and the
+> blueprint generator BFF; all business logic and proxying lives on the
+> Common Backend.
+
 ```bash
 frontend/
 ├── public/

@@ -125,7 +125,7 @@ draw_box(15.2, 3, 3.5, 1.5, colors['external'], 'LLM Providers', 'Gemini/Azure/O
 # ============ INFRASTRUCTURE LAYER ============
 draw_layer_box(0.5, 0.3, 19, 1.6, 'INFRASTRUCTURE')
 
-draw_box(1, 0.6, 3, 1, '#475569', 'Docker', 'Containers', None)
+draw_box(1, 0.6, 3, 1, '#475569', 'Podman', 'Containers', None)
 draw_box(4.5, 0.6, 3, 1, '#475569', 'dev.sh', 'Orchestration', None)
 draw_box(8, 0.6, 3, 1, '#475569', '.env', 'Configuration', None)
 draw_box(11.5, 0.6, 3, 1, '#475569', 'Python venv', 'Isolation', None)

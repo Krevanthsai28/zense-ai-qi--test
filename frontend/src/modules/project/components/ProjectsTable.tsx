@@ -28,9 +28,14 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { Project } from "../types";
-import { getProjects, deleteProject, saveProject } from "../services/project.service";
-import { logActivity } from "../services/activity.service";
+import {
+  createProjectAsync,
+  deleteProjectAsync,
+  getProjectsAsync,
+} from "../services/project.service";
 import { useSector } from "@/modules/sector";
+import { TemplateBrowserModal } from "./TemplateBrowserModal";
+import { Sparkles } from "lucide-react";
 
 const STATUS_COLORS = {
   active: {
@@ -82,30 +87,68 @@ export function ProjectsTable() {
   
   // New Project Modal state
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectDescription, setNewProjectDescription] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [createSuccess, setCreateSuccess] = useState(false);
 
-  // Load projects from localStorage on mount
+  // Load projects from backend on mount / when sector changes.
   useEffect(() => {
-    setProjects(getProjects());
-  }, []);
+    if (!sector) {
+      setProjects([]);
+      return;
+    }
+    let cancelled = false;
+    getProjectsAsync(sector)
+      .then((items) => {
+        if (!cancelled) setProjects(items);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error("Failed to load projects", {
+            description: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sector]);
+
+  const refreshProjects = async () => {
+    if (!sector) return;
+    try {
+      const items = await getProjectsAsync(sector);
+      setProjects(items);
+    } catch {
+      /* toast already shown in main effect */
+    }
+  };
 
   const handleDeleteClick = (project: Project) => {
     setProjectToDelete(project);
     setDeleteDialogOpen(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!projectToDelete) return;
     setIsDeleting(true);
-    deleteProject(projectToDelete.id);
-    setProjects(getProjects());
-    toast.success("Project deleted", { description: `"${projectToDelete.name}" has been permanently removed.` });
-    setDeleteDialogOpen(false);
-    setProjectToDelete(null);
-    setIsDeleting(false);
+    try {
+      await deleteProjectAsync(projectToDelete.id);
+      await refreshProjects();
+      toast.success("Project deleted", {
+        description: `"${projectToDelete.name}" has been permanently removed.`,
+      });
+      setDeleteDialogOpen(false);
+      setProjectToDelete(null);
+    } catch (err) {
+      toast.error("Delete failed", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleCreateProject = async () => {
@@ -117,29 +160,30 @@ export function ProjectsTable() {
       toast.error("Project name must be at least 3 characters");
       return;
     }
-    const existing = getProjects();
-    if (existing.some(p => p.name.toLowerCase() === newProjectName.trim().toLowerCase())) {
+    if (!sector) {
+      toast.error("Please select a sector first");
+      return;
+    }
+    if (
+      projects.some(
+        (p) => p.name.toLowerCase() === newProjectName.trim().toLowerCase(),
+      )
+    ) {
       toast.error("A project with this name already exists");
       return;
     }
     setIsCreating(true);
     try {
-      await new Promise((r) => setTimeout(r, 600));
-      const projectId = `proj-${Date.now()}`;
-      saveProject({
-        id: projectId,
+      const created = await createProjectAsync({
         name: newProjectName.trim(),
-        description: newProjectDescription.trim(),
+        description: newProjectDescription.trim() || undefined,
         status: "draft",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        pipelineCount: 0,
-        pipelines: [],
         humanInLoop: true,
-        sectorId: sector ?? undefined,
+        sectorId: sector,
       });
-      logActivity(projectId, { type: "project_created", description: `Project "${newProjectName.trim()}" created` });
-      toast.success("Project created", { description: `"${newProjectName.trim()}" is ready to use.` });
+      toast.success("Project created", {
+        description: `"${created.name}" is ready to use.`,
+      });
       setCreateSuccess(true);
       await new Promise((r) => setTimeout(r, 400));
       setShowNewProjectModal(false);
@@ -147,8 +191,11 @@ export function ProjectsTable() {
       setNewProjectDescription("");
       setIsCreating(false);
       setCreateSuccess(false);
-      router.push(`/projects/${projectId}`);
-    } catch {
+      router.push(`/projects/${created.id}`);
+    } catch (err) {
+      toast.error("Failed to create project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
       setIsCreating(false);
     }
   };
@@ -191,10 +238,16 @@ export function ProjectsTable() {
             Manage your test automation projects and pipelines
           </p>
         </div>
-        <Button onClick={() => setShowNewProjectModal(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          New Project
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setShowTemplateModal(true)}>
+            <Sparkles className="w-4 h-4 mr-2" />
+            Use a Template
+          </Button>
+          <Button onClick={() => setShowNewProjectModal(true)}>
+            <Plus className="w-4 h-4 mr-2" />
+            New Project
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -467,6 +520,9 @@ export function ProjectsTable() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Template browser modal */}
+      <TemplateBrowserModal open={showTemplateModal} onOpenChange={setShowTemplateModal} />
 
       {/* Summary footer */}
       {sectorProjects.length > 0 && (

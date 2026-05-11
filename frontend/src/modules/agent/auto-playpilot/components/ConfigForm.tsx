@@ -542,8 +542,8 @@ export function ConfigForm({
         </div>
       )}
 
-      {/* -- 2. File Uploads (Test Script mode only) ---- */}
-      {isTestScript && (
+      {/* -- 2. File Uploads (Test Script + Framework modes) ---- */}
+      {(isTestScript || isFramework) && (
         <div className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">

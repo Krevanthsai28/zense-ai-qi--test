@@ -17,6 +17,8 @@ export interface BlueprintRequest {
   agents: string[];
   sectors: string[];
   depth: DepthLevel;
+  /** Export mode: 'prompt' generates LLM-ready prompts, 'code' exports actual source code */
+  exportMode: 'prompt' | 'code';
   includeUI: boolean;
   includeBackend: boolean;
   includeInfra: boolean;
@@ -39,6 +41,12 @@ export interface BlueprintResponse {
   totalTokens: number;
 }
 
+export interface SourceFile {
+  /** Relative path e.g. "agents/deepspeci/backend/main.py" */
+  path: string;
+  content: string;
+}
+
 export interface BlueprintFile {
   /** e.g. "01-architecture", "02-ui-design-system", "03-agent-deepspeci" */
   id: string;
@@ -49,12 +57,15 @@ export interface BlueprintFile {
   tokenEstimate: number;
   /** Number of source files included */
   fileCount: number;
+  /** Raw source files for code export mode (used for ZIP download) */
+  sourceFiles?: SourceFile[];
 }
 
 export const DEFAULT_BLUEPRINT_REQUEST: BlueprintRequest = {
   agents: [],
   sectors: ["bfsi", "mcs", "hls", "tmt"],
   depth: "standard",
+  exportMode: "prompt",
   includeUI: true,
   includeBackend: true,
   includeInfra: true,

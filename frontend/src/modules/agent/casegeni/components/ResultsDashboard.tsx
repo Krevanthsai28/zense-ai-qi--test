@@ -13,7 +13,7 @@ import { ExportPanel } from "./ExportPanel";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
-import { resolveAgentRoute } from "@/modules/project/utils/agent-routes";
+import { resolveAgentRoute, getNextAgentInPipeline, getAgentDisplayName } from "@/modules/project/utils/agent-routes";
 
 interface ResultsDashboardProps {
   result: CaseGeniResult;
@@ -39,7 +39,7 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showSaveToKB, setShowSaveToKB] = useState(false);
-  const { context: pipelineContext, validateOutput, backUrl } = usePipelineContext();
+  const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const { manifest } = result;
 
   const kbEnabled = !!(fetchProjects && createProject && bulkSave);
@@ -186,21 +186,23 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                 </Button>
               </>
             ) : (() => {
-              // Find any auto-playpilot variant in the pipeline
-              const nextId = pipelineContext.pipelineAgentIds?.find(
-                id => id === "auto-playpilot" || id.startsWith("auto-playpilot:")
+              // Find the next agent in the pipeline (whatever it is)
+              const nextId = getNextAgentInPipeline(
+                pipelineContext.pipelineAgentIds,
+                "casegeni",
               );
               if (nextId) {
+                const nextName = getAgentDisplayName(nextId);
                 return (
                   <>
                     <div>
                       <h3 className="font-medium text-primary">
-                        {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Script Generation?"}
+                        {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : `Ready for ${nextName}?`}
                       </h3>
                       <p className="text-sm text-muted-foreground mt-0.5">
                         {pipelineContext.humanInLoop
-                          ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to Auto-PlayPilot when ready.`
-                          : `Validate these ${result.test_cases.length} test cases and send them to Auto-PlayPilot to generate automated test scripts.`
+                          ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to ${nextName} when ready.`
+                          : `Validate these ${result.test_cases.length} test cases and send them to ${nextName}.`
                         }
                       </p>
                     </div>
@@ -236,14 +238,14 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                         className="gap-2"
                       >
                         <Send className="w-4 h-4" />
-                        Validate & Continue to Auto-PlayPilot
+                        Validate & Continue to {nextName}
                         <ArrowRight className="w-4 h-4" />
                       </Button>
                     </div>
                   </>
                 );
               }
-              // auto-playpilot is NOT in pipeline — this is the last agent
+              // No next agent — this is the last agent
               return (
                 <>
                   <div>
@@ -255,6 +257,7 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                   <Button
                     onClick={() => {
                       validateOutput("casegeni", selectedRunId ?? undefined);
+                      completePipeline();
                       router.push(backUrl);
                     }}
                     className="gap-2 shrink-0"

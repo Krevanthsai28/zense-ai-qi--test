@@ -24,6 +24,8 @@ export interface ExternalSource {
 
 export interface ConnectedLLM extends LLMProvider {
   apiKeyMasked: string;
+  /** Default chat model selected by the user (mirrors backend's `model`). */
+  model?: string;
   extraConfig?: LLMProviderExtraConfig;
 }
 

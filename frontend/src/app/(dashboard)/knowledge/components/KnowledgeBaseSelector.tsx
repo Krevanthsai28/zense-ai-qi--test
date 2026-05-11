@@ -286,18 +286,18 @@ export function KnowledgeBaseSelector({
           onClick={() => setDropdownOpen(!dropdownOpen)}
           disabled={loading}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             {selectedKB?.externalId === 'global' ? (
               <Globe className="h-4 w-4 text-purple-400 shrink-0" />
             ) : (
               <Database className="h-4 w-4 text-foreground shrink-0" />
             )}
-            <span className="whitespace-nowrap">
+            <span className="truncate">
               {selectedKB?.name || 'Select knowledge base...'}
             </span>
             {selectedKB && selectedKB.externalId !== 'global' && (
-              <span className="text-xs text-muted-foreground">
-                ({DOMAIN_LABELS[selectedKB.domain] || selectedKB.domain})
+              <span className="text-xs text-muted-foreground shrink-0">
+                ({selectedKB.domain?.toUpperCase() || 'Other'})
               </span>
             )}
           </div>

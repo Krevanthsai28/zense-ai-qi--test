@@ -78,6 +78,7 @@ export interface TraceabilityEdge {
 export interface PipelineRunSummary {
   runId: string;
   pipelineRunId: string;
+  runCode?: string;
   timestamp: string;
   agentType: 'deepspeci' | 'casegeni' | 'auto-playpilot' | 'other';
   inputDocument?: string;
@@ -204,6 +205,7 @@ export interface FlowNodeData extends Record<string, unknown> {
   label: string;
   type: TraceabilityNodeType;
   pipelineRunId: string;
+  displayRunId?: string;
   metadata: TraceabilityNode['metadata'];
   isSelected?: boolean;
   isHighlighted?: boolean;

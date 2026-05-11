@@ -8,21 +8,10 @@ import type {
   KBProject,
   SSEEvent,
 } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig } from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
-
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure_foundry",
-  "gemini": "google",
-  "google-gemini": "google",
-  "openai": "openai",
-  "claude": "claude",
-  "llama": "ollama",
-  "mistral": "ollama",
-};
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -35,9 +24,15 @@ export interface StreamCallbacks {
 }
 
 /**
- * Opens a POST SSE stream to /process/stream.
- * Returns an AbortController — call `.abort()` to cancel the fetch.
- * For user-visible cancellation, call cancelAnalysis(taskId) instead.
+ * Stream DeepSpeci analysis through the Node backend (which injects the
+ * tenant's LLM credentials server-side). Frontend sends only the user-facing
+ * configuration — model choice, temperature, gate thresholds, KB settings.
+ *
+ * Requires an active pipeline run (the workspace must have set
+ * `sessionStorage.pipelineContext` before navigating in). Falls back to a
+ * console error if no run is available.
+ *
+ * Returns an AbortController — `.abort()` cancels the upstream fetch.
  */
 export function streamAnalysis(
   text: string,
@@ -47,113 +42,52 @@ export function streamAnalysis(
   const controller = new AbortController();
 
   (async () => {
+    const runId = getCurrentPipelineRunId();
+
+    const requestBody: Record<string, unknown> = {
+      text,
+      llm_temperature: config?.llm_temperature ?? 1.0,
+      gate_compliance_threshold: config?.gate_compliance_threshold ?? 80,
+      max_refinement_attempts: config?.max_refinement_attempts ?? 2,
+      kb_enabled: config?.kb_enabled ?? false,
+      kb_project_ids: config?.kb_project_ids ?? [],
+    };
+    if (config?.llm_model) requestBody.llm_model = config.llm_model;
+    if (config?.sector_hint) requestBody.sector_hint = config.sector_hint;
+
     try {
-      // Get LLM config — prefer the user's selected provider, fall back to default
-      const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-        ?? getDefaultLLMConfig();
-      const isAzure = llmConfig?.providerId === "azure-foundry";
-      const mappedProvider = llmConfig?.providerId 
-        ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId) 
-        : "google";
-
-      const requestBody = {
-        text,
-        llm_model: config?.llm_model ?? llmConfig?.model ?? "gemini-2.5-flash",
-        llm_temperature: config?.llm_temperature ?? 1.0,
-        llm_api_key: llmConfig?.apiKey ?? "",
-        llm_provider: mappedProvider,
-        gate_compliance_threshold: config?.gate_compliance_threshold ?? 80,
-        max_refinement_attempts: config?.max_refinement_attempts ?? 2,
-        // Sector hint for domain detection
-        sector_hint: config?.sector_hint || undefined,
-        // Knowledge Base settings - supports multiple KB selection
-        kb_enabled: config?.kb_enabled ?? false,
-        kb_project_ids: config?.kb_project_ids ?? [],
-        // Azure AI Foundry — add endpoint when provider is azure
-        ...(isAzure && llmConfig?.endpoint && {
-          llm_endpoint: llmConfig.endpoint,
-        }),
-        // Evaluation model (LLM-as-a-Judge for quality scoring)
-        ...(() => {
-          const evalCfg = getEvaluationLLMConfig();
-          if (!evalCfg) return {};
-          const ep = PROVIDER_MAP[evalCfg.providerId] ?? evalCfg.providerId;
-          const isEvalAzure = evalCfg.providerId === "azure-foundry";
-          return {
-            eval_llm_provider: ep,
-            eval_llm_model: evalCfg.model,
-            eval_llm_api_key: evalCfg.apiKey,
-            ...(isEvalAzure && evalCfg.endpoint && { eval_llm_endpoint: evalCfg.endpoint }),
-          };
-        })(),
-      };
-      
-      console.log("[DeepSpeci] Sending config:", {
-        gate_compliance_threshold: requestBody.gate_compliance_threshold,
-        max_refinement_attempts: requestBody.max_refinement_attempts,
-        llm_model: requestBody.llm_model,
-        llm_temperature: requestBody.llm_temperature,
-        kb_project_ids: requestBody.kb_project_ids,
-      });
-      
-      const response = await fetch(`${BASE_URL}/process/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+      await streamAgent({
+        agentCode: "deepspeci",
+        input: requestBody,
+        runId: runId ?? undefined,
         signal: controller.signal,
-      });
-
-      if (!response.ok || !response.body) {
-        callbacks.onError(`Server error: ${response.status}`);
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-
-          try {
-            const event = JSON.parse(raw) as SSEEvent;
-            switch (event.event) {
-              case "started":
-                callbacks.onStarted(event.task_id);
-                break;
-              case "progress":
-                callbacks.onProgress(event.stage, event.percent);
-                break;
-              case "complete":
-                callbacks.onComplete(event.result);
-                break;
-              case "error":
-                callbacks.onError(event.detail);
-                break;
-              case "cancelled":
-                callbacks.onCancelled();
-                break;
-            }
-          } catch {
-            // skip malformed lines
+        onEvent: (ev) => {
+          // The backend forwards upstream SSE verbatim. DeepSpeci uses an
+          // `{ event: "...", ... }` JSON envelope under the `data:` field.
+          const payload = ev.data as SSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress":
+              callbacks.onProgress(payload.stage, payload.percent);
+              break;
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
-      callbacks.onError(
-        err instanceof Error ? err.message : "Connection failed",
-      );
+      callbacks.onError(err instanceof Error ? err.message : "Connection failed");
     }
   })();
 

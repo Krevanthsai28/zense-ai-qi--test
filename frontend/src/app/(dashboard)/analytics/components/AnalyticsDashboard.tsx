@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   BarChart3, Database, Bot, Gauge, Shield, Zap,
   Timer, Heart, FileSearch, Gamepad2, Bug, PlayCircle,
-  ChevronRight,
+  ChevronRight, Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,8 +25,8 @@ import { SecurityAnalytics } from './SecurityAnalytics';
 import { PerfXiAnalytics, GameXiAnalytics, DefectAnalytics, PlayPilotAnalytics } from './AgentSpecificAnalytics';
 import { KBHealthAnalytics } from './KBHealthAnalytics';
 import { PipelineEfficiencyAnalytics } from './PipelineEfficiencyAnalytics';
-import { getProjects, getProject } from '@/modules/project/services/project.service';
-import { getProjectPipelineData } from '@/modules/project/services/pipeline-data.service';
+import { getProjectsAsync, getProjects, getProject } from '@/modules/project/services/project.service';
+import { getProjectPipelineData, hydrateProjectFromBackendAsync } from '@/modules/project/services/pipeline-data.service';
 import { useSector } from '@/modules/sector';
 
 type Tab =
@@ -94,19 +94,49 @@ export function AnalyticsDashboard() {
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProject, setSelectedProject] = useState<string>('');
+  const [loading, setLoading] = useState(true);
   const { sector } = useSector();
 
+  // Load projects from backend and hydrate pipeline data cache
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const list = getProjects();
-    // Filter by current sector
-    const sectorFiltered = sector
-      ? list.filter((p) => p.sectorId === sector)
-      : list;
-    const opts = sectorFiltered.map((p) => ({ id: p.id, name: p.name }));
-    setProjects(opts);
-    if (opts.length > 0) setSelectedProject(opts[0].id);
-    else setSelectedProject('');
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const list = sector ? await getProjectsAsync(sector) : [];
+        if (cancelled) return;
+
+        // Mirror to localStorage so downstream analytics services find data
+        try {
+          const existing = JSON.parse(localStorage.getItem('zenseai_projects') || '[]') as { id: string }[];
+          const otherProjects = existing.filter((e) => !list.some((p) => p.id === e.id));
+          localStorage.setItem('zenseai_projects', JSON.stringify([...otherProjects, ...list]));
+        } catch { /* ignore */ }
+
+        const opts = list.map((p) => ({ id: p.id, name: p.name }));
+        setProjects(opts);
+        const firstId = opts.length > 0 ? opts[0].id : '';
+        setSelectedProject(firstId);
+
+        // Hydrate pipeline data for all projects so analytics have full picture
+        await Promise.all(list.map((p) => hydrateProjectFromBackendAsync(p.id)));
+      } catch {
+        // Backend offline — fall back to localStorage
+        const list = getProjects();
+        const sectorFiltered = sector
+          ? list.filter((p) => p.sectorId === sector)
+          : list;
+        const opts = sectorFiltered.map((p) => ({ id: p.id, name: p.name }));
+        setProjects(opts);
+        if (opts.length > 0) setSelectedProject(opts[0].id);
+        else setSelectedProject('');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
   }, [sector]);
 
   // Compute which agent tabs to show based on the selected project's pipelines + actual data
@@ -144,7 +174,8 @@ export function AnalyticsDashboard() {
       const mappedIds = tabToAgentId[tab.id];
       return mappedIds?.some((id) => configuredAgentIds.has(id));
     });
-  }, [selectedProject]);
+    // loading dep ensures re-evaluation after backend hydration populates the cache
+  }, [selectedProject, loading]);
 
   // Build dynamic tab groups
   const tabGroups = useMemo<TabGroup[]>(() => {
@@ -179,6 +210,27 @@ export function AnalyticsDashboard() {
     blue:   { bg: 'bg-blue-500/5',   activeBg: 'bg-blue-600',   text: 'text-blue-700 dark:text-blue-300',     border: 'border-blue-500/20',   dot: 'bg-blue-500'   },
     emerald:{ bg: 'bg-emerald-500/5', activeBg: 'bg-emerald-600',text: 'text-emerald-700 dark:text-emerald-300',border: 'border-emerald-500/20',dot: 'bg-emerald-500' },
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center shadow-sm">
+              <BarChart3 className="h-5 w-5 text-white" />
+            </div>
+            Insights360
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Loading quality intelligence data...
+          </p>
+        </div>
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="h-6 w-6 animate-spin text-violet-500" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
