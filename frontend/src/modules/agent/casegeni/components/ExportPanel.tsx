@@ -224,6 +224,7 @@ export function ExportPanel({ result }: ExportPanelProps) {
       reviewer_grade: tc.reviewer_grade ?? "",
       reviewer_score: tc.reviewer_score ?? "",
       preconditions: tc.preconditions,
+      test_data: tc.test_data ?? [],
       steps: tc.steps,
       expected_result: tc.expected_result,
     }));

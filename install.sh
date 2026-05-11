@@ -178,7 +178,8 @@ check_prereqs
 
 # ── Tesseract OCR ─────────────────────────────────────────────────────────
 # Install before Python packages so pytesseract can bind to it.
-install_tesseract
+# Tesseract is optional — failure here should not abort the install.
+install_tesseract || echo "  ⚠ Tesseract skipped — install Homebrew (brew.sh) then re-run for PDF image support."
 
 if $TESSERACT_ONLY; then
   echo ""
