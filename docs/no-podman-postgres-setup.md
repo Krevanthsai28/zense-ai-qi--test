@@ -4,6 +4,15 @@ This guide shows the simplest way to run this repo **without Podman** by install
 
 This is intended for developers who **do not have Podman installed**.
 
+> **Heads-up:** the **Common Backend** (Node/Express at port 3001) needs
+> its own PostgreSQL instance regardless of Podman — typically your system
+> Postgres on port 5432, database name `zense_ai_qi`. The Common Backend's
+> connection string lives in `backend/.env` (`DATABASE_URL=...`). The rest
+> of this guide is about the *Knowledge Base* agent's separate Postgres,
+> normally a Podman pgvector container at port 5433. You can either point
+> both DBs at the same Postgres instance (different DB names) or run two
+> separate instances.
+
 ## What changes when Podman is not available?
 
 - `make install` still works for Python and Node dependencies.

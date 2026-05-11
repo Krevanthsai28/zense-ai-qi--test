@@ -27,7 +27,7 @@ from security_framework.llm import LlmClient, LlmConfig, resolve_timeout_seconds
 from security_framework.local_docs import load_payload_from_local_path
 from security_framework.prompts import AGENT_PROMPTS, GLOBAL_SYSTEM_PROMPT
 
-ALLOWED_LLM_PROVIDERS = {"copilot_cli", "ollama_cli", "claude", "openai", "grok", "azure", "azure_foundry"}
+ALLOWED_LLM_PROVIDERS = {"copilot_cli", "ollama_cli", "claude", "openai", "grok", "azure", "azure_foundry", "azure-foundry"}
 
 
 class LlmSettings(BaseModel):

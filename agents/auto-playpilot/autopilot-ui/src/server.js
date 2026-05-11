@@ -398,6 +398,19 @@ app.post('/api/generate', async (req, res) => {
 
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
+    // Merge LLM credentials injected by the common backend into the saved
+    // config so the generator uses the tenant's configured provider instead
+    // of falling back to environment defaults.
+    if (req.body.llmApiKey)    config.llmApiKey    = req.body.llmApiKey;
+    if (req.body.llmProvider)  config.llmProvider  = req.body.llmProvider;
+    if (req.body.llmModel)     config.llmModel     = req.body.llmModel;
+    if (req.body.llmEndpoint)  config.llmEndpoint  = req.body.llmEndpoint;
+    // Also accept snake_case (Python convention used by some callers)
+    if (req.body.llm_api_key)   config.llmApiKey   = req.body.llm_api_key;
+    if (req.body.llm_provider)  config.llmProvider  = req.body.llm_provider;
+    if (req.body.llm_model)     config.llmModel     = req.body.llm_model;
+    if (req.body.llm_endpoint)  config.llmEndpoint  = req.body.llm_endpoint;
+
     const result = await generateProject(config);
 
     res.json({ success: true, ...result });

@@ -16,7 +16,7 @@ import {
 } from '@/modules/project/services/agent-analytics.service';
 import { getProjectPipelineData, type PipelineData } from '@/modules/project/services/pipeline-data.service';
 import { getProject } from '@/modules/project/services/project.service';
-import { getDefaultLLMConfig } from '@/modules/integrations/services/integration.service';
+import { getConnectedLLMs } from '@/modules/integrations/services/integration.service';
 
 // ── Token / cost estimation ──────────────────────────────────────
 // Rough heuristic: 1 token ≈ 4 chars. Input estimated as 60% of output size.
@@ -234,12 +234,13 @@ export function ExecutiveSummary({ projectId }: Props) {
 
   const project = useMemo(() => getProject(projectId), [projectId]);
 
-  // Get configured LLM model for dynamic pricing
+  // Get configured LLM model for dynamic pricing. Pricing only needs the
+  // model NAME — we deliberately read the masked-display list (no raw keys).
   const { pricing, modelLabel } = useMemo(() => {
-    const llm = getDefaultLLMConfig();
-    const model = llm?.model ?? '';
-    const p = getPricingForModel(model);
-    return { pricing: p, modelLabel: p.label, modelName: model };
+    const llms = getConnectedLLMs();
+    const firstModel = llms.find((l) => l.models?.[0])?.models?.[0] ?? '';
+    const p = getPricingForModel(firstModel);
+    return { pricing: p, modelLabel: p.label, modelName: firstModel };
   }, []);
 
   const agentSummaries = useMemo(() => pd ? buildAgentSummaries(pd, pricing) : [], [pd, pricing]);

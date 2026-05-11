@@ -1,0 +1,328 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  Download,
+  ShieldAlert,
+  ShieldCheck,
+  Database,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import type { DataGeniResult } from "../types";
+import {
+  downloadBase64File,
+  downloadTextFile,
+} from "../services/datageni.service";
+
+interface ResultsDashboardProps {
+  result: DataGeniResult;
+}
+
+export function ResultsDashboard({ result }: ResultsDashboardProps) {
+  const stats = result.stats;
+  const compliance = result.compliance_report;
+
+  return (
+    <div className="space-y-4">
+      {/* Verdict banner */}
+      <div
+        className={cn(
+          "rounded-xl border-2 p-5 flex items-center gap-3",
+          compliance.passed
+            ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800"
+            : "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800",
+        )}
+      >
+        {compliance.passed ? (
+          <ShieldCheck className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
+        ) : (
+          <ShieldAlert className="w-6 h-6 text-amber-600 dark:text-amber-400" />
+        )}
+        <div className="flex-1">
+          <p className="text-sm font-semibold text-foreground">
+            {compliance.passed
+              ? "Compliance validated — no leakage detected"
+              : `Compliance issues — ${compliance.leakage_issues.length} item(s) flagged`}
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Packs applied:{" "}
+            {compliance.packs_applied.length > 0
+              ? compliance.packs_applied.map((p) => p.toUpperCase()).join(" · ")
+              : "none"}{" "}
+            · Scanned {compliance.total_cells_scanned.toLocaleString()} cells
+          </p>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+        <StatCard label="Total rows" value={stats.total_rows.toLocaleString()} />
+        <StatCard label="Entities" value={String(stats.entities)} />
+        <StatCard
+          label="Schema source"
+          value={
+            result.schema_source === "llm"
+              ? "LLM-inferred"
+              : result.schema_source === "user_override"
+                ? "User-provided"
+                : "Heuristic"
+          }
+        />
+        <StatCard label="Seed" value={String(stats.seed)} />
+      </div>
+
+      {/* Schema preview */}
+      <SchemaCard result={result} />
+
+      {/* Compliance issues (if any) */}
+      {compliance.leakage_issues.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/20 p-4">
+          <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-100 flex items-center gap-2 mb-2">
+            <AlertTriangle className="w-4 h-4" />
+            Leakage findings
+          </h3>
+          <ul className="text-xs text-amber-900/90 dark:text-amber-100/90 space-y-1 list-disc pl-5">
+            {compliance.leakage_issues.slice(0, 10).map((iss, i) => (
+              <li key={i}>
+                <span className="font-mono">
+                  {iss.entity}.{iss.field}[{iss.row}]
+                </span>{" "}
+                — {iss.issue} ({iss.pack.toUpperCase()})
+              </li>
+            ))}
+            {compliance.leakage_issues.length > 10 && (
+              <li className="italic">+ {compliance.leakage_issues.length - 10} more</li>
+            )}
+          </ul>
+        </div>
+      )}
+
+      {/* Records preview tables */}
+      <RecordsPreview result={result} />
+
+      {/* Export panel */}
+      <ExportSection result={result} />
+    </div>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-card border border-border rounded-xl p-4">
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-lg font-bold text-foreground mt-1 truncate">{value}</p>
+    </div>
+  );
+}
+
+function SchemaCard({ result }: { result: DataGeniResult }) {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <div className="bg-card border border-border rounded-xl">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full px-4 py-3 flex items-center justify-between"
+      >
+        <div className="flex items-center gap-2">
+          <Database className="w-4 h-4 text-cyan-500" />
+          <h3 className="text-sm font-semibold text-foreground">Inferred Schema</h3>
+          <span className="text-xs text-muted-foreground">
+            {result.schema.entities.length} entit
+            {result.schema.entities.length === 1 ? "y" : "ies"}
+          </span>
+        </div>
+        {expanded ? (
+          <ChevronDown className="w-4 h-4 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="w-4 h-4 text-muted-foreground" />
+        )}
+      </button>
+      {expanded && (
+        <div className="px-4 pb-4 space-y-3 border-t border-border pt-3">
+          {result.schema.entities.map((ent) => (
+            <div key={ent.name}>
+              <p className="text-sm font-medium text-foreground">{ent.name}</p>
+              {ent.description && (
+                <p className="text-xs text-muted-foreground mt-0.5">{ent.description}</p>
+              )}
+              <div className="mt-2 grid gap-1 grid-cols-1 md:grid-cols-2">
+                {ent.fields.map((f) => (
+                  <div
+                    key={f.name}
+                    className="text-xs flex items-center gap-2 px-2 py-1 rounded bg-muted/30 border border-border"
+                  >
+                    <span className="font-mono text-foreground">{f.name}</span>
+                    <span className="text-muted-foreground">: {f.type}</span>
+                    {f.format && (
+                      <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300">
+                        {f.format}
+                      </span>
+                    )}
+                    {f.sensitivity && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300">
+                        {f.sensitivity}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecordsPreview({ result }: { result: DataGeniResult }) {
+  const entityNames = useMemo(() => Object.keys(result.records), [result.records]);
+  const [active, setActive] = useState(entityNames[0] ?? "");
+
+  if (entityNames.length === 0) return null;
+
+  const rows = result.records[active] ?? [];
+  const headers = useMemo(
+    () => (rows[0] ? Object.keys(rows[0]) : []),
+    [rows],
+  );
+  const PREVIEW = 20;
+
+  return (
+    <div className="bg-card border border-border rounded-xl">
+      <div className="px-4 py-3 flex items-center gap-2 border-b border-border overflow-x-auto">
+        <h3 className="text-sm font-semibold text-foreground shrink-0">Preview</h3>
+        <div className="flex gap-1 ml-2">
+          {entityNames.map((name) => (
+            <button
+              key={name}
+              onClick={() => setActive(name)}
+              className={cn(
+                "px-2.5 py-1 text-xs rounded-md border transition-colors",
+                active === name
+                  ? "bg-cyan-500/10 border-cyan-500/60 text-foreground"
+                  : "bg-muted/30 border-border text-muted-foreground hover:border-border/80",
+              )}
+            >
+              {name} ({(result.records[name] ?? []).length})
+            </button>
+          ))}
+        </div>
+        <span className="ml-auto text-xs text-muted-foreground shrink-0">
+          Showing first {Math.min(PREVIEW, rows.length)} of {rows.length}
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="bg-muted/30">
+              {headers.map((h) => (
+                <th
+                  key={h}
+                  className="px-3 py-2 text-left font-medium text-muted-foreground border-b border-border whitespace-nowrap"
+                >
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, PREVIEW).map((row, i) => (
+              <tr key={i} className="hover:bg-muted/20">
+                {headers.map((h) => (
+                  <td
+                    key={h}
+                    className="px-3 py-1.5 border-b border-border/60 text-foreground font-mono whitespace-nowrap max-w-[240px] truncate"
+                  >
+                    {row[h] === null || row[h] === undefined ? (
+                      <span className="text-muted-foreground italic">null</span>
+                    ) : (
+                      String(row[h])
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ExportSection({ result }: { result: DataGeniResult }) {
+  const handleDownloadJSON = () => {
+    const json = result.exports?.json;
+    if (!json) return;
+    Object.entries(json).forEach(([entity, contents]) => {
+      downloadTextFile(`${entity}.json`, contents, "application/json");
+    });
+  };
+
+  const handleDownloadCSV = () => {
+    const csv = result.exports?.csv;
+    if (!csv) return;
+    Object.entries(csv).forEach(([entity, contents]) => {
+      downloadTextFile(`${entity}.csv`, contents, "text/csv");
+    });
+  };
+
+  const handleDownloadExcel = () => {
+    const excel = result.exports?.excel_b64;
+    const wb = excel?.workbook;
+    if (!wb) return;
+    downloadBase64File(
+      "datageni-fixtures.xlsx",
+      wb,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+  };
+
+  const handleDownloadFullBundle = () => {
+    const bundle = {
+      schema: result.schema,
+      stats: result.stats,
+      compliance_report: result.compliance_report,
+      records: result.records,
+      test_case_to_data_map: result.test_case_to_data_map,
+    };
+    downloadTextFile(
+      "datageni-bundle.json",
+      JSON.stringify(bundle, null, 2),
+      "application/json",
+    );
+  };
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-4 flex flex-wrap items-center gap-2">
+      <h3 className="text-sm font-semibold text-foreground mr-auto">Export</h3>
+      {result.exports?.json && (
+        <Button size="sm" variant="outline" onClick={handleDownloadJSON} className="gap-1.5">
+          <Download className="w-3.5 h-3.5" />
+          JSON per entity
+        </Button>
+      )}
+      {result.exports?.csv && (
+        <Button size="sm" variant="outline" onClick={handleDownloadCSV} className="gap-1.5">
+          <Download className="w-3.5 h-3.5" />
+          CSV per entity
+        </Button>
+      )}
+      {result.exports?.excel_b64 && (
+        <Button size="sm" variant="outline" onClick={handleDownloadExcel} className="gap-1.5">
+          <Download className="w-3.5 h-3.5" />
+          Excel workbook
+        </Button>
+      )}
+      <Button size="sm" onClick={handleDownloadFullBundle} className="gap-1.5">
+        <CheckCircle2 className="w-3.5 h-3.5" />
+        Full bundle (.json)
+      </Button>
+    </div>
+  );
+}

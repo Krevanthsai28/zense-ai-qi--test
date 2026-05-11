@@ -5,7 +5,7 @@ import Image from "next/image";
 import {
   FileCode2, Check, ChevronRight, ChevronLeft, Copy, Download, Loader2,
   Eye, Server, Layout, Database, Layers, Sparkles, Package, X, FileText,
-  ChevronDown, BarChart3,
+  ChevronDown, BarChart3, Code, FileArchive,
 } from "lucide-react";
 import {
   getConfiguredLLMProviders,
@@ -86,7 +86,9 @@ export default function BlueprintWizard() {
       if (req.polishWithLLM) {
         const provider = llmProviders.find((p) => p.providerId === selectedProvider);
         if (provider) {
-          req = { ...req, llmApiKey: provider.apiKey, llmProvider: provider.providerId, llmModel: selectedModel, llmEndpoint: provider.endpoint };
+          // Raw keys no longer flow through the browser — the blueprint BFF
+          // resolves credentials server-side via the backend's stored config.
+          req = { ...req, llmProvider: provider.providerId, llmModel: selectedModel, llmEndpoint: provider.endpoint };
         } else {
           req = { ...req, polishWithLLM: false };
         }
@@ -204,8 +206,43 @@ export default function BlueprintWizard() {
         <div className="space-y-6">
           <h2 className="text-lg font-semibold">Depth & Options</h2>
 
-          <div className="grid grid-cols-3 gap-3">
-            {(Object.keys(DEPTH_INFO) as DepthLevel[]).map((d) => (
+          {/* Export Mode Toggle */}
+          <div>
+            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">Export Mode</label>
+            <div className="grid grid-cols-2 gap-3">
+              <button onClick={() => setRequest((r) => ({ ...r, exportMode: 'prompt' }))}
+                className={cn("flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-all",
+                  request.exportMode === 'prompt' ? "border-violet-500 bg-violet-50 dark:bg-violet-900/20 ring-2 ring-violet-300" : "border-border hover:border-violet-300"
+                )}
+              >
+                <FileText className={cn("h-6 w-6", request.exportMode === 'prompt' ? "text-violet-600" : "text-muted-foreground")} />
+                <div>
+                  <div className="text-sm font-semibold">📝 Prompt Package</div>
+                  <div className="text-[11px] text-muted-foreground">LLM-ready prompts describing how to build each agent. For feeding to AI to recreate.</div>
+                </div>
+                {request.exportMode === 'prompt' && <Check className="ml-auto h-4 w-4 text-violet-600" />}
+              </button>
+              <button onClick={() => setRequest((r) => ({ ...r, exportMode: 'code' }))}
+                className={cn("flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-all",
+                  request.exportMode === 'code' ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20 ring-2 ring-emerald-300" : "border-border hover:border-emerald-300"
+                )}
+              >
+                <Code className={cn("h-6 w-6", request.exportMode === 'code' ? "text-emerald-600" : "text-muted-foreground")} />
+                <div>
+                  <div className="text-sm font-semibold">📦 Full Agent Pack</div>
+                  <div className="text-[11px] text-muted-foreground">Export actual source code — frontend routes, modules, backend APIs, configs. A portable code bundle.</div>
+                </div>
+                {request.exportMode === 'code' && <Check className="ml-auto h-4 w-4 text-emerald-600" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Depth — only for prompt mode */}
+          {request.exportMode === 'prompt' && (
+          <div>
+            <h3 className="text-sm font-medium mb-2">Depth</h3>
+            <div className="grid grid-cols-3 gap-3">
+            {(["lite", "standard", "full"] as const).map((d) => (
               <button key={d} onClick={() => setRequest((r) => ({ ...r, depth: d }))}
                 className={cn("flex flex-col gap-1 rounded-xl border p-4 text-left transition-all",
                   request.depth === d ? "border-violet-500 bg-violet-50 dark:bg-violet-900/20" : "border-border hover:border-violet-300"
@@ -216,9 +253,16 @@ export default function BlueprintWizard() {
                 <span className="text-[11px] text-muted-foreground">{DEPTH_INFO[d].desc}</span>
               </button>
             ))}
+            </div>
           </div>
+          )}
 
-          <div className="grid grid-cols-2 gap-3">
+          {/* Include toggles — visible in both modes */}
+          <div>
+            {request.exportMode === 'code' && (
+              <p className="text-xs text-muted-foreground mb-3">Select which layers to include in the code export:</p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
             {([
               { key: "includeUI" as const, label: "UI Components & Design", icon: Layout },
               { key: "includeBackend" as const, label: "Backend Code", icon: Server },
@@ -235,9 +279,11 @@ export default function BlueprintWizard() {
                 {request[key] && <Check className="ml-auto h-4 w-4 text-violet-600" />}
               </button>
             ))}
+            </div>
           </div>
 
-          {/* LLM Polish */}
+          {/* LLM Polish — only for prompt mode */}
+          {request.exportMode === 'prompt' && (
           <button onClick={() => setRequest((r) => ({ ...r, polishWithLLM: !r.polishWithLLM }))}
             className={cn("flex w-full items-center gap-3 rounded-xl border p-4 transition-all",
               request.polishWithLLM ? "border-amber-500 bg-amber-50 dark:bg-amber-900/20" : "border-border hover:border-amber-300"
@@ -253,8 +299,9 @@ export default function BlueprintWizard() {
             </div>
             {request.polishWithLLM && <Check className="ml-auto h-4 w-4 text-amber-600" />}
           </button>
+          )}
 
-          {request.polishWithLLM && llmProviders.length > 0 && (
+          {request.polishWithLLM && request.exportMode === 'prompt' && llmProviders.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 dark:bg-amber-900/10 p-4 space-y-3">
               <div className="text-sm font-medium">Select Provider & Model</div>
               <div className="grid grid-cols-2 gap-3">
@@ -296,14 +343,15 @@ export default function BlueprintWizard() {
           <h2 className="text-lg font-semibold">Review & Generate</h2>
 
           <div className="rounded-xl border bg-muted/30 p-6 space-y-3">
+            <div className="text-sm"><strong>Export Mode:</strong> {request.exportMode === 'code' ? '📦 Full Agent Pack (source code)' : '📝 Prompt Package (LLM-ready)'}</div>
             <div className="text-sm"><strong>Agents:</strong> {request.agents.map((a) => AGENT_LABELS[a] ?? a).join(", ")}</div>
-            <div className="text-sm"><strong>Depth:</strong> {DEPTH_INFO[request.depth].label}</div>
+            {request.exportMode === 'prompt' && <div className="text-sm"><strong>Depth:</strong> {DEPTH_INFO[request.depth].label}</div>}
             <div className="text-sm">
               <strong>Include:</strong>{" "}
               {[request.includeUI && "UI & Design", request.includeBackend && "Backend", request.includeInfra && "Infra", request.includeDataModels && "Data"].filter(Boolean).join(", ")}
             </div>
             <div className="text-sm">
-              <strong>LLM Polish:</strong> {request.polishWithLLM ? `✨ Yes — ${selectedProvider} / ${selectedModel}` : "No — raw code"}
+              <strong>LLM Polish:</strong> {request.exportMode === 'code' ? 'N/A (raw code export)' : request.polishWithLLM ? `✨ Yes — ${selectedProvider} / ${selectedModel}` : "No — raw code"}
             </div>
             <div className="text-sm text-muted-foreground">
               <Package className="mr-1 inline h-4 w-4" />
@@ -318,8 +366,8 @@ export default function BlueprintWizard() {
             <button onClick={handleGenerate} disabled={loading}
               className="flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-60"
             >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
-              {loading ? "Generating Package..." : "Generate Blueprint Package"}
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : request.exportMode === 'code' ? <Code className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+              {loading ? (request.exportMode === 'code' ? "Exporting Code..." : "Generating Package...") : (request.exportMode === 'code' ? "Export Agent Pack" : "Generate Blueprint Package")}
             </button>
           </div>
         </div>
@@ -329,7 +377,7 @@ export default function BlueprintWizard() {
       {step === 3 && result && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Blueprint Package</h2>
+            <h2 className="text-lg font-semibold">{request.exportMode === 'code' ? 'Agent Code Pack' : 'Blueprint Package'}</h2>
             <div className="flex items-center gap-3 text-sm text-muted-foreground">
               <span>{result.files.length} files</span>
               <span>·</span>
@@ -348,7 +396,7 @@ export default function BlueprintWizard() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium truncate">{file.title}</div>
                     <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                      <span>{file.id}.md</span>
+                      <span>{file.id}</span>
                       <span>·</span>
                       <span>{file.fileCount} source files</span>
                       <span>·</span>
@@ -389,10 +437,10 @@ export default function BlueprintWizard() {
             <button onClick={() => setStep(2)} className="flex items-center gap-2 rounded-lg border px-5 py-2 text-sm hover:bg-muted">
               <ChevronLeft className="h-4 w-4" /> Regenerate
             </button>
-            <button onClick={() => downloadPackage(result.files)}
+            <button onClick={() => downloadPackage(result.files, request.exportMode === 'code' ? 'agent-code-pack.md' : 'blueprint-package.md')}
               className="flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2 text-sm font-medium text-white hover:bg-violet-700"
             >
-              <Download className="h-4 w-4" /> Download All as Package
+              <Download className="h-4 w-4" /> {request.exportMode === 'code' ? 'Download Code Pack' : 'Download All as Package'}
             </button>
           </div>
         </div>
@@ -407,7 +455,7 @@ export default function BlueprintWizard() {
               <div>
                 <h3 className="text-base font-semibold">{viewingFile.title}</h3>
                 <p className="text-[11px] text-muted-foreground">
-                  {viewingFile.id}.md · {viewingFile.fileCount} source files · ~{viewingFile.tokenEstimate.toLocaleString()} tokens
+                  {viewingFile.id} · {viewingFile.fileCount} source files · ~{viewingFile.tokenEstimate.toLocaleString()} tokens
                 </p>
               </div>
               <div className="flex items-center gap-2">

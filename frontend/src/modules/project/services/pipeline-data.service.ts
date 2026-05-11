@@ -1,7 +1,16 @@
 import type { PipelineAgent } from "../types";
 import { notifyPipelineCompleted } from "./notification.service";
+import { apiGet, apiGetPaginated, apiPatch, apiPost } from "@/lib/apiClient";
 
-const PIPELINE_DATA_KEY = "zenseai_pipeline_data";
+// Pipeline data is mirrored from the Node backend; the cache lives only in
+// memory for the current page session. The backend (`/api/pipeline-runs/*`,
+// `/api/agent-outputs/*`) is the source of truth and survives reloads.
+let pipelineDataCache: Record<string, PipelineData> = {};
+
+/** Strip sub-path suffix from agent codes (e.g. "auto-playpilot:framework-scripts" → "auto-playpilot"). */
+function baseAgentCode(code: string): string {
+  return code.split(":")[0]!;
+}
 
 // ─── Agent output ─────────────────────────────────────────────────────────────
 
@@ -26,7 +35,8 @@ export interface AgentSnapshot {
 }
 
 export interface PipelineRun {
-  pipelineRunId: string;              // "PIP001", "PIP002" …
+  pipelineRunId: string;              // backend UUID (or legacy "PIP001")
+  runCode: string;                    // "PIP001", "PIP002" — display-friendly code
   startedAt: string;                  // ISO timestamp
   completedAt?: string;
   status: "in_progress" | "completed";
@@ -47,15 +57,32 @@ export interface PipelineData {
 
 // ─── Low-level helpers ────────────────────────────────────────────────────────
 
-export function getAllPipelineData(): Record<string, PipelineData> {
-  if (typeof window === "undefined") return {};
-  try {
-    const stored = localStorage.getItem(PIPELINE_DATA_KEY);
-    if (stored) return JSON.parse(stored);
-  } catch {
-    // ignore
+/**
+ * Derive short initials from a project name for display run IDs.
+ * "SauceDemo Regression" → "SR", "Mobile Banking App" → "MBA", "api" → "API"
+ */
+export function getProjectInitials(projectName: string): string {
+  const words = projectName.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "PRJ";
+  if (words.length === 1) {
+    // Single word: take up to 3 uppercase chars
+    return words[0].slice(0, 3).toUpperCase();
   }
-  return {};
+  // Multiple words: first letter of each (max 4)
+  return words.slice(0, 4).map(w => w[0].toUpperCase()).join("");
+}
+
+/**
+ * Build a human-friendly display ID for a pipeline run.
+ * e.g. "SR-PIP001", "MBA-PIP003"
+ */
+export function formatDisplayRunId(projectName: string, runCode: string): string {
+  const initials = getProjectInitials(projectName);
+  return `${initials}-${runCode}`;
+}
+
+export function getAllPipelineData(): Record<string, PipelineData> {
+  return pipelineDataCache;
 }
 
 /**
@@ -137,21 +164,34 @@ export function getProjectPipelineData(projectId: string): PipelineData | null {
     merged.pipelineRuns.push(...entry.pipelineRuns);
   }
 
-  // Sort run histories by timestamp descending
+  // Deduplicate and sort run histories by timestamp descending.
+  // Duplicates arise when the project-level and pipeline-level cache entries
+  // share the same runHistory references (from backend hydration).
   for (const history of Object.values(merged.runHistory!)) {
+    const seen = new Set<string | undefined>();
+    history.runs = history.runs.filter((r) => {
+      if (r.runId && seen.has(r.runId)) return false;
+      if (r.runId) seen.add(r.runId);
+      return true;
+    });
     history.runs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     if (history.runs.length > 0) history.latestRunId = history.runs[0].runId;
   }
 
-  // Sort pipeline runs by startedAt descending
+  // Deduplicate and sort pipeline runs by startedAt descending
+  const seenPipelineRuns = new Set<string>();
+  merged.pipelineRuns = merged.pipelineRuns.filter((r) => {
+    if (seenPipelineRuns.has(r.pipelineRunId)) return false;
+    seenPipelineRuns.add(r.pipelineRunId);
+    return true;
+  });
   merged.pipelineRuns.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
 
   return merged;
 }
 
 function save(allData: Record<string, PipelineData>) {
-  localStorage.setItem(PIPELINE_DATA_KEY, JSON.stringify(allData));
-  // Dispatch custom event so other components can react to data changes
+  pipelineDataCache = allData;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("pipeline-data-updated"));
   }
@@ -182,8 +222,16 @@ function ensureProject(allData: Record<string, PipelineData>, projectId: string)
  * Create a new pipeline run and make it the active one.
  * Marks the previous active run (if any) as completed.
  * Does NOT clear agent outputs – callers must decide whether to clear.
+ *
+ * `preferredId` (optional): use this exact id (e.g. a backend run UUID) so the
+ * local cache keys match the backend's pipeline run record. When omitted, falls
+ * back to the legacy `PIP00N` sequential code.
  */
-export function createPipelineRun(projectId: string, agentSnapshot?: AgentSnapshot[]): string {
+export function createPipelineRun(
+  projectId: string,
+  agentSnapshot?: AgentSnapshot[],
+  preferredId?: string,
+): string {
   if (typeof window === "undefined") return "";
   const allData = getAllPipelineData();
   const d = ensureProject(allData, projectId);
@@ -198,10 +246,12 @@ export function createPipelineRun(projectId: string, agentSnapshot?: AgentSnapsh
   }
 
   const num = d.nextPipelineRunNumber;
-  const pipelineRunId = `PIP${String(num).padStart(3, "0")}`;
+  const runCode = `PIP${String(num).padStart(3, "0")}`;
+  const pipelineRunId = preferredId ?? runCode;
 
   d.pipelineRuns.unshift({
     pipelineRunId,
+    runCode,
     startedAt: new Date().toISOString(),
     status: "in_progress",
     agentRuns: {},
@@ -251,9 +301,20 @@ export function completePipelineRun(projectId: string): void {
     const durationMs = run.completedAt && run.startedAt
       ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
       : undefined;
-    notifyPipelineCompleted(run.pipelineRunId, agentCount, durationMs);
+    notifyPipelineCompleted(run.runCode || run.pipelineRunId, agentCount, durationMs);
   }
   save(allData);
+}
+
+/**
+ * Complete the current pipeline run on the backend.
+ */
+export async function completePipelineRunAsync(pipelineRunId: string): Promise<void> {
+  try {
+    await apiPost(`/pipeline-runs/${pipelineRunId}/complete`, { status: "COMPLETED" });
+  } catch {
+    // Best-effort — cache was already updated synchronously
+  }
 }
 
 /**
@@ -388,12 +449,12 @@ export function validateAgentOutput(projectId: string, agentId: string, runId?: 
     const allData = getAllPipelineData();
     if (allData[projectId]?.outputs[agentId]) {
       allData[projectId].outputs[agentId].validated = true;
-      
+
       // Also update the run in runHistory
       if (allData[projectId].runHistory?.[agentId]) {
         const history = allData[projectId].runHistory[agentId];
         const runs = history.runs;
-        
+
         // If runId is provided, validate that specific run
         // Otherwise, validate the latest run (matching outputs[agentId].runId or latestRunId)
         const targetRunId = runId || allData[projectId].outputs[agentId]?.runId || history.latestRunId;
@@ -406,6 +467,97 @@ export function validateAgentOutput(projectId: string, agentId: string, runId?: 
     }
   } catch {
     // ignore
+  }
+}
+
+/**
+ * Validate an agent output on the backend. Tries the direct output ID first;
+ * falls back to fetching the latest unvalidated output for the agent.
+ */
+export async function validateAgentOutputAsync(
+  projectId: string,
+  agentId: string,
+  runId?: string,
+): Promise<void> {
+  // Resolve the backend output ID: prefer the runId from the cache (which is
+  // the backend UUID after hydration), otherwise look up the latest output.
+  const outputId = runId
+    ?? getAllPipelineData()[projectId]?.outputs[agentId]?.runId
+    ?? getAllPipelineData()[projectId]?.outputs[baseAgentCode(agentId)]?.runId;
+
+  if (outputId) {
+    try {
+      await apiPatch(`/agent-outputs/${outputId}/validate`);
+      return;
+    } catch {
+      // ID might be a frontend-generated one; fall through to lookup
+    }
+  }
+
+  // Fallback: fetch the latest output for this agent and validate it.
+  // Try the full code first, then the base code (for older outputs).
+  for (const code of [agentId, baseAgentCode(agentId)]) {
+    try {
+      const outputs = await apiGet<BackendAgentOutputDTO[]>(
+        `/projects/${projectId}/agents/${code}/outputs`,
+        { limit: 1 },
+      );
+      if (outputs.length > 0 && !outputs[0].validated) {
+        await apiPatch(`/agent-outputs/${outputs[0].id}/validate`);
+        return;
+      }
+    } catch {
+      // continue to next code variant
+    }
+  }
+}
+
+/**
+ * After an agent finishes, the backend has persisted the output with a UUID.
+ * Fetch the latest output for this agent and patch the cache entry so the
+ * frontend runId matches the backend ID (required for validate calls).
+ */
+export async function syncBackendOutputId(
+  projectId: string,
+  agentId: string,
+): Promise<string | null> {
+  // Try full code first, then base code (for agents without sub-path).
+  const codesToTry = [agentId, baseAgentCode(agentId)];
+  const uniqueCodes = [...new Set(codesToTry)];
+  let outputs: BackendAgentOutputDTO[] = [];
+  for (const code of uniqueCodes) {
+    try {
+      outputs = await apiGet<BackendAgentOutputDTO[]>(
+        `/projects/${projectId}/agents/${code}/outputs`,
+        { limit: 1 },
+      );
+      if (outputs.length > 0) break;
+    } catch { /* try next */ }
+  }
+  try {
+    if (outputs.length === 0) return null;
+    const backendId = outputs[0].id;
+
+    const allData = getAllPipelineData();
+    // Patch all cache keys that might hold this project's data
+    for (const key of Object.keys(allData)) {
+      const d = allData[key];
+      if (d.projectId !== projectId && key !== projectId) continue;
+      if (d.outputs[agentId]) {
+        d.outputs[agentId].runId = backendId;
+      }
+      if (d.runHistory?.[agentId]) {
+        const latest = d.runHistory[agentId].runs[0];
+        if (latest) {
+          latest.runId = backendId;
+          d.runHistory[agentId].latestRunId = backendId;
+        }
+      }
+    }
+    save(allData);
+    return backendId;
+  } catch {
+    return null;
   }
 }
 
@@ -600,6 +752,8 @@ export function clearPipelineData(projectId: string): void {
 export function getPreviousAgentId(currentAgentId: string): string | null {
   const agentFlow: Record<string, string> = {
     "casegeni": "deepspeci",
+    "test-reviewer": "casegeni",
+    "datageni": "casegeni",
     "auto-playpilot": "casegeni",
     "auto-playpilot:framework-scripts": "casegeni",
     "auto-playpilot:test-script": "casegeni",
@@ -636,4 +790,222 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
   if (output?.data) return output;
 
   return null;
+}
+
+// ─── Backend hydration ────────────────────────────────────────────────────────
+//
+// Pipeline run + agent output state lives canonically on the Node backend
+// (see Phase 3 schema: pipeline_runs, agent_outputs). The localStorage layer
+// above is a sync-friendly cache that components read from. These helpers
+// pull fresh state from the backend and merge it into the cache so
+// components see real data without changing their read style.
+
+interface BackendPipelineRunDTO {
+  id: string;
+  projectId: string;
+  pipelineId: string | null;
+  runNumber: number;
+  runCode: string;
+  status: "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED" | "SUPERSEDED";
+  startedAt: string;
+  completedAt: string | null;
+  agentSnapshot: Array<{ agentCode: string; agentName: string; position: number }> | null;
+  triggeredBy: string | null;
+}
+
+interface BackendAgentOutputDTO {
+  id: string;
+  projectId: string;
+  pipelineRunId: string;
+  agentId: string;
+  agentCode: string;
+  data: unknown;
+  validated: boolean;
+  validatedAt: string | null;
+  validatedBy: string | null;
+  errorMessage: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface BackendLatestOutputsResponse {
+  outputs: Record<string, BackendAgentOutputDTO>;
+}
+
+function toFEPipelineRun(dto: BackendPipelineRunDTO): PipelineRun {
+  const status: PipelineRun["status"] =
+    dto.status === "IN_PROGRESS" ? "in_progress" : "completed";
+  const snapshot: AgentSnapshot[] | undefined = dto.agentSnapshot
+    ? dto.agentSnapshot.map((s) => ({ agentId: s.agentCode, name: s.agentName }))
+    : undefined;
+  return {
+    pipelineRunId: dto.id, // backend UUID — matches what's stashed in sessionStorage
+    runCode: dto.runCode,  // "PIP001" — human-readable run code
+    startedAt: dto.startedAt,
+    ...(dto.completedAt !== null && { completedAt: dto.completedAt }),
+    status,
+    agentRuns: {}, // populated by latest/history fetches below
+    ...(snapshot ? { agentSnapshot: snapshot } : {}),
+  };
+}
+
+function toFEAgentOutput(dto: BackendAgentOutputDTO): AgentOutput {
+  // The step-runner persists the raw final SSE event which wraps the actual
+  // result inside { event: "complete", result: {...} }. Unwrap so consumers
+  // (workspace components) see the agent result directly.
+  let data = dto.data;
+  if (data && typeof data === "object" && "result" in data && "event" in data) {
+    data = (data as { result: unknown }).result;
+  }
+  return {
+    agentId: dto.agentCode,
+    timestamp: dto.createdAt,
+    data,
+    validated: dto.validated,
+    runId: dto.id, // backend AgentOutput row id; consumers use this as runId
+  };
+}
+
+// In-flight dedup: concurrent callers for the same projectId share one fetch.
+const _hydrationInflight = new Map<string, Promise<PipelineData | null>>();
+
+/**
+ * Pull pipeline runs + agent outputs from the backend and reconcile them
+ * with the in-memory cache. Deduplicates concurrent calls for the same project.
+ *
+ * Returns the merged `PipelineData` (same shape sync consumers read).
+ */
+export function hydrateProjectFromBackendAsync(
+  projectId: string,
+): Promise<PipelineData | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+
+  const existing = _hydrationInflight.get(projectId);
+  if (existing) return existing;
+
+  const promise = _hydrateProjectImpl(projectId).finally(() => {
+    _hydrationInflight.delete(projectId);
+  });
+  _hydrationInflight.set(projectId, promise);
+  return promise;
+}
+
+async function _hydrateProjectImpl(
+  projectId: string,
+): Promise<PipelineData | null> {
+  let runs: BackendPipelineRunDTO[] = [];
+  let latestOutputs: Record<string, BackendAgentOutputDTO> = {};
+
+  try {
+    const runsResp = await apiGetPaginated<BackendPipelineRunDTO>(
+      `/projects/${projectId}/pipeline-runs`,
+      { pageSize: 50 },
+    );
+    runs = runsResp.items;
+  } catch {
+    // backend offline — keep whatever's in cache
+    return getProjectPipelineData(projectId);
+  }
+
+  try {
+    const latestResp = await apiGet<BackendLatestOutputsResponse>(
+      `/projects/${projectId}/agent-outputs/latest`,
+    );
+    latestOutputs = latestResp.outputs ?? {};
+  } catch {
+    // ignore — partial hydration is still better than stale
+  }
+
+  // Fetch per-agent histories (once — used for both FE history and run mapping).
+  const rawHistories: Record<string, BackendAgentOutputDTO[]> = {};
+  const histories: Record<string, AgentOutput[]> = {};
+  await Promise.all(
+    Object.keys(latestOutputs).map(async (agentCode) => {
+      try {
+        const list = await apiGet<BackendAgentOutputDTO[]>(
+          `/projects/${projectId}/agents/${agentCode}/outputs`,
+          { limit: 10 },
+        );
+        rawHistories[agentCode] = list;
+        histories[agentCode] = list.map(toFEAgentOutput);
+      } catch {
+        rawHistories[agentCode] = [];
+        histories[agentCode] = [];
+      }
+    }),
+  );
+
+  // Build agentRuns map per pipeline run using the raw DTOs (has pipelineRunId).
+  const fePipelineRuns: PipelineRun[] = runs.map(toFEPipelineRun);
+  const allOutputDTOs = Object.values(rawHistories).flat();
+  for (const run of fePipelineRuns) {
+    for (const dto of allOutputDTOs) {
+      if (dto.pipelineRunId === run.pipelineRunId) {
+        if (!run.agentRuns[dto.agentCode]) run.agentRuns[dto.agentCode] = [];
+        run.agentRuns[dto.agentCode].push(dto.id);
+      }
+    }
+  }
+
+  // Build the merged PipelineData and write to localStorage.
+  const outputs: Record<string, AgentOutput> = {};
+  for (const [agentCode, dto] of Object.entries(latestOutputs)) {
+    outputs[agentCode] = toFEAgentOutput(dto);
+  }
+  const runHistory: Record<string, AgentRunHistory> = {};
+  for (const [agentCode, hist] of Object.entries(histories)) {
+    runHistory[agentCode] = {
+      runs: hist,
+      ...(hist[0]?.runId !== undefined && { latestRunId: hist[0].runId }),
+    };
+  }
+
+  const currentRun = fePipelineRuns.find((r) => r.status === "in_progress");
+  const merged: PipelineData = {
+    projectId,
+    currentPipelineRunId: currentRun?.pipelineRunId ?? null,
+    nextPipelineRunNumber: (Math.max(0, ...runs.map((r) => r.runNumber)) || 0) + 1,
+    outputs,
+    runHistory,
+    pipelineRuns: fePipelineRuns,
+  };
+
+  const allData = getAllPipelineData();
+  allData[projectId] = merged;
+
+  // Mirror under each pipelineId that has runs, so per-pipeline views
+  // (PipelineDetailPage reads `getPipelineData(pipelineId)`) see fresh data.
+  const runsByPipeline = new Map<string, BackendPipelineRunDTO[]>();
+  for (const dto of runs) {
+    if (!dto.pipelineId) continue;
+    const existing = runsByPipeline.get(dto.pipelineId) ?? [];
+    existing.push(dto);
+    runsByPipeline.set(dto.pipelineId, existing);
+  }
+  for (const [pipelineId, pipelineRunsRaw] of runsByPipeline.entries()) {
+    const pipelineRuns = pipelineRunsRaw.map(toFEPipelineRun);
+    // Re-attach agentRuns from the global allOutputDTOs filter
+    for (const run of pipelineRuns) {
+      for (const dto of allOutputDTOs) {
+        if (dto.pipelineRunId === run.pipelineRunId) {
+          if (!run.agentRuns[dto.agentCode]) run.agentRuns[dto.agentCode] = [];
+          run.agentRuns[dto.agentCode].push(dto.id);
+        }
+      }
+    }
+    const currentForPipeline = pipelineRuns.find((r) => r.status === "in_progress");
+    allData[pipelineId] = {
+      projectId, // store the parent for reference
+      currentPipelineRunId: currentForPipeline?.pipelineRunId ?? null,
+      nextPipelineRunNumber:
+        (Math.max(0, ...pipelineRunsRaw.map((r) => r.runNumber)) || 0) + 1,
+      outputs,
+      runHistory,
+      pipelineRuns,
+    };
+  }
+
+  save(allData);
+  return merged;
 }

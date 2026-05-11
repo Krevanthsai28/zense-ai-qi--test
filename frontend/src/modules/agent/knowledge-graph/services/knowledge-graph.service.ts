@@ -1,15 +1,12 @@
 import type { KnowledgeFile, KnowledgeFileType, KnowledgeResponse, LLMConfig } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const EXT_TYPE_MAP: Record<string, KnowledgeFileType> = {
-  txt:      "text",
-  html:     "html",
-  htm:      "html",
-  json:     "json",
-  md:       "md",
+  txt: "text",
+  html: "html",
+  htm: "html",
+  json: "json",
+  md: "md",
   markdown: "md",
 };
 
@@ -31,35 +28,34 @@ export async function readAsKnowledgeFile(file: File): Promise<KnowledgeFile> {
   });
 }
 
-export async function generate(files: KnowledgeFile[], config?: LLMConfig): Promise<KnowledgeResponse> {
-  const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-    ?? getDefaultLLMConfig();
-  const isAzure = llmConfig?.providerId === "azure-foundry";
-
+/**
+ * Run the knowledge-graph agent through the Node backend. LLM credentials
+ * are injected server-side; the browser only sends model/temperature.
+ */
+export async function generate(
+  files: KnowledgeFile[],
+  config?: LLMConfig,
+): Promise<KnowledgeResponse> {
   const body: Record<string, unknown> = {
     files,
-    modelName: config?.llm_model ?? llmConfig?.model,
     temperature: config?.llm_temperature ?? 0.3,
-    ...(isAzure && {
-      llm_provider: "azure_foundry",
-      llm_api_key: llmConfig?.apiKey,
-      llm_endpoint: llmConfig?.endpoint,
-    }),
-    ...(!isAzure && llmConfig?.providerId && {
-      llm_provider: llmConfig.providerId,
-      llm_api_key: llmConfig?.apiKey,
-    }),
   };
+  if (config?.llm_model) body.modelName = config.llm_model;
 
-  const res = await fetch(`${BASE_URL}/api/knowledge-graph`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const result = await executeAgent<KnowledgeResponse | { success: false; error: string }>({
+    agentCode: "knowledge-graph",
+    input: body,
+    runId: getCurrentPipelineRunId() ?? undefined,
   });
 
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Generation failed: ${res.status}`);
+  const data = result.data;
+  if (
+    data &&
+    typeof data === "object" &&
+    "success" in data &&
+    (data as { success: unknown }).success === false
+  ) {
+    throw new Error((data as { error?: string }).error ?? "Generation failed");
   }
   return data as KnowledgeResponse;
 }

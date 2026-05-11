@@ -11,6 +11,7 @@ import {
   Zap,
   ShieldCheck,
   Accessibility,
+  ClipboardCheck,
   type LucideIcon,
   Gamepad2,
 } from "lucide-react";
@@ -41,6 +42,13 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     solidBg: "bg-emerald-100 dark:bg-emerald-900/30",
     iconColor: "text-emerald-600 dark:text-emerald-400",
     borderColor: "border-emerald-500/50",
+  },
+  "test-reviewer": {
+    Icon: ClipboardCheck,
+    gradient: "from-lime-500 to-emerald-600",
+    solidBg: "bg-lime-100 dark:bg-lime-900/30",
+    iconColor: "text-lime-600 dark:text-lime-400",
+    borderColor: "border-lime-500/50",
   },
   datageni: {
     Icon: Database,

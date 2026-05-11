@@ -1,12 +1,13 @@
 /**
  * ZenRia Configuration Service
  *
- * Stores and retrieves ZenRia settings from localStorage.
- * Settings include: LLM provider/model, KB domains, and preferences.
+ * Stores and retrieves ZenRia UI settings from localStorage. The chosen
+ * provider/model are display preferences only — the backend resolves the
+ * tenant's stored LLM config server-side, so raw keys never live in the
+ * browser. KB domains are forwarded per-request.
  */
 
-import { getConfiguredLLMProviders, getLLMApiKey, getLLMModel, getLLMExtraConfig } from "@/modules/integrations/services/integration.service";
-import { buildEmbeddingIntegration } from "@/app/(dashboard)/knowledge/api";
+import { getConfiguredLLMProviders } from "@/modules/integrations/services/integration.service";
 import { getSectorConfig } from "@/modules/sector";
 import type { SectorId } from "@/modules/sector";
 
@@ -15,30 +16,16 @@ const RIA_CONFIG_KEY = "zenseai_ria_config";
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 
 export interface RiaConfig {
-  /** Selected LLM provider ID (e.g. "azure-foundry", "gemini") */
+  /** Selected LLM provider ID (display preference; resolved server-side). */
   providerId: string;
-  /** Selected model for chat */
+  /** Selected chat model. */
   model: string;
-  /** Lightweight model for internal RAG tasks (optional) */
+  /** Lightweight model for internal RAG tasks (optional). */
   lightModel?: string;
-  /** KB domains to search (sector-aware) */
+  /** KB domains to search (sector-aware). */
   kbDomains: string[];
-  /** Last updated timestamp */
+  /** Last updated timestamp. */
   updatedAt: string;
-}
-
-export interface RiaLLMPayload {
-  provider_id: string;
-  api_key: string;
-  model: string;
-  light_model?: string;
-  endpoint?: string;
-  kb_domains: string[];
-  /** Embedding provider config — ensures retrieval uses same vector space as stored items */
-  embedding_provider?: string;
-  embedding_api_key?: string;
-  embedding_model?: string;
-  embedding_endpoint?: string;
 }
 
 /* ── Persistence ───────────────────────────────────────────────────────────── */
@@ -68,10 +55,7 @@ export function clearRiaConfig(): void {
 
 export function isRiaConfigured(): boolean {
   const config = getRiaConfig();
-  if (!config?.providerId || !config?.model) return false;
-  // Verify the provider still has a valid API key
-  const apiKey = getLLMApiKey(config.providerId);
-  return !!apiKey;
+  return !!(config?.providerId && config?.model);
 }
 
 export function getRiaConfigErrors(): string[] {
@@ -89,44 +73,10 @@ export function getRiaConfigErrors(): string[] {
   if (!config.providerId || !config.model) {
     errors.push("ZenRia LLM model is not selected. Go to Settings to configure.");
   }
-  if (config.providerId) {
-    const apiKey = getLLMApiKey(config.providerId);
-    if (!apiKey) {
-      errors.push(`API key for ${config.providerId} is missing. Re-add it in Integrations.`);
-    }
-  }
   if (!config.kbDomains || config.kbDomains.length === 0) {
     errors.push("No Knowledge Base domains selected. Go to Settings to configure.");
   }
   return errors;
-}
-
-/* ── Build request payload ─────────────────────────────────────────────────── */
-
-export function buildRiaLLMPayload(): RiaLLMPayload | null {
-  const config = getRiaConfig();
-  if (!config?.providerId || !config?.model) return null;
-
-  const apiKey = getLLMApiKey(config.providerId);
-  if (!apiKey) return null;
-
-  const extra = getLLMExtraConfig(config.providerId);
-
-  // Include embedding config so ZenRia queries KB in the same vector space items were stored
-  const emb = buildEmbeddingIntegration();
-
-  return {
-    provider_id: config.providerId,
-    api_key: apiKey,
-    model: config.model,
-    light_model: config.lightModel || undefined,
-    endpoint: extra?.endpoint || undefined,
-    kb_domains: config.kbDomains || [],
-    embedding_provider: emb?.embedding_provider || undefined,
-    embedding_api_key: emb?.azure_api_key || emb?.google_api_key || undefined,
-    embedding_model: emb?.azure_model || emb?.google_model || undefined,
-    embedding_endpoint: emb?.azure_endpoint || undefined,
-  };
 }
 
 /* ── Defaults from sector ──────────────────────────────────────────────────── */

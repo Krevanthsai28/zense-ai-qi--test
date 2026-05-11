@@ -19,6 +19,8 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
+echo "  Common Backend (API)      → http://localhost:3001"
+echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -28,8 +30,9 @@ echo "  Accessibility             → http://localhost:8005"
 echo "  Game-Xi                   → http://localhost:8006"
 echo "  Perf-Xi API               → http://localhost:8008"
 echo "  Knowledge Base            → http://localhost:8009  (requires Podman)"
-echo "  Defect Intelligence       → http://localhost:8011"
 echo "  RIA Assistant             → http://localhost:8010"
+echo "  Defect Intelligence       → http://localhost:8011"
+echo "  DataGeni                  → http://localhost:8007"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -43,6 +46,13 @@ cleanup() {
   exit 0
 }
 trap cleanup SIGINT SIGTERM
+
+# ── 0. Common Backend (Node/Express + Prisma — port 3001) ─────────────────
+# Tenant-scoped API gateway: auth, project/pipeline CRUD, agent execution
+# proxy, encrypted LLM-config storage, KB proxy, RIA proxy. Frontend talks to
+# this; this fans out to the Python/Node agent services below.
+cd "$ROOT/backend"
+PORT=3001 npm run dev < /dev/null 2>&1 | sed 's/^/[backend]       /' &
 
 # ── 1. Frontend (Next.js — port 3000) ─────────────────────────────────────
 cd "$ROOT/frontend"
@@ -104,13 +114,19 @@ fi
 # Served by the same api_server.py on port 8008 (endpoints /script-automation/*).
 # Agent 2 (logic) and Agent 3 (bundle generation) are LLM-backed at runtime.
 
-# ── 12. Defect Intelligence (Python FastAPI — port 8011) ───────────────────
-cd "$AGENTS/defect-intelligence"
-$UVICORN backend.main:app --host 0.0.0.0 --port 8011 --reload 2>&1 | sed 's/^/[defect-intel]   /' &
-
-# ── 13. RIA — In-App AI Assistant (FastAPI — port 8010) ────────────────────
+# ── 12. RIA — In-App AI Assistant (FastAPI — port 8010) ────────────────────
+# The frontend calls the common backend at /api/ria/chat[/stream] which
+# proxies here with tenant-resolved LLM credentials injected server-side.
 cd "$AGENTS/ria"
 $UVICORN main:app --host 0.0.0.0 --port 8010 --reload 2>&1 | sed 's/^/[ria]           /' &
+
+# ── 13. Defect Intelligence (Python FastAPI — port 8011) ───────────────────
+cd "$AGENTS/defect-intelligence"
+$UVICORN backend.main:app --host 0.0.0.0 --port 8011 --reload 2>&1 | sed 's/^/[defect-intel]  /' &
+
+# ── 14. DataGeni — Test Data Generator (FastAPI — port 8007) ────────────────
+cd "$AGENTS/datageni"
+PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8007 --reload 2>&1 | sed 's/^/[datageni]      /' &
 
 # Wait for all background processes
 wait

@@ -623,8 +623,8 @@ def process_document_stream(req: ProcessRequest):
     azure_kwargs = {}
     google_kwargs = {}
     openai_kwargs = {}
-    _env_provider = os.getenv("LLM_PROVIDER", "").lower()
-    _effective_provider = req.llm_provider or (
+    _env_provider = os.getenv("LLM_PROVIDER", "").lower().replace("-", "_")
+    _effective_provider = (req.llm_provider or "").lower().replace("-", "_") or (
         _env_provider if _env_provider in ("azure", "azure_foundry", "openai") else None
     )
     if _effective_provider in ("azure", "azure_foundry"):

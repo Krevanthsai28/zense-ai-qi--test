@@ -1,20 +1,28 @@
 import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig, getEvaluationLLMConfig, getConnectedSources } from "@/modules/integrations/services/integration.service";
+import { getConnectedSources } from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL ?? "http://localhost:8011";
 
-const KB_URL =
-  process.env.NEXT_PUBLIC_KNOWLEDGE_URL ?? "http://localhost:8009";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure_foundry",
-  "gemini": "google",
-  "google-gemini": "google",
-  "openai": "openai",
-  "claude": "anthropic",
-};
+const TOKEN_STORAGE_KEY = "zenseai_api_token";
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers["Authorization"] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
 
 // ─── File helpers ─────────────────────────────────────────────────────────────
 
@@ -54,8 +62,9 @@ export interface StreamCallbacks {
 }
 
 /**
- * Opens a POST SSE stream to /analyze/stream.
- * Returns an AbortController — call `.abort()` to cancel the fetch.
+ * Stream defect-intelligence analysis through the Node backend.
+ * The backend resolves and injects the tenant's LLM credentials
+ * server-side. Requires an active pipeline run.
  */
 export function streamAnalyze(
   files: DefectFile[],
@@ -65,85 +74,44 @@ export function streamAnalyze(
   const controller = new AbortController();
 
   (async () => {
+    const runId = getCurrentPipelineRunId();
+
+    const requestBody: Record<string, unknown> = {
+      files,
+      llm_temperature: config?.llm_temperature ?? 0.3,
+      kb_enabled: config?.kb_enabled ?? false,
+      kb_project_ids: config?.kb_project_ids ?? [],
+    };
+    if (config?.llm_model) requestBody.llm_model = config.llm_model;
+
     try {
-      const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-        ?? getDefaultLLMConfig();
-      const isAzure = llmConfig?.providerId === "azure-foundry";
-      const mappedProvider = llmConfig?.providerId
-        ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId)
-        : "google";
-
-      // Evaluation model (LLM-as-a-Judge for severity scoring)
-      const evalConfig = getEvaluationLLMConfig();
-      const evalProvider = evalConfig?.providerId
-        ? (PROVIDER_MAP[evalConfig.providerId] ?? evalConfig.providerId)
-        : undefined;
-      const isEvalAzure = evalConfig?.providerId === "azure-foundry";
-
-      const requestBody = {
-        files,
-        llm_model: config?.llm_model || llmConfig?.model || "gemini-2.5-flash",
-        llm_api_key: llmConfig?.apiKey ?? "",
-        llm_temperature: config?.llm_temperature ?? 0.3,
-        llm_provider: mappedProvider,
-        ...(isAzure && llmConfig?.endpoint && { llm_endpoint: llmConfig.endpoint }),
-        // Evaluation model override (for severity scoring)
-        ...(evalConfig && {
-          eval_llm_provider: evalProvider,
-          eval_llm_model: evalConfig.model,
-          eval_llm_api_key: evalConfig.apiKey,
-          ...(isEvalAzure && evalConfig.endpoint && { eval_llm_endpoint: evalConfig.endpoint }),
-        }),
-        // Knowledge Base selection
-        kb_enabled: config?.kb_enabled ?? false,
-        kb_project_ids: config?.kb_project_ids ?? [],
-      };
-
-      console.log("[DefectIntel] Sending config:", {
-        kb_enabled: requestBody.kb_enabled,
-        kb_project_ids: requestBody.kb_project_ids,
-      });
-
-      const response = await fetch(`${BASE_URL}/analyze/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+      await streamAgent({
+        agentCode: "defect-intelligence",
+        input: requestBody,
+        runId: runId ?? undefined,
         signal: controller.signal,
-      });
-
-      if (!response.ok || !response.body) {
-        callbacks.onError(`Server error: ${response.status}`);
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-          try {
-            const event = JSON.parse(raw) as SSEEvent;
-            switch (event.event) {
-              case "started": callbacks.onStarted(event.task_id); break;
-              case "progress": callbacks.onProgress(event.stage, event.percent, event.detail); break;
-              case "complete": callbacks.onComplete(event.result); break;
-              case "error": callbacks.onError(event.detail); break;
-              case "cancelled": callbacks.onCancelled(); break;
-            }
-          } catch {
-            // skip malformed lines
+        onEvent: (ev) => {
+          const payload = ev.data as SSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress":
+              callbacks.onProgress(payload.stage, payload.percent, payload.detail);
+              break;
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
       callbacks.onError(err instanceof Error ? err.message : "Connection failed");
@@ -181,12 +149,13 @@ interface KBProject {
   document_count?: number;
 }
 
+/**
+ * Fetch KB projects via the backend (which forwards to the upstream KB).
+ */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const res = await fetch(`${KB_URL}/api/projects/`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? data : data.projects ?? [];
+    const list = await import("@/lib/kbClient").then((m) => m.listKBProjects());
+    return list as KBProject[];
   } catch {
     return [];
   }
@@ -199,41 +168,37 @@ export async function createKBProject(params: {
   domain?: string;
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${KB_URL}/api/projects/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
-    if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
+    await import("@/lib/kbClient").then((m) => m.createKBProject(params));
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed" };
   }
 }
 
+/**
+ * Bulk-save items to the KB via the backend. The backend resolves the tenant's
+ * embedding integration server-side — no `integration` field is sent from the
+ * browser anymore.
+ */
 export async function bulkSaveToKB(request: {
   project_id: string;
   agent_source?: string;
   items: { title: string; content: string; content_type?: string; metadata?: Record<string, unknown> }[];
   skip_duplicates?: boolean;
-  integration?: Record<string, unknown>;
 }): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
   try {
-    const body: Record<string, unknown> = {
+    const { bulkSaveKBItems } = await import("@/lib/kbClient");
+    const data = await bulkSaveKBItems({
       project_id: request.project_id,
       agent_source: request.agent_source ?? "defect_intelligence",
       items: request.items,
       skip_duplicates: request.skip_duplicates ?? true,
-    };
-    if (request.integration) body.integration = request.integration;
-    const res = await fetch(`${KB_URL}/api/projects/${request.project_id}/items/bulk`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
     });
-    if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
-    const data = await res.json();
-    return { success: true, created: data.items_created ?? data.created, skipped: data.items_skipped ?? data.skipped };
+    return {
+      success: data.success,
+      created: data.items_created,
+      skipped: data.items_skipped,
+    };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed" };
   }
@@ -248,9 +213,9 @@ export async function submitKBFeedback(params: {
   is_positive: boolean;
 }): Promise<boolean> {
   try {
-    const res = await fetch(`${KB_URL}/api/feedback/`, {
+    const res = await fetch(`${API_BASE_URL}/kb/proxy/feedback/`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ ...params, agent_source: "defect_intelligence" }),
     });
     return res.ok;
@@ -338,39 +303,13 @@ export async function autoIngestToKB(
 
   if (items.length === 0) return { success: true, created: 0 };
 
-  // Build embedding integration config so KB can generate vectors
-  // Uses the same LLM provider selected for the agent
-  // Only includes embedding config if a model is explicitly configured
-  const llmConfig = getDefaultLLMConfig();
-  let integration: Record<string, unknown> | undefined;
-  
-  if (llmConfig?.providerId === "azure-foundry") {
-    // For Azure, require explicit embedding model configuration
-    // (must match an actual deployment in Azure)
-    const extra = getLLMExtraConfig(llmConfig.providerId);
-    if (extra?.embeddingModel) {
-      integration = {
-        embedding_provider: "azure",
-        azure_endpoint: extra.embeddingEndpoint || llmConfig.endpoint,
-        azure_api_key: llmConfig.apiKey,
-        azure_model: extra.embeddingModel,
-      };
-    }
-  } else if (llmConfig?.providerId === "gemini") {
-    // For Google, use default Gemini embedding model
-    integration = {
-      embedding_provider: "google",
-      google_api_key: llmConfig.apiKey,
-      google_model: "models/gemini-embedding-001",
-    };
-  }
-
+  // Embedding integration is now resolved server-side by the backend's
+  // /api/kb/items/bulk endpoint — no API keys flow through the browser.
   return bulkSaveToKB({
     project_id: targetProject,
     agent_source: "defect_intelligence",
     items,
     skip_duplicates: true,
-    integration,
   });
 }
 

@@ -8,9 +8,14 @@ import {
   GitMerge, 
   RefreshCw,
   X,
-  Info,
   Maximize2,
-  Minimize2
+  Minimize2,
+  FileText,
+  CheckSquare,
+  Code2,
+  ArrowRight,
+  Sparkles,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -200,46 +205,137 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
 
       {/* Empty state overlay */}
       {data.nodes.length === 0 && activeTab === "graph" && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-          <div className="text-center max-w-md p-8">
-            <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
-              <Info className="w-8 h-8 text-muted-foreground" />
+        <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-background/95 to-muted/40 backdrop-blur-sm">
+          <div className="relative w-full max-w-2xl p-8 mx-4">
+            {/* Decorative gradient orb */}
+            <div className="absolute -top-20 -left-20 w-64 h-64 rounded-full bg-gradient-to-br from-blue-500/10 to-purple-500/10 blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-20 -right-20 w-64 h-64 rounded-full bg-gradient-to-br from-amber-500/10 to-pink-500/10 blur-3xl pointer-events-none" />
+
+            <div className="relative rounded-2xl border border-border/60 bg-card/80 backdrop-blur-md shadow-2xl overflow-hidden">
+              {/* Header */}
+              <div className="px-8 pt-8 pb-6 text-center border-b border-border/60 bg-gradient-to-b from-muted/30 to-transparent">
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 shadow-lg mb-4">
+                  <Network className="w-8 h-8 text-white" />
+                </div>
+                <h3 className="text-xl font-bold text-foreground mb-1.5">
+                  Build Your Traceability Graph
+                </h3>
+                <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                  Run the pipeline to map requirements through user stories, test cases, and automation scripts.
+                </p>
+              </div>
+
+              {/* Step indicators */}
+              <div className="px-8 py-6">
+                {(() => {
+                  const scriptCount = data.nodes.filter((n) => n.type === "test_script").length;
+                  const steps = [
+                    {
+                      num: 1,
+                      agent: "DeepSpeci",
+                      target: "User Stories",
+                      Icon: FileText,
+                      color: "blue",
+                      gradient: "from-blue-500 to-cyan-500",
+                      count: userStories.length,
+                      done: userStories.length > 0,
+                    },
+                    {
+                      num: 2,
+                      agent: "CaseGeni",
+                      target: "Test Cases",
+                      Icon: CheckSquare,
+                      color: "emerald",
+                      gradient: "from-emerald-500 to-green-500",
+                      count: testCases.length,
+                      done: testCases.length > 0,
+                    },
+                    {
+                      num: 3,
+                      agent: "Auto-PlayPilot",
+                      target: "Test Scripts",
+                      Icon: Code2,
+                      color: "amber",
+                      gradient: "from-amber-500 to-orange-500",
+                      count: scriptCount,
+                      done: scriptCount > 0,
+                    },
+                  ];
+
+                  return (
+                    <div className="flex items-stretch justify-between gap-2">
+                      {steps.map((step, idx) => (
+                        <div key={step.agent} className="flex items-stretch gap-2 flex-1">
+                          <div
+                            className={cn(
+                              "flex-1 rounded-xl border-2 p-4 transition-all",
+                              step.done
+                                ? "border-emerald-300 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/30"
+                                : "border-border bg-muted/30",
+                            )}
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <div
+                                className={cn(
+                                  "inline-flex items-center justify-center w-9 h-9 rounded-lg bg-gradient-to-br shadow-md",
+                                  step.gradient,
+                                )}
+                              >
+                                <step.Icon className="w-[18px] h-[18px] text-white" strokeWidth={2.5} />
+                              </div>
+                              <div
+                                className={cn(
+                                  "inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-semibold",
+                                  step.done
+                                    ? "bg-emerald-500 text-white"
+                                    : "bg-muted text-muted-foreground border border-border",
+                                )}
+                              >
+                                {step.done ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : step.num}
+                              </div>
+                            </div>
+                            <p className="text-sm font-semibold text-foreground leading-tight">
+                              {step.agent}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              → {step.target}
+                            </p>
+                            {step.done && (
+                              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mt-2">
+                                {step.count} created
+                              </p>
+                            )}
+                          </div>
+                          {idx < steps.length - 1 && (
+                            <div className="flex items-center">
+                              <ArrowRight
+                                className={cn(
+                                  "w-4 h-4 transition-colors",
+                                  step.done ? "text-emerald-500" : "text-muted-foreground/40",
+                                )}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* CTA */}
+              {onSwitchToPipeline && (
+                <div className="px-8 pb-8 flex flex-col items-center gap-2">
+                  <Button onClick={onSwitchToPipeline} size="lg" className="gap-2 shadow-md">
+                    <Sparkles className="w-4 h-4" />
+                    Go to Pipeline
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    The graph updates automatically as agents complete
+                  </p>
+                </div>
+              )}
             </div>
-            <h3 className="text-lg font-semibold mb-2">No Traceability Data Yet</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Run any pipeline capability to start building the traceability graph:
-            </p>
-            <ul className="text-sm text-muted-foreground text-left space-y-2 mb-6">
-              <li className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs font-medium">
-                  {userStories.length > 0 ? "✓" : "1"}
-                </span>
-                <span className={userStories.length > 0 ? "text-blue-600" : ""}>
-                  <strong>DeepSpeci</strong> → User Stories {userStories.length > 0 && `(${userStories.length})`}
-                </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-green-100 text-green-600 flex items-center justify-center text-xs font-medium">
-                  {testCases.length > 0 ? "✓" : "2"}
-                </span>
-                <span className={testCases.length > 0 ? "text-green-600" : ""}>
-                  <strong>CaseGeni</strong> → Test Cases {testCases.length > 0 && `(${testCases.length})`}
-                </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-xs font-medium">
-                  {data.nodes.filter(n => n.type === "test_script").length > 0 ? "✓" : "3"}
-                </span>
-                <span className={data.nodes.filter(n => n.type === "test_script").length > 0 ? "text-amber-600" : ""}>
-                  <strong>Auto-PlayPilot</strong> → Test Scripts {data.nodes.filter(n => n.type === "test_script").length > 0 && `(${data.nodes.filter(n => n.type === "test_script").length})`}
-                </span>
-              </li>
-            </ul>
-            {onSwitchToPipeline && (
-              <Button onClick={onSwitchToPipeline}>
-                Go to Pipeline
-              </Button>
-            )}
           </div>
         </div>
       )}

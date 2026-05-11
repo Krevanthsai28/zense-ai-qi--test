@@ -33,11 +33,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import {
-  getLLMConfigForProvider,
-  getDefaultLLMConfig,
-  getLLMExtraConfig,
-} from "@/modules/integrations/services/integration.service";
+// LLM/embedding integration is no longer built in the browser — the backend's
+// /api/kb/items/bulk endpoint resolves it server-side from encrypted tenant
+// config, so the request body sent here never carries raw API keys.
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -168,11 +166,12 @@ export function SharedSaveToKBPanel({
     setLoadingProjects(true);
     try {
       let kbs = await fetchProjects();
-      // Filter by sector domains if specified
-      if (filterDomains && filterDomains.length > 0) {
+      // Filter by sector domains — use explicit filterDomains, or fall back to active sector's kbDomains
+      const effectiveFilterDomains = filterDomains ?? sectorConfig?.kbDomains;
+      if (effectiveFilterDomains && effectiveFilterDomains.length > 0) {
         kbs = kbs.filter(kb => {
           const d = (kb.domain || 'other').toLowerCase();
-          return filterDomains.some(fd => fd.toLowerCase() === d);
+          return effectiveFilterDomains.some(fd => fd.toLowerCase() === d);
         });
       }
       setProjects(kbs);
@@ -184,11 +183,11 @@ export function SharedSaveToKBPanel({
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedProjectId]);
+  }, [fetchProjects, selectedProjectId, filterDomains, sectorConfig?.kbDomains]);
 
   useEffect(() => {
     loadProjects();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount-only; sector is set before panel opens
 
   // Auto-generate ID from name
   const handleNameChange = (name: string) => {
@@ -234,33 +233,6 @@ export function SharedSaveToKBPanel({
     }
   };
 
-  // Build integration config from LLM provider
-  const buildIntegration = () => {
-    const llmConfig = providerId
-      ? getLLMConfigForProvider(providerId)
-      : getDefaultLLMConfig();
-    if (!llmConfig) return undefined;
-
-    const extraConfig = getLLMExtraConfig(llmConfig.providerId);
-
-    if (llmConfig.providerId === "azure-foundry") {
-      return {
-        embedding_provider: "azure",
-        azure_endpoint: extraConfig?.embeddingEndpoint || llmConfig.endpoint,
-        azure_api_key: llmConfig.apiKey,
-        azure_model: extraConfig?.embeddingModel || "text-embedding-3-small",
-      };
-    }
-    if (llmConfig.providerId === "gemini") {
-      return {
-        embedding_provider: "google",
-        google_api_key: llmConfig.apiKey,
-        google_model: extraConfig?.embeddingModel || "gemini-embedding-2",
-      };
-    }
-    return undefined;
-  };
-
   const handleSave = async () => {
     if (!selectedProjectId) {
       setSaveResult({ success: false, message: "Please select a Knowledge Base" });
@@ -280,7 +252,6 @@ export function SharedSaveToKBPanel({
         agent_source: agentSource,
         items,
         skip_duplicates: true,
-        integration: buildIntegration(),
       });
 
       if (result.success) {

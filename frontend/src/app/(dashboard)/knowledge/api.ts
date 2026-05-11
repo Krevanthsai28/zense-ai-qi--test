@@ -1,15 +1,18 @@
 /**
- * ZenseAI.QI Knowledge Base - API Client
+ * ZenseAI.QI Knowledge Base — API Client
+ *
+ * All KB operations go through the ZenseAI.QI backend proxy
+ * (`/api/kb/proxy/...` for JSON, `/api/kb/upload-proxy/...` for multipart).
+ * The backend injects the tenant's embedding integration server-side, so the
+ * browser never sends raw embedding API keys.
  */
 
-import { proxyUpload } from '@/lib/proxy-upload';
 import type {
   Project,
   ProjectStats,
   Connector,
   CreateConnectorRequest,
   SyncResponse,
-  KnowledgeItem,
   RetrieveRequest,
   RetrieveResponse,
   SearchRequest,
@@ -23,91 +26,54 @@ import type {
   ImpactAnalysis,
   ContentType,
 } from './types';
-import { getConfiguredLLMProviders, getLLMExtraConfig } from '@/modules/integrations/services/integration.service';
 
-const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
+const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
+const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
-// ── Embedding Integration Config ──────────────────────────────────
-// Reads the user's LLM config from localStorage and converts it into
-// the KB backend's IntegrationConfig format so embeddings use the
-// same provider/key configured in the Integrations page.
+function getApiBaseUrl(): string {
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
+}
 
-export function buildEmbeddingIntegration(): Record<string, string> | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const providers = getConfiguredLLMProviders();
-    
-    // ── Follow global LLM provider selection ──────────────────────────────
-    // If user selected a specific LLM provider globally, use that provider's
-    // embeddings too (not a hard-coded preference for Google).
-    // This ensures LLM and embedding provider are aligned.
-    
-    // Import getGlobalLLMProvider from integration.service
-    const globalProvider = localStorage.getItem("zenseai_global_llm_provider");
-    
-    if (globalProvider) {
-      // User has explicitly selected a provider — use it for embeddings too
-      let selectedProvider = providers.find(p => p.providerId === globalProvider || p.providerId.includes(globalProvider));
-      
-      if (selectedProvider?.apiKey) {
-        if (selectedProvider.providerId === 'google' || selectedProvider.providerId === 'gemini') {
-          return {
-            embedding_provider: 'google',
-            google_api_key: selectedProvider.apiKey,
-            google_model: 'models/gemini-embedding-001',
-          };
-        } else if (selectedProvider.providerId.includes('azure')) {
-          const extra = getLLMExtraConfig(selectedProvider.providerId);
-          // Only return Azure config if we have an embedding model configured
-          // (the model name must match an actual deployment in Azure)
-          if (extra?.embeddingModel) {
-            return {
-              embedding_provider: 'azure',
-              azure_api_key: selectedProvider.apiKey,
-              azure_endpoint: extra.embeddingEndpoint || selectedProvider.endpoint || '',
-              azure_model: extra.embeddingModel,
-            };
-          }
-          // If no embedding model configured, fall through to other providers
-        }
-      }
+function getAuthToken(): string | null {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored && stored.length > 0) return stored;
+    } catch {
+      // ignore
     }
-
-    // ── Fallback: No explicit global selection ──────────────────────────
-    // Use priority: Google first, then Azure
-    const google = providers.find(p => p.providerId === 'google' || p.providerId === 'gemini');
-    if (google?.apiKey) {
-      return {
-        embedding_provider: 'google',
-        google_api_key: google.apiKey,
-        google_model: 'models/gemini-embedding-001',
-      };
-    }
-
-    const azure = providers.find(p => p.providerId.includes('azure'));
-    if (azure?.apiKey) {
-      const extra = getLLMExtraConfig(azure.providerId);
-      return {
-        embedding_provider: 'azure',
-        azure_api_key: azure.apiKey,
-        azure_endpoint: extra?.embeddingEndpoint || azure.endpoint || '',
-        azure_model: extra?.embeddingModel || 'text-embedding-3-small',
-      };
-    }
-  } catch {
-    // Integration service unavailable (e.g. SSR context)
   }
+  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
+  if (envToken && envToken.length > 0) return envToken;
   return null;
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getAuthToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
+/** Backend proxy URL for an upstream KB path (drops the upstream `/api/` prefix). */
+function proxyUrl(upstreamPath: string): string {
+  // Upstream paths in this file are like `/api/projects/`. The backend proxy
+  // accepts the path without the leading `/api/`.
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${getApiBaseUrl()}/kb/proxy/${stripped}`;
+}
+
+function uploadProxyUrl(upstreamPath: string): string {
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${getApiBaseUrl()}/kb/upload-proxy/${stripped}`;
 }
 
 // ── Helper Functions ──────────────────────────────────────────────
 
-// Convert snake_case to camelCase
 function snakeToCamel(str: string): string {
   return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
 }
 
-// Transform object keys from snake_case to camelCase
 function transformKeys<T>(obj: unknown): T {
   if (obj === null || obj === undefined) return obj as T;
   if (Array.isArray(obj)) {
@@ -127,20 +93,19 @@ async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const url = `${KB_BASE_URL}${endpoint}`;
-  
+  const url = proxyUrl(endpoint);
   try {
     const response = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
       ...options,
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        ...(options.headers as Record<string, string> | undefined),
+      }),
     });
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
-      throw new Error(error.detail || `HTTP ${response.status}`);
+      throw new Error(error.detail || error.message || `HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -254,23 +219,16 @@ export async function uploadFile(
   const formData = new FormData();
   formData.append('file', file);
 
-  // Pass the embedding provider config so the backend uses the same key
-  // that the user configured in the Integrations page
-  const embeddingConfig = buildEmbeddingIntegration();
-  if (embeddingConfig) {
-    Object.entries(embeddingConfig).forEach(([key, value]) => {
-      formData.append(key, value);
-    });
-  }
-
-  const response = await fetch(`${KB_BASE_URL}/api/connectors/upload/${projectId}`, {
+  // Embedding integration is appended server-side; the browser sends only the file.
+  const response = await fetch(uploadProxyUrl(`/api/connectors/upload/${projectId}`), {
     method: 'POST',
+    headers: authHeaders(),
     body: formData,
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
-    throw new Error(error.detail);
+    throw new Error(error.detail || error.message);
   }
 
   const data = await response.json();
@@ -284,28 +242,6 @@ export async function uploadFile(
     chunksSkipped: data.chunks_skipped ?? 0,
     totalChunks: data.total_chunks ?? 1,
   };
-}
-
-/**
- * Upload a file from a local path via the proxy BFF (bypasses DLP).
- */
-export async function uploadFilePath(
-  projectId: string,
-  filePath: string,
-): Promise<{ success: boolean; externalId: string; title: string }> {
-  const fields: Record<string, string> = {};
-  const embeddingConfig = buildEmbeddingIntegration();
-  if (embeddingConfig) {
-    Object.entries(embeddingConfig).forEach(([key, value]) => {
-      fields[key] = value;
-    });
-  }
-
-  return proxyUpload({
-    targetUrl: `${KB_BASE_URL}/api/connectors/upload/${projectId}`,
-    files: { file: filePath },
-    fields,
-  });
 }
 
 // ── URL Crawl ─────────────────────────────────────────────────────
@@ -348,7 +284,6 @@ export async function ingestContent(request: IngestRequest): Promise<IngestRespo
         confidence_score: rel.confidenceScore,
       })),
       create_project_if_missing: request.createProjectIfMissing ?? true,
-      integration: buildEmbeddingIntegration(),
     }),
   });
 }
@@ -436,7 +371,6 @@ export async function searchContent(request: SearchRequest): Promise<SearchRespo
         content_type: request.filters.contentType,
         min_score: request.filters.minScore,
       } : {},
-      integration: buildEmbeddingIntegration(),
     }),
   });
 
@@ -612,7 +546,6 @@ export const knowledgeApi = {
   deleteConnector,
   testConnection,
   uploadFile,
-  uploadFilePath,
   crawlUrls,
   // Knowledge
   ingestContent,

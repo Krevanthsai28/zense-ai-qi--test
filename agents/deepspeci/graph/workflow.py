@@ -56,14 +56,23 @@ def route_after_threshold_check(state: DeepSpecState):
     
     threshold_met = gate_compliance_score >= threshold
     max_reached = current_attempt >= max_attempts
-    
-    print(f"[Workflow Router] Gate Compliance: {gate_compliance_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts}")
-    
+    # No-improvement short-circuit: if a refinement attempt has already run and
+    # produced no measurable gain, retrying with the same prompts/inputs will
+    # almost certainly waste another LLM round-trip. We compare the latest
+    # blended post-score against the initial blended pre-score baseline.
+    improvement_score = float(state.get("improvement_score") or 0.0)
+    no_improvement = current_attempt >= 1 and improvement_score <= 0.5
+
+    print(f"[Workflow Router] Gate Compliance: {gate_compliance_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts} | Improvement: {improvement_score:+.1f}")
+
     if threshold_met:
         print(f"[Workflow Router] => END_PIPELINE (threshold met: {gate_compliance_score:.1f}% >= {threshold}%)")
         return "end_pipeline"
     elif max_reached:
         print(f"[Workflow Router] => END_PIPELINE (max attempts reached: {current_attempt} >= {max_attempts})")
+        return "end_pipeline"
+    elif no_improvement:
+        print(f"[Workflow Router] => END_PIPELINE (no improvement after attempt {current_attempt}: delta={improvement_score:+.1f} <= 0.5 — further retries unlikely to help)")
         return "end_pipeline"
     else:
         print(f"[Workflow Router] => CONTINUE_REFINEMENT (gate compliance {gate_compliance_score:.1f}% < threshold {threshold}%)")
