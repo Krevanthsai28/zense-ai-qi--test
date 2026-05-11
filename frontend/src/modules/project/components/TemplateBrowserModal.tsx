@@ -68,6 +68,7 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
   // sectors are not shown. Cross-sector templates (empty sectorIds) are always included.
   const [sectorFilter, setSectorFilter] = useState<SectorId | "all">(sector ?? "all");
   const sectorLocked = !!sector;
+  const [complexityFilter, setComplexityFilter] = useState<TemplateComplexity | "all">("all");
   const [projectName, setProjectName] = useState("");
   const [seedSample, setSeedSample] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -75,10 +76,14 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
 
   const filteredTemplates = useMemo(() => {
     // If a sector is active, always filter by that sector regardless of chip state
-    if (sectorLocked && sector) return getTemplatesForSector(sector);
-    if (sectorFilter === "all") return PIPELINE_TEMPLATES;
-    return getTemplatesForSector(sectorFilter);
-  }, [sectorFilter, sectorLocked, sector]);
+    const base = sectorLocked && sector
+      ? getTemplatesForSector(sector)
+      : sectorFilter === "all"
+        ? PIPELINE_TEMPLATES
+        : getTemplatesForSector(sectorFilter);
+    if (complexityFilter === "all") return base;
+    return base.filter((t) => t.complexity === complexityFilter);
+  }, [sectorFilter, sectorLocked, sector, complexityFilter]);
 
   const handleSelect = (tpl: PipelineTemplate) => {
     setSelectedTemplate(tpl);
@@ -161,6 +166,8 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
             templates={filteredTemplates}
             sectorFilter={sectorFilter}
             onSectorFilterChange={setSectorFilter}
+            complexityFilter={complexityFilter}
+            onComplexityFilterChange={setComplexityFilter}
             onSelect={handleSelect}
             sectorLocked={sectorLocked}
             activeSectorLabel={sectorConfig?.label ?? null}
@@ -177,12 +184,23 @@ interface BrowseViewProps {
   templates: PipelineTemplate[];
   sectorFilter: SectorId | "all";
   onSectorFilterChange: (s: SectorId | "all") => void;
+  complexityFilter: TemplateComplexity | "all";
+  onComplexityFilterChange: (c: TemplateComplexity | "all") => void;
   onSelect: (tpl: PipelineTemplate) => void;
   sectorLocked: boolean;
   activeSectorLabel: string | null;
 }
 
-function BrowseView({ templates, sectorFilter, onSectorFilterChange, onSelect, sectorLocked, activeSectorLabel }: BrowseViewProps) {
+function BrowseView({
+  templates,
+  sectorFilter,
+  onSectorFilterChange,
+  complexityFilter,
+  onComplexityFilterChange,
+  onSelect,
+  sectorLocked,
+  activeSectorLabel,
+}: BrowseViewProps) {
   return (
     <>
       <DialogHeader className="px-6 pt-6 pb-4 border-b">
@@ -191,16 +209,16 @@ function BrowseView({ templates, sectorFilter, onSectorFilterChange, onSelect, s
             <LayoutGrid className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <DialogTitle>Start from a Template</DialogTitle>
+            <DialogTitle>QI Workflow Templates</DialogTitle>
             <DialogDescription>
-              Pre-built pipelines for common QA workflows. One-click setup with sector defaults.
+              Pre-built pipelines for common QA workflows. Pick a template to get started instantly.
             </DialogDescription>
           </div>
         </div>
       </DialogHeader>
 
       {/* Sector filter — locked badge when a sector is active, chips otherwise */}
-      <div className="flex items-center gap-2 px-6 py-3 border-b bg-muted/30">
+      <div className="flex items-center gap-2 px-6 py-3 border-b bg-muted/30 flex-wrap">
         <span className="text-xs font-medium text-muted-foreground mr-1">Sector:</span>
         {sectorLocked && activeSectorLabel ? (
           <Badge className="bg-primary/10 text-primary border border-primary/30 text-xs">
@@ -223,6 +241,22 @@ function BrowseView({ templates, sectorFilter, onSectorFilterChange, onSelect, s
             ))}
           </>
         )}
+
+        <span className="w-px h-4 bg-border mx-1" aria-hidden />
+        <span className="text-xs font-medium text-muted-foreground mr-1">Complexity:</span>
+        <FilterChip
+          label="All"
+          active={complexityFilter === "all"}
+          onClick={() => onComplexityFilterChange("all")}
+        />
+        {(['basic', 'intermediate', 'advanced'] as const).map((c) => (
+          <FilterChip
+            key={c}
+            label={c.charAt(0).toUpperCase() + c.slice(1)}
+            active={complexityFilter === c}
+            onClick={() => onComplexityFilterChange(c)}
+          />
+        ))}
       </div>
 
       {/* Template grid */}
@@ -230,7 +264,7 @@ function BrowseView({ templates, sectorFilter, onSectorFilterChange, onSelect, s
         {templates.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">
             <Sparkles className="w-10 h-10 mx-auto mb-3 opacity-50" />
-            <p>No templates available for this sector yet.</p>
+            <p>No templates match the current filters.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

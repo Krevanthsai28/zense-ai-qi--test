@@ -35,6 +35,7 @@ kill_port 8008 "Perf-Xi"
 kill_port 8009 "Knowledge Base"
 kill_port 8010 "RIA Assistant"
 kill_port 8011 "Defect Intelligence"
+kill_port 8012 "Payments Rail QE"
 
 # Both PostgreSQL Podman containers are persistent infrastructure — leave
 # them running. Stop manually with `podman stop <container>` if you need to.

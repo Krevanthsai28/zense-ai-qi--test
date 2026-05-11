@@ -125,9 +125,9 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
       </div>
 
       {/* LLM Status Indicator */}
-      <div className="pt-2 border-t border-border">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
+      <div className="pt-2 border-t border-border overflow-hidden">
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {llmStatus === "checking" && (
               <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin" />
             )}
@@ -141,13 +141,14 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
               <span className="w-2 h-2 rounded-full bg-muted-foreground/40" />
             )}
             <span
-              className={`text-xs ${
+              className={`text-xs truncate ${
                 llmStatus === "ok"
                   ? "text-emerald-600 dark:text-emerald-400"
                   : llmStatus === "error"
                     ? "text-red-600 dark:text-red-400"
                     : "text-muted-foreground"
               }`}
+              title={llmStatus === "idle" ? "Not checked" : llmMessage}
             >
               {llmStatus === "idle" ? "Not checked" : llmMessage}
             </span>
@@ -163,7 +164,7 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
           )}
         </div>
         {llmStatus === "error" && (
-          <p className="text-[10px] text-red-500/80 mt-1 leading-snug">
+          <p className="text-[10px] text-red-500/80 mt-1 leading-snug break-words">
             Check your API key and model name in Integrations settings.
           </p>
         )}

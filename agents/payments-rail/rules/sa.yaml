@@ -1,0 +1,166 @@
+# South Africa — Payments Rail Rules
+# ─────────────────────────────────────
+# Encodes scheme + regulatory + operational rules used by the Payments Rail QE
+# agent to fan out test scenarios deterministically. Each rule node carries
+# metadata that drives one or more scenario templates.
+#
+# Source references are *guidance citations* only — verify against the live
+# SARB / BankservAfrica / PASA circulars before relying on these in a
+# production setting.
+
+region: SA
+region_name: South Africa
+currency: ZAR
+currency_symbol: R
+regulators:
+  - id: SARB
+    name: South African Reserve Bank
+    role: Central bank, exchange control authority
+  - id: PASA
+    name: Payments Association of South Africa
+    role: Scheme oversight
+  - id: FIC
+    name: Financial Intelligence Centre
+    role: AML / CFT supervisor
+
+schemes:
+  EFT:
+    name: Electronic Funds Transfer (BankservAfrica)
+    settlement: T+0 (same-day batches) / T+1 (overnight)
+    cut_offs:
+      - { window: "Same-day batch 1", time_sast: "10:30" }
+      - { window: "Same-day batch 2", time_sast: "13:00" }
+      - { window: "Same-day batch 3", time_sast: "15:30" }
+      - { window: "Overnight batch", time_sast: "21:00" }
+    message_format: pain.001
+    operator: BankservAfrica
+    max_amount_zar: 5000000
+  RTC:
+    name: Real-Time Clearing (BankservAfrica)
+    settlement: Near real-time (< 60 seconds)
+    operating_hours: 24x7
+    message_format: pacs.008
+    operator: BankservAfrica
+    max_amount_zar: 5000000
+    sla_seconds: 60
+  PayShap:
+    name: PayShap (Rapid Payments Programme)
+    settlement: Real-time (< 10 seconds)
+    operating_hours: 24x7
+    message_format: pacs.008
+    operator: BankservAfrica
+    max_amount_zar: 50000
+    sla_seconds: 10
+
+compliance_packs:
+  - id: SARB
+    name: SARB Exchange Control Regulations
+    applies_to: [cross_border]
+    citations:
+      - "Exchange Control Regulations, 1961 (as amended)"
+      - "Currency and Exchanges Manual for Authorised Dealers (Section A.3)"
+  - id: FinSurv
+    name: FinSurv Cross-Border Reporting
+    applies_to: [cross_border]
+    citations:
+      - "FinSurv Reporting System Specification v3.x"
+  - id: FICA
+    name: Financial Intelligence Centre Act (FICA)
+    applies_to: [all]
+    citations:
+      - "Financial Intelligence Centre Act, 2001 (Act 38 of 2001)"
+      - "FIC Guidance Note 7 — Sanctions screening"
+
+mandatory_checks:
+  - id: kyc_active
+    description: Beneficiary and originator must have active KYC at submission
+    severity: blocker
+    pack: FICA
+  - id: sufficient_balance
+    description: Available balance must cover principal + fees
+    severity: blocker
+  - id: BoP_code_present
+    description: Balance of Payments code must be supplied on cross-border transfers
+    severity: blocker
+    pack: SARB
+    applies_to: [cross_border]
+  - id: beneficiary_sanctions_screen
+    description: Beneficiary screened against FIC + UN sanctions list before debit
+    severity: blocker
+    pack: FICA
+  - id: duplicate_payment_detection
+    description: Reject or warn on identical payment within 60-second window
+    severity: warn
+  - id: daily_limit_within_bounds
+    description: Cumulative daily debit must not exceed customer's configured limit
+    severity: blocker
+
+thresholds:
+  - id: finsurv_reporting_threshold_zar
+    name: FinSurv reporting threshold
+    value: 5000
+    currency: ZAR
+    direction: gte
+    description: All cross-border transactions ≥ R5,000 must generate a FinSurv report
+    pack: FinSurv
+  - id: sda_annual_limit_zar
+    name: Single Discretionary Allowance (annual)
+    value: 1000000
+    currency: ZAR
+    direction: cumulative
+    description: Individual SDA capped at R1,000,000 per calendar year (no tax clearance)
+    pack: SARB
+  - id: fia_annual_limit_zar
+    name: Foreign Investment Allowance (annual)
+    value: 10000000
+    currency: ZAR
+    direction: cumulative
+    description: Annual foreign investment allowance up to R10,000,000 with tax clearance
+    pack: SARB
+  - id: fica_str_threshold_zar
+    name: Suspicious Transaction Reporting (FIC)
+    value: null
+    currency: ZAR
+    direction: pattern
+    description: Any suspicious transaction (any value) must generate an STR within 15 business days
+    pack: FICA
+
+cut_offs:
+  - { scheme: EFT, day: weekday, last_window_sast: "15:30" }
+  - { scheme: EFT, day: friday,  last_window_sast: "15:30" }
+  - { scheme: EFT, day: saturday, last_window_sast: null, note: "No SA bank settlement on Saturday" }
+  - { scheme: EFT, day: sunday,   last_window_sast: null, note: "No SA bank settlement on Sunday" }
+
+public_holidays_2026:
+  - { date: "2026-01-01", name: "New Year's Day" }
+  - { date: "2026-03-21", name: "Human Rights Day" }
+  - { date: "2026-04-03", name: "Good Friday" }
+  - { date: "2026-04-06", name: "Family Day" }
+  - { date: "2026-04-27", name: "Freedom Day" }
+  - { date: "2026-05-01", name: "Workers' Day" }
+  - { date: "2026-06-16", name: "Youth Day" }
+  - { date: "2026-08-10", name: "Women's Day (observed)" }
+  - { date: "2026-09-24", name: "Heritage Day" }
+  - { date: "2026-12-16", name: "Day of Reconciliation" }
+  - { date: "2026-12-25", name: "Christmas Day" }
+  - { date: "2026-12-28", name: "Day of Goodwill (observed)" }
+
+message_format_constraints:
+  - id: "pain.001.CdtrAgt.BIC"
+    format: pain.001
+    field: CdtrAgt.FinInstnId.BICFI
+    rule: Must be a valid 8 or 11-character BIC per ISO 9362
+  - id: "pain.001.InstdAmt.Ccy"
+    format: pain.001
+    field: InstdAmt@Ccy
+    rule: Currency code must be ISO 4217
+  - id: "pain.001.RgltryRptg"
+    format: pain.001
+    field: RgltryRptg
+    rule: Mandatory for cross-border transactions ≥ FinSurv threshold
+
+operational:
+  retry_policy:
+    max_retries: 3
+    backoff_seconds: [5, 15, 60]
+  beneficiary_bank_timeout_seconds: 30

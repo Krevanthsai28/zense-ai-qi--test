@@ -361,14 +361,10 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
 
     let availableModels: string[];
     if (normalizedProviderId === "azure-foundry") {
-      const EMBEDDING_IDS = new Set([
-        "text-embedding-3-small",
-        "text-embedding-3-large",
-        "text-embedding-ada-002",
-        "cohere-embed-v3-english",
-        "cohere-embed-v3-multilingual",
-      ]);
-      availableModels = (extra.selectedModels ?? []).filter((m) => !EMBEDDING_IDS.has(m));
+      const EMBEDDING_PATTERNS = ["text-embedding-", "cohere-embed-", "embedding-ada-"];
+      availableModels = (extra.selectedModels ?? []).filter(
+        (m) => !EMBEDDING_PATTERNS.some((p) => m.toLowerCase().includes(p)),
+      );
       if (availableModels.length === 0) continue;
     } else {
       availableModels = savedModel

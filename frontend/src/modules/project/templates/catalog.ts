@@ -55,7 +55,7 @@ export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
       "Refined user stories with KYC/AML compliance gates",
       "Test cases across UI, API, and DB layers",
       "Playwright/TypeScript automation scripts",
-      "Security findings against OWASP & PCI-DSS controls",
+      "Synthetic test data aligned to PCI/SOX/PII packs",
     ],
     agents: [
       {
@@ -90,10 +90,6 @@ export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
           language: "typescript",
           mode: "test-script",
         },
-      },
-      {
-        agentId: "secure-xi",
-        config: { profile: "pci-dss", depth: "standard" },
       },
     ],
     sampleRequirements: `# Digital Loan Origination — Personal Loan
@@ -161,8 +157,113 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       },
     ],
   },
-
-  // ───────── HLS ─────────
+  {
+    id: "tpl-bfsi-loan-security",
+    slug: "loan-security-assessment",
+    name: "Loan Journey Security Assessment",
+    description:
+      "Security-focused QA for digital lending journeys. Refines stories with KYC/AML gates, generates security-oriented test cases, then runs Secure-Xi against the deployed app for OWASP & PCI-DSS findings.",
+    sectorIds: ["bfsi"],
+    useCase: "Loan Origination Security",
+    complexity: "intermediate",
+    estimatedRuntime: "~7 min",
+    tagline: "Security-Hardened Test Coverage for digital lending",
+    outcomes: [
+      "Stories refined against RBI / DPDP / PCI gates",
+      "Security & negative-path test cases",
+      "Secure-Xi findings against OWASP & PCI-DSS controls",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 80, regulatoryProfile: "RBI" },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API"],
+          testTypes: ["Security", "Negative"],
+          maxTestCount: 40,
+        },
+      },
+      {
+        agentId: "secure-xi",
+        config: { profile: "pci-dss", depth: "standard" },
+      },
+    ],
+  },
+  {
+    id: "tpl-bfsi-payments-rail-qe-coverage",
+    slug: "payments-rail-qe-coverage",
+    name: "Payments Rail QE — Coverage Pack",
+    description:
+      "Rail-aware test scenario coverage for ACH, FedNow, SWIFT, EFT/RTC with built-in SARB/FinSurv/OFAC/Reg E compliance packs. Generates Given/When/Then scenarios from a refined user story.",
+    sectorIds: ["bfsi"],
+    useCase: "Payments",
+    complexity: "intermediate",
+    estimatedRuntime: "~6 min",
+    tagline: "Compliance-aware scenario coverage for payment rails",
+    outcomes: [
+      "Refined user story with rail + region context",
+      "Given/When/Then scenarios across happy-path, boundary, negative, regulatory, operational",
+      "Rule-to-scenario coverage matrix referencing scheme + regulatory clauses",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
+      {
+        agentId: "payments-rail",
+        config: {
+          rails: ["EFT", "RTC"],
+          regions: ["ZA"],
+          compliancePacks: ["SARB", "FinSurv"],
+          maxScenarios: 20,
+        },
+      },
+    ],
+  },
+  {
+    id: "tpl-bfsi-payments-rail-qe-full",
+    slug: "payments-rail-qe-full",
+    name: "Payments Rail QE — Full Pipeline",
+    description:
+      "End-to-end payment-rail QA: refines the story, generates rail-aware scenarios, then expands them into execution-ready test cases for downstream automation.",
+    sectorIds: ["bfsi"],
+    useCase: "Payments",
+    complexity: "advanced",
+    estimatedRuntime: "~9 min",
+    tagline: "Story → Scenarios → Test Cases for payment rails",
+    outcomes: [
+      "DeepSpeci-refined payment user story",
+      "Rail-aware Given/When/Then scenarios with compliance citations",
+      "CaseGeni test cases derived from the scenarios",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 80 },
+      },
+      {
+        agentId: "payments-rail",
+        config: {
+          rails: ["ACH", "FedNow"],
+          regions: ["US"],
+          compliancePacks: ["OFAC", "RegE"],
+          maxScenarios: 24,
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API"],
+          testTypes: ["Functional", "Negative", "Regulatory"],
+          maxTestCount: 48,
+        },
+      },
+    ],
+  },
   {
     id: "tpl-hls-ehr-hipaa",
     slug: "ehr-hipaa-compliance",
@@ -221,7 +322,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     outcomes: [
       "Functional test cases for cart, payment, post-order",
       "Playwright scripts ready to plug into CI",
-      "Performance workload model for peak traffic",
+      "Traceability from requirement to executable script",
     ],
     agents: [
       { agentId: "deepspeci" },
@@ -236,6 +337,34 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       {
         agentId: "auto-playpilot:framework-scripts",
         config: { framework: "playwright", language: "typescript" },
+      },
+    ],
+  },
+  {
+    id: "tpl-mcs-ecom-performance",
+    slug: "ecommerce-performance-benchmark",
+    name: "E-commerce Performance Benchmark",
+    description:
+      "Performance-focused QA for cart and checkout. Refines requirements, generates load-relevant test cases, then runs Perf-Xi to model workload and benchmark against peak-event SLAs.",
+    sectorIds: ["mcs"],
+    useCase: "Checkout Performance",
+    complexity: "intermediate",
+    estimatedRuntime: "~7 min",
+    tagline: "Performance-Aware Test Coverage for peak events",
+    outcomes: [
+      "Refined performance NFRs from your stories",
+      "Load-relevant test cases for checkout flows",
+      "Perf-Xi workload model + benchmark report",
+    ],
+    agents: [
+      { agentId: "deepspeci" },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API"],
+          testTypes: ["Performance", "Load"],
+          maxTestCount: 30,
+        },
       },
       {
         agentId: "perf-xi",

@@ -93,6 +93,15 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     streamPath: "/generate/stream",
     cancelPath: "/generate/cancel",
   },
+  "payments-rail": {
+    baseUrlEnv: "PAYMENTS_RAIL_URL",
+    syncPath: "/generate",
+    streamPath: "/generate/stream",
+    cancelPath: "/generate/cancel",
+    altPaths: {
+      chat: "/chat/stream",
+    },
+  },
   // insights360 is a placeholder — no upstream wired yet.
 };
 
@@ -112,4 +121,18 @@ export function resolveSyncPath(
 ): string | null {
   if (!subPath) return routing.syncPath;
   return routing.altPaths?.[subPath] ?? null;
+}
+
+/**
+ * Resolve the upstream SSE stream path. When `subPath` is provided, look it
+ * up in `altPaths` (so sub-flows like `/chat/stream` can share the routing
+ * record). Returns null if the agent has no stream path at all, or if
+ * `subPath` is given but not registered.
+ */
+export function resolveStreamPath(
+  routing: AgentRouting,
+  subPath?: string | null,
+): string | null {
+  if (subPath) return routing.altPaths?.[subPath] ?? null;
+  return routing.streamPath ?? null;
 }

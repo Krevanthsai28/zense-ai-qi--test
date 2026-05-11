@@ -21,6 +21,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "test-reviewer",
       "auto-playpilot",
       "datageni",
+      "payments-rail",
       "defect-intelligence",
       "predictive-intelligence",
       "test-optimization",
