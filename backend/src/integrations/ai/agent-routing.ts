@@ -65,7 +65,7 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
   },
   "accessibility-intelligence": {
     baseUrlEnv: "ACCESSIBILITY_URL",
-    syncPath: "/audit",
+    syncPath: "/api/accessibility/audit",
   },
   "perf-xi": {
     baseUrlEnv: "PERF_XI_URL",

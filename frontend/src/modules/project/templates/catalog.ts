@@ -408,6 +408,50 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       },
     ],
   },
+  {
+    id: "tpl-xs-data-driven-automation",
+    slug: "data-driven-automation",
+    name: "Data-Driven Test Automation",
+    description:
+      "Full pipeline: refine requirements, generate test cases, synthesise realistic test data, then produce automation scripts — all in one flow.",
+    sectorIds: [],
+    useCase: "Data-Driven Automation",
+    complexity: "intermediate",
+    estimatedRuntime: "~10 min",
+    tagline: "Requirements to data-driven scripts in a single pipeline",
+    outcomes: [
+      "Refined user stories with acceptance criteria",
+      "Structured test cases across UI & API layers",
+      "Synthetic test data (JSON/CSV) with compliance packs",
+      "Playwright/TypeScript automation scripts ready for CI",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75, maxRefinementAttempts: 2 },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API"],
+          testTypes: ["Functional", "Smoke", "Regression"],
+          maxTestCount: 50,
+        },
+      },
+      {
+        agentId: "datageni",
+        config: {
+          rowsPerEntity: 30,
+          outputFormats: ["json", "csv"],
+          compliancePacks: [],
+        },
+      },
+      {
+        agentId: "auto-playpilot:test-script",
+        config: { framework: "playwright", language: "typescript", mode: "test-script" },
+      },
+    ],
+  },
 
   // ── Quality gate / hardening ───────────────────────────────────────
   {
