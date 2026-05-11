@@ -273,7 +273,7 @@ const AGENTS: AgentSeed[] = [
     code: "datageni",
     name: "DataGeni",
     description: "Data generation and management",
-    baseUrlEnv: null,
+    baseUrlEnv: "DATAGENI_URL",
     transport: AgentTransport.HTTP,
   },
 ];

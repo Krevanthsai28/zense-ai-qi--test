@@ -1,7 +1,8 @@
 /**
- * DataGeni service — SSE client for /generate/stream and config/health helpers.
- * Mirrors the streamGenerate pattern used by CaseGeni.
+ * DataGeni service — SSE client routed through the Common Backend
+ * (`/api/pipeline-runs/:runId/agents/datageni/stream`). Mirrors CaseGeni.
  */
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   CompliancePackInfo,
@@ -131,75 +132,56 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
           test_case_layer: tc.test_case_layer,
         })) ?? null;
 
-      const response = await fetch(`${BASE_URL}/generate/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          test_cases: testCasesLite,
-          prose_description: args.proseDescription ?? null,
-          schema_override: args.schemaOverride ?? null,
-          rows_per_entity: args.rowsPerEntity,
-          seed: args.seed ?? null,
-          output_formats: args.outputFormats,
-          compliance_packs: args.compliancePacks,
-          sector_hint: args.sectorHint ?? null,
-          use_llm: args.useLLM,
-          llm_provider: mappedProvider,
-          llm_model: args.llmModel ?? null,
-          llm_api_key: null,
-          llm_endpoint: null,
-          llm_temperature: args.llmTemperature ?? 0.4,
-          engine: args.engine ?? "faker",
-          kb_project_ids: args.kbProjectIds ?? [],
-        }),
+      const requestBody: Record<string, unknown> = {
+        test_cases: testCasesLite,
+        prose_description: args.proseDescription ?? null,
+        schema_override: args.schemaOverride ?? null,
+        rows_per_entity: args.rowsPerEntity,
+        seed: args.seed ?? null,
+        output_formats: args.outputFormats,
+        compliance_packs: args.compliancePacks,
+        sector_hint: args.sectorHint ?? null,
+        use_llm: args.useLLM,
+        llm_provider: mappedProvider,
+        llm_model: args.llmModel ?? null,
+        llm_api_key: null,
+        llm_endpoint: null,
+        llm_temperature: args.llmTemperature ?? 0.4,
+        engine: args.engine ?? "faker",
+        kb_project_ids: args.kbProjectIds ?? [],
+      };
+
+      const runId = getCurrentPipelineRunId();
+
+      await streamAgent({
+        agentCode: "datageni",
+        input: requestBody,
+        runId: runId ?? undefined,
         signal: controller.signal,
-      });
-
-      if (!response.ok || !response.body) {
-        callbacks.onError(`Server error: ${response.status}`);
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-          try {
-            const ev = JSON.parse(raw) as DataGeniSSEEvent;
-            switch (ev.event) {
-              case "started":
-                callbacks.onStarted(ev.task_id);
-                break;
-              case "progress": {
-                const { event: _e, stage, percent, detail, ...extra } = ev;
-                callbacks.onProgress(stage, percent, detail, extra);
-                break;
-              }
-              case "complete":
-                callbacks.onComplete(ev.result);
-                break;
-              case "error":
-                callbacks.onError(ev.detail);
-                break;
-              case "cancelled":
-                callbacks.onCancelled();
-                break;
+        onEvent: (ev) => {
+          const payload = ev.data as DataGeniSSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress": {
+              const { event: _e, stage, percent, detail, ...extra } = payload;
+              callbacks.onProgress(stage, percent, detail, extra);
+              break;
             }
-          } catch (parseErr) {
-            console.warn("[datageni] failed to parse SSE chunk", parseErr);
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         callbacks.onCancelled();

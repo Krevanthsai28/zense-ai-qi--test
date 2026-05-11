@@ -35,6 +35,7 @@ import {
 import { instantiateTemplate } from "../templates/instantiate";
 import { useSector } from "@/modules/sector";
 import { agents as AGENT_REGISTRY } from "@/modules/agent/types";
+import { AVAILABLE_AGENTS } from "../data/available-agents";
 import { useRouter } from "next/navigation";
 import { SECTORS } from "@/modules/sector/config";
 import type { SectorId } from "@/modules/sector/types";
@@ -51,6 +52,11 @@ const COMPLEXITY_STYLES: Record<TemplateComplexity, string> = {
 };
 
 function getAgentName(agentId: string): string {
+  // Prefer the pipeline-builder variant catalogue (covers Auto-PlayPilot
+  // sub-modes like `auto-playpilot:framework-scripts`). Fall back to the
+  // base agent registry, then to the raw id.
+  const variant = AVAILABLE_AGENTS.find((a) => a.id === agentId);
+  if (variant) return variant.name.replace(/\n/g, " — ");
   return AGENT_REGISTRY.find((a) => a.id === agentId)?.name ?? agentId;
 }
 
@@ -88,7 +94,7 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
     if (!selectedTemplate || !projectName.trim()) return;
     setCreating(true);
     try {
-      const { projectId, pipelineId } = instantiateTemplate({
+      const { projectId, pipelineId } = await instantiateTemplate({
         template: selectedTemplate,
         projectName: projectName.trim(),
         sectorId: sector ?? undefined,

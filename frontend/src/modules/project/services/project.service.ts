@@ -17,6 +17,7 @@
 import { apiDelete, apiGet, apiGetPaginated, apiPatch, apiPost } from "@/lib/apiClient";
 import { clearPipelineData } from "./pipeline-data.service";
 import { clearProjectActivities } from "./activity.service";
+import { resolveAgentDisplayName } from "../data/available-agents";
 import type { Pipeline, PipelineAgent, Project } from "../types";
 
 // ─── Backend wire types ────────────────────────────────────────────────────
@@ -87,7 +88,7 @@ function toFrontendPipelineAgent(dto: BackendPipelineAgentDTO): PipelineAgent {
   return {
     id: dto.id,
     agentId: dto.agentCode, // FE convention: kebab slug stored under "agentId"
-    name: dto.agentName,
+    name: resolveAgentDisplayName(dto.agentCode, dto.agentName),
     description: "",
     order: dto.position,
     configured: dto.configured,

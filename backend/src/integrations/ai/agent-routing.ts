@@ -87,7 +87,13 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     baseUrlEnv: "KNOWLEDGE_BASE_URL",
     syncPath: "/query",
   },
-  // insights360, datageni are placeholders — no upstream wired yet.
+  datageni: {
+    baseUrlEnv: "DATAGENI_URL",
+    syncPath: "/generate",
+    streamPath: "/generate/stream",
+    cancelPath: "/generate/cancel",
+  },
+  // insights360 is a placeholder — no upstream wired yet.
 };
 
 export function getRouting(agentCode: string): AgentRouting | undefined {

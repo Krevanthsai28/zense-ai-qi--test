@@ -606,8 +606,8 @@ export function CaseGeniWorkspace() {
             providerId={config.providerId}
             filterDomains={sectorConfig?.kbDomains}
             fetchProjects={fetchKBProjects}
-            createProject={createKBProject}
-            bulkSave={bulkSaveKBItems}
+            createProject={(data) => createKBProject(data as Parameters<typeof createKBProject>[0])}
+            bulkSave={(data) => bulkSaveKBItems(data as Parameters<typeof bulkSaveKBItems>[0])}
           />
         );
       })()}

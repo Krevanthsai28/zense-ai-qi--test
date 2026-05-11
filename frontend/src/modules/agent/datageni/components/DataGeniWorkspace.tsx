@@ -257,7 +257,7 @@ export function DataGeniWorkspace() {
     let total = 0;
     for (const tc of effectiveTestCases) {
       const type = (tc.test_type || "").toLowerCase();
-      const name = (tc.test_case_name || "").toLowerCase();
+      const name = (tc.title || "").toLowerCase();
       if (type.includes("performance") || type.includes("load") || type.includes("stress")) {
         total += 100;
       } else if (type.includes("security")) {

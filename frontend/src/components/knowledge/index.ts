@@ -6,5 +6,5 @@
 
 export { KnowledgeContextPanel } from './KnowledgeContextPanel';
 export { KnowledgeBaseMultiSelect } from './KnowledgeBaseMultiSelect';
-export { KnowledgePopover } from './KnowledgePopover';
 export type { KnowledgeBase } from './KnowledgeBaseMultiSelect';
+export { KnowledgePopover } from './KnowledgePopover';
