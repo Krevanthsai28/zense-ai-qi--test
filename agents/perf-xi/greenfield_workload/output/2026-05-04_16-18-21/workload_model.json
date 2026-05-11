@@ -1,0 +1,600 @@
+{
+  "primary_pattern": "multi_step_onboarding",
+  "traffic_distribution": {
+    "monthly_visitors": {
+      "low": 100000,
+      "high": 500000,
+      "mid": 300000,
+      "assumption_ref": "NO_REF"
+    },
+    "daily_visitors": {
+      "low": 3333,
+      "high": 16666,
+      "mid": 10000,
+      "formula": "monthly_visitors / 30",
+      "assumption_ref": "NO_REF"
+    },
+    "peak_hour_users": {
+      "low": 333,
+      "high": 2500,
+      "mid": 1416,
+      "formula": "daily_visitors × peak_hour_share%",
+      "assumption_refs": [
+        "NO_REF",
+        "NO_REF"
+      ]
+    }
+  },
+  "hourly_distribution": {
+    "profile_used": "multi_step_onboarding",
+    "hourly_breakdown": {
+      "00:00": {
+        "visitors": 23,
+        "share_pct": 0.24
+      },
+      "01:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "02:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "03:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "04:00": {
+        "visitors": 11,
+        "share_pct": 0.12
+      },
+      "05:00": {
+        "visitors": 23,
+        "share_pct": 0.24
+      },
+      "06:00": {
+        "visitors": 47,
+        "share_pct": 0.47
+      },
+      "07:00": {
+        "visitors": 118,
+        "share_pct": 1.18
+      },
+      "08:00": {
+        "visitors": 331,
+        "share_pct": 3.32
+      },
+      "09:00": {
+        "visitors": 497,
+        "share_pct": 4.98
+      },
+      "10:00": {
+        "visitors": 592,
+        "share_pct": 5.92
+      },
+      "11:00": {
+        "visitors": 651,
+        "share_pct": 6.52
+      },
+      "12:00": {
+        "visitors": 687,
+        "share_pct": 6.87
+      },
+      "13:00": {
+        "visitors": 616,
+        "share_pct": 6.16
+      },
+      "14:00": {
+        "visitors": 533,
+        "share_pct": 5.33
+      },
+      "15:00": {
+        "visitors": 473,
+        "share_pct": 4.74
+      },
+      "16:00": {
+        "visitors": 497,
+        "share_pct": 4.98
+      },
+      "17:00": {
+        "visitors": 568,
+        "share_pct": 5.69
+      },
+      "18:00": {
+        "visitors": 710,
+        "share_pct": 7.11
+      },
+      "19:00": {
+        "visitors": 888,
+        "share_pct": 8.89
+      },
+      "20:00": {
+        "visitors": 971,
+        "share_pct": 9.72
+      },
+      "21:00": {
+        "visitors": 829,
+        "share_pct": 8.29
+      },
+      "22:00": {
+        "visitors": 592,
+        "share_pct": 5.92
+      },
+      "23:00": {
+        "visitors": 296,
+        "share_pct": 2.96
+      }
+    },
+    "note": "Relative weights normalised to daily total"
+  },
+  "concurrency_model": {
+    "session_duration_minutes": 9.0,
+    "session_duration_seconds": 540.0,
+    "arrival_rate_per_sec": {
+      "mid": 0.393,
+      "high": 0.694,
+      "formula": "peak_hour_users / 3600"
+    },
+    "concurrent_sessions": {
+      "mid": 212,
+      "high": 375,
+      "formula": "Little's Law: arrival_rate × session_duration_sec",
+      "assumption_refs": [
+        "ASM-001",
+        "ASM-002"
+      ]
+    },
+    "active_connections": {
+      "low": 31,
+      "high": 93,
+      "formula": "concurrent_sessions × active_connection_ratio",
+      "assumption_refs": [
+        "ASM-002"
+      ]
+    }
+  },
+  "transaction_mix": {
+    "pattern_used": "multi_step_onboarding",
+    "peak_requests_per_sec": {
+      "mid": 2.36,
+      "high": 4.16,
+      "formula": "arrival_rate_per_sec × avg_api_calls_per_session (6)",
+      "note": "avg_api_calls_per_session=6 reflects the multi-step credit card onboarding journey: personal details, employment, documents, OTP, review and submit. Calibrated for reasonable, provable TPS estimates."
+    },
+    "transactions": {
+      "Save Form Step": {
+        "share_pct": 17.96,
+        "tps_mid": 0.4239,
+        "tps_peak": 0.7471,
+        "type": "Write"
+      },
+      "Review Application Summary": {
+        "share_pct": 11.43,
+        "tps_mid": 0.2697,
+        "tps_peak": 0.4755,
+        "type": "Write"
+      },
+      "Upload Document": {
+        "share_pct": 14.69,
+        "tps_mid": 0.3467,
+        "tps_peak": 0.6111,
+        "type": "Read"
+      },
+      "Process Document OCR": {
+        "share_pct": 6.53,
+        "tps_mid": 0.1541,
+        "tps_peak": 0.2716,
+        "type": "Write"
+      },
+      "Send OTP": {
+        "share_pct": 5.71,
+        "tps_mid": 0.1348,
+        "tps_peak": 0.2375,
+        "type": "Write"
+      },
+      "Verify OTP": {
+        "share_pct": 5.71,
+        "tps_mid": 0.1348,
+        "tps_peak": 0.2375,
+        "type": "Write"
+      },
+      "Verify Aadhaar eKYC": {
+        "share_pct": 4.9,
+        "tps_mid": 0.1156,
+        "tps_peak": 0.2038,
+        "type": "Write"
+      },
+      "Verify PAN": {
+        "share_pct": 4.08,
+        "tps_mid": 0.0963,
+        "tps_peak": 0.1697,
+        "type": "Write"
+      },
+      "Submit Application": {
+        "share_pct": 4.08,
+        "tps_mid": 0.0963,
+        "tps_peak": 0.1697,
+        "type": "Write"
+      },
+      "Check Application Status": {
+        "share_pct": 6.53,
+        "tps_mid": 0.1541,
+        "tps_peak": 0.2716,
+        "type": "Read"
+      },
+      "POST /api/v1/applications/pre-qualify": {
+        "share_pct": 1.14,
+        "tps_mid": 0.0269,
+        "tps_peak": 0.0474,
+        "type": "Write"
+      },
+      "GET  /api/v1/offers": {
+        "share_pct": 0.98,
+        "tps_mid": 0.0231,
+        "tps_peak": 0.0408,
+        "type": "Read"
+      },
+      "POST /api/v1/applications": {
+        "share_pct": 0.65,
+        "tps_mid": 0.0153,
+        "tps_peak": 0.027,
+        "type": "Write"
+      },
+      "PUT  /api/v1/applications/{id}": {
+        "share_pct": 0.82,
+        "tps_mid": 0.0194,
+        "tps_peak": 0.0341,
+        "type": "Write"
+      },
+      "GET  /api/v1/applications/{id}/status": {
+        "share_pct": 0.73,
+        "tps_mid": 0.0172,
+        "tps_peak": 0.0304,
+        "type": "Read"
+      },
+      "POST /api/v1/kyc/ekyc": {
+        "share_pct": 0.57,
+        "tps_mid": 0.0135,
+        "tps_peak": 0.0237,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/pan-verify": {
+        "share_pct": 0.49,
+        "tps_mid": 0.0116,
+        "tps_peak": 0.0204,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/otp-send": {
+        "share_pct": 0.41,
+        "tps_mid": 0.0097,
+        "tps_peak": 0.0171,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/otp-verify": {
+        "share_pct": 0.41,
+        "tps_mid": 0.0097,
+        "tps_peak": 0.0171,
+        "type": "Write"
+      },
+      "POST /api/v1/documents/upload": {
+        "share_pct": 0.65,
+        "tps_mid": 0.0153,
+        "tps_peak": 0.027,
+        "type": "Read"
+      },
+      "POST /api/v1/documents/ocr-extract": {
+        "share_pct": 0.33,
+        "tps_mid": 0.0078,
+        "tps_peak": 0.0137,
+        "type": "Write"
+      },
+      "POST /api/v1/decisions/evaluate": {
+        "share_pct": 0.24,
+        "tps_mid": 0.0057,
+        "tps_peak": 0.01,
+        "type": "Write"
+      },
+      "GET  /api/v1/decisions/{id}": {
+        "share_pct": 0.24,
+        "tps_mid": 0.0057,
+        "tps_peak": 0.01,
+        "type": "Read"
+      },
+      "POST /api/v1/notifications/send": {
+        "share_pct": 0.24,
+        "tps_mid": 0.0057,
+        "tps_peak": 0.01,
+        "type": "Write"
+      },
+      "GET  /api/v1/notifications/history": {
+        "share_pct": 0.24,
+        "tps_mid": 0.0057,
+        "tps_peak": 0.01,
+        "type": "Read"
+      },
+      "Resend OTP": {
+        "share_pct": 1.63,
+        "tps_mid": 0.0385,
+        "tps_peak": 0.0678,
+        "type": "Write"
+      },
+      "Check KYC Status": {
+        "share_pct": 1.22,
+        "tps_mid": 0.0288,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Fetch Document": {
+        "share_pct": 1.22,
+        "tps_mid": 0.0288,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Update Document Status": {
+        "share_pct": 1.22,
+        "tps_mid": 0.0288,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Re-upload Rejected Document": {
+        "share_pct": 0.82,
+        "tps_mid": 0.0194,
+        "tps_peak": 0.0341,
+        "type": "Read"
+      },
+      "View Notification History": {
+        "share_pct": 1.63,
+        "tps_mid": 0.0385,
+        "tps_peak": 0.0678,
+        "type": "Write"
+      },
+      "Re-upload Document": {
+        "share_pct": 1.22,
+        "tps_mid": 0.0288,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "View Application Summary": {
+        "share_pct": 1.22,
+        "tps_mid": 0.0288,
+        "tps_peak": 0.0508,
+        "type": "Write"
+      }
+    }
+  },
+  "tps_bands": {
+    "system_tps": {
+      "min": 0.05,
+      "avg": 0.9028,
+      "peak": 4.16,
+      "formula": "peak = arrival_rate_per_sec × 6 avg_api_calls; avg = daily_visitors × 0.65 / (12×3600) × 6; min = daily_visitors × 0.003 / 3600 × 6"
+    },
+    "per_transaction": {
+      "Save Form Step": {
+        "tps_min": 0.009,
+        "tps_avg": 0.1621,
+        "tps_peak": 0.7471,
+        "type": "Write"
+      },
+      "Review Application Summary": {
+        "tps_min": 0.0057,
+        "tps_avg": 0.1032,
+        "tps_peak": 0.4755,
+        "type": "Write"
+      },
+      "Upload Document": {
+        "tps_min": 0.0073,
+        "tps_avg": 0.1326,
+        "tps_peak": 0.6111,
+        "type": "Read"
+      },
+      "Process Document OCR": {
+        "tps_min": 0.0033,
+        "tps_avg": 0.059,
+        "tps_peak": 0.2716,
+        "type": "Write"
+      },
+      "Send OTP": {
+        "tps_min": 0.0029,
+        "tps_avg": 0.0515,
+        "tps_peak": 0.2375,
+        "type": "Write"
+      },
+      "Verify OTP": {
+        "tps_min": 0.0029,
+        "tps_avg": 0.0515,
+        "tps_peak": 0.2375,
+        "type": "Write"
+      },
+      "Verify Aadhaar eKYC": {
+        "tps_min": 0.0025,
+        "tps_avg": 0.0442,
+        "tps_peak": 0.2038,
+        "type": "Write"
+      },
+      "Verify PAN": {
+        "tps_min": 0.002,
+        "tps_avg": 0.0368,
+        "tps_peak": 0.1697,
+        "type": "Write"
+      },
+      "Submit Application": {
+        "tps_min": 0.002,
+        "tps_avg": 0.0368,
+        "tps_peak": 0.1697,
+        "type": "Write"
+      },
+      "Check Application Status": {
+        "tps_min": 0.0033,
+        "tps_avg": 0.059,
+        "tps_peak": 0.2716,
+        "type": "Read"
+      },
+      "POST /api/v1/applications/pre-qualify": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.0103,
+        "tps_peak": 0.0474,
+        "type": "Write"
+      },
+      "GET  /api/v1/offers": {
+        "tps_min": 0.0005,
+        "tps_avg": 0.0088,
+        "tps_peak": 0.0408,
+        "type": "Read"
+      },
+      "POST /api/v1/applications": {
+        "tps_min": 0.0003,
+        "tps_avg": 0.0059,
+        "tps_peak": 0.027,
+        "type": "Write"
+      },
+      "PUT  /api/v1/applications/{id}": {
+        "tps_min": 0.0004,
+        "tps_avg": 0.0074,
+        "tps_peak": 0.0341,
+        "type": "Write"
+      },
+      "GET  /api/v1/applications/{id}/status": {
+        "tps_min": 0.0004,
+        "tps_avg": 0.0066,
+        "tps_peak": 0.0304,
+        "type": "Read"
+      },
+      "POST /api/v1/kyc/ekyc": {
+        "tps_min": 0.0003,
+        "tps_avg": 0.0051,
+        "tps_peak": 0.0237,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/pan-verify": {
+        "tps_min": 0.0002,
+        "tps_avg": 0.0044,
+        "tps_peak": 0.0204,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/otp-send": {
+        "tps_min": 0.0002,
+        "tps_avg": 0.0037,
+        "tps_peak": 0.0171,
+        "type": "Write"
+      },
+      "POST /api/v1/kyc/otp-verify": {
+        "tps_min": 0.0002,
+        "tps_avg": 0.0037,
+        "tps_peak": 0.0171,
+        "type": "Write"
+      },
+      "POST /api/v1/documents/upload": {
+        "tps_min": 0.0003,
+        "tps_avg": 0.0059,
+        "tps_peak": 0.027,
+        "type": "Read"
+      },
+      "POST /api/v1/documents/ocr-extract": {
+        "tps_min": 0.0002,
+        "tps_avg": 0.003,
+        "tps_peak": 0.0137,
+        "type": "Write"
+      },
+      "POST /api/v1/decisions/evaluate": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0022,
+        "tps_peak": 0.01,
+        "type": "Write"
+      },
+      "GET  /api/v1/decisions/{id}": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0022,
+        "tps_peak": 0.01,
+        "type": "Read"
+      },
+      "POST /api/v1/notifications/send": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0022,
+        "tps_peak": 0.01,
+        "type": "Write"
+      },
+      "GET  /api/v1/notifications/history": {
+        "tps_min": 0.0001,
+        "tps_avg": 0.0022,
+        "tps_peak": 0.01,
+        "type": "Read"
+      },
+      "Resend OTP": {
+        "tps_min": 0.0008,
+        "tps_avg": 0.0147,
+        "tps_peak": 0.0678,
+        "type": "Write"
+      },
+      "Check KYC Status": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.011,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Fetch Document": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.011,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Update Document Status": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.011,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "Re-upload Rejected Document": {
+        "tps_min": 0.0004,
+        "tps_avg": 0.0074,
+        "tps_peak": 0.0341,
+        "type": "Read"
+      },
+      "View Notification History": {
+        "tps_min": 0.0008,
+        "tps_avg": 0.0147,
+        "tps_peak": 0.0678,
+        "type": "Write"
+      },
+      "Re-upload Document": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.011,
+        "tps_peak": 0.0508,
+        "type": "Read"
+      },
+      "View Application Summary": {
+        "tps_min": 0.0006,
+        "tps_avg": 0.011,
+        "tps_peak": 0.0508,
+        "type": "Write"
+      }
+    }
+  },
+  "campaign_scenario": {
+    "uplift_multiplier": {
+      "low": 2.0,
+      "mid": 2.5,
+      "high": 3.0,
+      "assumption_ref": "NO_REF",
+      "note": "Uplift capped at 3x for a credit-card acquisition portal. Typical email/SMS campaign burst drives 2x–3x above peak organic traffic. Values above 3x require explicit BRD evidence."
+    },
+    "campaign_peak_users": {
+      "mid": 6250,
+      "high": 7500,
+      "formula": "peak_hour_users_high × uplift_multiplier"
+    },
+    "campaign_concurrent_sessions": {
+      "mid": 937,
+      "high": 1125,
+      "formula": "concurrent_sessions_high × uplift_multiplier"
+    },
+    "campaign_tps": {
+      "mid": 10.4,
+      "high": 12.48,
+      "formula": "peak_system_tps × uplift_multiplier"
+    },
+    "burst_duration_hours": 2,
+    "note": "Campaign burst assumed to last 2 hours after send. Email/SMS drops drive near-simultaneous arrival. System must sustain campaign TPS for the full 2-hour window."
+  },
+  "model_notes": "All values are model estimates derived from assumption register. Every figure references the assumption_id it was calculated from. Architect must review flagged assumptions before treating figures as targets."
+}

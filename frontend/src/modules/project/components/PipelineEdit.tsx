@@ -6,7 +6,8 @@ import { ArrowLeft, GitBranch, Save, Loader2, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { PipelineBuilder } from "@/modules/project/components/PipelineBuilder";
 import type { PipelineAgent } from "@/modules/project/types";
-import { getProject, updatePipeline } from "../services/project.service";
+import { toast } from "sonner";
+import { getProjectAsync, updatePipelineAsync } from "../services/project.service";
 
 interface PipelineEditProps {
   projectId: string;
@@ -23,27 +24,38 @@ export function PipelineEdit({ projectId, pipelineId }: PipelineEditProps) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const project = getProject(projectId);
-    if (project) {
-      setProjectName(project.name);
-      const pip = project.pipelines?.find(p => p.id === pipelineId);
-      if (pip) {
-        setPipelineName(pip.name);
-        setAgents(pip.agents ?? []);
-      }
-    }
-    setLoading(false);
+    let cancelled = false;
+    getProjectAsync(projectId)
+      .then((project) => {
+        if (cancelled) return;
+        if (project) {
+          setProjectName(project.name);
+          const pip = project.pipelines?.find((p) => p.id === pipelineId);
+          if (pip) {
+            setPipelineName(pip.name);
+            setAgents(pip.agents ?? []);
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [projectId, pipelineId]);
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await new Promise((r) => setTimeout(r, 600));
-      updatePipeline(projectId, pipelineId, { agents });
+      await updatePipelineAsync(pipelineId, { agents });
       setSaveSuccess(true);
       await new Promise((r) => setTimeout(r, 400));
       router.push(`/projects/${projectId}/pipelines/${pipelineId}`);
-    } catch {
+    } catch (err) {
+      toast.error("Failed to save pipeline", {
+        description: err instanceof Error ? err.message : String(err),
+      });
       setIsSaving(false);
     }
   };

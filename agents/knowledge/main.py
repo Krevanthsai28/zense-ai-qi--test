@@ -22,8 +22,16 @@ API Endpoints:
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
+
+# Fix gRPC SSL on macOS — must happen before any grpc/google imports
+try:
+    import certifi
+    os.environ.setdefault("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", certifi.where())
+except ImportError:
+    pass
 
 import uvicorn
 from fastapi import FastAPI
@@ -37,6 +45,8 @@ from api.routes.projects import router as projects_router
 from api.routes.traceability import router as traceability_router
 from api.routes.integrations import router as integrations_router
 from api.routes.smart_retrieve import router as smart_retrieve_router
+from api.routes.prompt_hub import router as prompt_hub_router
+from api.routes.test_reviewer import router as test_reviewer_router
 
 
 # Configure logging
@@ -106,6 +116,8 @@ app.include_router(projects_router, prefix="/api", tags=["Projects"])
 app.include_router(traceability_router, prefix="/api", tags=["Traceability"])
 app.include_router(integrations_router, prefix="/api", tags=["Integrations"])
 app.include_router(smart_retrieve_router, prefix="/api", tags=["Smart Retrieve"])
+app.include_router(prompt_hub_router, prefix="/api", tags=["PromptHub"])
+app.include_router(test_reviewer_router, prefix="/api", tags=["Test Reviewer"])
 
 
 # Root endpoint

@@ -396,24 +396,20 @@ async def bulk_create_items(
         
         agent_source = agent_source_map.get(request.agent_source.lower(), AgentSource.MANUAL)
         
-        for item in request.items:
+        # ── Phase 1: Dedup check — determine which items need embedding ──
+        # This avoids embedding items we'll skip, and lets us batch all
+        # embeddings in a single API call (much faster than one-at-a-time).
+        
+        items_to_embed = []  # (index, item, content_hash, content_type, "create"|"update", existing_item?)
+        
+        for idx, item in enumerate(request.items):
             try:
-                # Generate content hash for deduplication
                 content_hash = embedding_service.content_hash(item.content)
-                
-                # Determine content type
                 content_type = content_type_map.get(
                     item.content_type.lower(), 
                     ContentType.OTHER
                 )
                 
-                # --- Upsert logic ---
-                # 1. If external_id is provided, look for an existing item
-                #    with the same (project, external_id, content_type).
-                #    This lets us UPDATE when acceptance criteria or test
-                #    case content changes.
-                # 2. Fall back to content_hash dedup for items without
-                #    external_id.
                 existing_item = None
                 
                 if item.external_id:
@@ -427,21 +423,11 @@ async def bulk_create_items(
                     existing_item = result_existing.scalar_one_or_none()
                 
                 if existing_item:
-                    # Check if content actually changed
                     if existing_item.content_hash == content_hash:
                         items_skipped += 1
                         continue
-                    
-                    # Content changed — update in place
-                    embeddings = await embedding_service.embed_texts([item.content])
-                    existing_item.title = item.title
-                    existing_item.content = item.content
-                    existing_item.content_hash = content_hash
-                    existing_item.embedding = embeddings[0]
-                    existing_item.version = (existing_item.version or 1) + 1
-                    existing_item.metadata_ = {**(existing_item.metadata_ or {}), **(item.metadata or {})}
-                    existing_item.updated_at = datetime.utcnow()
-                    items_updated += 1
+                    # Content changed — needs new embedding
+                    items_to_embed.append((idx, item, content_hash, content_type, "update", existing_item))
                     continue
                 
                 # No external_id match — check content hash for dedup
@@ -456,28 +442,56 @@ async def bulk_create_items(
                         items_skipped += 1
                         continue
                 
-                # Generate embedding
-                embeddings = await embedding_service.embed_texts([item.content])
-                
-                # Create knowledge item
-                knowledge_item = KnowledgeItem(
-                    project_id=project.id,
-                    agent_source=agent_source,
-                    content_type=content_type,
-                    title=item.title,
-                    content=item.content,
-                    content_hash=content_hash,
-                    embedding=embeddings[0],
-                    external_id=item.external_id,
-                    external_url=item.external_url,
-                    metadata_=item.metadata or {},
-                )
-                
-                db.add(knowledge_item)
-                items_created += 1
+                items_to_embed.append((idx, item, content_hash, content_type, "create", None))
                 
             except Exception as e:
                 errors.append(f"Error processing '{item.title}': {str(e)}")
+        
+        # ── Phase 2: Batch embed all texts at once ──
+        if items_to_embed:
+            texts_to_embed = [item.content for (_, item, *_rest) in items_to_embed]
+            
+            try:
+                all_embeddings = await embedding_service.embed_texts(texts_to_embed)
+            except Exception as e:
+                # If batch embedding fails entirely, report it
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Embedding generation failed: {str(e)}"
+                )
+            
+            # ── Phase 3: Persist items with their embeddings ──
+            for embed_idx, (_, item, content_hash, content_type, action, existing_item) in enumerate(items_to_embed):
+                try:
+                    embedding = all_embeddings[embed_idx]
+                    
+                    if action == "update":
+                        existing_item.title = item.title
+                        existing_item.content = item.content
+                        existing_item.content_hash = content_hash
+                        existing_item.embedding = embedding
+                        existing_item.version = (existing_item.version or 1) + 1
+                        existing_item.metadata_ = {**(existing_item.metadata_ or {}), **(item.metadata or {})}
+                        existing_item.updated_at = datetime.utcnow()
+                        items_updated += 1
+                    else:
+                        knowledge_item = KnowledgeItem(
+                            project_id=project.id,
+                            agent_source=agent_source,
+                            content_type=content_type,
+                            title=item.title,
+                            content=item.content,
+                            content_hash=content_hash,
+                            embedding=embedding,
+                            external_id=item.external_id,
+                            external_url=item.external_url,
+                            metadata_=item.metadata or {},
+                        )
+                        db.add(knowledge_item)
+                        items_created += 1
+                        
+                except Exception as e:
+                    errors.append(f"Error saving '{item.title}': {str(e)}")
         
         await db.commit()
         

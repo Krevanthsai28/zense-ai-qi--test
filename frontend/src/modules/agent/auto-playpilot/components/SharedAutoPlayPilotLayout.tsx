@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Brain,
   Database,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
@@ -24,11 +25,14 @@ import {
   getDefaultLLMPickerValue,
 } from "@/components/ui/llm-provider-model-picker";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
+import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { GenerationResult } from "./GenerationResult";
 import { GenerationProgress } from "./GenerationProgress";
+import { EntityPreviewTable } from "./DataGeniFixturePreview";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { GenerationResult as GenerationResultType } from "../types";
@@ -135,6 +139,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     getOwnOutput,
     getRunHistory,
     selectRun,
+    hydrated,
   } = usePipelineContext();
 
   // ── Shared state ────────────────────────────────────────────────────────
@@ -143,6 +148,68 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const [kbSaving, setKbSaving] = useState(false);
+  const [kbItems, setKbItems] = useState<Array<{
+    title: string;
+    content: string;
+    content_type: string;
+    external_id?: string;
+    metadata?: Record<string, string>;
+  }>>([]);
+
+  const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? 'http://localhost:8002';
+
+  // File extension lists for each mode
+  const FRAMEWORK_DOC_EXTENSIONS = ['.md', '.json', '.yml', '.yaml', '.txt', '.html'];
+  const TEST_SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.rb', '.feature', '.spec.ts', '.spec.js', '.test.ts', '.test.js'];
+  const SKIP_PATTERNS = ['node_modules', 'package-lock', 'yarn.lock', 'pnpm-lock', '.venv', '__pycache__', 'dist/', 'build/'];
+
+  const isKBFile = (p: string, forFramework: boolean, projectPath = '') => {
+    const relativePath = p.replace(projectPath, '').replace(/^[\\/]/, '');
+    const lower = relativePath.toLowerCase();
+    if (SKIP_PATTERNS.some(s => lower.includes(s))) return false;
+    if (forFramework && !(lower === 'docs' || lower.startsWith('docs/'))) return false;
+    const exts = forFramework ? FRAMEWORK_DOC_EXTENSIONS : TEST_SCRIPT_EXTENSIONS;
+    return exts.some(ext => lower.endsWith(ext.toLowerCase()));
+  };
+
+  // Fetch files from backend then open KB panel
+  const fetchAndShowKB = useCallback(async (genResult: GenerationResultType) => {
+    setKbSaving(true);
+    try {
+      const isFramework = mode === 'framework';
+      const configId = genResult.config?.configId;
+      const projectPath = genResult.projectPath ?? '';
+      const filesToSave = (genResult.filesCreated ?? []).filter(p => isKBFile(p, isFramework, projectPath));
+      const fetched = await Promise.all(
+        filesToSave.map(async (filePath) => {
+          try {
+            const relativePath = filePath.replace(projectPath, '').replace(/^[\\/]/, '');
+            const res = await fetch(`${BASE_URL}/api/file-content/${configId}?path=${encodeURIComponent(relativePath)}`);
+            const data = res.ok ? await res.json() : {};
+            const content = (data.content as string) || '';
+            if (!content) return null;
+            return {
+              title: relativePath || filePath,
+              content,
+              content_type: isFramework ? 'framework_doc' : 'test_case',
+              external_id: relativePath || filePath,
+              metadata: {
+                framework: genResult.config?.framework ?? '',
+                language: genResult.config?.language ?? '',
+              },
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      setKbItems(fetched.filter(Boolean) as typeof kbItems);
+      setShowSaveToKB(true);
+    } finally {
+      setKbSaving(false);
+    }
+  }, [mode, BASE_URL]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showRunHistory, setShowRunHistory] = useState(false);
   const [runHistory, setRunHistory] = useState<AgentOutput[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -155,6 +222,16 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   // Pipeline input from CaseGeni
   const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
+
+  // DataGeni fixture detected upstream in the same pipeline run
+  const [dataGeniFixture, setDataGeniFixture] = useState<{
+    entities: number;
+    totalRows: number;
+    runId?: string;
+    records?: Record<string, Record<string, unknown>[]>;
+    testCaseToDataMap?: Record<string, { entity: string; rowIndex: number }[]>;
+  } | null>(null);
+  const [showFixtureDetails, setShowFixtureDetails] = useState(false);
 
   const isRunning = status === "saving" || status === "generating";
 
@@ -194,12 +271,33 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       if (input?.data) {
         setPipelineInput(input.data as CaseGeniOutput);
       }
-    }
-  }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, pipelineAgentId]);
 
-  // ── View previous results ───────────────────────────────────────────────
+      // Soft-detect upstream DataGeni output in the same pipeline.
+      const dgOutput = getOwnOutput("datageni");
+      if (dgOutput?.data) {
+        const dg = dgOutput.data as {
+          records?: Record<string, Record<string, unknown>[]>;
+          test_case_to_data_map?: Record<string, { entity: string; rowIndex: number }[]>;
+          stats?: { total_rows?: number; entities?: number };
+        };
+        const totalRows = dg?.stats?.total_rows ?? Object.values(dg?.records ?? {}).reduce((acc, r) => acc + (r?.length ?? 0), 0);
+        const entities = dg?.stats?.entities ?? Object.keys(dg?.records ?? {}).length;
+        if (totalRows > 0) {
+          setDataGeniFixture({
+            entities,
+            totalRows,
+            runId: dgOutput.runId,
+            records: dg.records,
+            testCaseToDataMap: dg.test_case_to_data_map,
+          });
+        }
+      }
+    }
+  }, [pipelineContext?.projectId, pipelineContext?.viewResults, getInputFromPreviousAgent, getOwnOutput, pipelineAgentId]);
+
+  // ── View previous results — wait for hydration ─────────────────────────
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory(pipelineAgentId);
@@ -213,23 +311,20 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
         setSelectedRunId(target.runId || null);
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult, pipelineAgentId]);
 
   // ── Close popovers on outside click ─────────────────────────────────────
   useEffect(() => {
-    if (!showSettings && !showKnowledgePanel) return;
+    if (!showSettings) return;
     const handler = (e: MouseEvent) => {
       const target = e.target as Element;
       if (showSettings && settingsRef.current && !settingsRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
         setShowSettings(false);
       }
-      if (showKnowledgePanel && knowledgePanelRef.current && !knowledgePanelRef.current.contains(target) && !target?.closest?.("[data-radix-popper-content-wrapper]")) {
-        setShowKnowledgePanel(false);
-      }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [showSettings, showKnowledgePanel]);
+  }, [showSettings]);
 
   // ── Increment badge count on completion ─────────────────────────────────
   useEffect(() => {
@@ -327,24 +422,26 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               )}
               <ChevronDown className={cn("w-3 h-3 transition-transform", showKnowledgePanel && "rotate-180")} />
             </Button>
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => setConfig({ ...config, kb_project_ids: ids, kb_enabled: ids.length > 0 })}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={isRunning}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgePanelRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => setConfig({ ...config, kb_project_ids: ids, kb_enabled: ids.length > 0 })}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={isRunning}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings */}
@@ -356,7 +453,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
                 onClick={() => { setShowSettings(!showSettings); if (showKnowledgePanel) setShowKnowledgePanel(false); }}
                 className={cn("gap-1.5", showSettings && "border-primary text-primary")}
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "LLM Settings"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>
@@ -379,9 +476,15 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
 
           {/* Save to KB */}
           {status === "complete" && result && (
-            <Button variant={showSaveToKB ? "secondary" : "outline"} size="sm" onClick={() => setShowSaveToKB(!showSaveToKB)} className="gap-1.5">
-              <Database className="w-3.5 h-3.5" />
-              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => showSaveToKB ? setShowSaveToKB(false) : fetchAndShowKB(result)}
+              disabled={kbSaving}
+              className="gap-1.5"
+            >
+              {kbSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+              {showSaveToKB ? "Hide KB Panel" : mode === "framework" ? "Save Framework to KB" : "Save to KB"}
             </Button>
           )}
 
@@ -453,10 +556,90 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
 
       {/* ── State machine ── */}
 
+      {/* DataGeni fixture banner — visible when an upstream DataGeni stage produced data */}
+      {dataGeniFixture && status === "idle" && (
+        <div className="rounded-lg border-2 border-cyan-300 dark:border-cyan-800 bg-cyan-50/50 dark:bg-cyan-950/20 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowFixtureDetails((v) => !v)}
+            className="w-full flex items-start gap-3 p-3 text-left hover:bg-cyan-100/40 dark:hover:bg-cyan-900/20 transition-colors"
+          >
+            <Database className="w-5 h-5 mt-0.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-cyan-900 dark:text-cyan-100">
+                DataGeni fixtures attached
+              </p>
+              <p className="text-xs text-cyan-800/80 dark:text-cyan-200/80 mt-0.5">
+                {dataGeniFixture.totalRows.toLocaleString()} rows across{" "}
+                {dataGeniFixture.entities} entit
+                {dataGeniFixture.entities === 1 ? "y" : "ies"}
+                {dataGeniFixture.testCaseToDataMap && Object.keys(dataGeniFixture.testCaseToDataMap).length > 0 && (
+                  <> · {Object.keys(dataGeniFixture.testCaseToDataMap).length} test case mappings</>
+                )}
+                . Generated scripts can reference these fixtures for data-driven runs.
+              </p>
+            </div>
+            <ChevronDown
+              className={cn(
+                "w-4 h-4 mt-1 shrink-0 text-cyan-600 dark:text-cyan-400 transition-transform",
+                showFixtureDetails && "rotate-180",
+              )}
+            />
+          </button>
+
+          {showFixtureDetails && (
+            <div className="border-t border-cyan-200 dark:border-cyan-900 p-3 space-y-3 bg-white/40 dark:bg-cyan-950/10">
+              {dataGeniFixture.records && Object.entries(dataGeniFixture.records).map(([entityName, rows]) => (
+                <EntityPreviewTable key={entityName} entityName={entityName} rows={rows} />
+              ))}
+
+              {dataGeniFixture.testCaseToDataMap && Object.keys(dataGeniFixture.testCaseToDataMap).length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-cyan-900 dark:text-cyan-100">
+                    Test case → data mapping
+                  </div>
+                  <div className="overflow-x-auto rounded border border-cyan-200 dark:border-cyan-900 bg-white dark:bg-background max-h-48 overflow-y-auto">
+                    <table className="text-[11px] w-full">
+                      <thead className="bg-cyan-50 dark:bg-cyan-950/40 sticky top-0">
+                        <tr>
+                          <th className="text-left px-2 py-1 font-semibold text-cyan-900 dark:text-cyan-200">Test case ID</th>
+                          <th className="text-left px-2 py-1 font-semibold text-cyan-900 dark:text-cyan-200">Bound rows</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(dataGeniFixture.testCaseToDataMap).slice(0, 50).map(([tcId, mappings]) => (
+                          <tr key={tcId} className="border-t border-cyan-100 dark:border-cyan-900/50">
+                            <td className="px-2 py-1 font-mono text-foreground whitespace-nowrap">{tcId}</td>
+                            <td className="px-2 py-1 text-muted-foreground">
+                              {mappings.map((m, i) => (
+                                <span key={i} className="inline-block mr-1.5">
+                                  <span className="font-mono text-foreground">{m.entity}</span>
+                                  <span className="text-cyan-600 dark:text-cyan-400">[{m.rowIndex}]</span>
+                                </span>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {Object.keys(dataGeniFixture.testCaseToDataMap).length > 50 && (
+                    <p className="text-[10px] text-cyan-700 dark:text-cyan-300">
+                      Showing first 50 of {Object.keys(dataGeniFixture.testCaseToDataMap).length} mappings.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {status === "idle" && children({
         config,
         setConfig,
-        run,
+        run: (tcFiles: File[], tdFiles: File[], apiFiles: File[]) =>
+          run(tcFiles, tdFiles, apiFiles, pipelineAgentId),
         llmPicker,
         pipelineInput,
         usePipelineInput,
@@ -470,18 +653,12 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
 
       {status === "complete" && result && (
         <>
-          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={((result as unknown as Record<string, unknown>).files as Record<string, unknown>[] ?? []).map((f: Record<string, unknown>) => ({
-                title: (f.path as string) || "Generated Script",
-                content: (f.content as string) || JSON.stringify(f, null, 2),
-                content_type: "test_case",
-                external_id: f.path as string,
-              }))}
+              items={kbItems}
               agentSource="auto-playpilot"
               providerId={llmPicker.providerId}
-              itemLabel="test scripts"
+              itemLabel={mode === "framework" ? "framework docs" : "test scripts"}
               fetchProjects={fetchKBProjects}
               createProject={createKBProject}
               bulkSave={bulkSaveKBItems}
@@ -489,6 +666,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               filterDomains={sectorConfig?.kbDomains}
             />
           )}
+          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
         </>
       )}
 

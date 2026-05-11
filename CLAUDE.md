@@ -14,32 +14,48 @@ ZensaAI.QI is an **AI-Powered QA Workflow Platform** that automates the entire Q
 ┌─────────────────────────────────────────────────────────────────────┐
 │  FRONTEND (Next.js 16, port 3000)                                   │
 │  - All UI components, routing, state management                     │
-│  - localStorage-based project/pipeline/auth/integration storage     │
-│  - Calls backend agents via HTTP / SSE streaming                    │
-└──────┬──────────┬──────────┬────────────┬──────────┬───────┬────────┘
-       │          │          │            │          │       │
- ┌─────▼─────┐ ┌──▼──────┐ ┌▼────────────┐ ┌───▼──────┐ ┌──▼────┐ ┌─▼──────────┐
- │ DeepSpeci  │ │CaseGeni │ │Auto-PlayPilot│ │ Other    │ │Secure │ │Accessibility│
- │ Python/    │ │Python/  │ │ Node/Express │ │ Agents   │ │ -Xi   │ │ Node/Express│
- │ FastAPI    │ │FastAPI  │ │ + MCP        │ │ Next.js14│ │Py/    │ │ port 8005   │
- │ port 8000  │ │port 8001│ │ port 8002    │ │ port 8003│ │FastAPI│ └─────────────┘
- └────────────┘ └─────────┘ └──────────────┘ └──────────┘ │ 8004  │
-                                                            └───────┘
-                                               ┌────────────────────┐
-                                               │      Perf-Xi       │
-                                               │   Python/FastAPI   │
-                                               │     port 8008      │
-                                               └────────────────────┘
+│  - In-memory caches + a few localStorage keys (auth token, projects,│
+│    activity logs); LLM configs and pipeline-run data live server-   │
+│    side and are hydrated in-memory at app boot                      │
+│  - Talks ONLY to the Common Backend (Bearer JWT) — never directly   │
+│    to Python/Node agent services or Knowledge Base                  │
+└─────────────────────────────────┬───────────────────────────────────┘
+                                  │ HTTP / SSE / multipart
+                                  ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  COMMON BACKEND (Node 22 / Express 5 / TS / Prisma 7, port 3001)    │
+│  - Auth (bcryptjs + JWT, refresh-token table)                       │
+│  - Tenant-scoped CRUD: projects, pipelines, pipeline-runs, agent-   │
+│    outputs, sectors, source integrations, activity log              │
+│  - Encrypted LLM-config storage (AES-256-GCM, never returned plain) │
+│  - Generic agent execution surface: executeAgent (JSON), streamAgent│
+│    (SSE relay), executeAgentMultipart (multer + FormData re-encode) │
+│  - Tenant-aware proxies: /api/llm/complete · /api/kb/* · /api/ria/* │
+│  - Database: PostgreSQL (default port 5432, db `zense_ai_qi`)       │
+└──┬───────────┬───────────┬───────────┬──────────┬───────┬───────┬───┘
+   │           │           │           │          │       │       │
+ ┌─▼────────┐ ┌▼────────┐ ┌▼─────────┐ ┌▼───────┐ ┌▼─────┐ ┌▼────┐ ┌▼─────┐
+ │DeepSpeci │ │CaseGeni │ │Auto-Play │ │ Other  │ │Secure│ │Acc. │ │Game- │
+ │FastAPI   │ │FastAPI  │ │Pilot     │ │Agents  │ │-Xi   │ │     │ │Xi    │
+ │  :8000   │ │  :8001  │ │Node :8002│ │Next.js │ │ :8004│ │:8005│ │:8006 │
+ └──────────┘ └─────────┘ └──────────┘ │  :8003 │ └──────┘ └─────┘ └──────┘
+                                       └────────┘
+   ┌──────────┐  ┌──────────┐  ┌────────────────┐  ┌──────────┐
+   │ Perf-Xi  │  │   RIA    │  │ Knowledge Base │  │  Defect  │
+   │  :8008   │  │  :8010   │  │  :8009 + pgv.  │  │ Intel.   │
+   └──────────┘  └──────────┘  └────────────────┘  │  :8011   │
+                                                   └──────────┘
 ```
 
 ### The AI Agents
 
 | Agent                          | Backend                  | Port | Purpose                                                                  |
 | ------------------------------ | ------------------------ | ---- | ------------------------------------------------------------------------ |
+| **Common Backend**             | `backend/`               | 3001 | Tenant API gateway — auth, CRUD, agent-execution proxy, encrypted LLM cfg |
 | **DeepSpeci**                  | `agents/deepspeci`       | 8000 | AI-driven requirement analysis — gap, ambiguity, inconsistency detection |
 | **CaseGeni**                   | `agents/casegeni`        | 8001 | Transforms requirements into structured, execution-ready test cases      |
 | **Auto-PlayPilot**             | `agents/auto-playpilot`  | 8002 | Accelerates test automation with guided script creation                  |
-| **Defect Intelligence**        | `agents/other-agents`    | 8003 | Test failure root cause analysis                                         |
+| **Defect Intelligence (legacy)** | `agents/other-agents`  | 8003 | Legacy bundled defect/predictive/test-opt/knowledge-graph (Next.js 14)   |
 | **Predictive Intelligence**    | `agents/other-agents`    | 8003 | Test outcome prediction and recommendations                              |
 | **Test Optimization**          | `agents/other-agents`    | 8003 | Test suite optimization and redundancy removal                           |
 | **Knowledge Graph**            | `agents/other-agents`    | 8003 | Knowledge extraction from documentation                                  |
@@ -48,6 +64,8 @@ ZensaAI.QI is an **AI-Powered QA Workflow Platform** that automates the entire Q
 | **Game-Xi**                    | `agents/game-xi`         | 8006 | Gamification testing — player journeys, progression, game balance        |
 | **Perf-Xi**                    | `agents/perf-xi`         | 8008 | Performance bottleneck detection — greenfield, brownfield, script automation |
 | **Knowledge Base**             | `agents/knowledge`       | 8009 | RAG service — document ingestion, vector search, domain knowledge        |
+| **RIA Assistant**              | `agents/ria`             | 8010 | In-app conversational helper with dynamic RAG (proxied via backend)      |
+| **Defect Intelligence**        | `agents/defect-intelligence` | 8011 | Test failure root cause analysis (current implementation)            |
 | **Insights360**                | N/A (placeholder route)  | —    | Quality insights, trends, and observability                              |
 | **DataGeni**                   | N/A (placeholder route)  | —    | Data generation and management                                           |
 
@@ -61,11 +79,25 @@ Requirements Input → DeepSpeci (refine stories) → CaseGeni (generate test ca
                                                   → Knowledge Graph (parallel)
 ```
 
-Agent dependencies (defined in `frontend/src/modules/project/services/pipeline-data.service.ts`):
+Agent dependencies (currently enforced frontend-side in `frontend/src/modules/project/services/pipeline-data.service.ts`; backend enforcement is a follow-up):
 - `casegeni` requires validated `deepspeci` output
 - `auto-playpilot` requires validated `casegeni` output
 - `defect-intelligence` requires validated `auto-playpilot` output
 - All other agents (secure-xi, accessibility-intelligence, perf-xi, predictive-intelligence, test-optimization, knowledge-graph) run independently
+
+### How the frontend reaches an agent
+
+```
+Browser (frontend) ──► Common Backend (:3001) ──► Agent service (:8000-:8011)
+   bearer JWT          tenant-resolves LLM cfg     receives merged body / SSE
+```
+
+- Frontend imports `lib/agentClient.ts` (`executeAgent`, `streamAgent`,
+  `executeAgentMultipart`, `getCurrentPipelineRunId`).
+- Backend resolves the tenant's encrypted LLM config, decrypts in-process,
+  and merges it into the upstream request. Raw keys never reach the browser.
+- The pipeline-run UUID returned by `/api/pipeline-runs` is the canonical
+  correlator stashed in `sessionStorage.pipelineContext.pipelineRunId`.
 
 ---
 
@@ -84,9 +116,9 @@ Before running ZenseAI.QI, ensure you have the following installed:
 | Tool | Version | Installation |
 |------|---------|--------------|
 | **Python** | 3.10+ | `brew install python` (macOS) or [python.org](https://python.org) |
-| **Node.js** | 18+ | `brew install node` (macOS) or [nodejs.org](https://nodejs.org) |
+| **Node.js** | 22+ (backend uses ESM/tsx) | `brew install node` (macOS) or [nodejs.org](https://nodejs.org) |
 | **npm** | 9+ | Included with Node.js |
-| **Docker** | 20+ | [docker.com/get-docker](https://docker.com/get-docker) |
+| **Podman** | 4.0+ | `brew install podman` — runs both PostgreSQL containers (`zenseai-backend-db` :5432 and `zenseai-knowledge-db` :5433); `make install` provisions both |
 
 ### Optional
 | Tool | Purpose | Installation |
@@ -106,21 +138,28 @@ Before running ZenseAI.QI, ensure you have the following installed:
 ```bash
 # 1. Clone and enter the project
 git clone <repo-url>
-cd zense_ai_qi_v33
+cd zense-ai-qi-demo
 
-# 2. Install all dependencies (creates Python venvs + npm packages)
+# 2. (Optional) seed agent env for the Python agents
+cp agents/.env.example agents/.env
+
+# 3. Install everything — Podman Postgres × 2, Python venvs, npm packages,
+#    auto-generates backend/.env with matching DATABASE_URL + secrets,
+#    runs Prisma migrate + seed, starts the KB pgvector container.
 ./install.sh
 
-# 3. Configure environment
-cp agents/deepspeci/.env.example agents/.env
-# Edit agents/.env with your API keys
-
-# 4. Start all services (includes Docker PostgreSQL for Knowledge Base)
+# 4. Start all services
 ./dev.sh
 
 # 5. Open browser
 open http://localhost:3000
 ```
+
+> `backend/.env` is **created and filled in by `install.sh`** when missing
+> — DATABASE_URL points at the `zenseai-backend-db` Podman container, and
+> `ENCRYPTION_KEY` / `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` are
+> generated fresh from `crypto.randomBytes(32)`. If you already have a
+> `backend/.env` that file is left untouched.
 
 ---
 
@@ -130,16 +169,20 @@ open http://localhost:3000
 make dev          # or: bash dev.sh
 # Starts:
 #   Frontend                  → http://localhost:3000
+#   Common Backend (API)      → http://localhost:3001  (talks to all agents below)
 #   DeepSpeci                 → http://localhost:8000
 #   CaseGeni                  → http://localhost:8001
 #   Auto-PlayPilot            → http://localhost:8002
-#   Other Agents              → http://localhost:8003
+#   Other Agents (legacy)     → http://localhost:8003
 #   Secure-Xi                 → http://localhost:8004
 #   Accessibility             → http://localhost:8005
 #   Game-Xi                   → http://localhost:8006
 #   Perf-Xi API               → http://localhost:8008
 #   Knowledge Base (RAG)      → http://localhost:8009
-#   PostgreSQL (pgvector)     → localhost:5432 (Docker)
+#   RIA Assistant             → http://localhost:8010
+#   Defect Intelligence       → http://localhost:8011
+#   Backend Postgres          → localhost:5432 (Podman: `zenseai-backend-db`, db `zense_ai_qi`)
+#   KB Postgres (pgvector)    → localhost:5433 (Podman: `zenseai-knowledge-db`)
 ```
 
 ---
@@ -156,8 +199,8 @@ make dev          # or: bash dev.sh
 - **clsx** + **tailwind-merge** for className utilities
 - **Lucide React** for icons
 - **xlsx** for Excel file handling
-- **No external state management** — React Context + localStorage
-- **No API client library** — native Fetch + SSE (EventSource)
+- **No external state management** — React Context + module-level caches
+- **No API client library** — native Fetch + SSE (EventSource); thin wrappers in `lib/apiClient.ts` (auth header) and `lib/agentClient.ts` (agent-execution surface)
 
 ### Folder Layout
 
@@ -236,31 +279,45 @@ modules/agent/
 
 1. **App folder is THIN** — pages import module components, they don't contain logic
 2. **Business logic stays in modules** — in `services/` and `hooks/`, never in components or pages
-3. **API calls ONLY in services** — `modules/<name>/services/<name>.service.ts`
-4. **UI is dumb, logic is smart** — components display, hooks/services handle logic
-5. **Module names are singular** — `project` not `projects`, matching backend modules
-6. **BFF layer (app/api/) is restricted** — only NextAuth, no business logic or orchestration
+3. **API calls go through `lib/apiClient.ts` or `lib/agentClient.ts`** — they inject the auth token and handle the envelope/SSE protocols
+4. **Never call upstream agent services directly** — always go through the Common Backend at `/api/...`. Raw API keys never live in the browser.
+5. **UI is dumb, logic is smart** — components display, hooks/services handle logic
+6. **Module names are singular** — `project` not `projects`, matching backend modules
+7. **BFF layer (app/api/) is restricted** — auth callbacks only; no business logic, no orchestration, no proxying that should be on the Common Backend
 
-### Data Storage (All localStorage, No Backend DB)
+### Frontend Storage Map
 
-| Key                              | Content                                              |
-| -------------------------------- | ---------------------------------------------------- |
-| `zenseai_mock_auth`              | Current user session (role, name, email)             |
-| `zenseai_projects`               | All projects array (id, name, status, pipelines)     |
-| `zenseai_pipeline_data`          | Agent outputs + run history by projectId             |
-| `zenseai_llm_integrations`       | Connected LLM providers (masked keys)                |
-| `zenseai_llm_api_keys`           | Actual LLM API keys                                  |
-| `zenseai_source_integrations`    | Connected external sources (Jira, GitHub, etc.)      |
-| `zenseai_activities_${projectId}`| Per-project activity logs (activity.service.ts)      |
+The Common Backend is the source of truth. The frontend keeps a minimum of
+state in the browser:
 
-### Pipeline Data Storage Structure
+| Key                              | Layer        | Content                                              |
+| -------------------------------- | ------------ | ---------------------------------------------------- |
+| `zenseai_api_token`              | localStorage | JWT access token from `/api/auth/login`              |
+| `zenseai_mock_auth`              | localStorage | Current UI user object (role, name, email)          |
+| `zenseai_projects`               | localStorage | Cached projects (mirrors backend; refreshed on load) |
+| `zenseai_source_integrations`    | localStorage | External-source connections (config only — no migration yet) |
+| `zenseai_activities_${projectId}`| localStorage | Per-project activity logs (notification UI)         |
+| `zenseai_global_llm_provider`    | localStorage | UI default-provider preference                       |
+| `zenseai_ria_config`             | localStorage | RIA UI prefs (provider/model/kbDomains — non-secret) |
+| `pipelineContext.pipelineRunId`  | sessionStorage | Backend pipeline-run UUID for the active run       |
+| Module-memory `connectedLLMsCache` | in-memory  | Masked LLM-provider list (hydrated by `LLMConfigSync`) |
+| Module-memory `pipelineDataCache`| in-memory    | Mirror of backend pipeline runs / agent outputs      |
+
+**Removed in the common-backend migration:** `zenseai_llm_api_keys` (raw keys
+gone — the backend stores them encrypted), `zenseai_llm_integrations`
+(replaced by the in-memory cache), and `zenseai_pipeline_data` (replaced by
+the in-memory cache fed from `/api/pipeline-runs/*`).
+
+### Pipeline Data Mirror Shape
+
+The in-memory `pipelineDataCache` mirrors the same per-project shape that
+used to live in localStorage so existing readers work unchanged:
 
 ```typescript
-// zenseai_pipeline_data[projectId]:
 {
   projectId: string,
-  currentPipelineRunId: string | null,
-  nextPipelineRunNumber: number,          // increments → PIP001, PIP002, …
+  currentPipelineRunId: string | null,        // backend run UUID
+  nextPipelineRunNumber: number,              // increments → PIP001, PIP002, …
   outputs: Record<string, AgentOutput>,
   runHistory?: Record<string, AgentRunHistory>,
   pipelineRuns: PipelineRun[]
@@ -269,21 +326,24 @@ modules/agent/
 
 ### Auth System
 
-Mock authentication — no real credentials:
-- User selects role: `admin` | `manager` | `tester` | `viewer`
-- Stored in localStorage, auto-login as admin on first visit
-- `AuthProvider` context wraps app, `useAuth()` hook, `RouteGuard` component
+Real JWT auth via the Common Backend (`/api/auth/login`). Returned token is
+stashed in `zenseai_api_token` and sent on every backend request. The
+`zenseai_mock_auth` UI object is kept for role-based UI gating.
+
+The backend runs with `BYPASS_AUTH=true` during development, so an empty or
+missing token is accepted as the seeded admin.
 
 ### Environment Variables (Frontend)
 
-No `.env` files exist in `frontend/`. URLs are hardcoded defaults; override with these vars:
+The frontend's only required variable is the backend URL:
 
 ```
-NEXT_PUBLIC_DEEPSPECI_URL       (default: http://localhost:8000)
-NEXT_PUBLIC_CASEGENI_URL        (default: http://localhost:8001)
-NEXT_PUBLIC_AUTOPLAYPILOT_URL   (default: http://localhost:8002)
-NEXT_PUBLIC_OTHER_AGENTS_URL    (default: http://localhost:8003)
+NEXT_PUBLIC_API_BASE_URL    (default: http://localhost:3001/api)
+NEXT_PUBLIC_API_TOKEN       (optional dev override of the Bearer JWT)
 ```
+
+Direct upstream-agent URL overrides are no longer used by the frontend —
+all traffic flows through the Common Backend.
 
 ### Integrations Module
 
@@ -302,11 +362,147 @@ NEXT_PUBLIC_OTHER_AGENTS_URL    (default: http://localhost:8003)
 - CI/CD: Jenkins, GitHub Actions, GitLab CI, CircleCI, Azure Pipelines
 - Version Control: GitHub, GitLab, Bitbucket
 
-`getDefaultLLMConfig()` returns the first configured LLM (prefers Gemini). All agent services pull from this for API keys/models.
+`getConfiguredLLMProviders()` returns the masked list of providers the tenant
+has configured (no raw keys). The backend resolves credentials per-request
+from its encrypted storage and merges them into upstream agent calls
+server-side.
 
 ---
 
-## Backend — Agent Details
+## Common Backend (`backend/`)
+
+Tenant-scoped Node/Express API that fronts every agent service. The frontend
+talks only to this; the backend fans out to the Python/Node agent services.
+
+### Tech Stack
+
+- **Node 22 + TypeScript** (strict, `exactOptionalPropertyTypes`,
+  `noUncheckedIndexedAccess`, ESM, `tsx watch` for dev, `tsc` for build)
+- **Express 5**
+- **Prisma 7.8** with **PostgreSQL** (snake_case columns via `@map`,
+  generated client emitted to `src/generated/prisma`)
+- **bcryptjs** + **jsonwebtoken** for auth
+- **zod** for request validation
+- **multer** (`memoryStorage`) for multipart pass-through
+- **AES-256-GCM** (versioned `v1:iv:tag:ct`) for tenant integration secrets
+
+### Folder Layout (matches `docs/guidelines/backend folder_structure.md`)
+
+```
+backend/src/
+├── server.ts · app.ts
+├── core/                       # logger, errors, middleware
+├── config/                     # env + app config
+├── database/                   # prisma client, seeds
+├── middlewares/                # auth, validate, error
+├── shared/                     # crypto, params, response helpers
+├── modules/
+│   ├── auth/                   # login, refresh, password
+│   ├── tenant/ · sector/
+│   ├── project/ · pipeline/ · pipeline-run/
+│   ├── execution/ · agent-output/ · activity/
+│   ├── agent/                  # control layer (registry/factory/iface) + .agent.ts impls
+│   ├── llm-integration/        # encrypted LLM-config CRUD + validation/discovery
+│   ├── llm/                    # generic /api/llm/complete dispatcher
+│   ├── kb/                     # Knowledge Base proxy (typed + generic /proxy/* and /upload-proxy/*)
+│   ├── ria/                    # RIA chat proxy (JSON + SSE) into agents/ria
+│   ├── source-integration/     # connected external sources (Jira, GitHub, …)
+│   └── report/                 # placeholder
+├── orchestrator/               # step-runner, pipeline-executor, types
+├── integrations/
+│   ├── ai/                     # upstream-http, upstream-sse, upstream-multipart, agent-routing, llm-injection
+│   ├── llm-completion/         # openai · google · anthropic · azure-foundry clients
+│   └── storage/                # placeholder (S3 etc.)
+└── routes/index.ts
+```
+
+### Public API Surface
+
+| Group | Routes | Notes |
+|-------|--------|-------|
+| Auth | `POST /api/auth/{login,register,refresh,logout}` | JWT issued; refresh tokens persisted |
+| Sectors | `GET /api/sectors` | 4 fixed: `bfsi`, `mcs`, `hls`, `tmt`; per-tenant enablement |
+| Projects | `GET/POST/PATCH/DELETE /api/projects[/:id]` | sector-scoped CRUD |
+| Pipelines | `…/pipelines[/:id]` | nested under project |
+| Pipeline Runs | `…/pipeline-runs[/:id]` | UUID returned and mirrored client-side |
+| Agent execution | `POST /api/agents/:code/execute` · `POST /api/agents/:code/stream` · `POST /api/agents/:code/execute-multipart` | JSON, SSE relay, multer + FormData re-encode; supports `subPath` for multi-route agents (perf-xi, auto-playpilot) |
+| Agent outputs | `GET /api/agent-outputs/...` | persisted from streamed and synchronous runs |
+| LLM completion | `POST /api/llm/complete` | tenant-resolved provider; OpenAI / Google / Anthropic / Azure Foundry today |
+| LLM integrations | `GET/PUT/DELETE /api/integrations/llm[/:code]` · `POST .../validate` · `POST .../azure/{discover-models,validate-deployments}` · `POST .../google/list-models` | encrypted at rest, never returns plaintext key; `validate` does an in-process 1-token ping (no KB dep) |
+| Knowledge Base | `GET/POST /api/kb/projects` · `POST /api/kb/items/bulk` · `* /api/kb/proxy/<upstream>` · `POST /api/kb/upload-proxy/<upstream>` | injects embedding integration server-side for `search/retrieve/ingest/upload` |
+| RIA | `POST /api/ria/chat` · `POST /api/ria/chat/stream` | proxies upstream `:8010` with tenant LLM config injected |
+| Source integrations | `GET/PUT/DELETE /api/integrations/sources[/:code]` | tenant-scoped |
+
+### Encryption & secret handling
+
+- All integration secrets (LLM keys, source tokens) are AES-256-GCM encrypted
+  using `ENCRYPTION_KEY` (32-byte base64) before insert.
+- Decryption happens just-in-time inside the request that needs the secret;
+  decrypted values never leave the request scope.
+- API responses only ever expose `apiKeyHint` masks.
+
+### Backend env (`backend/.env`)
+
+`install.sh` auto-creates this file from `backend/.env.example` when it
+doesn't exist, filling in `DATABASE_URL` to match the Podman container it
+just started (`zenseai-backend-db`, user `zenseai_backend`) and generating
+fresh secrets for `ENCRYPTION_KEY`, `JWT_ACCESS_SECRET`, and
+`JWT_REFRESH_SECRET`. Delete the file and re-run `make install` to
+regenerate; otherwise edits are preserved across re-runs.
+
+```
+DATABASE_URL=postgresql://zenseai_backend:zenseai_backend_password@localhost:5432/zense_ai_qi?schema=public
+PORT=3001
+NODE_ENV=development
+CORS_ORIGIN=http://localhost:3000
+
+JWT_ACCESS_SECRET=...           # 64+ chars
+JWT_REFRESH_SECRET=...          # 64+ chars
+JWT_ACCESS_TTL=30d
+JWT_REFRESH_TTL=90d
+BYPASS_AUTH=true                # dev-only convenience
+
+ENCRYPTION_KEY=<base64 32 bytes>
+# generate fresh: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+
+# Bootstrap seeded user
+DEFAULT_TENANT_NAME="Default Tenant"
+DEFAULT_TENANT_SLUG=default
+DEFAULT_ADMIN_EMAIL=admin@local.dev
+DEFAULT_ADMIN_NAME="Default Admin"
+DEFAULT_ADMIN_PASSWORD=admin
+
+# Upstream agent base URLs
+DEEPSPECI_URL=http://localhost:8000
+CASEGENI_URL=http://localhost:8001
+AUTO_PLAYPILOT_URL=http://localhost:8002
+OTHER_AGENTS_URL=http://localhost:8003
+SECURE_XI_URL=http://localhost:8004
+ACCESSIBILITY_URL=http://localhost:8005
+GAME_XI_URL=http://localhost:8006
+PERF_XI_URL=http://localhost:8008
+KNOWLEDGE_BASE_URL=http://localhost:8009
+RIA_URL=http://localhost:8010
+```
+
+### Backend npm scripts
+
+| Script | Purpose |
+|--------|---------|
+| `npm run dev` | `tsx watch src/server.ts` (used by `dev.sh`) |
+| `npm run build` | `tsc` to `dist/` |
+| `npm run start` | `node dist/server.js` (production) |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run prisma:generate` | regenerate the Prisma client |
+| `npm run prisma:migrate` | dev migration (interactive when needed) |
+| `npm run prisma:reset` | wipe + re-migrate the dev DB |
+| `npm run prisma:seed` | seed the agents-master and bootstrap tenant + admin |
+| `npm run prisma:studio` | open Prisma Studio |
+| `npm run auth:issue-token` | issue a long-lived dev JWT (used by frontend `NEXT_PUBLIC_API_TOKEN`) |
+
+---
+
+## Upstream Agents — Agent-Specific Details
 
 ### Shared Environment (agents/.env)
 
@@ -514,31 +710,70 @@ MCP_SERVER_URL=https://mcp.atlassian.com/v1/mcp
 - Frontend and backend module names **must match**
 - Agent implementations: `<name>.agent.ts` (backend), `<name>.client.ts` (integration layer)
 - Agent route names use kebab-case: `deepspeci`, `casegeni`, `auto-playpilot`, `defect-intelligence`, `predictive-intelligence`, `test-optimization`, `knowledge-graph`, `secure-xi`, `accessibility-intelligence`, `perf-xi`
+- **DB columns**: snake_case (`@map` in Prisma)
+- **API URL paths**: kebab-case, plural nouns
+- **JSON fields + frontend code**: camelCase
 
 ---
 
 ## Key File Locations Quick Reference
+
+### Common Backend (`backend/`)
+
+| What                                | Where                                                                |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| Backend package.json                | `backend/package.json`                                               |
+| Server entry                        | `backend/src/server.ts` · `backend/src/app.ts`                       |
+| Route mount                         | `backend/src/routes/index.ts`                                        |
+| Auth middleware                     | `backend/src/middlewares/auth.middleware.ts`                         |
+| Validation middleware (zod)         | `backend/src/middlewares/validate.middleware.ts`                     |
+| Crypto helpers (AES-GCM)            | `backend/src/shared/utils/crypto.util.ts`                            |
+| Prisma client + db                  | `backend/src/database/db.ts` · `backend/prisma/schema.prisma`        |
+| Migrations / seeds                  | `backend/prisma/migrations/` · `backend/src/database/seeds/`         |
+| Generic agent execution             | `backend/src/orchestrator/step-runner.ts`                            |
+| LLM completion dispatcher           | `backend/src/modules/llm/llm.service.ts`                             |
+| LLM-completion provider clients     | `backend/src/integrations/llm-completion/{openai,google,anthropic,azure-foundry}.client.ts` |
+| LLM-config CRUD + encryption        | `backend/src/modules/llm-integration/llm-integration.service.ts`     |
+| LLM validation/discovery            | `backend/src/modules/llm-integration/llm-validation.service.ts`      |
+| KB proxy                            | `backend/src/modules/kb/{kb.service,kb.controller,kb.routes}.ts`     |
+| RIA proxy                           | `backend/src/modules/ria/{ria.service,ria.controller,ria.routes}.ts` |
+| Upstream relay (HTTP/SSE/multipart) | `backend/src/integrations/ai/{upstream-http,upstream-sse,upstream-multipart,llm-injection,agent-routing}.ts` |
+| Backend env                         | `backend/.env`                                                       |
+
+### Frontend (`frontend/`)
 
 | What                            | Where                                                                   |
 | ------------------------------- | ----------------------------------------------------------------------- |
 | Frontend package.json           | `frontend/package.json`                                                 |
 | Next.js config                  | `frontend/next.config.ts`                                               |
 | App routes                      | `frontend/src/app/(dashboard)/`                                         |
-| Agent services                  | `frontend/src/modules/agent/<name>/services/<name>.service.ts`          |
+| Backend API client              | `frontend/src/lib/apiClient.ts`                                         |
+| Agent execution client          | `frontend/src/lib/agentClient.ts`                                       |
+| LLM-complete client             | `frontend/src/lib/llmClient.ts`                                         |
+| KB client                       | `frontend/src/lib/kbClient.ts`                                          |
+| Agent module services           | `frontend/src/modules/agent/<name>/services/<name>.service.ts`          |
 | Project CRUD                    | `frontend/src/modules/project/services/project.service.ts`              |
-| Pipeline data storage           | `frontend/src/modules/project/services/pipeline-data.service.ts`        |
+| Pipeline data (in-memory cache) | `frontend/src/modules/project/services/pipeline-data.service.ts`        |
 | Activity logs service           | `frontend/src/modules/project/services/activity.service.ts`             |
 | Pipeline builder UI             | `frontend/src/modules/project/components/PipelineBuilder.tsx`           |
 | Auth context                    | `frontend/src/modules/auth/store/auth-context.tsx`                      |
 | Integration service             | `frontend/src/modules/integrations/services/integration.service.ts`     |
-| Integration data                | `frontend/src/modules/integrations/data.ts`                             |
+| Integration catalog             | `frontend/src/modules/integrations/data.ts`                             |
+| LLMConfigSync (boot hydrator)   | `frontend/src/modules/integrations/components/LLMConfigSync.tsx`        |
+| RIA service (backend-proxied)   | `frontend/src/modules/ria/services/ria.service.ts`                      |
+| Knowledge module API            | `frontend/src/app/(dashboard)/knowledge/api.ts`                         |
 | Navigation constants            | `frontend/src/constants/navigation.ts`                                  |
-| Layout components               | `frontend/src/components/layout/` (Sidebar, TopNav, DashboardLayout)    |
+| Layout components               | `frontend/src/components/layout/`                                       |
 | UI components                   | `frontend/src/components/ui/`                                           |
-| Agent type registry (12 agents) | `frontend/src/modules/agent/types/index.ts`                             |
+| Agent type registry             | `frontend/src/modules/agent/types/index.ts`                             |
 | Agent icons/colors              | `frontend/src/modules/agent/types/agent-icons.tsx`                      |
+
+### Upstream Agents
+
+| What                            | Where                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------- |
 | DeepSpeci backend               | `agents/deepspeci/backend/routes.py`                                    |
-| DeepSpeci workflow              | `agents/deepspeci/graph/workflow.py`                                     |
+| DeepSpeci workflow              | `agents/deepspeci/graph/workflow.py`                                    |
 | DeepSpeci quality gates         | `agents/deepspeci/config/settings.py`                                   |
 | CaseGeni backend                | `agents/casegeni/backend/routes.py`                                     |
 | CaseGeni agents                 | `agents/casegeni/src/agents/`                                           |
@@ -550,8 +785,10 @@ MCP_SERVER_URL=https://mcp.atlassian.com/v1/mcp
 | Accessibility audit engine      | `agents/Accessibility/audit-engine.js`                                  |
 | Perf-Xi API server              | `agents/perf-xi/api_server.py`                                          |
 | Perf-Xi script engine           | `agents/perf-xi/script_automation_engine.py`                            |
-| Shared env vars                 | `agents/.env`                                                           |
-| Dev startup script              | `dev.sh`                                                                |
+| RIA service                     | `agents/ria/main.py` · `agents/ria/rag_pipeline.py`                     |
+| Defect Intelligence             | `agents/defect-intelligence/backend/main.py`                            |
+| Shared agent env                | `agents/.env`                                                           |
+| Dev startup                     | `dev.sh` · `install.sh` · `kill.sh` · migration status: `docs/migration-status.md` |
 
 ---
 

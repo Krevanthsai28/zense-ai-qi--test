@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw, Settings2, Sparkles, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
 import { getAgentIcon } from "../../agent-icons";
 import { usePerfXi } from "../hooks/use-perf-xi";
@@ -177,7 +178,7 @@ export function PerfXiWorkspace() {
       activeJourneyId,
       selectedTool,
       editedLogic as Record<string, unknown>,
-      { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature },
+      { model: llmPicker.model, temperature: llmPicker.temperature },
     );
   };
 
@@ -374,24 +375,26 @@ export function PerfXiWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment performance analysis with domain-specific benchmarks.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment performance analysis with domain-specific benchmarks.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable on idle, read-only while running */}
@@ -406,7 +409,7 @@ export function PerfXiWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>
@@ -460,9 +463,7 @@ export function PerfXiWorkspace() {
         />
       )}
 
-      {renderFlowBody()}
-
-      {/* Save to KB Panel */}
+      {/* Save to KB Panel — above the results body */}
       {showSaveToKB && status === "complete" && (() => {
         const items = greenfieldResult
           ? [{ title: "Greenfield Workload Profile", content: JSON.stringify(greenfieldResult, null, 2), content_type: "performance_baseline" as const }]
@@ -485,6 +486,8 @@ export function PerfXiWorkspace() {
           />
         ) : null;
       })()}
+
+      {renderFlowBody()}
     </div>
   );
 }

@@ -27,7 +27,7 @@ from security_framework.llm import LlmClient, LlmConfig, resolve_timeout_seconds
 from security_framework.local_docs import load_payload_from_local_path
 from security_framework.prompts import AGENT_PROMPTS, GLOBAL_SYSTEM_PROMPT
 
-ALLOWED_LLM_PROVIDERS = {"copilot_cli", "ollama_cli", "claude", "openai", "grok", "azure", "azure_foundry"}
+ALLOWED_LLM_PROVIDERS = {"copilot_cli", "ollama_cli", "claude", "openai", "grok", "azure", "azure_foundry", "azure-foundry"}
 
 
 class LlmSettings(BaseModel):
@@ -43,6 +43,7 @@ class RunRequest(BaseModel):
     tenant_id: str = "TENANT_DEFAULT"
     payload: Dict[str, Any] = Field(default_factory=dict)
     llm: Optional[LlmSettings] = None
+    eval_llm: Optional[LlmSettings] = None  # Evaluation LLM (LLM-as-a-Judge)
     selected_agents: Optional[List[str]] = None
     kb_enabled: bool = True
     kb_project_ids: List[str] = Field(default_factory=lambda: ["global"])
@@ -148,6 +149,8 @@ def run_pipeline(body: RunRequest) -> Dict[str, Any]:
     # Log received config similar to DeepSpeci
     llm_info = body.llm
     print(f"[Secure-Xi] Received config - llm_provider: {llm_info.provider if llm_info else 'default'}, llm_model: {llm_info.model if llm_info else 'default'}, tenant_id: {body.tenant_id}")
+    if body.eval_llm and body.eval_llm.provider:
+        print(f"[Secure-Xi] Eval LLM configured: provider={body.eval_llm.provider}, model={body.eval_llm.model}")
     
     # ── KB Retrieval (RAG) ──
     kb_context = ""
@@ -382,7 +385,7 @@ def bulk_save_kb_items(request: KBBulkSaveRequest) -> Dict[str, Any]:
         response = httpx.post(
             f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
             json=payload,
-            timeout=30
+            timeout=300
         )
         
         if response.status_code == 404:

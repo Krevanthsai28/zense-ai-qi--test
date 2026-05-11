@@ -81,6 +81,32 @@ AC4: Given a payment failure during enrollment, When the gateway returns a failu
 
 AC5: Given a successful enrollment, When the learner opens any course lesson, Then their progress percentage is updated in real time and the next incomplete lesson is marked as 'Up Next' on the course dashboard.`,
 
+  wms: `US‑01: ASN‑based Receiving
+
+As a Warehouse Receiver, I want to receive goods against an Advance Shipment Notice (ASN) so that I can validate quantities, reduce manual entry, and speed up dock operations.
+
+ACCEPTANCE CRITERIA
+
+AC1: Given an ASN is pre-loaded from ERP, When the receiver opens the receiving screen, Then all expected line items with item codes, quantities, lot/serial numbers, and LPN/SSCC barcodes are displayed for validation.
+
+AC2: Given the receiver scans an SSCC or LPN barcode, When the scanned barcode matches an expected ASN line, Then the system auto-populates item details and quantity, and the line status updates to "Received".
+
+AC3: Given the receiver completes scanning all items, When the received quantity differs from the ASN expected quantity, Then the system captures the variance, flags the discrepancy, and generates a variance report for supervisor review.
+
+AC4: Given a variance is detected, When the variance exceeds the configured receipt tolerance rules, Then the system blocks the receipt and requires supervisor override before proceeding.
+
+US‑02: Blind Receiving
+
+As a Warehouse Associate, I want blind receiving enabled so that I do not see expected quantities while receiving, reducing bias and errors.
+
+ACCEPTANCE CRITERIA
+
+AC1: Given the blind receiving mode is enabled in configuration, When the associate opens the receiving screen, Then expected quantities are hidden and only item descriptions and lot/serial fields are shown.
+
+AC2: Given the associate completes a blind receipt, When the received quantities are submitted, Then the system compares actual vs expected quantities and captures any variance in the exception log.
+
+AC3: Given a variance is found during blind receiving, When the variance exceeds the allowed threshold, Then the system routes the exception to the supervisor workbench for approval before the receipt is finalized.`,
+
   "food-delivery": `Place a Food Delivery Order
 
 As a customer using the food delivery app, I want to place an order from a nearby restaurant, So that I can have meals delivered to my address.

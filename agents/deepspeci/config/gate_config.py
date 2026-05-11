@@ -181,6 +181,20 @@ _DEFAULT_GOLDEN_CHECKLIST = {
     },
 }
 
+# ── Blended scoring weights ──────────────────────────────────────
+# Hybrid approach: deterministic penalty + LLM-judge + gates + checklist
+# When LLM judge is unavailable, its weight is redistributed to penalty + gates.
+_DEFAULT_SCORING_BLEND = {
+    "penalty_weight": 0.40,       # Deterministic penalty model (primary signal)
+    "llm_judge_weight": 0.20,     # LLM-as-a-Judge confidence score (secondary)
+    "gates_weight": 0.30,         # Quality gates pipeline
+    "checklist_weight": 0.10,     # Golden checklist (INVEST)
+    "llm_judge_enabled": True,    # Set False to disable LLM judge entirely
+    # Fallback redistribution when LLM judge is unavailable:
+    # penalty gets 60% of judge weight, gates gets 40%
+    "fallback_redistribution": {"penalty": 0.60, "gates": 0.40},
+}
+
 
 def get_refinement_config() -> dict:
     """Return refinement pipeline settings from YAML (max_attempts, early_stop, etc.)."""
@@ -197,6 +211,16 @@ def get_status_config() -> dict:
     yaml_status = cfg.get("status", {})
     merged = dict(_DEFAULT_STATUS)
     merged.update({k: v for k, v in yaml_status.items() if v is not None})
+    return merged
+
+
+def get_scoring_blend_config() -> dict:
+    """Return blended scoring weights (penalty / llm_judge / gates / checklist)."""
+    cfg = _load_yaml()
+    yaml_blend = cfg.get("scoring_blend", {})
+    merged = dict(_DEFAULT_SCORING_BLEND)
+    if yaml_blend:
+        merged.update({k: v for k, v in yaml_blend.items() if v is not None})
     return merged
 
 

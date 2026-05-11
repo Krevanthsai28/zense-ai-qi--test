@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 6
+  Avg Relevance:    0.322
+  Source Sections:  5.4 Browser and Device Support, Table 5 (embedded in document), 3. User Journey Flow, 8. Acceptance Criteria, 3.3.1 New Application Workflow
+  Items Extracted:  6
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 4
+  Avg Relevance:    0.46
+  Source Sections:  3.3.1 New Application Workflow, 3. User Journey Flow, Table 10 (embedded in document), 2.1 Page Inventory
+  Items Extracted:  3
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 6
+  Avg Relevance:    0.407
+  Source Sections:  3.3.3 Pre-Approved Application Workflow, 2.2 Page-Level Requirements, Table 8 (embedded in document), 8.2 Clinical Encounter Flow, 4.3 Microservices Specification
+  Items Extracted:  4
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 5
+  Avg Relevance:    0.443
+  Source Sections:  7.1 Assumptions, 4. Application Architecture, Table 18 (embedded in document), 4.3 Microservices Specification, Table 7 (embedded in document)
+  Items Extracted:  21
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 6
+  Avg Relevance:    0.323
+  Source Sections:  4.4 API Design Standards, 5.2 Availability, Table 8 (embedded in document), Table 12 (embedded in document), Table 13 (embedded in document)
+  Items Extracted:  4
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 3
+  Avg Relevance:    0.487
+  Source Sections:  2.3 Scope Definition, Table 8 (embedded in document), 5. Non-Functional Requirements (Technical)
+  Items Extracted:  6
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 7
+  Avg Relevance:    0.249
+  Source Sections:  Table 5 (embedded in document), 5.2 Availability, 2.2 Page-Level Requirements, 3.3 Assumptions, Table 8 (embedded in document)
+  Items Extracted:  32
+

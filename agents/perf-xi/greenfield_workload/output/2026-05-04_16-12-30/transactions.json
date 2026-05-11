@@ -1,0 +1,48 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Upload Upload failure shows retry opt",
+      "type": "Write",
+      "description": "[Section: 2.2 Page-Level Requirements] System validates file format and size before upload Upload failure shows retry option; max 3 retries per document P-06: Review & Submit Read-only summary of all ",
+      "journey": "2.2 Page-Level Requirements"
+    },
+    {
+      "name": "Load OTP delivery",
+      "type": "Read",
+      "description": "[Section: Table 8 (embedded in document)] Metric | Target Page load time | < 3 seconds (95th percentile) OTP delivery | < 3 seconds from request Form step validation | < 1 second Application submissio",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 1 second"
+    },
+    {
+      "name": "Upload SMS",
+      "type": "Write",
+      "description": "[Section: 2.2 Page-Level Requirements] Shows expected processing timeline (5 business days) Triggers confirmation SMS and email to applicant Link to status tracking page (P-08) P-08: Application Statu",
+      "journey": "2.2 Page-Level Requirements"
+    },
+    {
+      "name": "Process Offer Acceptance with consent",
+      "type": "Write",
+      "description": "The workflow reduces to a 2-step process: (a) Offer Acceptance with consent, and (b) e-Agreement execution via Aadhaar eSign.",
+      "journey": "3.3.3 Pre-Approved Application Workflow"
+    },
+    {
+      "name": "Login Enters mobile number",
+      "type": "Write",
+      "description": "[Section: Table 4 (embedded in document)] Step | Page | User Action | System Response 1 | Login (P-01) | Enters mobile number | Sends OTP, validates, creates session 2 | Personal Details (P-02) | Fill",
+      "journey": "Table 4 (embedded in document)"
+    }
+  ],
+  "chunks_retrieved": 7,
+  "source_sections": [
+    "3.3.3 Pre-Approved Application Workflow",
+    "Table 4 (embedded in document)",
+    "2.2 Page-Level Requirements",
+    "Table 8 (embedded in document)",
+    "6.2 Assumptions",
+    "4.3 Microservices Specification"
+  ],
+  "avg_relevance": 0.401,
+  "llm_enriched": true
+}

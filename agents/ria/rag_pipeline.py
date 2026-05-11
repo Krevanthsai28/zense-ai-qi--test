@@ -88,6 +88,36 @@ PAGE_AGENT_MAP: dict[str, list[str]] = {
     "knowledge-graph": ["deepspeci", "casegeni"],
 }
 
+# ── KB Project Resolution Cache ───────────────────────────────────────────────
+# The frontend passes a localStorage UUID as project_id, which doesn't match
+# KB project IDs.  We cache the full list of KB projects so we can search
+# across ALL of them, ensuring user stories/test cases are always discoverable.
+
+_kb_projects_cache: list[dict] = []
+_kb_projects_ts: float = 0
+_KB_PROJECTS_TTL = 120  # seconds
+
+
+async def _get_kb_project_ids(kb_api_url: str) -> list[str]:
+    """Fetch all KB project IDs (cached)."""
+    global _kb_projects_cache, _kb_projects_ts
+    now = time.time()
+    if _kb_projects_cache and (now - _kb_projects_ts) < _KB_PROJECTS_TTL:
+        return [p["id"] for p in _kb_projects_cache]
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{kb_api_url}/api/projects/")
+            if resp.status_code == 200:
+                data = resp.json()
+                _kb_projects_cache = data.get("projects", [])
+                _kb_projects_ts = now
+                logger.info(f"Cached {len(_kb_projects_cache)} KB projects")
+                return [p.get("external_id") or p["id"] for p in _kb_projects_cache]
+    except Exception as e:
+        logger.debug(f"Failed to fetch KB projects: {e}")
+    return [p.get("external_id") or p["id"] for p in _kb_projects_cache] if _kb_projects_cache else []
+
 # ── Intent Classification ─────────────────────────────────────────────────────
 
 # Fast local classifier — no LLM call needed for obvious cases
@@ -125,6 +155,14 @@ def classify_intent_local(query: str) -> Optional[Intent]:
                     "failed", "passed", "success rate", "coverage"]
     if any(s in q for s in data_signals):
         return Intent.DATA_ANALYSIS
+
+    # KB / knowledge base queries → project question (needs retrieval)
+    kb_signals = ["knowledge base", "kb", "user story", "user stories",
+                  "test case", "test cases", "already added", "already saved",
+                  "stored in", "saved in", "what is in the kb", "check kb",
+                  "search kb", "find in kb"]
+    if any(s in q for s in kb_signals):
+        return Intent.PROJECT_QUESTION
 
     return None  # Needs LLM classification
 
@@ -277,7 +315,14 @@ async def retrieve_from_kb(
     strategy: RetrievalStrategy,
     kb_api_url: str,
 ) -> list[RAGSource]:
-    """Execute retrieval against the Knowledge Base service."""
+    """Execute retrieval against the Knowledge Base service.
+    
+    The frontend project_id is a localStorage UUID that usually does NOT match
+    any KB project ID.  So we:
+      1. Try project-scoped retrieval for every *real* KB project.
+      2. Always do a global hybrid search as supplement/fallback.
+    This ensures user stories saved under KB projects like 'SITA' are found.
+    """
     if strategy.limit == 0:
         return []
 
@@ -285,10 +330,15 @@ async def retrieve_from_kb(
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # ── Project-scoped vector retrieval ──
-            if project_id:
+            # ── Resolve real KB project IDs ──
+            kb_project_ids = await _get_kb_project_ids(kb_api_url)
+
+            # ── Project-scoped vector retrieval across all KB projects ──
+            for kb_pid in kb_project_ids:
+                if len(sources) >= strategy.limit:
+                    break
                 payload: dict = {
-                    "project_id": project_id,
+                    "project_id": kb_pid,
                     "query": query,
                     "limit": strategy.limit,
                     "include_global": strategy.include_global,
@@ -321,8 +371,6 @@ async def retrieve_from_kb(
                     "limit": remaining,
                     "search_mode": strategy.search_mode,
                 }
-                if project_id:
-                    hybrid_payload["project_id"] = project_id
                 if strategy.agent_sources:
                     hybrid_payload["filters"] = {"agent_source": strategy.agent_sources}
 
@@ -330,14 +378,16 @@ async def retrieve_from_kb(
                 if resp.status_code == 200:
                     data = resp.json()
                     existing_ids = {s.external_id for s in sources if s.external_id}
+                    existing_titles = {s.title for s in sources}
                     for item in data.get("items", []):
                         ext_id = item.get("external_id", "")
-                        if ext_id and ext_id in existing_ids:
+                        title = item.get("title", "Untitled")
+                        if (ext_id and ext_id in existing_ids) or title in existing_titles:
                             continue  # Deduplicate
                         score = item.get("relevance_score", item.get("similarity_score", 0))
                         if score >= strategy.min_score:
                             sources.append(RAGSource(
-                                title=item.get("title", "Untitled"),
+                                title=title,
                                 content=item.get("content", ""),
                                 agent_source=item.get("agent_source", "unknown"),
                                 content_type=item.get("content_type", ""),

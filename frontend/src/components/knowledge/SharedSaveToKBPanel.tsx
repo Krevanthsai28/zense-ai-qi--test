@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { notifyKBSaved, notifyKBError } from "@/modules/project/services/notification.service";
+import { useSector } from "@/modules/sector";
 import {
   Database,
   Plus,
@@ -11,6 +12,7 @@ import {
   Loader2,
   FolderPlus,
   X,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,10 +33,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import {
-  getLLMConfigForProvider,
-  getDefaultLLMConfig,
-} from "@/modules/integrations/services/integration.service";
+// LLM/embedding integration is no longer built in the browser — the backend's
+// /api/kb/items/bulk endpoint resolves it server-side from encrypted tenant
+// config, so the request body sent here never carries raw API keys.
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -49,6 +50,7 @@ export interface KBSaveItem {
 
 interface KBProject {
   id: string;
+  external_id?: string;
   name: string;
   description?: string;
   domain?: string;
@@ -63,18 +65,21 @@ interface KBBulkSaveRequest {
   integration?: Record<string, unknown>;
 }
 
-// Domain options matching Knowledge Service
+// Domain options - restricted to 4 sectors only
 const DOMAIN_OPTIONS = [
-  { value: "global", label: "Global" },
-  { value: "bfsi", label: "BFSI (Banking/Finance)" },
-  { value: "healthcare", label: "Healthcare" },
-  { value: "retail", label: "Retail" },
-  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
-  { value: "manufacturing", label: "Manufacturing" },
-  { value: "energy", label: "Energy" },
-  { value: "government", label: "Government" },
-  { value: "other", label: "Other" },
+  { value: "bfsi", label: "BFSI (Banking, Financial Services & Insurance)" },
+  { value: "mcs", label: "MCS (Manufacturing, Consumer & Services)" },
+  { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
+  { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
+
+// Domain labels
+const DOMAIN_LABELS: Record<string, string> = {
+  bfsi: "BFSI (Banking, Financial Services & Insurance)",
+  mcs: "MCS (Manufacturing, Consumer & Services)",
+  tmt: "TMT (Technology, Media & Telecom)",
+  hls: "HLS (Healthcare & Life Sciences)",
+};
 
 // ── Props ─────────────────────────────────────────────────────────
 
@@ -117,7 +122,7 @@ export function SharedSaveToKBPanel({
   items,
   agentSource,
   providerId,
-  domain = "other",
+  domain = "bfsi",
   itemLabel = "items",
   fetchProjects,
   createProject,
@@ -125,6 +130,11 @@ export function SharedSaveToKBPanel({
   onClose,
   filterDomains,
 }: SharedSaveToKBPanelProps) {
+  const { sectorConfig } = useSector();
+  
+  // Use sector domain if available, otherwise use passed domain
+  const effectiveDomain = sectorConfig?.id || domain;
+  
   const [projects, setProjects] = useState<KBProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -142,36 +152,42 @@ export function SharedSaveToKBPanel({
   const [newKBName, setNewKBName] = useState("");
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
-  const [newKBDomain, setNewKBDomain] = useState(domain);
+  const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  
+  // Update domain when sector changes
+  useEffect(() => {
+    setNewKBDomain(effectiveDomain);
+  }, [effectiveDomain]);
 
   // Load KB projects on mount
   const loadProjects = useCallback(async () => {
     setLoadingProjects(true);
     try {
       let kbs = await fetchProjects();
-      // Filter by sector domains if specified
-      if (filterDomains && filterDomains.length > 0) {
+      // Filter by sector domains — use explicit filterDomains, or fall back to active sector's kbDomains
+      const effectiveFilterDomains = filterDomains ?? sectorConfig?.kbDomains;
+      if (effectiveFilterDomains && effectiveFilterDomains.length > 0) {
         kbs = kbs.filter(kb => {
           const d = (kb.domain || 'other').toLowerCase();
-          return filterDomains.some(fd => fd.toLowerCase() === d);
+          return effectiveFilterDomains.some(fd => fd.toLowerCase() === d);
         });
       }
       setProjects(kbs);
       if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].id);
+        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
       }
     } catch (err) {
       console.error("[KB] Failed to load projects:", err);
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedProjectId]);
+  }, [fetchProjects, selectedProjectId, filterDomains, sectorConfig?.kbDomains]);
 
   useEffect(() => {
     loadProjects();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount-only; sector is set before panel opens
 
   // Auto-generate ID from name
   const handleNameChange = (name: string) => {
@@ -217,30 +233,6 @@ export function SharedSaveToKBPanel({
     }
   };
 
-  // Build integration config from LLM provider
-  const buildIntegration = () => {
-    const llmConfig = providerId
-      ? getLLMConfigForProvider(providerId)
-      : getDefaultLLMConfig();
-    if (!llmConfig) return undefined;
-
-    if (llmConfig.providerId === "azure-ai-foundry") {
-      return {
-        embedding_provider: "azure",
-        azure_endpoint: llmConfig.endpoint,
-        azure_api_key: llmConfig.apiKey,
-        azure_model: "text-embedding-3-small",
-      };
-    }
-    if (llmConfig.providerId === "google-gemini") {
-      return {
-        embedding_provider: "google",
-        google_api_key: llmConfig.apiKey,
-      };
-    }
-    return undefined;
-  };
-
   const handleSave = async () => {
     if (!selectedProjectId) {
       setSaveResult({ success: false, message: "Please select a Knowledge Base" });
@@ -260,7 +252,6 @@ export function SharedSaveToKBPanel({
         agent_source: agentSource,
         items,
         skip_duplicates: true,
-        integration: buildIntegration(),
       });
 
       if (result.success) {
@@ -322,7 +313,7 @@ export function SharedSaveToKBPanel({
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
+                <SelectItem key={project.id} value={project.external_id || project.id}>
                   <div className="flex items-center gap-2">
                     <span>{project.name}</span>
                     <span className="text-xs text-muted-foreground">
@@ -425,18 +416,28 @@ export function SharedSaveToKBPanel({
 
             <div className="space-y-2">
               <Label htmlFor="kb-domain">Domain</Label>
-              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                // Read-only display when sector is active
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKBDomain]}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                // Editable select when no sector active
+                <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DOMAIN_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-2">

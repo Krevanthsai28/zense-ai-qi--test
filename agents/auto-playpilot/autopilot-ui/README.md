@@ -116,10 +116,10 @@ Health check endpoint.
 npm start
 ```
 
-### Docker
+### Podman
 ```bash
-docker build -t qa-autopilot .
-docker run -p 3000:3000 qa-autopilot
+podman build -t qa-autopilot .
+podman run -p 3000:3000 qa-autopilot
 ```
 
 ### Nginx (reverse proxy)

@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS knowledge_items (
     title VARCHAR(1000) NOT NULL,
     content TEXT NOT NULL,
     content_hash VARCHAR(64),  -- SHA-256 for deduplication
-    embedding vector(1536),  -- OpenAI/Azure dimension, adjust if using different model
+    embedding vector(3072),  -- 3072 dims: Azure text-embedding-3-large / Google gemini-embedding-2
     external_id VARCHAR(500),  -- ID from source system (JIRA-123, etc.)
     external_url TEXT,
     version INTEGER DEFAULT 1,

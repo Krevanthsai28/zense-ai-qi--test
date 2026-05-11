@@ -91,11 +91,17 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
   }, []);
 
   const run = useCallback(
-    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[]) => {
+    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[], pipelineAgentId?: string) => {
       setError(null);
       setResult(null);
       cancelledRef.current = false;
       const runStartTime = Date.now();
+
+      setConfig((currentConfig) => ({
+        ...currentConfig,
+        generationHasTestCases:
+          testCaseFiles.length > 0 || (currentConfig.testCaseFilePaths?.length ?? 0) > 0,
+      }));
 
       try {
         setStatus("saving");
@@ -110,7 +116,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
         // Start progress simulation
         startProgressSimulation();
         
-        const generated = await generateProject(saved.configId);
+        const generated = await generateProject(saved.configId, pipelineAgentId);
 
         if (cancelledRef.current) return;
 

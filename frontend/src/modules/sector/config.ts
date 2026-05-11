@@ -18,6 +18,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -27,7 +28,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "perf-xi",
       "secure-xi",
     ],
-    domains: ["banking"],
+    domains: ["banking", "wms"],
     kbDomains: ["bfsi", "global"],
   },
   mcs: {
@@ -40,6 +41,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -51,7 +53,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "accessibility-intelligence",
     ],
     domains: ["ecommerce", "food-delivery", "travel", "mcs"],
-    kbDomains: ["retail", "manufacturing", "global"],
+    kbDomains: ["mcs", "retail", "manufacturing", "global"],
   },
   hls: {
     id: "hls",
@@ -63,6 +65,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",
@@ -74,7 +77,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
       "accessibility-intelligence",
     ],
     domains: ["healthcare"],
-    kbDomains: ["healthcare", "global"],
+    kbDomains: ["hls", "healthcare", "global"],
   },
   tmt: {
     id: "tmt",
@@ -86,6 +89,7 @@ export const SECTORS: Record<SectorId, SectorConfig> = {
     agentIds: [
       "deepspeci",
       "casegeni",
+      "test-reviewer",
       "auto-playpilot",
       "datageni",
       "defect-intelligence",

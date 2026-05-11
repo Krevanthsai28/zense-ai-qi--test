@@ -9,7 +9,7 @@ import { useDeepSpeci } from "../hooks/use-deepspeci";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
@@ -19,6 +19,7 @@ import { DEFAULT_GENERATION_CONFIG } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 
 export function DeepSpeciWorkspace() {
   const router = useRouter();
@@ -26,7 +27,7 @@ export function DeepSpeciWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset, setResult } =
     useDeepSpeci();
   const { Icon, gradient, iconColor } = getAgentIcon("deepspeci");
-  const { context: pipelineContext, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<GenerationConfig>(DEFAULT_GENERATION_CONFIG);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -67,9 +68,10 @@ export function DeepSpeciWorkspace() {
     }
   }, [pipelineContext?.projectId]);
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration so the
+  // in-memory cache has backend data available for getRunHistory / getOwnOutput.
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       isViewingPreviousResults.current = true;
       const history = getRunHistory("deepspeci");
@@ -88,7 +90,7 @@ export function DeepSpeciWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Auto-save result when analysis completes (if running from pipeline)
   // Only save if we're running a new analysis, not viewing previous results
@@ -139,16 +141,11 @@ export function DeepSpeciWorkspace() {
     }
   }, [status]);
 
-  // Close popovers when clicking outside
+  // Close settings popover when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      // Close Settings popover
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setShowSettings(false);
-      }
-      // Close Knowledge popover
-      if (knowledgeRef.current && !knowledgeRef.current.contains(event.target as Node)) {
-        setShowKnowledgePanel(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -156,7 +153,7 @@ export function DeepSpeciWorkspace() {
   }, []);
 
   const handleAnalyze = (text: string) => {
-    analyze(text, config);
+    analyze(text, { ...config, sector_hint: sectorConfig?.id });
   };
 
   const handleBackToProject = () => {
@@ -295,30 +292,32 @@ export function DeepSpeciWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => {
-                    setConfig(prev => ({
-                      ...prev,
-                      kb_project_ids: ids,
-                      kb_enabled: ids.length > 0,
-                    }));
-                  }}
-                  disabled={status === "running"}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI analysis with domain-specific standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => {
+                  setConfig(prev => ({
+                    ...prev,
+                    kb_project_ids: ids,
+                    kb_enabled: ids.length > 0,
+                  }));
+                }}
+                disabled={status === "running"}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI analysis with domain-specific standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
@@ -333,7 +332,7 @@ export function DeepSpeciWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={config.providerId} model={config.llm_model} />
                 <span className="hidden sm:inline">{config.llm_model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>

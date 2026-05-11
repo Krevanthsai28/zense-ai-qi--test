@@ -1,0 +1,53 @@
+======================================================================
+GREENFIELD ENGINE — EXTRACTION SUMMARY (Rule-Based)
+======================================================================
+
+Category: USER_ROLES
+  Status:           EXTRACTED
+  Chunks Retrieved: 7
+  Avg Relevance:    0.317
+  Source Sections:  5.4 Browser and Device Support, Table 5 (embedded in document), 3. User Journey Flow, 8. Acceptance Criteria, 3.3.1 New Application Workflow
+  Items Extracted:  6
+
+Category: JOURNEYS
+  Status:           EXTRACTED
+  Chunks Retrieved: 4
+  Avg Relevance:    0.481
+  Source Sections:  3.3.1 New Application Workflow, 3. User Journey Flow, Table 10 (embedded in document), 2.1 Page Inventory
+  Items Extracted:  3
+
+Category: TRANSACTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 7
+  Avg Relevance:    0.401
+  Source Sections:  3.3.3 Pre-Approved Application Workflow, Table 4 (embedded in document), 2.2 Page-Level Requirements, Table 8 (embedded in document), 6.2 Assumptions
+  Items Extracted:  5
+
+Category: DEPENDENCIES
+  Status:           EXTRACTED
+  Chunks Retrieved: 7
+  Avg Relevance:    0.404
+  Source Sections:  7.1 Assumptions, 4. Application Architecture, Table 14 (embedded in document), Table 18 (embedded in document), 4.1 System Architecture Overview
+  Items Extracted:  24
+
+Category: VOLUMETRICS
+  Status:           EXTRACTED
+  Chunks Retrieved: 8
+  Avg Relevance:    0.313
+  Source Sections:  4.4 API Design Standards, 5.2 Availability, 3. User Journey Flow, Table 12 (embedded in document), Table 8 (embedded in document)
+  Items Extracted:  12
+
+Category: NFRS
+  Status:           EXTRACTED
+  Chunks Retrieved: 4
+  Avg Relevance:    0.468
+  Source Sections:  Table 19 (embedded in document), 2.3 Scope Definition, Table 8 (embedded in document), 5. Non-Functional Requirements (Technical)
+  Items Extracted:  12
+
+Category: ASSUMPTIONS
+  Status:           EXTRACTED
+  Chunks Retrieved: 6
+  Avg Relevance:    0.242
+  Source Sections:  Table 5 (embedded in document), 5.2 Availability, 2.2 Page-Level Requirements, Table 1 (embedded in document), Table 7 (embedded in document)
+  Items Extracted:  30
+

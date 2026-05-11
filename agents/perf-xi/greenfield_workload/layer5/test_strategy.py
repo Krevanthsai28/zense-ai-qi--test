@@ -286,8 +286,9 @@ class TestStrategyGenerator:
     Output: test_strategy dict with enriched, prioritised scenarios
     """
 
-    def __init__(self, workload_model: Dict, pattern_report: Dict):
+    def __init__(self, workload_model: Dict, pattern_report: Dict, output_dir: str = None):
         self.wl = workload_model
+        self._output_dir = output_dir
         self.primary_pattern = workload_model.get("primary_pattern", "default")
         self.secondary_patterns = [
             m.get("pattern_id", "")
@@ -385,8 +386,9 @@ class TestStrategyGenerator:
         return strategy
 
     def save_strategy(self, strategy: Dict) -> str:
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "test_strategy.json")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        filepath = os.path.join(out_dir, "test_strategy.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(strategy, f, indent=2, ensure_ascii=False)
         return filepath

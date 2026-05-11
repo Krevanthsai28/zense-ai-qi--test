@@ -220,8 +220,23 @@ async def retrieve_content(
             detail=f"Project '{request.project_id}' not found"
         )
     
-    # Generate query embedding
-    query_embedding = await embedding_service.embed_query(request.query)
+    # Generate query embedding (use integration override if provided)
+    if request.integration:
+        set_embedding_config(
+            provider=request.integration.embedding_provider.value if request.integration.embedding_provider else None,
+            azure_endpoint=request.integration.azure_endpoint,
+            azure_api_key=request.integration.azure_api_key,
+            azure_model=request.integration.azure_model,
+            google_api_key=request.integration.google_api_key,
+            google_model=request.integration.google_model,
+            ollama_host=request.integration.ollama_host,
+            ollama_model=request.integration.ollama_model,
+        )
+    try:
+        query_embedding = await embedding_service.embed_query(request.query)
+    finally:
+        if request.integration:
+            clear_embedding_config()
     
     # Build query with vector similarity
     # Using pgvector's <=> operator for cosine distance

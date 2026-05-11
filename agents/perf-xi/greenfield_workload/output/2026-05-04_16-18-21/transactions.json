@@ -1,0 +1,134 @@
+{
+  "category": "transactions",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Upload Document",
+      "type": "Write",
+      "journey": "2.2 Page-Level Requirements",
+      "expected_latency": "< 8 seconds",
+      "description": "System validates file format and size before upload. Upload failure shows retry option with a maximum of 3 retries per document."
+    },
+    {
+      "name": "Review & Submit",
+      "type": "Write",
+      "journey": "2.2 Page-Level Requirements",
+      "expected_latency": "< 5 seconds",
+      "description": "Read-only summary of all data entered across prior steps, with edit links to modify sections. User must accept Terms & Conditions and consent to credit bureau check before submitting. Submit button triggers application creation in backend."
+    },
+    {
+      "name": "Application Creation",
+      "type": "Write",
+      "journey": "2.2 Page-Level Requirements",
+      "expected_latency": "< 5 seconds",
+      "description": "Backend creation of the application after successful submission from the Review & Submit page."
+    },
+    {
+      "name": "View Confirmation",
+      "type": "Read",
+      "journey": "2.2 Page-Level Requirements",
+      "expected_latency": "< 3 seconds",
+      "description": "Displays the application reference number after submission."
+    },
+    {
+      "name": "OTP Delivery",
+      "type": "Write",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 3 seconds from request",
+      "description": "Delivery of OTP after request."
+    },
+    {
+      "name": "Form Step Validation",
+      "type": "Read",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 1 second",
+      "description": "Validation of each form step."
+    },
+    {
+      "name": "Application Submission Response",
+      "type": "Read",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 5 seconds",
+      "description": "Response time for application submission."
+    },
+    {
+      "name": "Document Upload",
+      "type": "Write",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 8 seconds",
+      "description": "Upload of a 5 MB file."
+    },
+    {
+      "name": "Status Check",
+      "type": "Read",
+      "journey": "Table 8 (embedded in document)",
+      "expected_latency": "< 2 seconds",
+      "description": "Response time for checking application status."
+    },
+    {
+      "name": "Send Confirmation SMS and Email",
+      "type": "Write",
+      "journey": "2.2 Page-Level Requirements",
+      "expected_latency": "< 3 seconds",
+      "description": "Triggers confirmation SMS and email to the applicant after submission."
+    },
+    {
+      "name": "View Application Status",
+      "type": "Read",
+      "journey": "P-08: Application Status",
+      "expected_latency": "< 2 seconds",
+      "description": "User logs in with mobile number and OTP to view application status, including stages Submitted, Under Review, Approved/Declined, and Card Dispatched."
+    },
+    {
+      "name": "Upload Additional Documents",
+      "type": "Write",
+      "journey": "P-08: Application Status",
+      "expected_latency": "< 8 seconds",
+      "description": "If additional documents are needed, the system shows an upload prompt for the user to submit them."
+    },
+    {
+      "name": "Send Status Change Notification",
+      "type": "Write",
+      "journey": "P-08: Application Status",
+      "expected_latency": "< 3 seconds",
+      "description": "SMS and email are sent on each application status change."
+    },
+    {
+      "name": "Generate Pre-Approved Offers",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "< 5 seconds",
+      "description": "Pre-approved offers are generated batch-wise by the Credit Decision Engine based on existing customer behavior, bureau refresh, and internal scoring."
+    },
+    {
+      "name": "Offer Acceptance with Consent",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "< 5 seconds",
+      "description": "Customer accepts the pre-approved offer and provides consent as the first step of the workflow."
+    },
+    {
+      "name": "e-Agreement Execution via Aadhaar eSign",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "< 5 seconds",
+      "description": "Execution of the e-Agreement using Aadhaar eSign as the second step of the workflow."
+    },
+    {
+      "name": "Card Issuance",
+      "type": "Write",
+      "journey": "3.3.3 Pre-Approved Application Workflow",
+      "expected_latency": "< 5 seconds",
+      "description": "Card issuance is triggered immediately upon offer acceptance with no additional document collection or bureau pull required."
+    }
+  ],
+  "chunks_retrieved": 5,
+  "source_sections": [
+    "4.3 Microservices Specification",
+    "Table 8 (embedded in document)",
+    "3.3.3 Pre-Approved Application Workflow",
+    "2.2 Page-Level Requirements"
+  ],
+  "avg_relevance": 0.421,
+  "llm_enriched": true
+}

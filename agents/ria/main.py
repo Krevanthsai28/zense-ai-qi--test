@@ -182,6 +182,12 @@ About ZenseAI.QI — what you know:
 - Secure-Xi, Accessibility, and Perf-Xi run independently
 - All data is project-scoped. Users create projects, run agents, and see results in a pipeline view
 - The platform uses Azure AI Foundry with GPT and Claude models
+- The Knowledge Base (KB) stores user stories, test cases, and other artifacts per project. You have access to search the KB and can tell users what's stored there.
+
+When the user asks about KB content (e.g., "is this user story in the KB?", "what's stored?"):
+- Check the Knowledge Base Context section below — it contains retrieved KB items
+- If KB items are present, summarize what was found (titles, content types, which KB project)
+- If no KB items were retrieved, say you checked but didn't find matching content
 
 When the user provides page context:
 - Use it to give relevant, contextual help
@@ -201,6 +207,21 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class LLMConfig(BaseModel):
+    """Frontend-sent LLM configuration (per-request)."""
+    provider_id: str = Field(..., description="LLM provider ID")
+    api_key: str = Field(..., description="API key")
+    model: str = Field(..., description="Chat model")
+    light_model: Optional[str] = Field(None, description="Lightweight model for RAG internals")
+    endpoint: Optional[str] = Field(None, description="Azure endpoint URL")
+    kb_domains: list[str] = Field(default_factory=list, description="KB domains to search")
+    # Embedding config forwarded from frontend — ensures retrieval uses same vector space
+    embedding_provider: Optional[str] = Field(None, description="Embedding provider (azure, google, ollama)")
+    embedding_api_key: Optional[str] = Field(None, description="Embedding API key")
+    embedding_model: Optional[str] = Field(None, description="Embedding model name/deployment")
+    embedding_endpoint: Optional[str] = Field(None, description="Embedding endpoint URL (Azure)")
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., description="User message")
     history: list[ChatMessage] = Field(default_factory=list, description="Conversation history")
@@ -209,6 +230,7 @@ class ChatRequest(BaseModel):
     project_context: Optional[str] = Field(None, description="Serialized project + pipeline + agent output data")
     model: Optional[str] = Field(None, description="Override LLM model")
     rag_mode: Optional[str] = Field("balanced", description="RAG mode: fast, balanced, or thorough")
+    llm_config: Optional[LLMConfig] = Field(None, description="Frontend-sent LLM config (takes priority over KB config)")
 
 
 class RAGSourceResponse(BaseModel):
@@ -235,6 +257,7 @@ async def _try_kb_smart_retrieve(
     project_id: Optional[str],
     conversation_history: list[dict],
     rag_mode: RAGMode,
+    llm_config: Optional[LLMConfig] = None,
 ) -> Optional[RAGResult]:
     """Try the Knowledge Base /api/smart-retrieve endpoint.
     Returns a RAGResult on success, None on failure (caller falls back to local pipeline).
@@ -249,6 +272,22 @@ async def _try_kb_smart_retrieve(
             "limit": 10,
             "include_global": True,
         }
+        # Forward embedding config so KB queries use the same vector space as stored items
+        if llm_config and llm_config.embedding_provider:
+            integration: dict = {"embedding_provider": llm_config.embedding_provider}
+            if llm_config.embedding_provider == "azure":
+                if llm_config.embedding_api_key:
+                    integration["azure_api_key"] = llm_config.embedding_api_key
+                if llm_config.embedding_model:
+                    integration["azure_model"] = llm_config.embedding_model
+                if llm_config.embedding_endpoint:
+                    integration["azure_endpoint"] = llm_config.embedding_endpoint
+            elif llm_config.embedding_provider == "google":
+                if llm_config.embedding_api_key:
+                    integration["google_api_key"] = llm_config.embedding_api_key
+                if llm_config.embedding_model:
+                    integration["google_model"] = llm_config.embedding_model
+            payload["integration"] = integration
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(f"{KB_API_URL}/api/smart-retrieve", json=payload)
             if resp.status_code != 200:
@@ -297,11 +336,12 @@ async def _run_dynamic_rag(
     project_id: Optional[str],
     conversation_history: list[dict],
     rag_mode: RAGMode,
+    llm_config: Optional[LLMConfig] = None,
 ) -> RAGResult:
     """Try KB smart-retrieve first, fall back to local pipeline."""
     # Try centralized KB endpoint first
     result = await _try_kb_smart_retrieve(
-        query, page_context, project_id, conversation_history, rag_mode,
+        query, page_context, project_id, conversation_history, rag_mode, llm_config,
     )
     if result is not None:
         return result
@@ -427,10 +467,20 @@ async def health():
 @app.post("/api/ria/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     """Non-streaming chat endpoint with dynamic RAG."""
-    cfg = await get_llm_config()
+    if req.llm_config and req.llm_config.api_key:
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
+    else:
+        cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):
         return ChatResponse(
-            reply="I'm not fully set up yet — please configure an LLM provider on the Integrations page first!",
+            reply="I'm not fully set up yet — please configure ZenRia in Settings (LLM provider + model) first!",
             model_used="none",
         )
 
@@ -451,6 +501,7 @@ async def chat(req: ChatRequest):
         project_id=req.project_id,
         conversation_history=conversation_history,
         rag_mode=rag_mode,
+        llm_config=req.llm_config,
     )
 
     # ── Build prompt & call main LLM ──
@@ -505,15 +556,41 @@ async def chat(req: ChatRequest):
 @app.post("/api/ria/chat/stream")
 async def chat_stream(req: ChatRequest):
     """Streaming chat endpoint with dynamic RAG. Sends SSE events including RAG metadata."""
-    cfg = await get_llm_config()
+    # ── Resolve LLM config: frontend-sent takes priority over KB-fetched ──
+    if req.llm_config and req.llm_config.api_key:
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
+        logger.info(f"Using frontend-sent LLM config: provider={cfg['provider']} model={cfg['default_model']}")
+    else:
+        cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):
         async def no_config():
-            yield f"data: {json.dumps({'type': 'chunk', 'content': 'I am not fully set up yet — please configure an LLM provider on the Integrations page first!'})}\n\n"
+            yield f"data: {json.dumps({'type': 'chunk', 'content': 'I am not fully set up yet — please configure ZenRia in Settings (LLM provider + model) first!'})}"
             yield f"data: {json.dumps({'type': 'done', 'model_used': 'none'})}\n\n"
         return StreamingResponse(no_config(), media_type="text/event-stream")
 
     model = req.model or cfg.get("default_model", "")
-    route = get_azure_route(cfg["endpoint"], cfg["api_key"], model)
+
+    # ── Build route: Google Gemini uses its own OpenAI-compatible endpoint ──
+    provider = cfg.get("provider", "").lower()
+    endpoint = cfg.get("endpoint", "")
+    if provider in ("gemini", "google") and not endpoint:
+        endpoint = "https://generativelanguage.googleapis.com/v1beta"
+    route = get_azure_route(endpoint, cfg["api_key"], model)
+    # Google Gemini uses Bearer auth + OpenAI-compatible path
+    if provider in ("gemini", "google") and "generativelanguage.googleapis.com" in route["url"]:
+        route["url"] = f"{endpoint.rstrip('/')}/openai/chat/completions"
+        route["headers"] = {
+            "Authorization": f"Bearer {cfg['api_key']}",
+            "Content-Type": "application/json",
+        }
+        route["family"] = "openai"
 
     # ── Run Dynamic RAG Pipeline (KB smart-retrieve → local fallback) ──
     rag_mode = _parse_rag_mode(req.rag_mode)
@@ -525,6 +602,7 @@ async def chat_stream(req: ChatRequest):
         project_id=req.project_id,
         conversation_history=conversation_history,
         rag_mode=rag_mode,
+        llm_config=req.llm_config,
     )
 
     system = _build_system_prompt(req, rag_result)

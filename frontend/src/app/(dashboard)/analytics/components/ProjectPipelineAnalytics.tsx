@@ -17,6 +17,7 @@ import {
   type ProjectSummary,
   type PipelineRunSummary,
 } from '@/modules/project/services/analytics.service';
+import { formatDisplayRunId } from '@/modules/project/services/pipeline-data.service';
 
 function formatDuration(ms: number): string {
   const sec = Math.round(ms / 1000);
@@ -172,7 +173,7 @@ export function ProjectPipelineAnalytics() {
             <tbody>
               {runs.slice(0, 15).map((run) => (
                 <tr key={`${run.projectId}-${run.pipelineRunId}`} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="py-2 font-mono text-xs">{run.pipelineRunId}</td>
+                  <td className="py-2 font-mono text-xs">{formatDisplayRunId(run.projectName, run.runCode || run.pipelineRunId)}</td>
                   <td className="py-2 text-muted-foreground">{run.projectName}</td>
                   <td className="py-2 text-muted-foreground text-xs">
                     {new Date(run.startedAt).toLocaleString()}

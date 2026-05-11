@@ -22,6 +22,7 @@ export default function FrameworkGenerationPage() {
               onSubmit={ctx.run}
               onUseManualInput={() => ctx.setUsePipelineInput(false)}
               humanInLoop={ctx.pipelineContext?.humanInLoop}
+              mode="framework"
             />
           );
         }

@@ -166,6 +166,23 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
         rule_engine = _get_rule_engine()
         llm_client = _build_llm_client(req)
 
+        # Build eval LLM client for scoring (falls back to main client)
+        eval_llm_client = llm_client
+        if req.eval_llm_provider and req.eval_llm_api_key:
+            try:
+                eval_req = ValidateRequest(
+                    llm_provider=req.eval_llm_provider,
+                    llm_api_key=req.eval_llm_api_key,
+                    llm_model=req.eval_llm_model,
+                    llm_endpoint=req.eval_llm_endpoint,
+                    llm_temperature=0.1,
+                )
+                eval_llm_client = _build_llm_client(eval_req) or llm_client
+                log.info("Using separate eval LLM: provider=%s model=%s",
+                         req.eval_llm_provider, req.eval_llm_model)
+            except Exception as e:
+                log.warning("Eval LLM config failed (%s), using main LLM", e)
+
         # ── AI-required gate ──────────────────────────────────────
         if AI_REQUIRED and (llm_client is None or not llm_client.is_configured()):
             log.error("AI_REQUIRED=True but no LLM configured — aborting pipeline")
@@ -234,7 +251,7 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
 
         # A_input — Input Quality Validation (AI)
         t0 = time.time()
-        a_iv = AInputValidator(llm_client=llm_client, progress_cb=emit)
+        a_iv = AInputValidator(llm_client=eval_llm_client, progress_cb=emit)
         iv_result = a_iv.execute(state)
         state.update(iv_result)
         stage_timings["a_input_validator"] = round(time.time() - t0, 2)
@@ -265,7 +282,7 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
 
         # A2 — Static Validator (now AI-enhanced)
         t0 = time.time()
-        a2 = A2StaticValidator(llm_client=llm_client, progress_cb=emit)
+        a2 = A2StaticValidator(llm_client=eval_llm_client, progress_cb=emit)
         state.update(a2.execute(state))
         stage_timings["a2_static_validator"] = round(time.time() - t0, 2)
         if check_cancel():
@@ -289,7 +306,7 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
 
         # A5 — Risk Scorer (now AI-enhanced)
         t0 = time.time()
-        a5 = A5RiskScorer(llm_client=llm_client, progress_cb=emit)
+        a5 = A5RiskScorer(llm_client=eval_llm_client, progress_cb=emit)
         state.update(a5.execute(state))
         stage_timings["a5_risk_scorer"] = round(time.time() - t0, 2)
         if check_cancel():
@@ -320,6 +337,9 @@ def _run_pipeline(req: ValidateRequest, q: "queue.Queue[str | None]",
         result["input_confidence"] = state.get("input_confidence", 1.0)
         result["llm_provider_used"] = llm_client.provider if llm_client else "none"
         result["llm_model_used"] = llm_client.model if llm_client else "none"
+        if eval_llm_client is not llm_client and eval_llm_client is not None:
+            result["eval_llm_provider"] = eval_llm_client.provider
+            result["eval_llm_model"] = eval_llm_client.model
         result["ai_only_mode"] = AI_ONLY_MODE
         result["insufficient_data"] = state.get("insufficient_data", [])
 
@@ -570,7 +590,7 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
         response = httpx.post(
             f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
             json=payload,
-            timeout=30
+            timeout=300
         )
         
         if response.status_code == 404:

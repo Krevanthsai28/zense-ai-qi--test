@@ -1,0 +1,102 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Target uptime",
+      "value": 99.5,
+      "unit": "%",
+      "source_section": "5.2 Availability",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Planned maintenance window",
+      "value": "02:00 to 05:00",
+      "unit": "time",
+      "source_section": "5.2 Availability",
+      "confidence": 0.98
+    },
+    {
+      "metric": "Planned maintenance day",
+      "value": "Sundays",
+      "unit": "day",
+      "source_section": "5.2 Availability",
+      "confidence": 0.98
+    },
+    {
+      "metric": "Page load time",
+      "value": 3,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "OTP delivery time",
+      "value": 3,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Form step validation time",
+      "value": 1,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Application submission response time",
+      "value": 5,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Document upload time for 5 MB file",
+      "value": 8,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Status check response time",
+      "value": 2,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Document upload file size",
+      "value": 5,
+      "unit": "MB",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": 0.98
+    },
+    {
+      "metric": "Duplicate request cache window",
+      "value": 24,
+      "unit": "hours",
+      "source_section": "4.4 API Design Standards",
+      "confidence": 0.99
+    },
+    {
+      "metric": "Cursor-based pagination limit default",
+      "value": 20,
+      "unit": "items",
+      "source_section": "4.4 API Design Standards",
+      "confidence": 0.97
+    }
+  ],
+  "chunks_retrieved": 8,
+  "source_sections": [
+    "4.4 API Design Standards",
+    "5.2 Availability",
+    "3. User Journey Flow",
+    "Table 12 (embedded in document)",
+    "Table 8 (embedded in document)",
+    "Table 13 (embedded in document)",
+    "3.3.1 New Application Workflow"
+  ],
+  "avg_relevance": 0.313,
+  "llm_enriched": true
+}

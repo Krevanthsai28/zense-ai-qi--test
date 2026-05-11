@@ -44,6 +44,13 @@ export const agents: Agent[] = [
     personas: ["business-analyst", "test-analyst"],
   },
   {
+    id: "test-reviewer",
+    name: "Test Reviewer",
+    description:
+      "Policy-aware QA gate that validates a generated test suite against built-in policy packs (REST API, BFSI, HIPAA) and surfaces coverage gaps before automation.",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
     id: "auto-playpilot",
     name: "Auto-PlayPilot",
     description:

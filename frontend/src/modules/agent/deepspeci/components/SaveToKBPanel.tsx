@@ -13,6 +13,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   X,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,24 +37,43 @@ import { cn } from "@/lib/utils";
 import type { UserStory, KnowledgeBase, StoryApprovalStatus, ACApprovals } from "../types";
 import {
   fetchKBProjects,
-  createKBProject,
-  bulkSaveToKB,
   type KBBulkSaveItem,
 } from "../services/deepspeci.service";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { createKBProject, bulkSaveKBItems } from "@/lib/kbClient";
+import { useSector } from "@/modules/sector";
 
-// Domain options matching Knowledge Service
+// Domain options — restricted to the 4 supported sectors
 const DOMAIN_OPTIONS = [
-  { value: "global", label: "Global" },
-  { value: "bfsi", label: "BFSI (Banking/Finance)" },
-  { value: "healthcare", label: "Healthcare" },
-  { value: "retail", label: "Retail" },
-  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
-  { value: "manufacturing", label: "Manufacturing" },
-  { value: "energy", label: "Energy" },
-  { value: "government", label: "Government" },
-  { value: "other", label: "Other" },
+  { value: "bfsi", label: "BFSI (Banking, Financial Services & Insurance)" },
+  { value: "mcs", label: "MCS (Manufacturing, Consumer & Services)" },
+  { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
+  { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
+
+const DOMAIN_LABELS: Record<string, string> = {
+  bfsi: "BFSI (Banking, Financial Services & Insurance)",
+  mcs: "MCS (Manufacturing, Consumer & Services)",
+  tmt: "TMT (Technology, Media & Telecom)",
+  hls: "HLS (Healthcare & Life Sciences)",
+};
+
+// Map any kbDomain slug back to a sector DOMAIN_OPTION value
+const KB_DOMAIN_TO_SECTOR: Record<string, string> = {
+  bfsi: "bfsi",
+  retail: "mcs",
+  manufacturing: "mcs",
+  healthcare: "hls",
+  tmt: "tmt",
+};
+
+function resolveSectorDomain(filterDomains?: string[]): string {
+  if (!filterDomains) return "bfsi";
+  for (const d of filterDomains) {
+    const mapped = KB_DOMAIN_TO_SECTOR[d.toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return "bfsi";
+}
 
 interface SaveToKBPanelProps {
   stories: UserStory[];
@@ -76,6 +96,10 @@ export function SaveToKBPanel({
   filterDomains,
   acApprovals,
 }: SaveToKBPanelProps) {
+  const { sectorConfig } = useSector();
+  // Active sector takes priority over filterDomains mapping or prop
+  const effectiveDomain = sectorConfig?.id || resolveSectorDomain(filterDomains);
+
   const [projects, setProjects] = useState<KnowledgeBase[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [loading, setLoading] = useState(false);
@@ -93,9 +117,17 @@ export function SaveToKBPanel({
   const [newKBName, setNewKBName] = useState("");
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
-  const [newKBDomain, setNewKBDomain] = useState(domain);
+  // Default domain to the active sector's domain option
+  const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Track user-created project IDs so they're never filtered out
+  const [userCreatedIds, setUserCreatedIds] = useState<Set<string>>(new Set());
+
+  // Keep domain in sync when sector changes
+  useEffect(() => {
+    setNewKBDomain(effectiveDomain);
+  }, [effectiveDomain]);
 
   // Count approved stories
   const approvedStories = stories.filter((s) => s.approval_status === "approved");
@@ -107,13 +139,16 @@ export function SaveToKBPanel({
     loadProjects();
   }, []);
 
-  const loadProjects = async () => {
+  const loadProjects = async (alwaysIncludeIds?: Set<string>) => {
     setLoadingProjects(true);
     try {
       let kbs = await fetchKBProjects();
-      // Filter by sector domains if specified
+      // Filter by sector domains if specified, but always include user-created projects
+      const includeIds = alwaysIncludeIds ?? userCreatedIds;
       if (filterDomains && filterDomains.length > 0) {
         kbs = kbs.filter(kb => {
+          const id = kb.external_id || kb.id;
+          if (includeIds.has(id)) return true; // always show user-created
           const d = (kb.domain || 'other').toLowerCase();
           return filterDomains.some(fd => fd.toLowerCase() === d);
         });
@@ -121,7 +156,7 @@ export function SaveToKBPanel({
       setProjects(kbs);
       // Auto-select first project if available
       if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].id);
+        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
       }
     } catch (err) {
       console.error("Failed to load KB projects:", err);
@@ -153,25 +188,29 @@ export function SaveToKBPanel({
     setCreateError("");
 
     try {
-      const result = await createKBProject({
+      await createKBProject({
         external_id: newKBId.trim(),
         name: newKBName.trim(),
         description: newKBDescription.trim() || undefined,
         domain: newKBDomain,
       });
 
-      if (result.success) {
-        // Refresh projects list
-        await loadProjects();
+      {
+        // Track this ID so it bypasses sector domain filtering
+        const createdId = newKBId.trim();
+        const newCreatedIds = new Set(userCreatedIds).add(createdId);
+        setUserCreatedIds(newCreatedIds);
+        // Refresh projects list, passing updated IDs to avoid stale closure
+        await loadProjects(newCreatedIds);
         // Select the new project
-        setSelectedProjectId(newKBId.trim());
+        setSelectedProjectId(createdId);
         // Close dialog
         setShowCreateDialog(false);
         // Reset form
         setNewKBName("");
         setNewKBId("");
         setNewKBDescription("");
-        setNewKBDomain(domain);
+        setNewKBDomain(effectiveDomain);
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create Knowledge Base");
@@ -238,28 +277,13 @@ export function SaveToKBPanel({
         };
       });
 
-      // Build integration config from frontend settings for embedding provider
-      const llmConfig = providerId ? getLLMConfigForProvider(providerId) : getDefaultLLMConfig();
-      const integration = llmConfig?.providerId === "azure-ai-foundry"
-        ? {
-            embedding_provider: "azure",
-            azure_endpoint: llmConfig.endpoint,
-            azure_api_key: llmConfig.apiKey,
-            azure_model: "text-embedding-3-small",
-          }
-        : llmConfig?.providerId === "google-gemini"
-        ? {
-            embedding_provider: "google",
-            google_api_key: llmConfig.apiKey,
-          }
-        : undefined;
-
-      const result = await bulkSaveToKB({
+      // Embedding integration is resolved server-side by the Node backend's
+      // /api/kb/items/bulk endpoint — no API keys flow through the browser.
+      const result = await bulkSaveKBItems({
         project_id: selectedProjectId,
         agent_source: "deepspeci",
         items,
         skip_duplicates: true,
-        integration,
       });
 
       if (result.success) {
@@ -389,7 +413,7 @@ export function SaveToKBPanel({
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
+                <SelectItem key={project.id} value={project.external_id || project.id}>
                   <div className="flex items-center gap-2">
                     <span>{project.name}</span>
                     <span className="text-xs text-muted-foreground">
@@ -468,7 +492,7 @@ export function SaveToKBPanel({
           <DialogHeader>
             <DialogTitle>Create New Knowledge Base</DialogTitle>
             <DialogDescription>
-              Create a new Knowledge Base to store and organize your approved user stories.
+              Create a new knowledge base to organize domain-specific knowledge. Select a sector domain (BFSI, MCS, TMT or HLS).
             </DialogDescription>
           </DialogHeader>
 
@@ -498,18 +522,26 @@ export function SaveToKBPanel({
 
             <div className="space-y-2">
               <Label htmlFor="kb-domain">Domain</Label>
-              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKBDomain] ?? newKBDomain}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DOMAIN_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-2">

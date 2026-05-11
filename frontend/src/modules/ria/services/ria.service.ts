@@ -1,11 +1,33 @@
 /**
- * RIA Chat Service — v2 (Dynamic RAG)
+ * RIA Chat Service — backend-proxied
  *
- * Handles communication with the RIA backend (port 8010).
- * Supports SSE streaming with RAG metadata events (intent, sources, stages).
+ * Calls the ZenseAI.QI backend at `/api/ria/chat/stream`. The backend resolves
+ * the tenant's stored LLM config and forwards to the upstream RIA service
+ * (port 8010) with raw keys injected server-side. The browser never sees keys.
+ *
+ * Auth: bearer token from `apiClient` (env var or localStorage).
  */
 
-const RIA_API_URL = process.env.NEXT_PUBLIC_RIA_URL || "http://localhost:8010";
+const TOKEN_STORAGE_KEY = "zenseai_api_token";
+const DEFAULT_API_BASE_URL = "http://localhost:3001/api";
+
+function getApiBaseUrl(): string {
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
+}
+
+function getAuthToken(): string | null {
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored && stored.length > 0) return stored;
+    } catch {
+      // ignore
+    }
+  }
+  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
+  if (envToken && envToken.length > 0) return envToken;
+  return null;
+}
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 
@@ -15,7 +37,6 @@ export interface RiaChatMessage {
   timestamp?: string;
   feedbackId?: string;
   feedbackRating?: "positive" | "negative";
-  /** RAG metadata attached to assistant messages */
   ragMeta?: RiaRAGMetadata;
 }
 
@@ -37,22 +58,26 @@ export interface RiaRAGMetadata {
 
 export type RAGMode = "fast" | "balanced" | "thorough";
 
+/**
+ * Wire format sent to the backend `/api/ria/chat/stream` endpoint. Field names
+ * are camelCase per the project convention; the backend re-encodes to the
+ * snake_case shape the upstream RIA service expects.
+ */
 export interface RiaChatRequest {
   message: string;
   history: RiaChatMessage[];
-  page_context?: string;
-  project_id?: string;
-  project_context?: string;
+  pageContext?: string;
+  projectId?: string;
+  projectContext?: string;
   model?: string;
-  rag_mode?: RAGMode;
+  ragMode?: RAGMode;
+  /** KB domains scoped per-request (sector-aware). */
+  kbDomains?: string[];
+  lightModel?: string;
 }
 
 /* ── Streaming Chat ────────────────────────────────────────────────────────── */
 
-/**
- * Send a message to RIA and get a streamed response via SSE.
- * Now also emits RAG metadata before the first content chunk.
- */
 export async function streamRiaChat(
   req: RiaChatRequest,
   onChunk: (text: string) => void,
@@ -61,9 +86,13 @@ export async function streamRiaChat(
   onRAGMetadata?: (meta: RiaRAGMetadata) => void,
 ): Promise<void> {
   try {
-    const resp = await fetch(`${RIA_API_URL}/api/ria/chat/stream`, {
+    const token = getAuthToken();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const resp = await fetch(`${getApiBaseUrl()}/ria/chat/stream`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(req),
     });
 
@@ -109,6 +138,6 @@ export async function streamRiaChat(
       }
     }
   } catch {
-    onError("Unable to reach ZenRia. Is the service running on port 8010?");
+    onError("Unable to reach ZenRia. Is the backend running on port 3001?");
   }
 }

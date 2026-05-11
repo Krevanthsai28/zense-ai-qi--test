@@ -126,6 +126,32 @@ AC5: Solution pages display clear descriptions, benefits, and related resources.
 AC6: Users can access contact or inquiry options from solution pages.
 AC7: The website is responsive across desktop and mobile devices.`,
 
+  wms: `US‑01: ASN‑based Receiving
+User Story
+As a Warehouse Receiver, I want to receive goods against an Advance Shipment Notice (ASN) so that I can validate quantities, reduce manual entry, and speed up dock operations.
+Acceptance Criteria
+ASN is pre‑loaded from ERP
+Receiver can scan SSCC / LPN
+System validates item, quantity, lot/serial
+Variance captured and reported
+Oracle WMS Mapping
+ASN Receiving
+Inbound Logistics
+Mobile RF Receiving
+Receipt Tolerance Rules
+
+US‑02: Blind Receiving
+User Story
+As a Warehouse Associate, I want blind receiving enabled so that I do not see expected quantities while receiving, reducing bias and errors.
+Acceptance Criteria
+Expected quantity hidden
+Variance captured post‑receipt
+Supervisor approval required for exceptions
+Oracle WMS Mapping
+Blind Receipt Configuration
+Exception Management
+Supervisor Workbench`,
+
   "food-delivery": `User Story 1
 User orders food from the app.
 As a hungry user I want to order food online so that i dont need to cook or go out.

@@ -7,6 +7,7 @@ export type WorkloadFlow = "greenfield" | "brownfield";
 
 export interface GreenfieldConfig {
   brdFile?: File;
+  brdFilePath?: string;
   resetVectorStore: boolean;
   llmProviderId?: string;
   llmModel?: string;
@@ -183,6 +184,7 @@ export interface BrownfieldConfig {
   sourceType: BrownfieldSourceType;
   apmConfig?: BrownfieldApmConfig;
   uploadFile?: File;
+  uploadFilePath?: string;
   settings: BrownfieldAnalysisSettings;
   llmProviderId?: string;
   llmModel?: string;
@@ -261,6 +263,7 @@ export interface ScriptAutomationConfig {
   journeyId: string;
   inputKind: ScriptInputKind;
   inputFile?: File;
+  inputFilePath?: string;
   tool: ScriptTool;
   llmProviderId?: string;
   llmModel?: string;

@@ -56,12 +56,26 @@ _DEFAULT_MAX_OUTPUT_TOKENS = 16384  # Gemini 2.5+ supports up to 65 536
 # when thinking tokens consumed part of max_output_tokens.
 _MIN_OUTPUT_TOKENS = 1024
 
-# Disable thinking (thinking_budget=0) for ALL tasks.
-# With json_mode enforced and detailed prompts, thinking adds 10-30s latency
-# per call without meaningful quality improvement. The prompts already contain
-# all the reasoning context the model needs.
-# For Gemini 2.5 Pro: minimum budget is enforced by the API regardless.
-_DISABLE_THINKING_GLOBALLY = True
+# Disable thinking (thinking_budget=0) for fast tasks.
+# Enable thinking for quality-critical tasks where deeper reasoning improves output.
+# Thinking adds ~10-30s latency per call but produces better results for complex tasks.
+_DISABLE_THINKING_GLOBALLY = False
+
+# Tasks where thinking should be ENABLED (quality-critical, benefit from reasoning)
+_THINKING_TASKS = {
+    "story_refinement",
+    "ambiguity_detection",
+    "conflict_detection",
+    "testability_analysis",
+    "acceptance_criteria",
+    "critique_and_refine",
+    "golden_checklist",
+    "quality_gate_evaluation",
+}
+
+# Tasks where thinking should be DISABLED (fast, deterministic, structured)
+# Everything NOT in _THINKING_TASKS gets thinking disabled.
+_THINKING_BUDGET = 8192  # token budget for thinking-enabled tasks
 
 # ── Safety settings — permissive for business/technical content ──
 _SAFETY_SETTINGS = [
@@ -129,13 +143,12 @@ def generate_response(
     raw_max = num_predict or _DEFAULT_MAX_OUTPUT_TOKENS
     max_tokens = max(raw_max, _MIN_OUTPUT_TOKENS)
 
-    # Disable thinking for all tasks — saves 10-30s per call.
-    # json_mode + detailed prompts provide sufficient structure.
-    disable_thinking = _DISABLE_THINKING_GLOBALLY
+    # Selective thinking: enable for quality-critical tasks, disable for fast tasks.
+    disable_thinking = task not in _THINKING_TASKS if task else True
     thinking_config = (
         genai_types.ThinkingConfig(thinking_budget=0)
         if disable_thinking
-        else None
+        else genai_types.ThinkingConfig(thinking_budget=_THINKING_BUDGET)
     )
 
     # ── LLM API call logging ─────────────────────────────────────────
@@ -144,7 +157,7 @@ def generate_response(
     _logger.info("[Google Gemini] URL: %s", _api_url)
     _logger.info("[Google Gemini] Config: model=%s | task=%s | temperature=%s | max_output_tokens=%s | top_p=0.9 | thinking=%s | json_mode=%s | prompt_len=%d chars",
                  resolved_model, task or '-', temperature, max_tokens,
-                 'off(budget=0)' if disable_thinking else 'on',
+                 'off(budget=0)' if disable_thinking else f'on(budget={_THINKING_BUDGET})',
                  'on' if json_mode else 'off', len(prompt))
     _logger.info("[Google Gemini] ========================================")
 

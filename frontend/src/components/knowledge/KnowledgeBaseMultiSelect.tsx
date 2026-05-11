@@ -17,17 +17,13 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// Domain labels
+// Domain labels - restricted to 4 sectors only
 const DOMAIN_LABELS: Record<string, string> = {
   global: 'Global Standards',
-  bfsi: 'BFSI',
-  healthcare: 'Healthcare',
-  retail: 'Retail',
-  tmt: 'TMT',
-  manufacturing: 'Manufacturing',
-  energy: 'Energy & Utilities',
-  government: 'Government',
-  other: 'Other',
+  bfsi: 'BFSI (Banking, Financial Services & Insurance)',
+  mcs: 'MCS (Manufacturing, Consumer & Services)',
+  tmt: 'TMT (Technology, Media & Telecom)',
+  hls: 'HLS (Healthcare & Life Sciences)',
 };
 
 export interface KnowledgeBase {
@@ -130,8 +126,8 @@ export function KnowledgeBaseMultiSelect({
     return acc;
   }, {} as Record<string, KnowledgeBase[]>);
 
-  // Order domains
-  const domainOrder = ['global', 'bfsi', 'healthcare', 'retail', 'tmt', 'manufacturing', 'energy', 'government', 'other'];
+  // Order domains: global first, then the 4 sectors
+  const domainOrder = ['global', 'bfsi', 'mcs', 'tmt', 'hls'];
   const sortedDomains = domainOrder.filter(d => groupedByDomain[d]?.length > 0);
 
   if (loading) {

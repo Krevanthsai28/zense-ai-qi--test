@@ -14,9 +14,21 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { Project, Pipeline, ProjectActivity } from "../types";
-import { getProject, saveProject, deleteProject, deletePipeline } from "../services/project.service";
-import { getProjectActivities } from "../services/activity.service";
-import { getPipelineData } from "../services/pipeline-data.service";
+import { toast } from "sonner";
+import {
+  getProjectAsync,
+  updateProjectAsync,
+  deleteProjectAsync,
+  deletePipelineAsync,
+} from "../services/project.service";
+import {
+  getProjectActivities,
+  getProjectActivitiesAsync,
+} from "../services/activity.service";
+import {
+  getPipelineData,
+  hydrateProjectFromBackendAsync,
+} from "../services/pipeline-data.service";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { TraceabilityMatrix } from "./TraceabilityMatrix";
 
@@ -185,39 +197,75 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [activeTab, setActiveTab] = useState<"pipelines" | "traceability">("pipelines");
 
-  const loadData = useCallback(() => {
-    const p = getProject(projectId);
-    setProject(p);
-    setActivities(getProjectActivities(projectId));
+  const loadData = useCallback(async () => {
+    try {
+      const p = await getProjectAsync(projectId);
+      setProject(p);
+    } catch (err) {
+      toast.error("Failed to load project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Refresh pipeline runs/outputs cache + activities from backend.
+    await hydrateProjectFromBackendAsync(projectId);
+    const fresh = await getProjectActivitiesAsync(projectId);
+    setActivities(fresh.length > 0 ? fresh : getProjectActivities(projectId));
     setLoading(false);
   }, [projectId]);
 
-  useEffect(() => { loadData(); }, [loadData]);
-
   useEffect(() => {
-    const onFocus = () => loadData();
-    const onVis   = () => { if (document.visibilityState === "visible") loadData(); };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVis);
-    return () => { window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis); };
+    void loadData();
   }, [loadData]);
 
-  const handleDeleteProject = () => {
+  useEffect(() => {
+    const onFocus = () => void loadData();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [loadData]);
+
+  const handleDeleteProject = async () => {
     setIsDeleting(true);
-    deleteProject(projectId);
-    router.push("/projects");
+    try {
+      await deleteProjectAsync(projectId);
+      router.push("/projects");
+    } catch (err) {
+      toast.error("Failed to delete project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      setIsDeleting(false);
+    }
   };
 
-  const handleDeletePipeline = (pipelineId: string) => {
-    deletePipeline(projectId, pipelineId);
-    loadData();
-    setPipelineToDelete(null);
+  const handleDeletePipeline = async (pipelineId: string) => {
+    try {
+      await deletePipelineAsync(pipelineId);
+      await loadData();
+      setPipelineToDelete(null);
+    } catch (err) {
+      toast.error("Failed to delete pipeline", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
-  const markProjectLive = () => {
+  const markProjectLive = async () => {
     if (!project || project.status === "active") return;
-    saveProject({ ...project, status: "active", updatedAt: new Date().toISOString() });
-    setProject(prev => prev ? { ...prev, status: "active" } : prev);
+    try {
+      const updated = await updateProjectAsync(project.id, { status: "active" });
+      setProject((prev) => (prev ? { ...prev, ...updated } : updated));
+    } catch (err) {
+      toast.error("Failed to update project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   if (loading) {

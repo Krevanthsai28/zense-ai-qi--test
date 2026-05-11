@@ -64,6 +64,7 @@ class URLCrawler(BaseConnector):
     async def connect(self) -> bool:
         """Initialize HTTP client."""
         try:
+            import os
             headers = self.config.credentials.get("headers", {})
             cookies = self.config.credentials.get("cookies", {})
 
@@ -74,11 +75,13 @@ class URLCrawler(BaseConnector):
             }
             default_headers.update(headers)
 
+            verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
             self.client = httpx.AsyncClient(
                 headers=default_headers,
                 cookies=cookies,
                 timeout=30.0,
                 follow_redirects=True,
+                verify=verify_ssl,
             )
 
             self.is_connected = True

@@ -53,9 +53,7 @@ const CORE_AGENT_IDS = [
   "secure-xi",
 ];
 
-export const COMING_SOON_IDS = [
-  "datageni",
-];
+export const COMING_SOON_IDS: string[] = [];
 
 /* ── Sector-specific hero content ── */
 interface SectorHero {
@@ -199,10 +197,18 @@ export function OnboardingHome() {
     ? agents.filter((a) => sectorConfig.agentIds.includes(a.id))
     : agents;
 
-  const coreAgents = sectorAgents.filter(
+  // Pipeline-only agents are hidden from the Capabilities landing because
+  // they have no meaningful standalone workspace — they consume upstream
+  // pipeline data (e.g. Test Reviewer needs CaseGeni output).
+  const PIPELINE_ONLY_IDS = ["test-reviewer"];
+  const visibleAgents = sectorAgents.filter(
+    (a) => !PIPELINE_ONLY_IDS.includes(a.id),
+  );
+
+  const coreAgents = visibleAgents.filter(
     (a) => CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
   );
-  const otherAgents = sectorAgents.filter(
+  const otherAgents = visibleAgents.filter(
     (a) => !CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
   );
 

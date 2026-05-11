@@ -1,0 +1,52 @@
+{
+  "category": "user_roles",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "name": "Customer Initiation",
+      "description": "Applicant accesses the portal (web/mobile/agent-assisted) and completes the pre-qualification check. System returns eligible card variants based on initial data points.",
+      "channel": "Web / Mobile / Agent-Assisted",
+      "behaviour": "pre-qualification check"
+    },
+    {
+      "name": "New Applicant",
+      "description": "Apply, Upload Docs, Track Status",
+      "channel": "Web / Mobile",
+      "behaviour": "apply"
+    },
+    {
+      "name": "Existing Customer",
+      "description": "Pre-approved Apply, Upgrade, Manage",
+      "channel": "Web / Mobile",
+      "behaviour": "manage"
+    },
+    {
+      "name": "Sales Agent",
+      "description": "Assisted Apply, Lead Mgmt, Commission",
+      "channel": "Agent Portal",
+      "behaviour": "assisted apply"
+    },
+    {
+      "name": "Credit Analyst",
+      "description": "Review, Approve/Reject, Override",
+      "channel": "Admin Console",
+      "behaviour": "review"
+    },
+    {
+      "name": "Operations Manager",
+      "description": "Queue Mgmt, Escalations, Reports",
+      "channel": "Admin Console",
+      "behaviour": "queue management"
+    }
+  ],
+  "chunks_retrieved": 6,
+  "source_sections": [
+    "5.4 Browser and Device Support",
+    "Table 5 (embedded in document)",
+    "3. User Journey Flow",
+    "8. Acceptance Criteria",
+    "3.3.1 New Application Workflow"
+  ],
+  "avg_relevance": 0.322,
+  "llm_enriched": true
+}

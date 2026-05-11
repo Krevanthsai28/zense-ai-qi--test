@@ -115,7 +115,8 @@ async function saveProjectConfig(opts) {
     configId,
     appName: opts.appName,
     projectName: opts.projectName,
-    appUrl: opts.appUrl,
+    // Frontend sends the URL as locatorAppUrl; fall back so opts.appUrl is always populated downstream.
+    appUrl: opts.appUrl || opts.locatorAppUrl,
     outputFolder: opts.outputFolder,
     framework: opts.framework,
     language: opts.language,
@@ -179,6 +180,10 @@ function generateConfigId() {
  * @returns {{ projectPath, filesCreated, config }}
  */
 async function generateProject(opts) {
+  // Defensive: older saved configs may have appUrl=undefined and only locatorAppUrl set.
+  // Normalize once so every scaffolder/template sees the correct URL.
+  if (!opts.appUrl && opts.locatorAppUrl) opts.appUrl = opts.locatorAppUrl;
+
   const { appName, projectName, appUrl, outputFolder, framework, language, pipeline, reports, testCaseFiles } = opts;
 
   // Log received config similar to DeepSpeci
@@ -1226,11 +1231,11 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
           files.push(stepsFilename);
         } catch (err) {
           console.warn(`[scaffoldBDDStructure] LLM step generation failed for ${tc.title}, using template:`, err.message);
-          writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs));
+          writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
           files.push(stepsFilename);
         }
       } else {
-        writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs));
+        writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
         files.push(stepsFilename);
       }
     }
@@ -1243,7 +1248,7 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
     writeFile(root, 'features/sample.feature', featureContent);
     files.push('features/sample.feature');
     
-    writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs));
+    writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
     files.push(`features/step-definitions/common.steps.${ext}`);
   }
   
@@ -1378,8 +1383,8 @@ Feature: Sample Application Tests
 `;
 }
 
-function bddStepDefinitionsTemplate(isTs) {
-  const importStatement = isTs 
+function bddStepDefinitionsTemplate(isTs, appUrl) {
+  const importStatement = isTs
     ? `import { Given, When, Then, Before, After } from '@cucumber/cucumber';
 import { expect, Page, Browser, chromium } from '@playwright/test';
 import { World } from '../support/world';`
@@ -1387,7 +1392,9 @@ import { World } from '../support/world';`
 const { expect, chromium } = require('@playwright/test');`;
 
   const typeAnnotation = isTs ? ': World' : '';
-  
+  const baseUrlFallback = appUrl || 'https://example.com';
+  const apiUrlFallback = appUrl ? `${appUrl.replace(/\/$/, '')}/api` : 'https://api.example.com';
+
   return `${importStatement}
 
 // ─── Hooks ───────────────────────────────────────────────────
@@ -1407,13 +1414,13 @@ After(async function(this${typeAnnotation}) {
 // ─── Given Steps ─────────────────────────────────────────────
 
 Given('I am on the application home page', async function(this${typeAnnotation}) {
-  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  const baseUrl = process.env.BASE_URL || '${baseUrlFallback}';
   await this.page.goto(baseUrl);
   await this.page.waitForLoadState('networkidle');
 });
 
 Given('I am on the form page', async function(this${typeAnnotation}) {
-  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  const baseUrl = process.env.BASE_URL || '${baseUrlFallback}';
   await this.page.goto(\`\${baseUrl}/form\`);
 });
 
@@ -1433,7 +1440,7 @@ When('I enter {string} in the {string} field', async function(this${typeAnnotati
 });
 
 When('I send a GET request to the API endpoint', async function(this${typeAnnotation}) {
-  const apiUrl = process.env.API_URL || 'https://api.example.com';
+  const apiUrl = process.env.API_URL || '${apiUrlFallback}';
   this.apiResponse = await this.page.request.get(\`\${apiUrl}/data\`);
 });
 

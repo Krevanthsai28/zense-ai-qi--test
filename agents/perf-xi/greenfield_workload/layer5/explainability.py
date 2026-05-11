@@ -502,6 +502,7 @@ class ExplainabilityEngine:
         test_strategy: dict,
         rag_store=None,
         llm_client=None,
+        output_dir: str = None,
     ):
         self.extraction_results  = extraction_results
         self.gap_report          = gap_report
@@ -510,6 +511,7 @@ class ExplainabilityEngine:
         self.workload_model      = workload_model
         self.test_strategy       = test_strategy
         self.rag_store           = rag_store
+        self._output_dir         = output_dir
         self.confidence_scores   = _compute_confidence_scores(gap_report, assumption_register)
 
         from layer2.llm_client import LLMClient, LLMNotConfiguredError
@@ -661,12 +663,13 @@ class ExplainabilityEngine:
         }
 
     def save_report(self, report: dict) -> str:
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        txt_path = os.path.join(OUTPUT_DIR, "explainability_report.txt")
+        out_dir = self._output_dir or OUTPUT_DIR
+        os.makedirs(out_dir, exist_ok=True)
+        txt_path = os.path.join(out_dir, "explainability_report.txt")
         with open(txt_path, "w", encoding="utf-8") as f:
             f.write(report["report_text"])
         json_payload = {k: v for k, v in report.items() if k != "report_text"}
-        json_path = os.path.join(OUTPUT_DIR, "explainability_report.json")
+        json_path = os.path.join(out_dir, "explainability_report.json")
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(json_payload, f, indent=2, ensure_ascii=False)
         return txt_path

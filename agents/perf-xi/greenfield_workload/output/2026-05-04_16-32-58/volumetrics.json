@@ -1,0 +1,72 @@
+{
+  "category": "volumetrics",
+  "status": "EXTRACTED",
+  "data": [
+    {
+      "metric": "Pagination limit per request",
+      "value": 20,
+      "unit": "items",
+      "source_section": "4.4 API Design Standards",
+      "confidence": "high"
+    },
+    {
+      "metric": "Page load time target (95th percentile)",
+      "value": 3,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "OTP delivery time target",
+      "value": 3,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Form step validation time target",
+      "value": 1,
+      "unit": "second",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Application submission response time target",
+      "value": 5,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Document upload file size (test case)",
+      "value": 5,
+      "unit": "MB",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Document upload time target (for 5 MB file)",
+      "value": 8,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    },
+    {
+      "metric": "Status check response time target",
+      "value": 2,
+      "unit": "seconds",
+      "source_section": "Table 8 (embedded in document)",
+      "confidence": "high"
+    }
+  ],
+  "chunks_retrieved": 6,
+  "source_sections": [
+    "4.4 API Design Standards",
+    "5.2 Availability",
+    "Table 8 (embedded in document)",
+    "Table 12 (embedded in document)",
+    "Table 13 (embedded in document)"
+  ],
+  "avg_relevance": 0.323,
+  "llm_enriched": true
+}

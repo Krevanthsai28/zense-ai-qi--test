@@ -1,4 +1,5 @@
 import threading
+from typing import Optional
 from llm.ollama_client import (
     generate_response as ollama_generate,
     list_available_models,
@@ -22,6 +23,11 @@ from llm.openai_client import (
     generate_response as openai_generate,
     OpenAIOverloadedError,
     set_openai_api_key,
+)
+from llm.anthropic_client import (
+    generate_response as anthropic_generate,
+    AnthropicOverloadedError,
+    set_anthropic_api_key,
 )
 from config.model_config import (
     LLM_PROVIDER,
@@ -89,18 +95,101 @@ def set_openai_config(api_key: str) -> None:
     _thread_local.use_openai = True
 
 
+def set_google_provider() -> None:
+    """Set the thread-local provider to Google (called from routes.py when Google is selected)."""
+    _thread_local.use_google = True
+
+
 def clear_openai_config() -> None:
     """Clear the thread-local OpenAI config."""
     set_openai_api_key("")
     _thread_local.use_openai = False
 
 
+def clear_google_provider() -> None:
+    """Clear the thread-local Google provider flag."""
+    _thread_local.use_google = False
+
+
+def set_actual_model_used(model: str) -> None:
+    """Track which actual model was used (after fallback)."""
+    _thread_local.actual_model_used = model
+
+
+def get_actual_model_used() -> Optional[str]:
+    """Return the actual model that was used (after fallback), or None if not set."""
+    return getattr(_thread_local, 'actual_model_used', None)
+
+
+
+
 def clear_frontend_model():
     """Clear the thread-local model, temperature, and provider config (for cleanup after pipeline)."""
     _thread_local.frontend_model = None
     _thread_local.frontend_temperature = None
+    _thread_local.use_google = False
+    _thread_local.use_anthropic = False
     clear_azure_config()
     clear_openai_config()
+    _thread_local.frontend_model = None
+    _thread_local.frontend_temperature = None
+    _thread_local.eval_model = None
+    _thread_local.eval_temperature = None
+    _thread_local.eval_provider = None
+    _thread_local.eval_api_key = None
+    _thread_local.eval_endpoint = None
+    clear_azure_config()
+    clear_openai_config()
+
+
+# ── Evaluation model (LLM-as-a-Judge for scoring agents) ─────────
+
+def set_eval_model(
+    model: str,
+    temperature: float = None,
+    provider: str = None,
+    api_key: str = None,
+    endpoint: str = None,
+):
+    """Set a separate eval model/config for quality-assessment agents.
+
+    If not set, those agents fall back to the regular frontend model.
+    """
+    _thread_local.eval_model = _normalize_model_name(model)
+    if temperature is not None:
+        _thread_local.eval_temperature = temperature
+    _thread_local.eval_provider = provider
+    _thread_local.eval_api_key = api_key or ""
+    _thread_local.eval_endpoint = endpoint or ""
+    print(
+        f"   [EVAL LLM CONFIG] provider={provider or 'same-as-main'}, "
+        f"model={_thread_local.eval_model}, temperature={temperature}"
+    )
+
+
+def get_eval_model() -> Optional[str]:
+    """Return the eval model for the current thread, or None (falls back to frontend model)."""
+    return getattr(_thread_local, 'eval_model', None)
+
+
+def get_eval_temperature() -> Optional[float]:
+    """Return the eval temperature for the current thread, or None."""
+    return getattr(_thread_local, 'eval_temperature', None)
+
+
+def get_eval_provider() -> Optional[str]:
+    """Return the eval provider for the current thread, or None."""
+    return getattr(_thread_local, 'eval_provider', None)
+
+
+def get_eval_api_key() -> Optional[str]:
+    """Return the eval API key override for the current thread, or None."""
+    return getattr(_thread_local, 'eval_api_key', None)
+
+
+def get_eval_endpoint() -> Optional[str]:
+    """Return the eval endpoint override for the current thread, or None."""
+    return getattr(_thread_local, 'eval_endpoint', None)
 
 
 def set_azure_config(endpoint: str = None, api_key: str = None, provider: str = "azure_foundry"):
@@ -131,6 +220,7 @@ def clear_azure_config():
     _thread_local.use_azure = False
     _thread_local.azure_endpoint = None
     _thread_local.azure_api_key = None
+    _thread_local.azure_provider = None
 
 
 def get_active_model(frontend_model: str = None) -> str:
@@ -178,11 +268,22 @@ def is_valid_response(response: str) -> bool:
 
 
 def get_active_provider() -> str:
-    """Return the active LLM provider: 'azure_foundry', 'azure', 'openai', 'google', or 'ollama'."""
+    """Return the active LLM provider: 'azure_foundry', 'azure', 'openai', 'google', or 'ollama'.
+    
+    Priority:
+      1. use_azure flag → azure_foundry or azure
+      2. use_openai flag → openai
+      3. use_google flag → google
+      4. LLM_PROVIDER env var (fallback)
+    """
     if getattr(_thread_local, 'use_azure', False):
         return getattr(_thread_local, 'azure_provider', 'azure_foundry')
+    if getattr(_thread_local, 'use_anthropic', False):
+        return 'claude'
     if getattr(_thread_local, 'use_openai', False):
         return 'openai'
+    if getattr(_thread_local, 'use_google', False):
+        return 'google'
     return LLM_PROVIDER
 
 # ── Safe prompt preparation ──────────────────────────────────────
@@ -1318,6 +1419,79 @@ def get_llm_wrapper(model_name: str = None):
         return GoogleLLMWrapper(model_name=model_name or GOOGLE_MODEL)
     return OllamaLLMWrapper(model_name=model_name or OLLAMA_MODEL)
 
+def generate_eval_response(prompt: str, model_config: dict = None) -> str:
+    """LLM call using the evaluation model (for quality-assessment agents).
+
+    If an eval model is configured (via set_eval_model), temporarily swaps
+    the thread-local model, makes the call, then restores the original.
+    Falls back to the regular generate_response if no eval model is set.
+    """
+    eval_model = get_eval_model()
+    if not eval_model:
+        return generate_response(prompt, model_config)
+
+    # Save current thread-local state
+    saved_model = getattr(_thread_local, 'frontend_model', None)
+    saved_temp = getattr(_thread_local, 'frontend_temperature', None)
+    saved_use_google = getattr(_thread_local, 'use_google', False)
+    saved_use_openai = getattr(_thread_local, 'use_openai', False)
+    saved_use_azure = getattr(_thread_local, 'use_azure', False)
+    saved_use_anthropic = getattr(_thread_local, 'use_anthropic', False)
+    saved_azure_endpoint = getattr(_thread_local, 'azure_endpoint', None)
+    saved_azure_api_key = getattr(_thread_local, 'azure_api_key', None)
+    saved_azure_provider = getattr(_thread_local, 'azure_provider', None)
+
+    from llm.google_client import set_google_api_key
+    eval_temp = get_eval_temperature()
+    eval_provider = get_eval_provider()
+    eval_api_key = get_eval_api_key()
+    eval_endpoint = get_eval_endpoint()
+
+    try:
+        # Swap to eval model
+        _thread_local.frontend_model = eval_model
+        if eval_temp is not None:
+            _thread_local.frontend_temperature = eval_temp
+        if eval_provider == 'google':
+            clear_azure_config()
+            clear_openai_config()
+            set_google_provider()
+            if eval_api_key:
+                set_google_api_key(eval_api_key)
+        elif eval_provider == 'openai':
+            clear_azure_config()
+            clear_google_provider()
+            set_openai_config(eval_api_key or "")
+        elif eval_provider in {'azure', 'azure_foundry'}:
+            clear_google_provider()
+            clear_openai_config()
+            set_azure_config(
+                endpoint=eval_endpoint,
+                api_key=eval_api_key,
+                provider=eval_provider,
+            )
+        elif eval_provider in {'claude', 'anthropic'}:
+            clear_google_provider()
+            clear_openai_config()
+            clear_azure_config()
+            _thread_local.use_anthropic = True
+            if eval_api_key:
+                set_anthropic_api_key(eval_api_key)
+        print(f"   [EVAL LLM] Switching to eval model: {eval_model}")
+        return generate_response(prompt, model_config)
+    finally:
+        # Restore original model
+        _thread_local.frontend_model = saved_model
+        _thread_local.frontend_temperature = saved_temp
+        _thread_local.use_google = saved_use_google
+        _thread_local.use_openai = saved_use_openai
+        _thread_local.use_azure = saved_use_azure
+        _thread_local.use_anthropic = saved_use_anthropic
+        _thread_local.azure_endpoint = saved_azure_endpoint
+        _thread_local.azure_api_key = saved_azure_api_key
+        _thread_local.azure_provider = saved_azure_provider
+
+
 def generate_response(prompt: str, model_config: dict = None) -> str:
     """Unified LLM interface used by all DeepSpeci agents.
 
@@ -1466,6 +1640,37 @@ def generate_response(prompt: str, model_config: dict = None) -> str:
             print(f"   [FAILURE] Task={task or '-'} OpenAI error: {e}")
             return f"Error: OpenAI request failed — {e}"
 
+    # ── Anthropic (Claude) dispatch ───────────────────────────────────────────
+    if active_provider in ('claude', 'anthropic'):
+        effective_predict = num_predict or calculate_dynamic_max_tokens(
+            prompt=prompt,
+            model=primary_model,
+            task=task,
+        )
+        prompt = safe_prepare_prompt(
+            prompt,
+            max_context_tokens=get_model_context_limit(primary_model),
+            reserved_output_tokens=effective_predict,
+        )
+        try:
+            response = anthropic_generate(
+                prompt,
+                model=primary_model,
+                temperature=temperature,
+                num_predict=effective_predict,
+            )
+            if is_valid_response(response):
+                print(f"   [SUCCESS] Task={task or '-'} completed with Anthropic ({primary_model})")
+                return response
+            err_preview = response[:120] if response else "(empty)"
+            return f"Error: Invalid Anthropic response — {err_preview}"
+        except AnthropicOverloadedError as e:
+            print(f"   [OVERLOAD] Task={task or '-'} Anthropic rate-limited: {e}")
+            return f"Error: Anthropic rate-limited — {e}"
+        except Exception as e:
+            print(f"   [FAILURE] Task={task or '-'} Anthropic error: {e}")
+            return f"Error: Anthropic request failed — {e}"
+
     # ── Google / Ollama dispatch with fallback chain ──────────────
 
     # Apply dynamic token calculation (overrides task-specific limits when input is large)
@@ -1536,6 +1741,7 @@ def generate_response(prompt: str, model_config: dict = None) -> str:
             # Validate response
             if is_valid_response(response):
                 print(f"   [SUCCESS] Task={task or '-'} completed with {model}")
+                set_actual_model_used(model)
                 return response
             else:
                 err_preview = response[:120] if response else "(empty)"

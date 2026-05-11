@@ -17,6 +17,11 @@ import { StoryCards } from "./StoryCards";
 import { SaveToKBPanel } from "./SaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
+import {
+  getNextAgentInPipeline,
+  getAgentDisplayName,
+  resolveAgentRoute,
+} from "@/modules/project/utils/agent-routes";
 
 interface ResultsDashboardProps {
   result: DeepSpecResult;
@@ -84,7 +89,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showLLMErrorDetails, setShowLLMErrorDetails] = useState(false);
-  const { context: pipelineContext, validateOutput, updateOutput, backUrl } = usePipelineContext();
+  const { context: pipelineContext, validateOutput, updateOutput, completePipeline, backUrl } = usePipelineContext();
 
   // ── AC Approval state ──────────────────────────────────────────────────────
   const [acApprovals, setACApprovals] = useState<ACApprovals>(
@@ -260,6 +265,23 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           <span className="text-muted-foreground">Time: </span>
           <span className="font-medium">{result.total_time_seconds?.toFixed(1) ?? "—"}s</span>
         </div>
+        {result.ai_metadata?.model && (
+          <div>
+            <span className="text-muted-foreground">Model: </span>
+            <span className="font-medium">{result.ai_metadata.model}</span>
+          </div>
+        )}
+        {result.ai_metadata?.eval_model && (
+          <div>
+            <span className="text-muted-foreground">🔬 Eval: </span>
+            <span className="font-medium text-violet-600 dark:text-violet-400">
+              {result.ai_metadata.eval_model}
+              {result.ai_metadata.eval_model_is_default && (
+                <span className="text-muted-foreground font-normal"> (same as default)</span>
+              )}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* LLM Warning Banner (for partial issues when results are shown) */}
@@ -334,28 +356,58 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
       )}
 
       {/* Tab bar */}
-      <div className="flex gap-0 border-b border-border">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
-            )}
-          >
-            {tab.icon}
-            {tab.label}
-            {tab.id === "stories" && (
-              <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
-                {result.user_stories?.length ?? 0}
-              </span>
-            )}
-          </button>
-        ))}
+      <div className="flex items-center justify-between border-b border-border">
+        <div className="flex gap-0">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+                activeTab === tab.id
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
+              )}
+            >
+              {tab.icon}
+              {tab.label}
+              {tab.id === "stories" && (
+                <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
+                  {result.user_stories?.length ?? 0}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Save to KB button — top-right, same as other agents */}
+        {result.user_stories?.length > 0 && (
+          <div className="pb-1 pr-1">
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-2"
+            >
+              <Database className="w-4 h-4" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to Knowledge Base"}
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* Save to KB Panel — renders at top, above tab content, same as other agents */}
+      {showSaveToKB && (
+        <SaveToKBPanel
+          stories={result.user_stories}
+          domain={result.domain}
+          providerId={providerId}
+          acApprovals={acApprovals}
+          onStoryApprovalChange={handleStoryApprovalChange}
+          onClose={() => setShowSaveToKB(false)}
+          filterDomains={sectorConfig?.kbDomains}
+        />
+      )}
 
       {/* Tab content */}
       <div>
@@ -378,32 +430,6 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           <div className="space-y-4">
             {result.user_stories?.length > 0 ? (
               <>
-                {/* Save to KB toggle button */}
-                <div className="flex justify-end">
-                  <Button
-                    variant={showSaveToKB ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => setShowSaveToKB(!showSaveToKB)}
-                    className="gap-2"
-                  >
-                    <Database className="w-4 h-4" />
-                    {showSaveToKB ? "Hide KB Panel" : "Save to Knowledge Base"}
-                  </Button>
-                </div>
-
-                {/* Save to KB Panel */}
-                {showSaveToKB && (
-                  <SaveToKBPanel
-                    stories={result.user_stories}
-                    domain={result.domain}
-                    providerId={providerId}
-                    acApprovals={acApprovals}
-                    onStoryApprovalChange={handleStoryApprovalChange}
-                    onClose={() => setShowSaveToKB(false)}
-                    filterDomains={sectorConfig?.kbDomains}
-                  />
-                )}
-
                 <StoryCards
                   result={result}
                   onResultChange={onResultChange}
@@ -479,17 +505,25 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   Back to Pipeline
                 </Button>
               </>
-            ) : pipelineContext.pipelineAgentIds?.includes("casegeni") ? (
-              // Next agent (casegeni) IS in pipeline - show continue option
+            ) : (() => {
+              const nextAgentId = getNextAgentInPipeline(
+                pipelineContext.pipelineAgentIds,
+                "deepspeci",
+              );
+              const nextAgentName = nextAgentId
+                ? getAgentDisplayName(nextAgentId)
+                : null;
+              return nextAgentId ? (
+              // Next agent IS in pipeline - show continue option
               <>
                 <div className="flex-1">
                   <h3 className="font-medium text-primary">
-                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Case Generation?"}
+                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : `Ready for ${nextAgentName}?`}
                   </h3>
                   <p className="text-sm text-muted-foreground mt-0.5">
                     {pipelineContext.humanInLoop
-                      ? `Review the Acceptance Criteria in the Stories tab, then approve the ones you want to pass to CaseGeni.`
-                      : `Approve the Acceptance Criteria in the Stories tab, then validate to send them to CaseGeni.`
+                      ? `Review the Acceptance Criteria in the Stories tab, then approve the ones you want to pass to ${nextAgentName}.`
+                      : `Approve the Acceptance Criteria in the Stories tab, then validate to send them to ${nextAgentName}.`
                     }
                   </p>
                   {!hasAtLeastOneApproval && (
@@ -500,7 +534,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   )}
                   {hasAtLeastOneApproval && (
                     <p className="text-xs text-green-600 mt-1.5">
-                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved — only these will be passed to CaseGeni.
+                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved — only these will be passed to {nextAgentName}.
                     </p>
                   )}
                 </div>
@@ -536,17 +570,17 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                         previousRunId: selectedRunId ?? undefined,
                         pipelineAgentIds: pipelineContext.pipelineAgentIds,
                       }));
-                      router.push("/agents/casegeni");
+                      router.push(resolveAgentRoute(nextAgentId));
                     }}
                     className="gap-2"
                   >
                     <Send className="w-4 h-4" />
-                    Validate & Continue to CaseGeni
+                    Validate & Continue to {nextAgentName}
                     <ArrowRight className="w-4 h-4" />
                   </Button>
                 </div>
               </>
-            ) : (
+              ) : (
               // casegeni is NOT in pipeline - this is the last agent, show Mark Complete
               <>
                 <div className="flex-1">
@@ -571,6 +605,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   onClick={() => {
                     updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
                     validateOutput("deepspeci", selectedRunId ?? undefined);
+                    completePipeline();
                     router.push(backUrl);
                   }}
                   className="gap-2 shrink-0"
@@ -580,7 +615,8 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </>
-            )}
+            );
+            })()}
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Upload, X, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import { getFileType } from "../services/test-optimization.service";
 
@@ -18,6 +19,7 @@ export function InputPanel({ onOptimise, disabled }: InputPanelProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [typeError, setTypeError] = useState<string | null>(null);
+  const [filePathMode, setFilePathMode] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const addFiles = (incoming: FileList | null) => {
@@ -44,41 +46,66 @@ export function InputPanel({ onOptimise, disabled }: InputPanelProps) {
 
   return (
     <div className="space-y-5">
-      {/* Drop zone */}
-      <div
-        className={cn(
-          "relative flex flex-col items-center justify-center min-h-[220px] rounded-xl border-2 border-dashed transition-colors",
-          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
-          dragOver
-            ? "border-teal-500 bg-teal-500/5"
-            : "border-border hover:border-teal-400/60 bg-card",
-        )}
-        onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={disabled ? undefined : handleDrop}
-        onClick={() => !disabled && inputRef.current?.click()}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={ACCEPTED_EXTENSIONS}
-          className="hidden"
-          disabled={disabled}
-          onChange={(e) => addFiles(e.target.files)}
-        />
-        <div className="flex flex-col items-center gap-3 text-center px-8">
-          <div className="w-14 h-14 rounded-full bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center">
-            <Upload className="w-6 h-6 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div>
-            <p className="text-sm font-medium">
-              Drop your test case files here or click to browse
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">{ACCEPTED_LABEL}</p>
+      {/* Toggle */}
+      <div className="flex justify-end">
+        <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+      </div>
+
+      {/* Drop zone or Filepath input */}
+      {filePathMode ? (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Enter local file paths to your test case files
+          </p>
+          <FilePathInput
+            onFileLoaded={(file) => {
+              if (!getFileType(file)) {
+                setTypeError(`Unsupported file type: ${file.name}`);
+                return;
+              }
+              setTypeError(null);
+              setFiles((prev) => [...prev, file]);
+            }}
+            placeholder="/path/to/test_cases.xlsx"
+            disabled={disabled}
+          />
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "relative flex flex-col items-center justify-center min-h-[220px] rounded-xl border-2 border-dashed transition-colors",
+            disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+            dragOver
+              ? "border-teal-500 bg-teal-500/5"
+              : "border-border hover:border-teal-400/60 bg-card",
+          )}
+          onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={disabled ? undefined : handleDrop}
+          onClick={() => !disabled && inputRef.current?.click()}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED_EXTENSIONS}
+            className="hidden"
+            disabled={disabled}
+            onChange={(e) => addFiles(e.target.files)}
+          />
+          <div className="flex flex-col items-center gap-3 text-center px-8">
+            <div className="w-14 h-14 rounded-full bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center">
+              <Upload className="w-6 h-6 text-teal-600 dark:text-teal-400" />
+            </div>
+            <div>
+              <p className="text-sm font-medium">
+                Drop your test case files here or click to browse
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">{ACCEPTED_LABEL}</p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {typeError && (
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -114,7 +141,7 @@ export function InputPanel({ onOptimise, disabled }: InputPanelProps) {
           })}
           <div
             className="flex items-center gap-2 px-4 py-2 cursor-pointer hover:bg-muted/50 transition-colors"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => !filePathMode && inputRef.current?.click()}
           >
             <Upload className="w-3.5 h-3.5 text-muted-foreground" />
             <span className="text-xs text-muted-foreground">Add more files</span>

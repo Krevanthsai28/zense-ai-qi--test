@@ -4,10 +4,11 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import {
   X, Send, Sparkles, RotateCcw, Loader2, ThumbsUp, ThumbsDown,
   MessageSquare, Check, Copy, Download, Search, Zap, Clock,
-  ChevronDown, Database, Brain, BookOpen, ExternalLink,
+  ChevronDown, Database, Brain, BookOpen, ExternalLink, AlertTriangle, Settings,
 } from "lucide-react";
 import { saveFeedback, updateFeedbackCorrection, getRecentCorrections } from "../services/ria-feedback.service";
 import { buildProjectContext } from "../services/ria-project-context.service";
+import { isRiaConfigured, getRiaConfigErrors, getRiaConfig } from "../services/ria-config.service";
 import { cn } from "@/lib/utils";
 import { RiaMarkdown } from "./RiaMarkdown";
 import { useRia } from "../store/ria-context";
@@ -426,6 +427,7 @@ export function RiaSidebar() {
   const [thinkingPhase, setThinkingPhase] = useState(0);
   const [ragMode, setRagMode] = useState<RAGMode>("balanced");
   const [hasMounted, setHasMounted] = useState(false);
+  const [riaReady, setRiaReady] = useState(true); // assume configured to avoid flash
   const [pendingRAGMeta, setPendingRAGMeta] = useState<RiaRAGMetadata | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -434,8 +436,37 @@ export function RiaSidebar() {
   useEffect(() => {
     setMessages(loadPersistedMessages());
     setRagMode(loadRAGMode());
+    setRiaReady(isRiaConfigured());
     setHasMounted(true);
   }, []);
+
+  // Re-check config when it changes (e.g. saved in Settings) or sidebar opens
+  useEffect(() => {
+    if (!hasMounted) return;
+    const refresh = () => {
+      const ready = isRiaConfigured();
+      setRiaReady(ready);
+      // If just became configured and only the "not configured" message exists, reset messages
+      if (ready && messages.length === 1 && messages[0].role === "assistant" && messages[0].content.includes("need to be configured")) {
+        setMessages([]);
+      }
+    };
+    window.addEventListener("ria-config-changed", refresh);
+    return () => window.removeEventListener("ria-config-changed", refresh);
+  }, [hasMounted, messages]);
+
+  // Re-check config when sidebar opens
+  useEffect(() => {
+    if (hasMounted && isOpen) {
+      const ready = isRiaConfigured();
+      if (ready !== riaReady) {
+        setRiaReady(ready);
+        if (ready && messages.length === 1 && messages[0].role === "assistant" && messages[0].content.includes("need to be configured")) {
+          setMessages([]);
+        }
+      }
+    }
+  }, [isOpen, hasMounted]);
 
   // Persist messages (only after hydration to avoid overwriting with [])
   useEffect(() => { if (hasMounted && messages.length > 0) persistMessages(messages); }, [messages, hasMounted]);
@@ -486,9 +517,16 @@ export function RiaSidebar() {
     }
   }, [sector]);
 
-  // Welcome message
+  // Welcome message (only after mount so riaReady reflects real config)
   useEffect(() => {
-    if (isOpen && messages.length === 0) {
+    if (!hasMounted || !isOpen || messages.length > 0) return;
+    if (!riaReady) {
+      setMessages([{
+        role: "assistant",
+        content: `Hey! 👋 I'm **ZenRia**. Before we can chat, I need to be configured with an LLM provider and Knowledge Base.\n\nPlease head to **[Settings](/settings)** to set up my LLM model and KB domains, then come back — I'll be ready to help! 🚀`,
+        timestamp: new Date().toISOString(),
+      }]);
+    } else {
       const sectorNames: Record<string, string> = {
         bfsi: "Banking, Financial Services & Insurance",
         mcs: "Manufacturing, Consumer & Services",
@@ -504,7 +542,7 @@ export function RiaSidebar() {
         timestamp: new Date().toISOString(),
       }]);
     }
-  }, [isOpen, messages.length, sector]);
+  }, [hasMounted, isOpen, messages.length, sector, riaReady]);
 
   // Dynamic thinking phase timer
   useEffect(() => {
@@ -545,14 +583,18 @@ export function RiaSidebar() {
       ? `${text}\n\n[SYSTEM CONTEXT — user feedback from past sessions:${corrections}]`
       : text;
 
+    const riaCfg = getRiaConfig();
     await streamRiaChat(
       {
         message: enrichedMessage,
         history: history.slice(-20),
-        page_context: currentPage,
-        project_id: effectiveProjectId || undefined,
-        project_context: effectiveProjectId ? buildProjectContext(effectiveProjectId) : undefined,
-        rag_mode: ragMode,
+        pageContext: currentPage,
+        projectId: effectiveProjectId || undefined,
+        projectContext: effectiveProjectId ? buildProjectContext(effectiveProjectId) : undefined,
+        ragMode,
+        kbDomains: riaCfg?.kbDomains,
+        model: riaCfg?.model,
+        lightModel: riaCfg?.lightModel,
       },
       (chunk) => {
         accumulated += chunk;
@@ -696,6 +738,23 @@ export function RiaSidebar() {
           </div>
         )}
 
+        {/* ZenRia config warning */}
+        {hasMounted && !riaReady && (
+          <div className="mx-4 mt-3 flex items-start gap-2.5 p-3 rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-800 dark:bg-amber-950/30">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+            <div className="text-xs">
+              <p className="font-medium text-amber-700 dark:text-amber-300">ZenRia is not configured</p>
+              <p className="text-amber-600 dark:text-amber-400 mt-0.5">
+                {getRiaConfigErrors()[0] || "Configure LLM and KB in Settings."}
+              </p>
+              <a href="/settings" className="inline-flex items-center gap-1 mt-1.5 text-amber-700 dark:text-amber-300 font-medium hover:underline">
+                <Settings className="w-3 h-3" />
+                Go to Settings
+              </a>
+            </div>
+          </div>
+        )}
+
         {/* Messages */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           {messages.map((msg, i) => (
@@ -716,7 +775,7 @@ export function RiaSidebar() {
           ))}
 
           {/* Quick suggestion chips */}
-          {showSuggestions && (
+          {showSuggestions && riaReady && (
             <div className="space-y-2 pt-1">
               <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide">
                 {agentSuggestions ? "Ask about this agent" : "Try asking"}
@@ -782,10 +841,12 @@ export function RiaSidebar() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask ZenRia anything… (⌘⇧K)"
+              placeholder={riaReady ? "Ask ZenRia anything… (⌘⇧K)" : "Configure ZenRia in Settings first…"}
+              disabled={!riaReady}
               rows={1}
               className={cn(
                 "flex-1 resize-none rounded-xl border bg-muted/50 px-3.5 py-2.5",
+                !riaReady && "opacity-50 cursor-not-allowed",
                 "text-sm placeholder:text-muted-foreground/60",
                 "focus:outline-none focus:ring-2", theme.focusRing,
                 "max-h-[120px] min-h-[40px]",
@@ -799,7 +860,7 @@ export function RiaSidebar() {
             />
             <button
               onClick={handleSend}
-              disabled={!input.trim() || isStreaming}
+              disabled={!input.trim() || isStreaming || !riaReady}
               className={cn(
                 "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0",
                 "transition-all duration-200",

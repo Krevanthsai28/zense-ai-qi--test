@@ -19,6 +19,8 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
+echo "  Common Backend (API)      → http://localhost:3001"
+echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -27,8 +29,10 @@ echo "  Secure-Xi                 → http://localhost:8004"
 echo "  Accessibility             → http://localhost:8005"
 echo "  Game-Xi                   → http://localhost:8006"
 echo "  Perf-Xi API               → http://localhost:8008"
-echo "  Knowledge Base            → http://localhost:8009  (requires Docker)"
+echo "  Knowledge Base            → http://localhost:8009  (requires Podman)"
 echo "  RIA Assistant             → http://localhost:8010"
+echo "  Defect Intelligence       → http://localhost:8011"
+echo "  DataGeni                  → http://localhost:8007"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -42,6 +46,13 @@ cleanup() {
   exit 0
 }
 trap cleanup SIGINT SIGTERM
+
+# ── 0. Common Backend (Node/Express + Prisma — port 3001) ─────────────────
+# Tenant-scoped API gateway: auth, project/pipeline CRUD, agent execution
+# proxy, encrypted LLM-config storage, KB proxy, RIA proxy. Frontend talks to
+# this; this fans out to the Python/Node agent services below.
+cd "$ROOT/backend"
+PORT=3001 npm run dev < /dev/null 2>&1 | sed 's/^/[backend]       /' &
 
 # ── 1. Frontend (Next.js — port 3000) ─────────────────────────────────────
 cd "$ROOT/frontend"
@@ -80,26 +91,20 @@ cd "$AGENTS/perf-xi"
 $UVICORN api_server:app --host 0.0.0.0 --port 8008 --reload 2>&1 | sed 's/^/[perfxi-api]    /' &
 
 # ── 10. Knowledge Base — RAG Service (FastAPI — port 8009) ─────────────────
-# Requires Docker (PostgreSQL with pgvector). Skipped with a warning if Docker is absent.
-if ! command -v docker &>/dev/null; then
-  echo "[knowledge]     ⚠ Docker not found — Knowledge Base agent skipped."
-  echo "[knowledge]       Install Docker and re-run to enable this service."
+# Requires Podman (PostgreSQL with pgvector). Skipped with a warning if Podman is absent.
+if ! command -v podman &>/dev/null; then
+  echo "[knowledge]     ⚠ Podman not found — Knowledge Base agent skipped."
+  echo "[knowledge]       Install Podman and re-run to enable this service."
 else
-  if ! docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-    echo "[knowledge]     Starting PostgreSQL container..."
-    if docker ps -a --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-      docker start zenseai-knowledge-db > /dev/null 2>&1
-    else
-      docker run -d --name zenseai-knowledge-db \
-        -e POSTGRES_USER=zenseai \
-        -e POSTGRES_PASSWORD=zenseai_secure_password \
-        -e POSTGRES_DB=zenseai_knowledge \
-        -p 5433:5432 \
-        pgvector/pgvector:pg16 > /dev/null 2>&1
+  echo "[knowledge]     Ensuring PostgreSQL container is ready..."
+  bash "$AGENTS/knowledge/podman-setup.sh" start 2>&1 | sed 's/^/[knowledge]     /'
+  # Poll until PostgreSQL accepts connections (handles already-running containers too)
+  for i in {1..30}; do
+    if podman exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; then
+      break
     fi
-    echo "[knowledge]     Waiting for PostgreSQL to be ready..."
-    sleep 3
-  fi
+    sleep 1
+  done
 
   cd "$AGENTS/knowledge"
   $UVICORN main:app --host 0.0.0.0 --port 8009 --reload 2>&1 | sed 's/^/[knowledge]     /' &
@@ -110,8 +115,18 @@ fi
 # Agent 2 (logic) and Agent 3 (bundle generation) are LLM-backed at runtime.
 
 # ── 12. RIA — In-App AI Assistant (FastAPI — port 8010) ────────────────────
+# The frontend calls the common backend at /api/ria/chat[/stream] which
+# proxies here with tenant-resolved LLM credentials injected server-side.
 cd "$AGENTS/ria"
 $UVICORN main:app --host 0.0.0.0 --port 8010 --reload 2>&1 | sed 's/^/[ria]           /' &
+
+# ── 13. Defect Intelligence (Python FastAPI — port 8011) ───────────────────
+cd "$AGENTS/defect-intelligence"
+$UVICORN backend.main:app --host 0.0.0.0 --port 8011 --reload 2>&1 | sed 's/^/[defect-intel]  /' &
+
+# ── 14. DataGeni — Test Data Generator (FastAPI — port 8007) ────────────────
+cd "$AGENTS/datageni"
+PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8007 --reload 2>&1 | sed 's/^/[datageni]      /' &
 
 # Wait for all background processes
 wait
