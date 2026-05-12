@@ -35,7 +35,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import attachments, context_detector, enricher, generator, guardrails, kb_client, rules_loader
+from . import upstream_adapter, upstream_client
 from .llm_client import call_llm
+from .upstream_client import UPSTREAM_ENABLED_DEFAULT, LLMConfig
 
 
 # ─── Pydantic models ─────────────────────────────────────────────────────────
@@ -72,6 +74,7 @@ class PaymentsRailRequest(BaseModel):
     llm_temperature: float = 0.3
     max_scenarios: int = 24
     iterations_max: int = 3
+    use_upstream_agents: Optional[bool] = None  # None → use env default
 
 
 class ChatMessage(BaseModel):
@@ -83,6 +86,7 @@ class ChatRequest(BaseModel):
     transcript: list[ChatMessage]
     current_scenarios: list[dict[str, Any]] = Field(default_factory=list)
     user_story: Optional[dict[str, Any]] = None
+    user_stories: list[dict[str, Any]] = Field(default_factory=list)
     detected_context: Optional[dict[str, Any]] = None
     upload_ids: list[str] = Field(default_factory=list)
     kb_project_ids: list[str] = Field(default_factory=list)
@@ -284,13 +288,201 @@ def _sse(payload: dict[str, Any]) -> str:
 
 
 async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.Event):
-    """Full pipeline: detect → draft story → generate skeletons → KB → enrich → gap."""
+    """Full pipeline: optional upstream chaining (DeepSpeci → CaseGeni) →
+    detect → draft story → generate skeletons → KB → enrich → gap.
 
-    # 1. Context detection (M3)
+    When upstream chaining is enabled and the agents are reachable, the result
+    preserves every DeepSpeci user story and every CaseGeni test case, merging
+    them alongside the rule-driven Payments Rail scenarios into a single view.
+    """
+
+    use_upstream = (
+        req.use_upstream_agents
+        if req.use_upstream_agents is not None
+        else UPSTREAM_ENABLED_DEFAULT
+    )
+    llm_cfg = LLMConfig(
+        provider=req.llm_provider,
+        model=req.llm_model,
+        api_key=req.llm_api_key,
+        endpoint=req.llm_endpoint,
+        temperature=req.llm_temperature,
+    )
+    upstream_meta: dict[str, Any] = {
+        "enabled": use_upstream,
+        "deepspeci": {"called": False, "ok": False, "story_count": 0},
+        "casegeni": {"called": False, "ok": False, "test_case_count": 0},
+    }
+    deepspeci_stories: list[dict[str, Any]] = []
+    casegeni_test_cases: list[dict[str, Any]] = []
+
+    # Diagnostic: surface the KB projects forwarded into the chain so we can
+    # confirm the frontend's selection actually reached the agent (we have
+    # historically seen the default ['global'] silently override real picks).
+    print(f"[payments-rail] task={task_id} kb_project_ids={req.kb_project_ids!r} use_upstream={use_upstream}")
+
+    # ── 0a. DeepSpeci — refine raw prompt into structured user stories ──
+    initial_prompt = (req.prompt or "").strip() or _user_story_text(req) or ""
+
+    # Input validation — bail out early on prompts that are too vague,
+    # empty, or clearly outside the payments domain so we don't waste an
+    # entire LLM-driven pipeline run on garbage in.
+    validation_error = _validate_prompt(initial_prompt, req)
+    if validation_error:
+        yield _sse({
+            "event": "validation_error",
+            "task_id": task_id,
+            "detail": validation_error,
+        })
+        return
+
+    # Pre-fetch payments-rail KB chunks so the same context that powers the
+    # M7 enrichment also shapes the user stories DeepSpeci generates. Without
+    # this the RAG-on vs RAG-off runs produce nearly identical stories
+    # because DeepSpeci only sees the raw user prompt either way.
+    early_kb_chunks: list[dict[str, Any]] = []
+    if use_upstream and req.kb_project_ids and initial_prompt:
+        try:
+            early_kb_chunks = await asyncio.to_thread(
+                kb_client.fetch_kb_context,
+                kb_project_ids=req.kb_project_ids,
+                query=initial_prompt[:500],
+                top_k=4,
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"[payments-rail] early KB fetch failed: {exc}")
+            early_kb_chunks = []
+        print(
+            f"[payments-rail] early KB enrichment for DeepSpeci: "
+            f"{len(early_kb_chunks)} chunk(s) from projects={req.kb_project_ids}"
+        )
+
+    # If we have KB context, prepend it to the prompt as a "Knowledge base
+    # context" preamble so DeepSpeci's story generation is grounded in the
+    # tenant's payments domain (regulations, scheme rules, etc.).
+    deepspeci_prompt = initial_prompt
+    if early_kb_chunks:
+        kb_section = kb_client.kb_context_to_prompt_section(early_kb_chunks)
+        if kb_section:
+            deepspeci_prompt = (
+                f"{kb_section}\n\n"
+                f"---\n"
+                f"User request:\n{initial_prompt}"
+            )
+
+    if use_upstream and initial_prompt:
+        if cancel.is_set():
+            yield _sse({"event": "cancelled", "task_id": task_id}); return
+        yield _sse({
+            "event": "progress",
+            "stage": "deepspeci",
+            "percent": 8,
+            "detail": (
+                f"Refining requirements with DeepSpeci"
+                + (f" (with {len(early_kb_chunks)} KB chunks)" if early_kb_chunks else "")
+                + "…"
+            ),
+        })
+        upstream_meta["deepspeci"]["called"] = True
+        ds_result = await upstream_client.call_deepspeci(
+            prompt=deepspeci_prompt,
+            llm=llm_cfg,
+            kb_project_ids=req.kb_project_ids or None,
+            sector_hint="bfsi",
+        )
+        if ds_result and isinstance(ds_result.get("user_stories"), list):
+            deepspeci_stories = ds_result["user_stories"] or []
+            upstream_meta["deepspeci"]["ok"] = True
+            upstream_meta["deepspeci"]["story_count"] = len(deepspeci_stories)
+            yield _sse({
+                "event": "progress",
+                "stage": "deepspeci_done",
+                "percent": 20,
+                "detail": f"DeepSpeci returned {len(deepspeci_stories)} user story(ies)",
+            })
+        else:
+            yield _sse({
+                "event": "warning",
+                "stage": "deepspeci",
+                "detail": "DeepSpeci unavailable or returned no stories — continuing without refinement",
+            })
+
+    # ── 0b. CaseGeni — generic test cases from the refined stories ──
+    if use_upstream and deepspeci_stories:
+        if cancel.is_set():
+            yield _sse({"event": "cancelled", "task_id": task_id}); return
+        yield _sse({
+            "event": "progress",
+            "stage": "casegeni",
+            "percent": 22,
+            "detail": f"Generating CaseGeni test cases for {len(deepspeci_stories)} story(ies)…",
+        })
+        upstream_meta["casegeni"]["called"] = True
+
+        # CaseGeni doesn't natively preserve multi-story → multi-test-case
+        # mapping when fed plain-text headers. We call it ONCE PER STORY in
+        # parallel so each test case can be tagged with the correct
+        # ``story_id`` (DeepSpeci's US-001 / US-002 / …). This is what makes
+        # the UI's per-story scenario grouping work for multi-story prompts.
+        async def _run_one(story: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+            sid = story.get("story_id") or ""
+            one_text = upstream_adapter.deepspeci_stories_to_text([story])
+            res = await upstream_client.call_casegeni(
+                text=one_text,
+                llm=llm_cfg,
+                kb_project_ids=req.kb_project_ids or None,
+                sector_hint="bfsi",
+            )
+            tcs = (res or {}).get("test_cases") or []
+            # Force-tag every test case with the originating story_id, since
+            # CaseGeni assigns its own opaque IDs.
+            for tc in tcs:
+                if isinstance(tc, dict):
+                    tc["story_id"] = sid
+            return sid, tcs
+
+        cg_results = await asyncio.gather(
+            *(_run_one(s) for s in deepspeci_stories),
+            return_exceptions=True,
+        )
+        casegeni_test_cases = []
+        ok_stories = 0
+        for entry in cg_results:
+            if isinstance(entry, Exception):
+                continue
+            _sid, tcs = entry
+            if tcs:
+                ok_stories += 1
+                casegeni_test_cases.extend(tcs)
+
+        if casegeni_test_cases:
+            upstream_meta["casegeni"]["ok"] = True
+            upstream_meta["casegeni"]["test_case_count"] = len(casegeni_test_cases)
+            yield _sse({
+                "event": "progress",
+                "stage": "casegeni_done",
+                "percent": 32,
+                "detail": (
+                    f"CaseGeni returned {len(casegeni_test_cases)} test case(s) "
+                    f"across {ok_stories}/{len(deepspeci_stories)} story(ies)"
+                ),
+            })
+        else:
+            yield _sse({
+                "event": "warning",
+                "stage": "casegeni",
+                "detail": "CaseGeni unavailable or returned no test cases — continuing with rule-driven scenarios only",
+            })
+
+    # 1. Context detection (M3) — boosted with DeepSpeci story text when present
     if cancel.is_set():
         yield _sse({"event": "cancelled", "task_id": task_id}); return
-    await asyncio.sleep(0.1)
-    user_story_text = _user_story_text(req)
+    await asyncio.sleep(0.05)
+    user_story_text = (
+        upstream_adapter.deepspeci_stories_to_text(deepspeci_stories)
+        if deepspeci_stories
+        else _user_story_text(req)
+    )
     context = context_detector.detect_context(
         prompt=req.prompt,
         user_story_text=user_story_text,
@@ -302,30 +494,64 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
     yield _sse({
         "event": "progress",
         "stage": "context_gathered",
-        "percent": 15,
+        "percent": 40,
         "detail": f"Detected {len(context['rails'])} rail(s), {len(context['regions'])} region(s)",
         "context": context,
     })
 
-    # 2. Story drafting
+    # 2. Build merged user-story list — preserve every DeepSpeci story.
     if cancel.is_set():
         yield _sse({"event": "cancelled", "task_id": task_id}); return
-    story = _draft_user_story(req, context)
+    if deepspeci_stories:
+        user_stories = [
+            upstream_adapter.deepspeci_story_to_payments_rail(s)
+            for s in deepspeci_stories
+        ]
+    else:
+        user_stories = [_draft_user_story(req, context)]
+    primary_story = user_stories[0]
     yield _sse({
         "event": "progress",
         "stage": "story_drafted",
-        "percent": 30,
-        "detail": "Drafted user story",
+        "percent": 48,
+        "detail": f"Prepared {len(user_stories)} user story(ies)",
     })
 
-    # 3. Rule-driven skeleton generation (M2)
+    # 3. Rule-driven skeleton generation (Payments Rail M2) — domain
+    #    specific scenarios tagged against the primary story.
     if cancel.is_set():
         yield _sse({"event": "cancelled", "task_id": task_id}); return
-    skeletons = generator.generate_skeleton_scenarios(
+    rule_skeletons = generator.generate_skeleton_scenarios(
         detected=context,
         prompt=req.prompt,
         max_scenarios=req.max_scenarios,
     )
+    # Distribute rule-driven skeletons round-robin across DeepSpeci stories so
+    # every story has at least some scenarios. When there's only one story
+    # this collapses to the original behaviour.
+    story_ids = [s.get("id") for s in user_stories if s.get("id")] or [primary_story.get("id")]
+    for idx, sc in enumerate(rule_skeletons):
+        sc.setdefault("upstream_story_id", story_ids[idx % len(story_ids)])
+        sc.setdefault("source_basis", ["Payments Rail rules"])
+
+    # 3b. CaseGeni scenarios — merge alongside rule-driven skeletons.
+    cg_scenarios = upstream_adapter.casegeni_test_cases_to_scenarios(
+        casegeni_test_cases,
+        context=context,
+        fallback_rail=(context.get("rails") or ["EFT"])[0],
+        fallback_region=(context.get("regions") or ["SA"])[0],
+    )
+
+    # When CaseGeni returned scenarios, surface ONLY those (per requirement:
+    # "Generated Test Scenarios should match those produced by CaseGenI").
+    # Rule-driven skeletons are kept as a fallback for the offline / no-LLM
+    # case so payments-rail still produces something useful when upstream is
+    # disabled or unreachable.
+    if cg_scenarios:
+        skeletons = cg_scenarios
+    else:
+        skeletons = rule_skeletons
+
     # M8 guardrails — provenance + cash-funded detection (initial pass)
     cash_funded = guardrails.is_cash_funded(req.prompt, user_story_text)
     skeletons = guardrails.stamp_provenance(
@@ -339,13 +565,17 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
     yield _sse({
         "event": "progress",
         "stage": "scenarios_generated",
-        "percent": 55,
-        "detail": f"Generated {len(skeletons)} skeleton scenario(s)",
+        "percent": 60,
+        "detail": (
+            f"Generated {len(skeletons)} scenario(s) "
+            f"({'CaseGeni A4' if cg_scenarios else 'rule-driven fallback'})"
+        ),
     })
 
-    # 4. Dynamic RAG via Knowledge Base (M7)
-    kb_chunks: list[dict[str, Any]] = []
-    if req.kb_project_ids:
+    # 4. Dynamic RAG via Knowledge Base (M7) — reuse early-fetched chunks
+    #    when available so we don't pay for two embedding calls per run.
+    kb_chunks: list[dict[str, Any]] = list(early_kb_chunks)
+    if req.kb_project_ids and not kb_chunks:
         if cancel.is_set():
             yield _sse({"event": "cancelled", "task_id": task_id}); return
         query = " ".join(filter(None, [req.prompt, user_story_text]))[:500] or "payment scenarios"
@@ -355,11 +585,16 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
             query=query,
             top_k=5,
         )
+        print(
+            f"[payments-rail] KB enrichment: retrieved {len(kb_chunks)} chunk(s) "
+            f"from projects={req.kb_project_ids} query={query[:80]!r}"
+        )
+    if req.kb_project_ids:
         yield _sse({
             "event": "progress",
             "stage": "kb_retrieved",
-            "percent": 65,
-            "detail": f"Retrieved {len(kb_chunks)} KB chunk(s)",
+            "percent": 70,
+            "detail": f"Using {len(kb_chunks)} KB chunk(s) for enrichment",
         })
 
     # 5. LLM enrichment (M4)
@@ -369,7 +604,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
         yield _sse({
             "event": "progress",
             "stage": "enriching",
-            "percent": 75,
+            "percent": 80,
             "detail": "Enriching scenarios with LLM",
         })
         kb_section = kb_client.kb_context_to_prompt_section(kb_chunks)
@@ -397,7 +632,7 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
     yield _sse({
         "event": "progress",
         "stage": "enriched",
-        "percent": 85,
+        "percent": 90,
         "detail": "Filled Given/When/Then for each scenario",
     })
 
@@ -424,17 +659,79 @@ async def _run_pipeline(task_id: str, req: PaymentsRailRequest, cancel: asyncio.
 
     result = {
         "task_id": task_id,
-        "user_story": story,
+        "user_story": primary_story,          # backward-compat: primary only
+        "user_stories": user_stories,         # NEW: all DeepSpeci stories
         "detected_context": context,
         "scenarios": skeletons,
         "scenario_coverage_matrix": coverage,
         "gap_analysis": gap,
         "kb_chunks": kb_chunks if kb_chunks else None,
+        "upstream_meta": upstream_meta,
     }
     yield _sse({"event": "complete", "task_id": task_id, "result": result})
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
+
+
+# Words that indicate the prompt is at least vaguely about payments / banking.
+# A prompt with NONE of these keywords is almost certainly off-domain (e.g.
+# "write me a poem", "what's the weather"). Lower-cased, partial-match.
+_PAYMENTS_KEYWORDS = (
+    "payment", "transfer", "transaction", "remittance", "wire", "ach",
+    "rtgs", "rtp", "swift", "iso 20022", "pacs", "pain", "mt103", "mt202",
+    "nacha", "sepa", "faster payment", "fps", "upi", "imps", "neft",
+    "eft", "card", "settle", "settlement", "clearing", "beneficiary",
+    "remit", "payee", "payer", "debit", "credit", "balance", "kyc",
+    "aml", "sanction", "ofac", "fica", "finsurv", "sarb", "fatca",
+    "compliance", "reg e", "psd2", "iban", "swift bic", "routing",
+    "account", "bank", "fund", "money", "currency", "fx", "forex",
+    "cross-border", "domestic", "instant", "batch", "scheme",
+)
+
+# Rails / regions that we explicitly DO NOT support — used to give a friendly
+# rejection rather than letting the pipeline grind through 3 minutes of LLM
+# calls on something we can't handle well.
+_UNSUPPORTED_HINTS = (
+    "crypto", "bitcoin", "ethereum", "blockchain", "token", "nft",
+    "gift card", "voucher", "loyalty point",
+)
+
+
+def _validate_prompt(prompt: str, req: PaymentsRailRequest) -> str | None:
+    """Return a user-facing error string if the prompt is unusable; else None."""
+    p = (prompt or "").strip()
+    if not p:
+        return (
+            "Please describe a payment scenario you'd like to test "
+            "(for example: \"R50,000 cross-border EFT from SA to Namibia\")."
+        )
+    if len(p) < 12:
+        return (
+            "Your brief is too short to generate meaningful test scenarios. "
+            "Please add more detail about the payment rail, region, amount, "
+            "and any compliance constraints."
+        )
+    p_lower = p.lower()
+    for token in _UNSUPPORTED_HINTS:
+        if token in p_lower:
+            return (
+                f"Your brief mentions \"{token}\", which is outside the scope "
+                f"of the Payments Rail QE agent. This agent generates test "
+                f"scenarios for traditional payment rails (EFT, RTGS, ACH, "
+                f"SWIFT, RTP, etc.). Please rephrase your scenario."
+            )
+    # Off-domain check — only when no rails/regions/compliance are explicitly
+    # specified (those override the keyword heuristic).
+    if not (req.rails or req.regions or req.compliance_packs or req.message_formats):
+        if not any(kw in p_lower for kw in _PAYMENTS_KEYWORDS):
+            return (
+                "Your brief doesn't appear to describe a payment scenario. "
+                "Please include details such as the payment rail (EFT, ACH, "
+                "RTGS, SWIFT, RTP…), region, amount, and any compliance "
+                "constraints."
+            )
+    return None
 
 
 def _user_story_text(req: PaymentsRailRequest) -> str | None:
@@ -537,6 +834,7 @@ async def _run_chat(task_id: str, req: ChatRequest, cancel: asyncio.Event):
         "transcript": [m.model_dump() for m in req.transcript],
         "current_scenarios": req.current_scenarios,
         "user_story": req.user_story,
+        "user_stories": req.user_stories,
         "detected_context": req.detected_context,
     }, indent=2)
 

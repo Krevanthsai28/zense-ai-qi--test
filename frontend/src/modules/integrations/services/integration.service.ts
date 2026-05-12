@@ -1,131 +1,32 @@
 /**
  * Integration Service
- *
- * The Node/Express backend is the source of truth for tenant-scoped LLM
- * configurations (encrypted at rest). The browser keeps a process-memory
- * cache of masked hints + non-secret metadata, hydrated from the backend
- * on app boot via `loadLLMConfigsFromBackend()`. Nothing about LLM configs
- * is persisted to localStorage. External-source connections still live in
- * localStorage for now.
+ * Manages LLM API keys and external source connections
+ * Stores data in localStorage AND syncs to Knowledge Base PostgreSQL DB
+ * so all backend agents can access the same LLM configuration.
  */
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
 import { llmProviders } from "../data";
-import { apiDelete, apiGet, apiPost, apiPut, ApiRequestError } from "@/lib/apiClient";
 
+const LLM_STORAGE_KEY = "zenseai_llm_integrations";
 const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
 
-// In-memory masked-config cache; dispatches a window event on change so React
-// components can re-render. Lives for the page session only.
-let connectedLLMsCache: ConnectedLLM[] = [];
-const LLM_CACHE_CHANGED_EVENT = "zenseai-llm-cache-changed";
+// Store actual API keys separately (not exposed in the UI)
+const LLM_KEYS_STORAGE_KEY = "zenseai_llm_api_keys";
 
-/** FE provider id → backend kebab code. Identity for ones that already match. */
-const BACKEND_LLM_CODE_MAP: Record<string, string> = {
-  gemini: "google",
-  google: "google",
-  openai: "openai",
-  claude: "anthropic",
-  anthropic: "anthropic",
-  llama: "meta-llama",
-  "meta-llama": "meta-llama",
-  mistral: "mistral",
-  cohere: "cohere",
-  "azure-foundry": "azure-foundry",
-};
+// Knowledge Base API base URL (same as KB service)
+const KB_API_URL = process.env.NEXT_PUBLIC_KNOWLEDGE_URL || "http://localhost:8009";
 
-function toBackendLLMCode(providerId: string): string | null {
-  const norm = (providerId || "").trim().toLowerCase();
-  return BACKEND_LLM_CODE_MAP[norm] ?? null;
-}
-
-interface BackendLLMConfigDTO {
-  id: string;
+export interface LLMApiKeyEntry {
   providerId: string;
-  providerCode: string;
-  providerName: string;
-  isEnabled: boolean;
-  isDefault: boolean;
-  isEvaluationDefault: boolean;
-  apiKeyHint: string;
-  model: string | null;
-  endpoint: string | null;
-  selectedModels: string[] | null;
-  embeddingModel: string | null;
-  embeddingEndpoint: string | null;
-  evaluationModel: string | null;
-}
-
-interface BackendLLMProviderWithConfigDTO {
-  id: string;
-  code: string;
-  name: string;
-  description: string | null;
-  supportedModels: string[];
-  defaultModel: string | null;
-  requiresEndpoint: boolean;
-  supportsEmbeddings: boolean;
-  isActive: boolean;
-  config: BackendLLMConfigDTO | null;
-}
-
-async function pushLLMConfigToBackend(
-  providerId: string,
-  apiKey: string | undefined,
-  model?: string,
-  extraConfig?: {
-    endpoint?: string;
-    selectedModels?: string[];
-    embeddingModel?: string;
-    embeddingEndpoint?: string;
-    evaluationModel?: string;
-    isDefault?: boolean;
-    isEvaluationDefault?: boolean;
-  },
-): Promise<void> {
-  const code = toBackendLLMCode(providerId);
-  if (!code) return;
-  const body: Record<string, unknown> = {};
-  // Empty string is treated as "no change" — backend's upsert preserves the
-  // existing encrypted key in that case.
-  if (apiKey !== undefined && apiKey.length > 0) body.apiKey = apiKey;
-  if (model !== undefined) body.model = model;
-  if (extraConfig?.endpoint !== undefined) body.endpoint = extraConfig.endpoint;
-  if (extraConfig?.selectedModels !== undefined) body.selectedModels = extraConfig.selectedModels;
-  if (extraConfig?.embeddingModel !== undefined) body.embeddingModel = extraConfig.embeddingModel;
-  if (extraConfig?.embeddingEndpoint !== undefined)
-    body.embeddingEndpoint = extraConfig.embeddingEndpoint;
-  if (extraConfig?.evaluationModel !== undefined) body.evaluationModel = extraConfig.evaluationModel;
-  if (extraConfig?.isDefault !== undefined) body.isDefault = extraConfig.isDefault;
-  if (extraConfig?.isEvaluationDefault !== undefined)
-    body.isEvaluationDefault = extraConfig.isEvaluationDefault;
-  await apiPut(`/integrations/llm/${code}`, body);
-}
-
-async function removeLLMConfigFromBackend(providerId: string): Promise<void> {
-  const code = toBackendLLMCode(providerId);
-  if (!code) return;
-  try {
-    await apiDelete(`/integrations/llm/${code}`);
-  } catch (err) {
-    // Already absent on backend — fine for delete.
-    if (err instanceof ApiRequestError && err.status === 404) return;
-    throw err;
-  }
-}
-
-/**
- * Pull all LLM provider configs from the Node backend and return them.
- * Returns null if the backend is unreachable (caller falls back to localStorage).
- */
-export async function fetchLLMProvidersFromBackend(): Promise<
-  BackendLLMProviderWithConfigDTO[] | null
-> {
-  try {
-    return await apiGet<BackendLLMProviderWithConfigDTO[]>("/integrations/llm");
-  } catch {
-    return null;
-  }
+  apiKey: string;
+  model?: string;
+  // Azure AI Foundry extra fields
+  endpoint?: string;
+  selectedModels?: string[];
+  embeddingModel?: string;
+  embeddingEndpoint?: string;
+  evaluationModel?: string;  // Separate model for scoring/evaluation (LLM-as-a-Judge)
 }
 
 const PROVIDER_ID_ALIASES: Record<string, string> = {
@@ -145,192 +46,383 @@ function preferredProviderId(): string {
   return normalizeProviderId(getGlobalLLMProvider());
 }
 
-/** Get all connected LLMs (masked) — reads the in-memory cache. */
+/**
+ * Get all connected LLMs (with masked keys for display)
+ */
 export function getConnectedLLMs(): ConnectedLLM[] {
-  return connectedLLMsCache;
-}
-
-/** Update the in-memory cache and notify subscribers. No localStorage writes. */
-export function saveConnectedLLMs(llms: ConnectedLLM[]): void {
-  connectedLLMsCache = llms;
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(LLM_CACHE_CHANGED_EVENT));
+  if (typeof window === "undefined") return [];
+  
+  try {
+    const stored = localStorage.getItem(LLM_STORAGE_KEY);
+    if (stored) {
+      return JSON.parse(stored);
+    }
+  } catch (error) {
+    console.error("Error reading LLM integrations:", error);
   }
-}
-
-/** Subscribe to cache changes — returns an unsubscribe fn. */
-export function onConnectedLLMsChange(handler: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(LLM_CACHE_CHANGED_EVENT, handler);
-  return () => window.removeEventListener(LLM_CACHE_CHANGED_EVENT, handler);
-}
-
-/** Whether a provider is configured (has a stored backend config). */
-export function isLLMProviderConfigured(providerId: string): boolean {
-  const normalized = normalizeProviderId(providerId);
-  const llms = getConnectedLLMs();
-  return llms.some(
-    (l) => normalizeProviderId(l.id) === normalized && !!l.apiKeyMasked,
-  );
-}
-
-/** Get the configured chat model for a provider, from the masked-display cache. */
-export function getLLMModel(providerId: string): string | null {
-  if (typeof window === "undefined") return null;
-  const normalized = normalizeProviderId(providerId);
-  const llms = getConnectedLLMs();
-  const entry = llms.find((l) => normalizeProviderId(l.id) === normalized);
-  return entry?.model ?? null;
+  
+  return [];
 }
 
 /**
- * Save an API key (and/or model + extra config) for a provider.
- *
- * The Node backend is the single source of truth — keys are encrypted at
- * rest and never returned to the browser. Pass an empty `apiKey` to update
- * model/extraConfig without touching the stored key.
+ * Save connected LLMs (with masked keys)
+ */
+export function saveConnectedLLMs(llms: ConnectedLLM[]): void {
+  if (typeof window === "undefined") return;
+  
+  try {
+    localStorage.setItem(LLM_STORAGE_KEY, JSON.stringify(llms));
+  } catch (error) {
+    console.error("Error saving LLM integrations:", error);
+  }
+}
+
+/**
+ * Get the actual API key for a provider (not masked)
+ */
+export function getLLMApiKey(providerId: string): string | null {
+  if (typeof window === "undefined") return null;
+  
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      return keys[normalizedProviderId]?.apiKey || keys[providerId]?.apiKey || null;
+    }
+  } catch (error) {
+    console.error("Error reading LLM API key:", error);
+  }
+  
+  return null;
+}
+
+/**
+ * Get the configured model for a provider
+ */
+export function getLLMModel(providerId: string): string | null {
+  if (typeof window === "undefined") return null;
+  
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      return keys[normalizedProviderId]?.model || keys[providerId]?.model || null;
+    }
+  } catch (error) {
+    console.error("Error reading LLM model:", error);
+  }
+  
+  return null;
+}
+
+/**
+ * Save an API key for a provider
  */
 export async function saveLLMApiKey(
   providerId: string,
   apiKey: string,
   model?: string,
-  extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string },
+  extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string; evaluationModel?: string },
 ): Promise<{ synced: boolean; error?: string }> {
   if (typeof window === "undefined") return { synced: false, error: "SSR" };
 
-  const normalizedProviderId = normalizeProviderId(providerId);
   try {
-    await pushLLMConfigToBackend(
-      normalizedProviderId,
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    const keys: Record<string, LLMApiKeyEntry> = stored ? JSON.parse(stored) : {};
+
+    // Preserve previously-stored fields (e.g. evaluationModel, embeddingEndpoint)
+    // that this call may not include, so we don't accidentally wipe them.
+    const previous = keys[normalizedProviderId] ?? keys[providerId] ?? {};
+    keys[normalizedProviderId] = {
+      ...previous,
+      providerId: normalizedProviderId,
       apiKey,
       model,
-      extraConfig,
-    );
-    return { synced: true };
-  } catch (err) {
-    console.error("[Integration] Failed to save LLM config:", err);
-    return { synced: false, error: String(err) };
+      ...extraConfig,
+    };
+
+    localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+
+    // Sync to Knowledge Base DB and report status
+    try {
+      await syncLLMConfigsToDB();
+      return { synced: true };
+    } catch (err) {
+      console.warn("[Integration] Failed to sync LLM config to DB:", err);
+      return { synced: false, error: String(err) };
+    }
+  } catch (error) {
+    console.error("Error saving LLM API key:", error);
+    return { synced: false, error: String(error) };
   }
 }
 
 /**
- * Update the default chat model for a provider — fire-and-forget; the backend
- * is the source of truth.  Also patches the in-memory cache so the UI reflects
- * the change instantly (cache-change event triggers component re-renders).
+ * Update just the default model for a provider (without changing API key or other settings)
  */
 export function updateLLMDefaultModel(providerId: string, model: string): void {
   if (typeof window === "undefined") return;
-  const normalizedProviderId = normalizeProviderId(providerId);
 
-  // Patch the in-memory cache immediately so getLLMModel() returns the new
-  // value and any subscribed components re-render via the cache-changed event.
-  const updated = connectedLLMsCache.map((l) =>
-    normalizeProviderId(l.id) === normalizedProviderId ? { ...l, model } : l,
-  );
-  saveConnectedLLMs(updated);
-
-  pushLLMConfigToBackend(normalizedProviderId, undefined, model).catch((err) =>
-    console.error("[Integration] Failed to update default model:", err),
-  );
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      if (keys[normalizedProviderId]) {
+        keys[normalizedProviderId].model = model;
+        localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+      }
+    }
+  } catch (error) {
+    console.error("Error updating LLM default model:", error);
+  }
 }
 
 /**
- * Update the evaluation model for a provider (for LLM-as-a-Judge scoring).
- * Pass `undefined` to clear it.
+ * Update the evaluation model for a provider (for LLM-as-a-Judge scoring)
  */
 export function updateLLMEvaluationModel(providerId: string, model: string | undefined): void {
   if (typeof window === "undefined") return;
-  const normalizedProviderId = normalizeProviderId(providerId);
-  const code = toBackendLLMCode(normalizedProviderId);
-  if (!code) return;
 
-  // Patch the in-memory cache so the UI updates immediately.
-  const updated = connectedLLMsCache.map((l) =>
-    normalizeProviderId(l.id) === normalizedProviderId
-      ? { ...l, extraConfig: { ...l.extraConfig, evaluationModel: model } }
-      : l,
-  );
-  saveConnectedLLMs(updated);
-
-  // Sending `null` clears the field on the backend; backend zod allows nullable.
-  apiPut(`/integrations/llm/${code}`, { evaluationModel: model ?? null }).catch((err) =>
-    console.error("[Integration] Failed to update evaluation model:", err),
-  );
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      if (keys[normalizedProviderId]) {
+        keys[normalizedProviderId].evaluationModel = model;
+        localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+        // Sync to DB so eval model survives page refresh
+        syncLLMConfigsToDB().catch(() => {});
+      }
+    }
+  } catch (error) {
+    console.error("Error updating LLM evaluation model:", error);
+  }
 }
-
-/** Read extraConfig (endpoint, embedding model, eval model, …) from masked cache. */
-export function getLLMExtraConfig(providerId: string): {
-  endpoint?: string;
-  selectedModels?: string[];
-  embeddingModel?: string;
-  embeddingEndpoint?: string;
-  evaluationModel?: string;
-} | null {
-  if (typeof window === "undefined") return null;
-  const normalized = normalizeProviderId(providerId);
-  const llms = getConnectedLLMs();
-  const entry = llms.find((l) => normalizeProviderId(l.id) === normalized);
-  if (!entry?.extraConfig) return null;
-  return { ...entry.extraConfig };
-}
-
-/** Delete the stored config for a provider on the Node backend. */
-export function deleteLLMApiKey(providerId: string): void {
-  if (typeof window === "undefined") return;
-  const normalizedProviderId = normalizeProviderId(providerId);
-  removeLLMConfigFromBackend(normalizedProviderId).catch((err) => {
-    console.error("[Integration] Backend delete failed:", err);
-  });
-}
-
 
 /**
- * Load LLM provider list from the Node backend (the source of truth) and
- * reconcile the masked-display cache (`zenseai_llm_integrations`). Returns
- * `true` if at least one configured provider was found.
+ * Get the evaluation/scoring LLM configuration across all providers.
+ * Looks for any provider that has an evaluationModel set.
+ * Returns null if none configured (agents should fall back to generation model).
  */
-export async function loadLLMConfigsFromBackend(): Promise<boolean> {
+export function getEvaluationLLMConfig(): {
+  providerId: string;
+  apiKey: string;
+  model: string;
+  endpoint?: string;
+} | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (!stored) return null;
+    const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+
+    const preferred = preferredProviderId();
+    if (preferred) {
+      const preferredEntry = keys[preferred];
+      if (preferredEntry?.evaluationModel && preferredEntry.apiKey) {
+        return {
+          providerId: preferred,
+          apiKey: preferredEntry.apiKey,
+          model: preferredEntry.evaluationModel,
+          endpoint: preferredEntry.endpoint,
+        };
+      }
+      // Preferred provider has no eval model — fall through to search all providers
+    }
+
+    const llms = getConnectedLLMs();
+
+    // Find the first provider with an evaluationModel configured
+    for (const llm of llms) {
+      const entry = keys[normalizeProviderId(llm.id)] ?? keys[llm.id];
+      if (entry?.evaluationModel && entry.apiKey) {
+        return {
+          providerId: normalizeProviderId(llm.id),
+          apiKey: entry.apiKey,
+          model: entry.evaluationModel,
+          endpoint: entry.endpoint,
+        };
+      }
+    }
+  } catch (error) {
+    console.error("Error reading evaluation LLM config:", error);
+  }
+
+  return null;
+}
+
+/**
+ * Get extra config for a provider (Azure endpoint and selectedModels)
+ */
+export function getLLMExtraConfig(providerId: string): { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string; evaluationModel?: string } | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      const entry = keys[normalizedProviderId] ?? keys[providerId];
+      if (entry) {
+        return {
+          endpoint: entry.endpoint,
+          selectedModels: entry.selectedModels,
+          embeddingModel: entry.embeddingModel,
+          embeddingEndpoint: entry.embeddingEndpoint,
+          evaluationModel: entry.evaluationModel,
+        };
+      }
+    }
+  } catch (error) {
+    console.error("Error reading LLM extra config:", error);
+  }
+
+  return null;
+}
+
+/**
+ * Delete an API key for a provider
+ */
+export function deleteLLMApiKey(providerId: string): void {
+  if (typeof window === "undefined") return;
+  
+  try {
+    const normalizedProviderId = normalizeProviderId(providerId);
+    const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    if (stored) {
+      const keys: Record<string, LLMApiKeyEntry> = JSON.parse(stored);
+      delete keys[normalizedProviderId];
+      if (normalizedProviderId !== providerId) delete keys[providerId];
+      localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+    }
+    // Sync deletion to DB
+    syncLLMConfigsToDB().catch(() => {});
+  } catch (error) {
+    console.error("Error deleting LLM API key:", error);
+  }
+}
+
+
+// ─── DB Sync Functions ────────────────────────────────────────────────────────
+
+/**
+ * Sync all LLM configurations from localStorage to the Knowledge Base PostgreSQL DB.
+ * Called automatically when saving/deleting API keys.
+ */
+export async function syncLLMConfigsToDB(): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  try {
+    const llms = getConnectedLLMs();
+    const keysStored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    const keys: Record<string, LLMApiKeyEntry> = keysStored ? JSON.parse(keysStored) : {};
+
+    const globalProviderId = preferredProviderId();
+    const configs = llms
+      .filter((llm) => {
+        const normalizedProviderId = normalizeProviderId(llm.id);
+        return Boolean(keys[normalizedProviderId]?.apiKey || keys[llm.id]?.apiKey);
+      })
+      .map((llm, index) => {
+        const normalizedProviderId = normalizeProviderId(llm.id);
+        const entry = keys[normalizedProviderId] ?? keys[llm.id];
+        return {
+          provider_id: normalizedProviderId,
+          provider_name: llm.name,
+          api_key: entry.apiKey,
+          endpoint: entry.endpoint || null,
+          default_model: entry.model || llm.models?.[0] || null,
+          available_models: entry.selectedModels || llm.models || [],
+          extra_config: {
+            ...(entry.selectedModels ? { selectedModels: entry.selectedModels } : {}),
+            ...(entry.embeddingModel ? { embeddingModel: entry.embeddingModel } : {}),
+            ...(entry.embeddingEndpoint ? { embeddingEndpoint: entry.embeddingEndpoint } : {}),
+            ...(entry.evaluationModel ? { evaluationModel: entry.evaluationModel } : {}),
+          },
+          is_default: globalProviderId ? normalizedProviderId === globalProviderId : index === 0,
+        };
+      });
+
+    await fetch(`${KB_API_URL}/api/integrations/llm/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(configs),
+    });
+
+    console.log("[Integration] Synced LLM configs to DB:", configs.length, "providers");
+  } catch (error) {
+    console.warn("[Integration] DB sync failed (KB may be offline):", error);
+  }
+}
+
+/**
+ * Load LLM configurations from the Knowledge Base DB and merge into localStorage.
+ * Call this on app startup to restore configs from DB.
+ */
+export async function loadLLMConfigsFromDB(): Promise<boolean> {
   if (typeof window === "undefined") return false;
-  const providers = await fetchLLMProvidersFromBackend();
-  if (!providers) return false;
 
-  const configured = providers.filter((p) => p.config !== null);
-  if (configured.length === 0) return false;
+  try {
+    const res = await fetch(`${KB_API_URL}/api/integrations/llm`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return false;
 
-  // Reverse map: backend kebab code → FE id (first match wins).
-  const reverseMap: Record<string, string> = {};
-  for (const [feId, beCode] of Object.entries(BACKEND_LLM_CODE_MAP)) {
-    if (!(beCode in reverseMap)) reverseMap[beCode] = feId;
+    const data = await res.json();
+    const providers = data.providers || [];
+    if (providers.length === 0) return false;
+
+    // Merge into localStorage
+    const existingKeys = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
+    const keys: Record<string, LLMApiKeyEntry> = existingKeys ? JSON.parse(existingKeys) : {};
+    const existingLLMs = getConnectedLLMs();
+
+    for (const p of providers) {
+      const normalizedProviderId = normalizeProviderId(p.provider_id);
+      // Update keys
+      keys[normalizedProviderId] = {
+        providerId: normalizedProviderId,
+        apiKey: p.api_key,
+        model: p.default_model || undefined,
+        endpoint: p.endpoint || undefined,
+        selectedModels: p.extra_config?.selectedModels || p.available_models || [],
+        embeddingModel: p.extra_config?.embeddingModel || undefined,
+        embeddingEndpoint: p.extra_config?.embeddingEndpoint || undefined,
+        evaluationModel: p.extra_config?.evaluationModel || undefined,
+      };
+
+      // Ensure provider is in connected LLMs list
+      if (!existingLLMs.find((l: ConnectedLLM) => normalizeProviderId(l.id) === normalizedProviderId)) {
+        // Find from provider catalog
+        const catalogProvider = llmProviders.find((lp) => normalizeProviderId(lp.id) === normalizedProviderId);
+        if (catalogProvider) {
+          existingLLMs.push({
+            ...catalogProvider,
+            apiKeyMasked: p.api_key_masked || (p.api_key.slice(0, 4) + "..." + p.api_key.slice(-4)),
+            extraConfig: {
+              endpoint: p.endpoint || undefined,
+              selectedModels: p.extra_config?.selectedModels || p.available_models || [],
+            },
+          });
+        }
+      }
+    }
+
+    localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+    saveConnectedLLMs(existingLLMs);
+
+    console.log("[Integration] Loaded LLM configs from DB:", providers.length, "providers");
+    return true;
+  } catch {
+    // KB offline — use localStorage only
+    return false;
   }
-
-  const existing = getConnectedLLMs();
-  const merged: ConnectedLLM[] = [...existing];
-
-  for (const p of configured) {
-    if (!p.config) continue;
-    const feId = reverseMap[p.code] ?? p.code;
-    const catalogProvider = llmProviders.find((lp) => normalizeProviderId(lp.id) === feId);
-    if (!catalogProvider) continue;
-
-    const existingIdx = merged.findIndex((m) => normalizeProviderId(m.id) === feId);
-    const updated: ConnectedLLM = {
-      ...catalogProvider,
-      apiKeyMasked: p.config.apiKeyHint,
-      ...(p.config.model !== null && { model: p.config.model }),
-      extraConfig: {
-        ...(p.config.endpoint !== null && { endpoint: p.config.endpoint }),
-        ...(p.config.selectedModels !== null && { selectedModels: p.config.selectedModels }),
-        ...(p.config.embeddingModel !== null && { embeddingModel: p.config.embeddingModel }),
-        ...(p.config.embeddingEndpoint !== null && { embeddingEndpoint: p.config.embeddingEndpoint }),
-        ...(p.config.evaluationModel !== null && { evaluationModel: p.config.evaluationModel }),
-      },
-    };
-    if (existingIdx >= 0) merged[existingIdx] = updated;
-    else merged.push(updated);
-  }
-
-  saveConnectedLLMs(merged);
-  return true;
 }
 
 // ─── Multi-Provider Support ───────────────────────────────────────────────────
@@ -338,50 +430,53 @@ export async function loadLLMConfigsFromBackend(): Promise<boolean> {
 export interface ConfiguredProvider {
   providerId: string;
   providerName: string;
+  apiKey: string;
   endpoint?: string;
   availableModels: string[];
   defaultModel: string;
 }
 
 /**
- * Returns all LLM providers the tenant has configured (derived from the masked
- * cache populated by the Node backend). Raw API keys are NOT included — the
- * backend resolves credentials server-side for any actual LLM call.
+ * Returns ALL configured LLM providers with valid API keys.
+ * For Azure Foundry, availableModels = the user's selectedModels.
+ * For all others, availableModels = the saved default model (single-item array) or provider catalog.
  */
 export function getConfiguredLLMProviders(): ConfiguredProvider[] {
   const llms = getConnectedLLMs();
   const result: ConfiguredProvider[] = [];
 
   for (const llm of llms) {
-    if (!llm.apiKeyMasked) continue;
-
     const normalizedProviderId = normalizeProviderId(llm.id);
-    const savedModel = llm.model ?? null;
-    const extra = llm.extraConfig ?? {};
+    const apiKey = getLLMApiKey(normalizedProviderId);
+    if (!apiKey) continue;
+
+    const savedModel = getLLMModel(normalizedProviderId);
+    const extra = getLLMExtraConfig(normalizedProviderId);
 
     let availableModels: string[];
     if (normalizedProviderId === "azure-foundry") {
       const EMBEDDING_PATTERNS = ["text-embedding-", "cohere-embed-", "embedding-ada-"];
-      availableModels = (extra.selectedModels ?? []).filter(
-        (m) => !EMBEDDING_PATTERNS.some((p) => m.toLowerCase().includes(p)),
+      availableModels = (extra?.selectedModels ?? []).filter(
+        m => !EMBEDDING_PATTERNS.some(p => m.toLowerCase().includes(p)),
       );
-      if (availableModels.length === 0) continue;
+      if (availableModels.length === 0) continue; // skip unconfigured Foundry
     } else {
-      availableModels = savedModel
-        ? [savedModel, ...llm.models.filter((m) => m !== savedModel)]
-        : llm.models;
+      availableModels = savedModel ? [savedModel, ...llm.models.filter(m => m !== savedModel)] : llm.models;
     }
 
-    const evalModel = extra.evaluationModel;
-    if (evalModel) availableModels = availableModels.filter((m) => m !== evalModel);
+    // Exclude the evaluation model — it's reserved for LLM-as-a-Judge scoring
+    const evalModel = extra?.evaluationModel;
+    if (evalModel) {
+      availableModels = availableModels.filter(m => m !== evalModel);
+    }
 
     const defaultModel = savedModel ?? availableModels[0];
-    if (!defaultModel) continue;
 
     result.push({
       providerId: normalizedProviderId,
       providerName: llm.name,
-      ...(extra.endpoint && { endpoint: extra.endpoint }),
+      apiKey,
+      endpoint: extra?.endpoint,
       availableModels,
       defaultModel,
     });
@@ -397,6 +492,28 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
   }
 
   return result;
+}
+
+/**
+ * Get full LLM config for a specific provider by ID.
+ * Returns null if that provider is not configured.
+ */
+export function getLLMConfigForProvider(providerId: string): {
+  providerId: string;
+  apiKey: string;
+  model: string;
+  endpoint?: string;
+} | null {
+  const providers = getConfiguredLLMProviders();
+  const normalizedProviderId = normalizeProviderId(providerId);
+  const p = providers.find(x => x.providerId === normalizedProviderId);
+  if (!p) return null;
+  return {
+    providerId: p.providerId,
+    apiKey: p.apiKey,
+    model: p.defaultModel,
+    endpoint: p.endpoint,
+  };
 }
 
 /**
@@ -441,7 +558,7 @@ export function getDefaultLLMConfig(): {
 /** Check if any LLM provider is configured (has a stored backend config). */
 export function hasLLMConfigured(): boolean {
   const llms = getConnectedLLMs();
-  return llms.some((l) => !!l.apiKeyMasked);
+  return llms.length > 0 && llms.some(l => getLLMApiKey(l.id));
 }
 
 // ─── LLM Health Validation ───────────────────────────────────────────────────
@@ -455,42 +572,49 @@ export interface LLMHealthResult {
 }
 
 /**
- * Validate an LLM provider via the ZenseAI.QI backend, which proxies to the
- * KB validation endpoint with credentials pulled from the tenant's stored
- * config (so the browser never ships the raw key for validation).
+ * Validate an LLM provider by calling the Knowledge Base backend,
+ * which makes a server-side 1-token completion call (no CORS issues).
  */
 export async function validateLLMProvider(
   providerId: string,
   model: string,
 ): Promise<LLMHealthResult> {
+  const providers = getConfiguredLLMProviders();
   const normalizedProviderId = normalizeProviderId(providerId);
-  const providerCode = toBackendLLMCode(normalizedProviderId);
-  if (!providerCode) {
-    return { status: "error", message: "Unsupported provider" };
+  const provider = providers.find(p => p.providerId === normalizedProviderId);
+  if (!provider) {
+    return { status: "error", message: "Provider not configured" };
   }
 
   try {
-    const data = await apiPost<{
-      status?: string;
-      message?: string;
-      latency_ms?: number;
-    }>("/integrations/llm/validate", {
-      providerCode,
-      model,
+    const res = await fetch(`${KB_API_URL}/api/integrations/llm/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_id: normalizedProviderId,
+        model,
+        api_key: provider.apiKey,
+        endpoint: provider.endpoint ?? null,
+      }),
+      signal: AbortSignal.timeout(20000),
     });
+
+    if (!res.ok) {
+      return { status: "error", message: `Validation service error (HTTP ${res.status})` };
+    }
+
+    const data = await res.json();
     return {
       status: data.status === "ok" ? "ok" : "error",
       message: data.message ?? "Unknown",
       latencyMs: data.latency_ms ?? undefined,
     };
   } catch (err) {
-    if (err instanceof ApiRequestError) {
-      return { status: "error", message: err.message };
-    }
     const msg = err instanceof Error ? err.message : "Unknown error";
     if (msg.includes("timeout") || msg.includes("TimeoutError")) {
       return { status: "error", message: "Validation timed out" };
     }
+    // KB service is down — fall back to "unverified"
     return { status: "error", message: "Cannot reach validation service" };
   }
 }
@@ -513,18 +637,27 @@ export interface AzureDiscoverResult {
 }
 
 /**
- * Discover deployed models from an Azure AI Foundry endpoint via the backend
- * proxy. Pre-save flow: the user supplies endpoint+key in the form before
- * persisting, so credentials must travel in the request body.
+ * Discover deployed models from an Azure AI Foundry endpoint.
+ * Calls the KB backend proxy which queries Azure REST APIs
+ * (avoids browser CORS restrictions).
  */
 export async function discoverAzureModels(
   endpoint: string,
   apiKey: string,
 ): Promise<AzureDiscoverResult> {
-  return apiPost<AzureDiscoverResult>("/integrations/llm/azure/discover-models", {
-    endpoint,
-    apiKey,
+  const res = await fetch(`${KB_API_URL}/api/integrations/azure/discover-models`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint, api_key: apiKey }),
+    signal: AbortSignal.timeout(20000),
   });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to discover models" }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+
+  return res.json();
 }
 
 /**
@@ -536,15 +669,19 @@ export async function validateAzureDeployments(
   apiKey: string,
   modelIds: string[],
 ): Promise<{ deployed: string[]; not_deployed: string[] }> {
-  try {
-    return await apiPost<{ deployed: string[]; not_deployed: string[] }>(
-      "/integrations/llm/azure/validate-deployments",
-      { endpoint, apiKey, modelIds },
-    );
-  } catch {
-    // Validation failed — give benefit of the doubt.
+  const res = await fetch(`${KB_API_URL}/api/integrations/azure/validate-deployments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint, api_key: apiKey, model_ids: modelIds }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!res.ok) {
+    // If validation fails, return all as deployed (benefit of doubt)
     return { deployed: modelIds, not_deployed: [] };
   }
+
+  return res.json();
 }
 
 // ─── Google Gemini — List Models ─────────────────────────────────────────────
@@ -563,12 +700,25 @@ export interface GeminiListResult {
 }
 
 /**
- * Fetch available Gemini chat models via the backend proxy.
+ * Fetch available Gemini chat models from Google AI API.
+ * Calls the KB backend proxy (avoids browser CORS).
  */
 export async function fetchGeminiModels(
   apiKey: string,
 ): Promise<GeminiListResult> {
-  return apiPost<GeminiListResult>("/integrations/llm/google/list-models", { apiKey });
+  const res = await fetch(`${KB_API_URL}/api/integrations/google/list-models`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: apiKey }),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to list models" }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+
+  return res.json();
 }
 
 // ─── Azure Model Routing ─────────────────────────────────────────────────────

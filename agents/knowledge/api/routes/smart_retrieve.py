@@ -111,17 +111,22 @@ class SmartRetrieveResponse(BaseModel):
 # Page → Agent Source mapping (for contextual filtering)
 # ═══════════════════════════════════════════════════════════════════════════
 
+# IMPORTANT: every entry MUST include "manual" — user-ingested KB documents
+# (via the Knowledge Base UI / ingest scripts) are tagged agent_source="manual"
+# and would otherwise be excluded by these page-context filters. Without
+# "manual" in the list, smart-retrieve returns 0 results for any project that
+# only has manually-ingested content (which is the common case for demos).
 PAGE_AGENT_MAP: Dict[str, List[str]] = {
-    "deepspeci": ["deepspeci"],
-    "casegeni": ["casegeni", "deepspeci"],
-    "auto-playpilot": ["casegeni", "auto-playpilot"],
-    "secure-xi": ["secure-xi"],
-    "perf-xi": ["perf-xi"],
-    "accessibility": ["accessibility"],
-    "defect-intelligence": ["casegeni", "auto-playpilot"],
-    "predictive-intelligence": ["casegeni", "auto-playpilot"],
-    "test-optimization": ["casegeni", "auto-playpilot"],
-    "knowledge-graph": ["deepspeci", "casegeni"],
+    "deepspeci": ["deepspeci", "manual"],
+    "casegeni": ["casegeni", "deepspeci", "manual"],
+    "auto-playpilot": ["casegeni", "auto-playpilot", "manual"],
+    "secure-xi": ["secure-xi", "manual"],
+    "perf-xi": ["perf-xi", "manual"],
+    "accessibility": ["accessibility", "manual"],
+    "defect-intelligence": ["casegeni", "auto-playpilot", "manual"],
+    "predictive-intelligence": ["casegeni", "auto-playpilot", "manual"],
+    "test-optimization": ["casegeni", "auto-playpilot", "manual"],
+    "knowledge-graph": ["deepspeci", "casegeni", "manual"],
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -390,8 +395,10 @@ async def _do_vector_search(
     q = q.order_by(similarity_expr.desc()).limit(limit * 2)
     result = await db.execute(q)
 
+    rows = result.all()
     sources = []
-    for item, sim in result.all():
+    rejected_top = []
+    for item, sim in rows:
         if sim >= min_score:
             sources.append(SmartRetrieveSource(
                 id=str(item.id),
@@ -405,6 +412,13 @@ async def _do_vector_search(
                 relevance_score=float(sim),
                 metadata=item.metadata_ or {},
             ))
+        elif len(rejected_top) < 3:
+            rejected_top.append((float(sim), item.title[:60] if item.title else ""))
+    if not sources and rejected_top:
+        logger.info(
+            f"smart-retrieve vector: 0 above min_score={min_score} "
+            f"(top rejected: {rejected_top}) project={project_id!r}"
+        )
     return sources[:limit]
 
 
@@ -521,9 +535,13 @@ async def _do_id_lookup(
 
 def _determine_strategy(intent: IntentEnum, mode: RAGModeEnum, page_context: Optional[str], req_limit: int):
     """Return dynamic config for retrieval."""
+    # NOTE: thresholds previously sat at 0.4 / 0.45 / 0.35 — which in practice
+    # returned 0 results for project-scoped queries even when /api/search
+    # (hybrid) consistently retrieved 4+ chunks for the same query. Lowered
+    # to match the hybrid endpoint's effective floor (~0.25–0.3).
     cfg = {
         "limit": req_limit,
-        "min_score": 0.4,
+        "min_score": 0.25,
         "do_rewrite": True,
         "do_rerank": False,
         "do_multihop": False,
@@ -538,18 +556,18 @@ def _determine_strategy(intent: IntentEnum, mode: RAGModeEnum, page_context: Opt
 
     if intent == IntentEnum.PLATFORM_HELP:
         cfg["limit"] = min(req_limit, 3)
-        cfg["min_score"] = 0.4
+        cfg["min_score"] = 0.3
         cfg["do_rewrite"] = False
         return cfg
 
     if intent == IntentEnum.DATA_ANALYSIS:
         cfg["limit"] = min(req_limit, 8)
-        cfg["min_score"] = 0.45
+        cfg["min_score"] = 0.3
         cfg["do_rerank"] = True
 
     if intent in (IntentEnum.PROJECT_QUESTION, IntentEnum.AGENT_QUESTION):
         cfg["limit"] = min(req_limit, 6)
-        cfg["min_score"] = 0.35
+        cfg["min_score"] = 0.25
         cfg["do_rerank"] = True
 
     # Page → agent source filtering

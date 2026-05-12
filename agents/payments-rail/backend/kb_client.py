@@ -34,16 +34,26 @@ def fetch_kb_context(
 
     chunks: list[dict[str, Any]] = []
     for project_id in kb_project_ids:
+        per_project = 0
         try:
             with httpx.Client(timeout=timeout) as client:
+                # Knowledge Base exposes hybrid search at POST /api/search with
+                # project_id supplied in the request body (mirrors perf-xi /
+                # game-xi clients). The previous /projects/{id}/search path
+                # does not exist and returned 404.
                 r = client.post(
-                    f"{_KB_BASE_URL}/projects/{project_id}/search",
-                    json={"query": query, "top_k": top_k},
+                    f"{_KB_BASE_URL}/api/search",
+                    json={
+                        "query": query,
+                        "project_id": project_id,
+                        "limit": top_k,
+                        "search_mode": "hybrid",
+                    },
                 )
                 if r.status_code != 200:
                     continue
                 data = r.json() or {}
-                results = data.get("results") or data.get("chunks") or []
+                results = data.get("items") or data.get("results") or data.get("chunks") or []
                 for item in results:
                     if not isinstance(item, dict):
                         continue
@@ -53,9 +63,12 @@ def fetch_kb_context(
                         "source": item.get("source") or item.get("document") or item.get("title"),
                         "score": item.get("score"),
                     })
-        except (httpx.HTTPError, ValueError):
+                    per_project += 1
+        except (httpx.HTTPError, ValueError) as exc:
             # KB offline or malformed response — skip this project, keep going.
+            print(f"[payments-rail kb_client] project={project_id!r} ERROR: {exc}")
             continue
+        print(f"[payments-rail kb_client] project={project_id!r} returned {per_project} chunk(s)")
     return chunks
 
 

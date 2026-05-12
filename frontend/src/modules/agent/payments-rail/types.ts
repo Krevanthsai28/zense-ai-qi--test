@@ -31,6 +31,11 @@ export interface TestScenario {
   source_basis?: SourceBasis[];
   /** Warnings raised by the guardrail validator */
   warnings?: string[];
+  /** Upstream provenance — present when chained from DeepSpeci/CaseGeni */
+  upstream_story_id?: string | null;
+  upstream_test_case_id?: string | null;
+  casegeni_priority?: string | null;
+  casegeni_scenario_type?: string | null;
 }
 
 export type RailConfidence = "Confirmed" | "Inferred" | "To be confirmed";
@@ -97,11 +102,20 @@ export interface KBChunk {
 export interface PaymentsRailResult {
   task_id: string;
   user_story: UserStoryOut;
+  /** All DeepSpeci-derived stories (or single drafted story when upstream is disabled) */
+  user_stories?: UserStoryOut[];
   detected_context: DetectedContext;
   scenarios: TestScenario[];
   scenario_coverage_matrix: Record<string, string[]>;
   gap_analysis?: GapAnalysis | null;
   kb_chunks?: KBChunk[] | null;
+  upstream_meta?: UpstreamMeta;
+}
+
+export interface UpstreamMeta {
+  enabled: boolean;
+  deepspeci: { called: boolean; ok: boolean; story_count: number };
+  casegeni: { called: boolean; ok: boolean; test_case_count: number };
 }
 
 export interface AttachmentRef {
@@ -174,7 +188,8 @@ export type PaymentsRailSSEEvent =
   | { event: "complete"; result: PaymentsRailResult; task_id?: string }
   | { event: "error"; detail: string }
   | { event: "cancelled"; task_id?: string }
-  | { event: "warning"; stage?: string; detail?: string };
+  | { event: "warning"; stage?: string; detail?: string }
+  | { event: "validation_error"; task_id?: string; detail: string };
 
 export type ChatSSEEvent =
   | { event: "started"; task_id: string }

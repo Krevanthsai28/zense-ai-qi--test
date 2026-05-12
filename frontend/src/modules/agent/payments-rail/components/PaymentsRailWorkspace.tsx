@@ -18,6 +18,8 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  Download,
+  FileSpreadsheet,
   FileText,
   Globe,
   Loader2,
@@ -30,6 +32,7 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSector } from "@/modules/sector";
@@ -53,7 +56,14 @@ import type {
   SourceBasis,
   TestScenario,
   UploadResponse,
+  UserStoryOut,
 } from "../types";
+
+/** A user story together with the scenarios generated for it. */
+type StoryGroup = {
+  story: UserStoryOut;
+  scenarios: TestScenario[];
+};
 import {
   cancelGenerate,
   checkPaymentsRailHealth,
@@ -73,18 +83,82 @@ const CATEGORY_STYLES: Record<ScenarioCategory, { label: string; cls: string }> 
   operational:{ label: "Operational",cls: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300" },
 };
 
+/** Safe lookup — older scenarios or upstream LLM output may use a category
+ * value outside the 5 known keys (or omit it entirely). Falling back to a
+ * neutral slate badge prevents `undefined.cls` runtime crashes. */
+const DEFAULT_CATEGORY_STYLE = {
+  label: "Other",
+  cls: "bg-slate-100 text-slate-700 dark:bg-slate-800/40 dark:text-slate-300",
+};
+function styleForCategory(cat: ScenarioCategory | string | undefined) {
+  if (cat && (CATEGORY_STYLES as Record<string, { label: string; cls: string }>)[cat]) {
+    return (CATEGORY_STYLES as Record<string, { label: string; cls: string }>)[cat];
+  }
+  return DEFAULT_CATEGORY_STYLE;
+}
+const CATEGORY_ORDER: ScenarioCategory[] = [
+  "happy_path", "negative", "boundary", "regulatory", "operational",
+];
+
 const REGION_LABELS: Record<string, string> = { SA: "SA", US: "US" };
+
+/** Sample story prompts shown in the empty state — kept region-specific so
+ *  the suggested briefs always align with the currently selected region. */
+const REGION_SAMPLES: Record<string, string[]> = {
+  SA: [
+    "R50,000 cross-border EFT to Namibia",
+    "PayShap retail send capped at R3,000",
+    "Same-day EFT batch credit of R250,000 to multiple SA beneficiaries",
+    "RTC high-value transfer of R5m with sanctions screening",
+  ],
+  US: [
+    "FedNow instant transfer at $400k cap",
+    "Same-day ACH payroll batch of $250k",
+    "FedWire high-value wire of $5m with OFAC screening",
+    "RTP retail send of $5,000 between consumer accounts",
+  ],
+};
+
+/** Cues that strongly signal a region; used to warn the user when the prompt
+ *  is region-specific but doesn't match the currently selected region. */
+const REGION_CUES: Record<string, RegExp> = {
+  SA: /\b(zar|rand|south\s*africa|namibia|payshap|sarb|fica|finsurv|sadc|nad)\b|(?<![a-z])r\s?\d/i,
+  US: /\b(usd|dollar|dollars|united\s*states|fednow|fedwire|fed\s*wire|ach|rtp|zelle|ofac|us\s+treasury|federal\s+reserve)\b|\$\s?\d/i,
+};
+
+/** Return the region the prompt is clearly written for, or null if neutral. */
+function detectPromptRegion(text: string): string | null {
+  const hits = (Object.keys(REGION_CUES) as Array<keyof typeof REGION_CUES>).filter(
+    (r) => REGION_CUES[r].test(text),
+  );
+  return hits.length === 1 ? (hits[0] as string) : null;
+}
 
 /** Friendly progress messages keyed by backend stage name. */
 const STAGE_MESSAGES: Record<string, string> = {
+  deepspeci:        "Refining requirements with DeepSpeci…",
+  deepspeci_done:   "DeepSpeci stories ready",
+  casegeni:         "Generating generic test cases with CaseGeni…",
+  casegeni_done:    "CaseGeni test cases ready",
   context_gathered: "Analysing your brief…",
   story_drafted:    "Drafting the user story…",
   scenarios_generated: "Building test scenarios…",
   kb_retrieved:     "Pulling knowledge base context…",
-  enriching:        "Cooking up the details with AI…",
+  enriching:        "Cooking up the details with DeepSpecI and CaseGenI agents…",
   enriched:         "Polishing Given / When / Then…",
   gap_analysis:     "Comparing against your existing tests…",
 };
+
+/** Stages where the backend's `detail` already contains dynamic info
+ * (counts) and is preferred over the static stage message. */
+const STAGES_USING_DETAIL = new Set([
+  "deepspeci_done",
+  "casegeni_done",
+  "context_gathered",
+  "scenarios_generated",
+  "kb_retrieved",
+  "gap_analysis",
+]);
 
 interface ChatTurn {
   id: string;
@@ -101,7 +175,7 @@ interface ChatTurn {
 
 export function PaymentsRailWorkspace() {
   const icon = getAgentIcon("payments-rail");
-  const { sectorConfig } = useSector();
+  const { sector, sectorConfig } = useSector();
 
   // ─── Service state ─────────────────────────────────────────────────────
   const [healthy, setHealthy] = useState<boolean | null>(null);
@@ -289,14 +363,30 @@ export function PaymentsRailWorkspace() {
           id: makeId(),
           role: "assistant",
           content:
-            "Hey there! I'm the **Payments Rail QE** assistant. " +
-            "Describe a payment flow you'd like to test — for example:\n\n" +
-            '> *"EFT credit transfer with KYC and sanctions screening"*\n\n' +
-            "I'll generate a full set of test scenarios (happy path, negative, boundary, regulatory, and operational) for the rails and regions you've selected.",
+            "Hey there! I'm the **Payments Rail QE** assistant. Here's how I work:\n\n" +
+            "1. You provide a scenario as input.\n" +
+            "2. I generate User Stories with Acceptance Criteria using the Payments Knowledge Base (via DeepSpecI).\n" +
+            "3. The Acceptance Criteria are converted into Test Scenarios covering Positive, Negative, Boundary, Regulatory, etc. (via CaseGenI).\n\n" +
+            "Try a brief like *\"" + (REGION_SAMPLES[selectedRegion]?.[0] ?? "R50,000 cross-border EFT to Namibia") + "\"* to get started.",
         });
-      } else {
-        void runGenerate(text);
+        return;
       }
+      // Guard against region mismatch — e.g. user typed a SA-specific brief
+      // (Namibia / R-amount) while the US region is selected.
+      const promptRegion = detectPromptRegion(text);
+      if (promptRegion && promptRegion !== selectedRegion) {
+        appendTurn({
+          id: makeId(),
+          role: "assistant",
+          content:
+            `Your brief looks **${promptRegion}-specific**, but the active region is **${selectedRegion}**. ` +
+            `Switch the region to **${promptRegion}** in the toolbar above and re-send, ` +
+            `or rephrase the brief for **${selectedRegion}** ` +
+            `(e.g. \"${REGION_SAMPLES[selectedRegion]?.[0] ?? "a regional payment flow"}\").`,
+        });
+        return;
+      }
+      void runGenerate(text);
     } else {
       void runChat(text);
     }
@@ -345,7 +435,12 @@ export function PaymentsRailWorkspace() {
       {
         onStarted: (id) => setTaskId(id),
         onProgress: (stage, _percent, detail) => {
-          const msg = STAGE_MESSAGES[stage] ?? detail ?? "Working…";
+          // For stages whose detail contains live counts (e.g. "DeepSpeci
+          // returned 3 user story(ies)") we prefer the backend detail.
+          const preferDetail = STAGES_USING_DETAIL.has(stage) && !!detail;
+          const msg = preferDetail
+            ? detail!
+            : (STAGE_MESSAGES[stage] ?? detail ?? "Working…");
           setProgress(msg);
           updateTurn(assistantId, { content: msg });
         },
@@ -478,19 +573,81 @@ export function PaymentsRailWorkspace() {
 
   // ─── Reset ─────────────────────────────────────────────────────────────
   const onReset = () => {
+    chatController?.abort();
+    setChatController(null);
     setTurns([]);
+    setInput("");
+    setAttachments([]);
     setResult(null);
     setError(null);
     setProgress(null);
+    setBusy(false);
+    // Collapse the artifact pane so the chat column reappears — otherwise
+    // the chat is left hidden behind the (now empty) expanded results view.
+    setArtifactExpanded(false);
   };
 
-  // ─── Scenarios grouped ─────────────────────────────────────────────────
-  const scenarioGroups = useMemo(() => {
+  // Changing the active sector swaps the entire domain context (rails,
+  // KB filters, sample prompts), so the in-flight chat is no longer
+  // meaningful — wipe it and return to the empty/new-chat state.
+  // Skip the very first mount so we don't clear on initial sector hydration.
+  const lastSectorRef = useRef<typeof sector | null>(null);
+  useEffect(() => {
+    if (lastSectorRef.current === null) {
+      lastSectorRef.current = sector;
+      return;
+    }
+    if (lastSectorRef.current !== sector) {
+      lastSectorRef.current = sector;
+      onReset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sector]);
+
+  // ─── Scenarios grouped by parent user story ────────────────────────────
+  const scenarioGroups = useMemo<StoryGroup[] | null>(() => {
     if (!result) return null;
-    const groups: Record<ScenarioCategory, TestScenario[]> = {
-      happy_path: [], negative: [], boundary: [], regulatory: [], operational: [],
-    };
-    for (const s of result.scenarios) groups[s.category].push(s);
+    const stories =
+      result.user_stories && result.user_stories.length > 0
+        ? result.user_stories
+        : [result.user_story];
+
+    const byStoryId = new Map<string, TestScenario[]>();
+    const unassigned: TestScenario[] = [];
+    for (const s of result.scenarios) {
+      const key = s.upstream_story_id;
+      if (key) {
+        if (!byStoryId.has(key)) byStoryId.set(key, []);
+        byStoryId.get(key)!.push(s);
+      } else {
+        unassigned.push(s);
+      }
+    }
+
+    const groups: StoryGroup[] = stories.map((st) => ({
+      story: st,
+      scenarios: byStoryId.get(st.id) ?? [],
+    }));
+
+    // Fallback: when upstream is disabled the scenarios carry no
+    // `upstream_story_id`. Single-story → put everything there.
+    // Multi-story → expose orphans under a synthetic "General" group so they
+    // remain visible instead of silently dumping all of them on story #1.
+    if (groups.length === 1 && groups[0].scenarios.length === 0) {
+      groups[0].scenarios = result.scenarios;
+    } else if (unassigned.length > 0) {
+      groups.push({
+        story: {
+          id: "__unassigned__",
+          title: "General / cross-cutting scenarios",
+          as_a: "payments operations specialist",
+          i_want: "to cover scenarios that apply across all stories",
+          so_that: "every regulatory and operational concern is exercised",
+          acceptance_criteria: [],
+        } as UserStoryOut,
+        scenarios: unassigned,
+      });
+    }
     return groups;
   }, [result]);
 
@@ -623,7 +780,12 @@ export function PaymentsRailWorkspace() {
         <div className={cn("col-span-12 flex min-h-0 flex-col border-r", artifactExpanded ? "hidden" : "lg:col-span-7")}>
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6">
             {turns.length === 0 ? (
-              <EmptyState />
+              <EmptyState
+                region={selectedRegion}
+                onPickSample={(sample) => {
+                  setInput(sample);
+                }}
+              />
             ) : (
               <div className="mx-auto max-w-3xl space-y-4">
                 {turns.map((t) => (
@@ -752,29 +914,48 @@ export function PaymentsRailWorkspace() {
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
-function EmptyState() {
+function EmptyState({
+  region,
+  onPickSample,
+}: {
+  region: string;
+  onPickSample: (sample: string) => void;
+}) {
+  const samples = REGION_SAMPLES[region] ?? REGION_SAMPLES.SA;
   return (
-    <div className="mx-auto max-w-2xl py-20 text-center">
+    <div className="mx-auto max-w-2xl py-16 text-center">
       <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white">
         <Banknote className="h-6 w-6" />
       </div>
       <h2 className="text-xl font-semibold">Describe a payment flow to test</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        I&rsquo;ll generate a user story plus Given/When/Then scenarios grounded in
-        the active region rules and any Knowledge Bases you select. After that
-        we can iterate — add edge cases, refine scenarios, or run gap analysis
-        against your existing test packs.
+      <p className="mt-2 text-sm text-muted-foreground">How this works:</p>
+      <ol className="mx-auto mt-3 max-w-xl space-y-1.5 text-left text-sm text-muted-foreground">
+        <li>
+          <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">1</span>
+          You provide a scenario as input.
+        </li>
+        <li>
+          <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">2</span>
+          The system generates <b>User Stories</b> with <b>Acceptance Criteria</b> using the Payments Knowledge Base (via <b>DeepSpecI</b>).
+        </li>
+        <li>
+          <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">3</span>
+          The Acceptance Criteria are converted into <b>Test Scenarios</b> covering Positive, Negative, Boundary, Regulatory, etc. (via <b>CaseGenI</b>).
+        </li>
+      </ol>
+      <p className="mt-5 text-xs text-muted-foreground">
+        Sample briefs for the <b>{REGION_LABELS[region] ?? region}</b> region — click to use:
       </p>
-      <div className="mt-6 flex flex-wrap justify-center gap-2 text-xs">
-        {[
-          "R50,000 cross-border EFT to Namibia",
-          "Same-day ACH payroll batch of $250k",
-          "PayShap retail send capped at R3,000",
-          "FedNow instant transfer at $400k cap",
-        ].map((s) => (
-          <span key={s} className="rounded-full border border-border bg-card px-3 py-1 text-muted-foreground">
+      <div className="mt-2 flex flex-wrap justify-center gap-2 text-xs">
+        {samples.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => onPickSample(s)}
+            className="rounded-full border border-border bg-card px-3 py-1 text-muted-foreground transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-900/20 dark:hover:text-sky-300"
+          >
             {s}
-          </span>
+          </button>
         ))}
       </div>
     </div>
@@ -841,44 +1022,32 @@ function ArtifactPane({
   onToggleExpand,
 }: {
   result: PaymentsRailResult;
-  groups: Record<ScenarioCategory, TestScenario[]>;
+  groups: StoryGroup[];
   expanded: boolean;
   onToggleExpand: () => void;
 }) {
+  const storyCount = groups.length;
+  const scenarioCount = result.scenarios.length;
   return (
-    <div className={cn("space-y-4", expanded && "mx-auto max-w-5xl")}>
-      {/* Expand / collapse toggle */}
-      <div className="flex items-center justify-between">
+    <div className={cn("space-y-4", !expanded && "mx-auto max-w-3xl")}>
+      {/* Header: counts + download + expand */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-muted-foreground">
-          {result.scenarios.length} scenario{result.scenarios.length === 1 ? "" : "s"} generated
+          {storyCount} user stor{storyCount === 1 ? "y" : "ies"} · {scenarioCount} scenario
+          {scenarioCount === 1 ? "" : "s"}
         </h2>
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          title={expanded ? "Collapse to side panel" : "Expand to full view"}
-          className="flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
-        >
-          {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          <span>{expanded ? "Collapse" : "Expand"}</span>
-        </button>
-      </div>
-
-      {/* User story */}
-      <div className="rounded-xl border bg-card p-4 shadow-sm">
-        <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-          User Story · {result.user_story.id}
+        <div className="flex items-center gap-2">
+          <DownloadMenu result={result} groups={groups} />
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            title={expanded ? "Collapse to side panel" : "Expand to full view"}
+            className="flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span>{expanded ? "Collapse" : "Expand"}</span>
+          </button>
         </div>
-        <h3 className="mt-0.5 text-base font-semibold">{result.user_story.title}</h3>
-        <div className="mt-2 space-y-1 text-xs">
-          <div><span className="text-muted-foreground">As a </span><span className="font-medium">{result.user_story.as_a}</span></div>
-          <div><span className="text-muted-foreground">I want </span><span className="font-medium">{result.user_story.i_want}</span></div>
-          <div><span className="text-muted-foreground">So that </span><span className="font-medium">{result.user_story.so_that}</span></div>
-        </div>
-        {result.user_story.acceptance_criteria.length > 0 && (
-          <ul className="mt-2 list-inside list-disc space-y-0.5 text-xs">
-            {result.user_story.acceptance_criteria.map((c, i) => (<li key={i}>{c}</li>))}
-          </ul>
-        )}
       </div>
 
       {/* Context chips */}
@@ -901,62 +1070,393 @@ function ArtifactPane({
       {/* Gap analysis */}
       {result.gap_analysis && <GapAnalysisPanel gap={result.gap_analysis} />}
 
-      {/* Scenarios */}
-      {(Object.keys(groups) as ScenarioCategory[]).map((cat) =>
-        groups[cat].length === 0 ? null : (
-          <div key={cat} className="rounded-xl border bg-card shadow-sm">
-            <div className="flex items-center justify-between border-b px-4 py-2">
-              <div className="flex items-center gap-2">
-                <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", CATEGORY_STYLES[cat].cls)}>
-                  {CATEGORY_STYLES[cat].label}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {groups[cat].length} scenario{groups[cat].length === 1 ? "" : "s"}
-                </span>
-              </div>
-            </div>
-            <div className="divide-y">
-              {groups[cat].map((s) => (
-                <details key={s.scenario_id} className="group p-3">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                        {s.scenario_id} · {s.rail} · {s.region}
-                      </div>
-                      <div className="mt-0.5 truncate text-sm font-medium">{s.title}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <ConfidenceBadge confidence={s.rail_confidence} />
-                        <SourceBasisBadges basis={s.source_basis} />
-                      </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground transition group-open:rotate-90" />
-                  </summary>
-                  <div className="mt-2 space-y-1.5 text-xs">
-                    <div><span className="font-semibold text-sky-700 dark:text-sky-400">Given </span>{s.given}</div>
-                    <div><span className="font-semibold text-amber-700 dark:text-amber-400">When </span>{s.when}</div>
-                    <div><span className="font-semibold text-emerald-700 dark:text-emerald-400">Then </span>{s.then}</div>
-                    {s.rule_references.length > 0 && (
-                      <div className="pt-1 text-[11px] text-muted-foreground">
-                        <span className="font-medium">Rules: </span>{s.rule_references.join(", ")}
-                      </div>
-                    )}
-                    {s.warnings && s.warnings.length > 0 && (
-                      <div className="rounded-md border border-amber-500/40 bg-amber-50 px-2 py-1 text-[11px] text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
-                        <span className="font-medium">Guardrail notes:</span>
-                        <ul className="ml-3 list-disc">
-                          {s.warnings.map((w, i) => (<li key={i}>{w}</li>))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                </details>
-              ))}
-            </div>
+      {/* Per-story sections (collapsible, first one open) */}
+      {groups.map((g, idx) => (
+        <StorySection key={g.story.id ?? idx} group={g} index={idx} defaultOpen={idx === 0} />
+      ))}
+    </div>
+  );
+}
+
+/** Collapsible card containing one user story and all of its scenarios. */
+function StorySection({
+  group,
+  index,
+  defaultOpen,
+}: {
+  group: StoryGroup;
+  index: number;
+  defaultOpen: boolean;
+}) {
+  const { story, scenarios } = group;
+  // Group this story's scenarios by category for visual organisation.
+  // Unknown categories (e.g., from offline fallback output) bucket into
+  // an `other` group so they remain visible.
+  const byCat: Record<string, TestScenario[]> = {
+    happy_path: [], negative: [], boundary: [], regulatory: [], operational: [],
+  };
+  for (const s of scenarios) {
+    const key = (s.category as string) && byCat[s.category as string] !== undefined
+      ? (s.category as string)
+      : "other";
+    if (!byCat[key]) byCat[key] = [];
+    byCat[key].push(s);
+  }
+  const categoryKeys: string[] = [
+    ...CATEGORY_ORDER,
+    ...Object.keys(byCat).filter((k) => !CATEGORY_ORDER.includes(k as ScenarioCategory)),
+  ];
+
+  return (
+    <details className="group rounded-xl border bg-card shadow-sm" open={defaultOpen}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            User Story {index + 1} · {story.id}
           </div>
-        ),
+          <h3 className="mt-0.5 truncate text-sm font-semibold">{story.title}</h3>
+        </div>
+        <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">
+          {scenarios.length} scenario{scenarios.length === 1 ? "" : "s"}
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition group-open:rotate-90" />
+      </summary>
+
+      <div className="space-y-3 p-4">
+        {/* Story body */}
+        <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs">
+          <div><span className="text-muted-foreground">As a </span><span className="font-medium">{story.as_a}</span></div>
+          <div><span className="text-muted-foreground">I want </span><span className="font-medium">{story.i_want}</span></div>
+          <div><span className="text-muted-foreground">So that </span><span className="font-medium">{story.so_that}</span></div>
+          {story.acceptance_criteria.length > 0 && (
+            <div className="pt-1">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Acceptance criteria</div>
+              <ul className="mt-1 list-inside list-disc space-y-0.5">
+                {story.acceptance_criteria.map((c, i) => (<li key={i}>{c}</li>))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {/* Scenarios for this story, grouped by category */}
+        {scenarios.length === 0 ? (
+          <div className="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-center text-xs text-muted-foreground">
+            No scenarios generated for this story.
+          </div>
+        ) : (
+          categoryKeys.map((cat) =>
+            !byCat[cat] || byCat[cat].length === 0 ? null : (
+              <div key={cat} className="rounded-lg border bg-background">
+                <div className="flex items-center gap-2 border-b px-3 py-1.5">
+                  <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", styleForCategory(cat).cls)}>
+                    {styleForCategory(cat).label}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {byCat[cat].length} scenario{byCat[cat].length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="divide-y">
+                  {byCat[cat].map((s) => (
+                    <details key={s.scenario_id} className="group/sc p-3">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                            {s.scenario_id} · {s.rail} · {s.region}
+                          </div>
+                          <div className="mt-0.5 truncate text-sm font-medium">{s.title}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <ConfidenceBadge confidence={s.rail_confidence} />
+                            <SourceBasisBadges basis={s.source_basis} />
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground transition group-open/sc:rotate-90" />
+                      </summary>
+                      <div className="mt-2 space-y-1.5 text-xs">
+                        <div><span className="font-semibold text-sky-700 dark:text-sky-400">Given </span>{s.given}</div>
+                        <div><span className="font-semibold text-amber-700 dark:text-amber-400">When </span>{s.when}</div>
+                        <div><span className="font-semibold text-emerald-700 dark:text-emerald-400">Then </span>{s.then}</div>
+                        {s.rule_references.length > 0 && (
+                          <div className="pt-1 text-[11px] text-muted-foreground">
+                            <span className="font-medium">Rules: </span>{s.rule_references.join(", ")}
+                          </div>
+                        )}
+                        {s.warnings && s.warnings.length > 0 && (
+                          <div className="rounded-md border border-amber-500/40 bg-amber-50 px-2 py-1 text-[11px] text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+                            <span className="font-medium">Guardrail notes:</span>
+                            <ul className="ml-3 list-disc">
+                              {s.warnings.map((w, i) => (<li key={i}>{w}</li>))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            ),
+          )
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Dropdown with Word / Excel export buttons. */
+function DownloadMenu({ result, groups }: { result: PaymentsRailResult; groups: StoryGroup[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  const handlers = {
+    storiesWord: () => {
+      downloadStoriesWord(groups, result, `payments-rail-stories-${stamp}.doc`);
+      setOpen(false);
+    },
+    storiesExcel: () => {
+      downloadStoriesExcel(groups, result, `payments-rail-stories-${stamp}.xlsx`);
+      setOpen(false);
+    },
+    scenariosWord: () => {
+      downloadScenariosWord(groups, result, `payments-rail-scenarios-${stamp}.doc`);
+      setOpen(false);
+    },
+    scenariosExcel: () => {
+      downloadScenariosExcel(groups, result, `payments-rail-scenarios-${stamp}.xlsx`);
+      setOpen(false);
+    },
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        title="Download user stories or scenarios"
+      >
+        <Download className="h-3.5 w-3.5" />
+        <span>Download</span>
+        <ChevronDown className="h-3 w-3" />
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-64 overflow-hidden rounded-md border bg-popover shadow-lg">
+          <div className="border-b bg-muted/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            User Stories &amp; AC
+          </div>
+          <button
+            type="button"
+            onClick={handlers.storiesWord}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
+          >
+            <FileText className="h-3.5 w-3.5 text-sky-600" />
+            <span>Word document (.doc)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlers.storiesExcel}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Excel sheet (.xlsx)</span>
+          </button>
+          <div className="border-y bg-muted/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Test Scenarios
+          </div>
+          <button
+            type="button"
+            onClick={handlers.scenariosWord}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
+          >
+            <FileText className="h-3.5 w-3.5 text-sky-600" />
+            <span>Word document (.doc)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlers.scenariosExcel}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Excel sheet (.xlsx)</span>
+          </button>
+        </div>
       )}
     </div>
   );
+}
+
+// ─── Download helpers ────────────────────────────────────────────────────────
+
+function _esc(s: string | null | undefined): string {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function _wrapWordHtml(title: string, body: string): string {
+  return `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>${_esc(title)}</title></head>
+<body style="font-family:Calibri,Arial,sans-serif;font-size:12px;">
+${body}
+</body></html>`;
+}
+
+function _contextHeaderHtml(result: PaymentsRailResult): string {
+  return `<p><b>Rails:</b> ${_esc(result.detected_context.rails.join(", "))} ·
+     <b>Regions:</b> ${_esc(result.detected_context.regions.join(", "))} ·
+     <b>Compliance:</b> ${_esc(result.detected_context.compliance_packs.join(", "))}</p>`;
+}
+
+/** Build a stories-only Word doc and trigger download. */
+function downloadStoriesWord(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const sections = groups
+    .map((g, idx) => {
+      const acHtml = g.story.acceptance_criteria.length
+        ? `<ul>${g.story.acceptance_criteria.map((c) => `<li>${_esc(c)}</li>`).join("")}</ul>`
+        : "<p><i>No acceptance criteria.</i></p>";
+      return `
+        <h2 style="margin-top:24px;">User Story ${idx + 1} — ${_esc(g.story.id)}: ${_esc(g.story.title)}</h2>
+        <p><b>As a</b> ${_esc(g.story.as_a)}<br/><b>I want</b> ${_esc(g.story.i_want)}<br/><b>So that</b> ${_esc(g.story.so_that)}</p>
+        <p><b>Acceptance criteria</b></p>
+        ${acHtml}`;
+    })
+    .join("");
+
+  const body = `<h1>Payments Rail QE — User Stories</h1>${_contextHeaderHtml(result)}${sections}`;
+  const blob = new Blob(["\ufeff", _wrapWordHtml("Payments Rail QE — User Stories", body)], {
+    type: "application/msword",
+  });
+  triggerDownload(blob, filename);
+}
+
+/** Build a scenarios-only Word doc and trigger download. */
+function downloadScenariosWord(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const sections = groups
+    .map((g, idx) => {
+      const scenariosHtml = g.scenarios
+        .map(
+          (s) => `
+            <div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:4px;">
+              <div style="font-size:10px;color:#666;">${_esc(s.scenario_id)} · ${_esc(s.rail)} · ${_esc(s.region)} · ${_esc(styleForCategory(s.category).label)}</div>
+              <div style="font-weight:600;margin-top:2px;">${_esc(s.title)}</div>
+              <div style="margin-top:6px;font-size:12px;">
+                <div><b>Given</b> ${_esc(s.given)}</div>
+                <div><b>When</b> ${_esc(s.when)}</div>
+                <div><b>Then</b> ${_esc(s.then)}</div>
+                ${s.rule_references.length ? `<div style="margin-top:4px;font-size:11px;color:#444;"><b>Rules:</b> ${_esc(s.rule_references.join(", "))}</div>` : ""}
+              </div>
+            </div>`,
+        )
+        .join("");
+      return `
+        <h2 style="margin-top:24px;">Story ${idx + 1} — ${_esc(g.story.id)}: ${_esc(g.story.title)}</h2>
+        <p style="font-size:11px;color:#555;">${g.scenarios.length} scenario(s)</p>
+        ${scenariosHtml || "<p><i>No scenarios generated.</i></p>"}`;
+    })
+    .join("");
+
+  const body = `<h1>Payments Rail QE — Test Scenarios</h1>${_contextHeaderHtml(result)}${sections}`;
+  const blob = new Blob(["\ufeff", _wrapWordHtml("Payments Rail QE — Test Scenarios", body)], {
+    type: "application/msword",
+  });
+  triggerDownload(blob, filename);
+}
+
+/** Build a stories-only xlsx workbook and trigger download. */
+function downloadStoriesExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const wb = XLSX.utils.book_new();
+
+  const storyRows = groups.map((g, idx) => ({
+    "#": idx + 1,
+    "Story ID": g.story.id,
+    Title: g.story.title,
+    "As a": g.story.as_a,
+    "I want": g.story.i_want,
+    "So that": g.story.so_that,
+    "Acceptance criteria": g.story.acceptance_criteria.join("\n"),
+  }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(storyRows), "User Stories");
+
+  const ctx = result.detected_context;
+  const ctxSheet = XLSX.utils.json_to_sheet([
+    { Field: "Rails", Value: ctx.rails.join(", ") },
+    { Field: "Regions", Value: ctx.regions.join(", ") },
+    { Field: "Message formats", Value: ctx.message_formats.join(", ") },
+    { Field: "Compliance packs", Value: ctx.compliance_packs.join(", ") },
+    { Field: "Total user stories", Value: groups.length },
+  ]);
+  XLSX.utils.book_append_sheet(wb, ctxSheet, "Context");
+
+  const xlsxArr = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  const blob = new Blob([xlsxArr], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  triggerDownload(blob, filename);
+}
+
+/** Build a scenarios-only xlsx workbook and trigger download. */
+function downloadScenariosExcel(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
+  const wb = XLSX.utils.book_new();
+
+  const scenarioRows: Record<string, unknown>[] = [];
+  for (const g of groups) {
+    for (const s of g.scenarios) {
+      scenarioRows.push({
+        "Story ID": g.story.id,
+        "Story Title": g.story.title,
+        "Scenario ID": s.scenario_id,
+        Title: s.title,
+        Category: styleForCategory(s.category).label,
+        Rail: s.rail,
+        Region: s.region,
+        Given: s.given,
+        When: s.when,
+        Then: s.then,
+        "Rule References": s.rule_references.join(", "),
+        Tags: s.tags.join(", "),
+        "Rail Confidence": s.rail_confidence ?? "",
+        "Source Basis": (s.source_basis ?? []).join(", "),
+        "Upstream Test Case": s.upstream_test_case_id ?? "",
+        Warnings: (s.warnings ?? []).join("; "),
+      });
+    }
+  }
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scenarioRows), "Scenarios");
+
+  const ctx = result.detected_context;
+  const ctxSheet = XLSX.utils.json_to_sheet([
+    { Field: "Rails", Value: ctx.rails.join(", ") },
+    { Field: "Regions", Value: ctx.regions.join(", ") },
+    { Field: "Message formats", Value: ctx.message_formats.join(", ") },
+    { Field: "Compliance packs", Value: ctx.compliance_packs.join(", ") },
+    { Field: "Total scenarios", Value: result.scenarios.length },
+  ]);
+  XLSX.utils.book_append_sheet(wb, ctxSheet, "Context");
+
+  const xlsxArr = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  const blob = new Blob([xlsxArr], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  triggerDownload(blob, filename);
+}
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function GapAnalysisPanel({ gap }: { gap: GapAnalysis }) {

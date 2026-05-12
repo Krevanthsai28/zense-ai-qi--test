@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { loadLLMConfigsFromBackend } from "../services/integration.service";
+import { loadLLMConfigsFromDB } from "../services/integration.service";
 
 /**
  * Invisible component that hydrates the masked LLM-config display cache
@@ -10,7 +10,7 @@ import { loadLLMConfigsFromBackend } from "../services/integration.service";
  */
 export function LLMConfigSync() {
   useEffect(() => {
-    loadLLMConfigsFromBackend().catch(() => {
+    loadLLMConfigsFromDB().catch(() => {
       // Backend offline — UI falls back to whatever's already cached locally.
     });
   }, []);

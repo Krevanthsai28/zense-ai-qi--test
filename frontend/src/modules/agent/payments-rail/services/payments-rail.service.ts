@@ -124,6 +124,12 @@ export function streamGenerate(
             case "complete":
               callbacks.onComplete(payload.result);
               break;
+            case "validation_error":
+              // Treat backend-side validation rejections like an error so the
+              // workspace UI shows the friendly message instead of silently
+              // ending the stream.
+              callbacks.onError(payload.detail);
+              break;
             case "error":
               callbacks.onError(payload.detail);
               break;
