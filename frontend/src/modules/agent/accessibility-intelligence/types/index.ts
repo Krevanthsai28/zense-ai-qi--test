@@ -89,6 +89,8 @@ export interface AccessibilityInput {
   llm_model?: string;
   /** LLM Temperature */
   llm_temperature?: number;
+  /** Knowledge Base project IDs for grounding */
+  kb_project_ids?: string[];
 }
 
 // ─── Violation Details ────────────────────────────────────────────────────────

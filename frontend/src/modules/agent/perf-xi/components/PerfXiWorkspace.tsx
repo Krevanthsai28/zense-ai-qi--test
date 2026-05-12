@@ -259,7 +259,7 @@ export function PerfXiWorkspace() {
     // Review step — Agent 2 running OR awaiting-approval (script automation only)
     if (stepperStep === "review" && mode === "script-automation") {
       if (status === "running") {
-        return <ProgressDisplay progress={progress} mode={mode} />;
+        return <ProgressDisplay progress={progress} mode={mode ?? undefined} />;
       }
       if (status === "awaiting-approval" && scriptLogic) {
         return (
@@ -276,7 +276,7 @@ export function PerfXiWorkspace() {
     // Results / Output step (includes Agent 3 running phase)
     if (stepperStep === "results") {
       if (status === "running") {
-        return <ProgressDisplay progress={progress} mode={mode} />;
+        return <ProgressDisplay progress={progress} mode={mode ?? undefined} />;
       }
 
       if (status === "error") {

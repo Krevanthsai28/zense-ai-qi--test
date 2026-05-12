@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
 import { useSector } from "@/modules/sector";
-import type { PipelineAgent } from "../types";
+import type { AvailableAgent, PipelineAgent } from "../types";
 import { AVAILABLE_AGENTS } from "../data/available-agents";
 import type { PipelineTemplate } from "../templates/catalog";
 import { PipelineTemplatePicker } from "./PipelineTemplatePicker";

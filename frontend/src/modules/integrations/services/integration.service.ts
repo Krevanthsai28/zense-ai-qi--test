@@ -415,6 +415,29 @@ export function getAvailableLLMModels(): { providerId: string; providerName: str
   };
 }
 
+/**
+ * Return the default (globally-selected or first-configured) LLM provider's
+ * metadata.  Returns `null` when no provider is configured.
+ *
+ * Note: `apiKey` is never available browser-side — the backend decrypts keys
+ * in-process.  The field is kept for payload-shape compat but always `undefined`.
+ */
+export function getDefaultLLMConfig(): {
+  providerId: string;
+  model: string;
+  endpoint?: string;
+  apiKey?: string;
+} | null {
+  const providers = getConfiguredLLMProviders();
+  if (providers.length === 0) return null;
+  const p = providers[0]; // already sorted by global preference
+  return {
+    providerId: p.providerId,
+    model: p.defaultModel,
+    endpoint: p.endpoint,
+  };
+}
+
 /** Check if any LLM provider is configured (has a stored backend config). */
 export function hasLLMConfigured(): boolean {
   const llms = getConnectedLLMs();

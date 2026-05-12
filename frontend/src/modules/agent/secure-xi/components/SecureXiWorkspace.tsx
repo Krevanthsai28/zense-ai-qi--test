@@ -19,7 +19,7 @@ import { getAgentIcon } from "../../agent-icons";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/secure-xi.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
-import type { CapabilityId, SecureXiInput, WizardStep } from "../types";
+import type { CapabilityId, SecureXiInput, WizardStep, RemediationItem } from "../types";
 import { resolveAgents } from "../types";
 
 const DEFAULT_INPUT: SecureXiInput = {
@@ -324,11 +324,11 @@ export function SecureXiWorkspace() {
         <>
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={(result.remediation_backlog ?? []).map((item: Record<string, unknown>) => ({
-                title: (item.title as string) || "Security Finding",
+              items={(result.remediation_backlog ?? []).map((item: RemediationItem) => ({
+                title: item.title || "Security Finding",
                 content: JSON.stringify(item, null, 2),
                 content_type: "security_finding",
-                external_id: item.finding_id as string,
+                external_id: item.finding_id,
               }))}
               agentSource="secure-xi"
               providerId={llmPicker.providerId}

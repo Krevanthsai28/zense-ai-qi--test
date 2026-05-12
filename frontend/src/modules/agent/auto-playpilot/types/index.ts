@@ -174,6 +174,7 @@ export interface FrameworkValidation {
 export interface GenerationResult {
   projectPath: string;
   filesCreated: string[];
+  files?: { path: string; content: string }[];
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
   _elapsedMs?: number;

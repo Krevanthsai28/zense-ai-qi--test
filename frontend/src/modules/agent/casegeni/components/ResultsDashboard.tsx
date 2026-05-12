@@ -21,9 +21,12 @@ interface ResultsDashboardProps {
   // KB panel props
   providerId?: string;
   filterDomains?: string[];
-  fetchProjects?: () => Promise<unknown>;
-  createProject?: (data: unknown) => Promise<unknown>;
-  bulkSave?: (data: unknown) => Promise<unknown>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  fetchProjects?: () => Promise<any[]>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  createProject?: (...args: any[]) => Promise<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  bulkSave?: (...args: any[]) => Promise<any>;
 }
 
 type Tab = "dashboard" | "tests" | "traceability" | "export";
