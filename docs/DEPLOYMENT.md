@@ -2,6 +2,9 @@
 
 Manual deployment steps for a Red Hat Enterprise Linux VM running under `/opt/zenseai`.
 
+> Every command block in this guide is a single copy-paste-safe snippet.
+> Multi-line blocks use `bash -c '...'` or heredocs so they work when pasted directly into an SSH terminal.
+
 ---
 
 ## Prerequisites (on the VM)
@@ -23,19 +26,19 @@ Ensure these are installed before proceeding:
 ### Install prerequisites (RHEL/CentOS)
 
 ```bash
-# System packages
 sudo dnf install -y nginx git tesseract podman
+```
 
-# Node.js 20 (via NodeSource)
-curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash -
-sudo dnf install -y nodejs
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo bash - && sudo dnf install -y nodejs
+```
 
-# PM2
+```bash
 sudo npm install -g pm2
+```
 
-# Python 3.11 (RHEL 9+)
-sudo dnf install -y python3.11 python3.11-pip python3.11-devel
-sudo alternatives --set python3 /usr/bin/python3.11
+```bash
+sudo dnf install -y python3.11 python3.11-pip python3.11-devel && sudo alternatives --set python3 /usr/bin/python3.11
 ```
 
 ---
@@ -43,12 +46,11 @@ sudo alternatives --set python3 /usr/bin/python3.11
 ## Step 1: Clone the Repository
 
 ```bash
-sudo mkdir -p /opt/zenseai
-sudo chown $(whoami):$(whoami) /opt/zenseai
-cd /opt
-git clone https://github.com/QE-CoE/zense-ai-qi-demo.git zenseai
-cd /opt/zenseai
-git checkout development
+sudo mkdir -p /opt/zenseai && sudo chown $(whoami):$(whoami) /opt/zenseai
+```
+
+```bash
+cd /opt && git clone https://github.com/QE-CoE/zense-ai-qi-demo.git zenseai && cd /opt/zenseai && git checkout development
 ```
 
 ---
@@ -56,6 +58,16 @@ git checkout development
 ## Step 2: Set Up Databases
 
 ### 2a. Backend PostgreSQL (port 5432)
+
+These are the database credentials used throughout the setup. If you change them here,
+update `backend/.env` (Step 4a) and the Prisma connection string to match.
+
+| Setting | Default Value |
+|---------|---------------|
+| DB User | `zenseai_backend` |
+| DB Password | `zenseai_backend_password` |
+| DB Name | `zense_ai_qi` |
+| Port | `5432` |
 
 ```bash
 podman run -d \
@@ -66,15 +78,22 @@ podman run -d \
   -p 5432:5432 \
   --restart=always \
   docker.io/postgres:16
+```
 
-# Wait for it to be ready
-until podman exec zenseai-backend-db pg_isready -U zenseai_backend -d zense_ai_qi -q 2>/dev/null; do
-  sleep 1
-done
-echo "Backend Postgres ready"
+Wait for it to accept connections:
+
+```bash
+until podman exec zenseai-backend-db pg_isready -U zenseai_backend -d zense_ai_qi -q 2>/dev/null; do sleep 1; done && echo "Backend Postgres ready"
 ```
 
 ### 2b. Knowledge Base PostgreSQL + pgvector (port 5433)
+
+| Setting | Default Value |
+|---------|---------------|
+| DB User | `zenseai` |
+| DB Password | `zenseai_secure_password` |
+| DB Name | `zenseai_knowledge` |
+| Port | `5433` |
 
 ```bash
 podman run -d \
@@ -85,29 +104,34 @@ podman run -d \
   -p 5433:5432 \
   --restart=always \
   docker.io/pgvector/pgvector:pg16
-
-# Wait for it to be ready
-until podman exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; do
-  sleep 1
-done
-echo "Knowledge Postgres ready"
-
-# Restore knowledge backup (if db_backup.sql exists)
-if [ -f /opt/zenseai/agents/knowledge/db_backup.sql ]; then
-  podman exec -i zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge \
-    < /opt/zenseai/agents/knowledge/db_backup.sql
-  echo "Knowledge data restored"
-fi
 ```
 
-### Make Podman containers start on boot
+Wait and restore backup:
+
+```bash
+until podman exec zenseai-knowledge-db pg_isready -U zenseai -d zenseai_knowledge -q 2>/dev/null; do sleep 1; done && echo "Knowledge Postgres ready"
+```
+
+```bash
+test -f /opt/zenseai/agents/knowledge/db_backup.sql && podman exec -i zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge < /opt/zenseai/agents/knowledge/db_backup.sql && echo "Knowledge data restored"
+```
+
+### 2c. Make Podman containers start on boot
+
+```bash
+mkdir -p ~/.config/systemd/user
+```
 
 ```bash
 podman generate systemd --new --name zenseai-backend-db > ~/.config/systemd/user/container-zenseai-backend-db.service
+```
+
+```bash
 podman generate systemd --new --name zenseai-knowledge-db > ~/.config/systemd/user/container-zenseai-knowledge-db.service
-systemctl --user daemon-reload
-systemctl --user enable container-zenseai-backend-db container-zenseai-knowledge-db
-sudo loginctl enable-linger $(whoami)
+```
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable container-zenseai-backend-db container-zenseai-knowledge-db && sudo loginctl enable-linger $(whoami)
 ```
 
 ---
@@ -116,74 +140,153 @@ sudo loginctl enable-linger $(whoami)
 
 ### 3a. Node services
 
+Run each line one by one:
+
 ```bash
-cd /opt/zenseai/backend     && npm install
-cd /opt/zenseai/frontend    && npm install
+cd /opt/zenseai/backend && npm install
+```
+
+```bash
+cd /opt/zenseai/frontend && npm install
+```
+
+```bash
 cd /opt/zenseai/agents/auto-playpilot/autopilot-ui && npm install
-cd /opt/zenseai/agents/other-agents                && npm install
-cd /opt/zenseai/agents/Accessibility               && npm install
+```
+
+```bash
+cd /opt/zenseai/agents/other-agents && npm install
+```
+
+```bash
+cd /opt/zenseai/agents/Accessibility && npm install
 ```
 
 ### 3b. Python agents (each gets its own venv)
 
+Create a helper script and run it (avoids copy-paste issues with for loops):
+
 ```bash
+cat > /tmp/install-python-agents.sh << 'SCRIPT'
+#!/bin/bash
+set -e
 PYTHON=python3
+AGENTS=/opt/zenseai/agents
 
 for agent in deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail; do
   echo ">>> Installing $agent"
-  cd /opt/zenseai/agents/$agent
+  cd "$AGENTS/$agent"
   $PYTHON -m venv .venv
   .venv/bin/pip install --upgrade pip
   .venv/bin/pip install -r requirements.txt
+  echo ">>> Done: $agent"
 done
+echo "All Python agents installed."
+SCRIPT
+bash /tmp/install-python-agents.sh
 ```
 
 ### 3c. Playwright browsers (for auto-playpilot and accessibility)
 
 ```bash
 cd /opt/zenseai/agents/auto-playpilot/autopilot-ui && npx playwright install chromium --with-deps
-cd /opt/zenseai/agents/Accessibility               && npx playwright install chromium --with-deps
+```
+
+```bash
+cd /opt/zenseai/agents/Accessibility && npx playwright install chromium --with-deps
 ```
 
 ---
 
 ## Step 4: Environment Files
 
-### 4a. Backend (`backend/.env`)
+### 4a. Copy all .env.example files
+
+Run this to copy every `.env.example` to `.env` in one go:
 
 ```bash
-cd /opt/zenseai/backend
-cp .env.example .env
+cat > /tmp/copy-env-files.sh << 'SCRIPT'
+#!/bin/bash
+set -e
+
+copy_env() {
+  local src="$1/.env.example"
+  local dst="$1/.env"
+  if [ -f "$src" ] && [ ! -f "$dst" ]; then
+    cp "$src" "$dst"
+    echo "  Created: $dst"
+  elif [ -f "$dst" ]; then
+    echo "  Exists:  $dst (skipped)"
+  else
+    echo "  No example: $1"
+  fi
+}
+
+echo "=== Copying .env files ==="
+
+# Backend
+copy_env /opt/zenseai/backend
+
+# Agents shared env
+copy_env /opt/zenseai/agents
+
+# Per-agent env files
+copy_env /opt/zenseai/agents/deepspeci
+copy_env /opt/zenseai/agents/secure-xi
+copy_env /opt/zenseai/agents/Accessibility
+copy_env /opt/zenseai/agents/auto-playpilot/autopilot-ui
+
+echo ""
+echo "=== Done. Now edit the files below ==="
+SCRIPT
+bash /tmp/copy-env-files.sh
 ```
 
-Edit `backend/.env` with production values:
+For the frontend, there is no `.env.example` — create it manually (see Step 4c).
+
+### 4b. Edit `backend/.env` — Database and Secrets
+
+Open the file:
+
+```bash
+nano /opt/zenseai/backend/.env
+```
+
+Update these values (**lines that need changing are marked with `# <-- CHANGE`**):
 
 ```env
+# ─── Database ─────────────────────────────────────────────
+# Must match the user/password/dbname from Step 2a.
+# If you changed them in the podman run command, update here too.
 DATABASE_URL="postgresql://zenseai_backend:zenseai_backend_password@localhost:5432/zense_ai_qi?schema=public"
-PORT=3001
-NODE_ENV=production
-CORS_ORIGIN="http://<VM_IP>"
 
-# Generate real secrets:
+# ─── Server ───────────────────────────────────────────────
+PORT=3001
+NODE_ENV=production                                          # <-- CHANGE from "development"
+CORS_ORIGIN="http://<VM_IP>"                                 # <-- CHANGE to your VM IP
+
+# ─── Auth / JWT ───────────────────────────────────────────
+# Generate each secret by running this command on the VM:
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-JWT_ACCESS_SECRET="<generate>"
-JWT_REFRESH_SECRET="<generate>"
+JWT_ACCESS_SECRET="<paste-generated-secret-1>"               # <-- CHANGE
+JWT_REFRESH_SECRET="<paste-generated-secret-2>"              # <-- CHANGE
 JWT_ACCESS_TTL="15m"
 JWT_REFRESH_TTL="30d"
 
-# IMPORTANT: Set to false for production
-BYPASS_AUTH=false
+# IMPORTANT: Must be false in production
+BYPASS_AUTH=false                                             # <-- CHANGE from "true"
 
-# Generate:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-ENCRYPTION_KEY="<generate>"
+# Generate with same command as JWT secrets above
+ENCRYPTION_KEY="<paste-generated-secret-3>"                  # <-- CHANGE
 
+# ─── Bootstrap user (first login) ────────────────────────
 DEFAULT_TENANT_NAME="Default Tenant"
 DEFAULT_TENANT_SLUG="default"
 DEFAULT_ADMIN_EMAIL="admin@zenseai.local"
 DEFAULT_ADMIN_NAME="Admin"
-DEFAULT_ADMIN_PASSWORD="<strong-password>"
+DEFAULT_ADMIN_PASSWORD="<choose-a-strong-password>"          # <-- CHANGE
 
-# Agent URLs (all localhost since they run on the same VM)
+# ─── Agent URLs (no changes needed — all on same VM) ─────
 DEEPSPECI_URL="http://localhost:8000"
 CASEGENI_URL="http://localhost:8001"
 AUTO_PLAYPILOT_URL="http://localhost:8002"
@@ -199,42 +302,97 @@ DEFECT_INTELLIGENCE_URL="http://localhost:8011"
 PAYMENTS_RAIL_URL="http://localhost:8012"
 ```
 
-### 4b. Frontend (`frontend/.env.local`)
+Quick way to generate all 3 secrets at once:
 
 ```bash
-cat > /opt/zenseai/frontend/.env.local <<'EOF'
+echo "JWT_ACCESS_SECRET:  $(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")"
+echo "JWT_REFRESH_SECRET: $(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")"
+echo "ENCRYPTION_KEY:     $(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")"
+```
+
+### 4c. Create `frontend/.env.local`
+
+Replace `<VM_IP>` with your actual VM IP address (e.g., `10.0.1.50`):
+
+```bash
+cat > /opt/zenseai/frontend/.env.local << 'EOF'
 NEXT_PUBLIC_API_BASE_URL=http://<VM_IP>/api
 NEXT_PUBLIC_KB_URL=http://localhost:8009
 EOF
 ```
 
-> Replace `<VM_IP>` with the actual VM IP address.
-
-### 4c. Agents (`agents/.env`)
+Then edit it to replace the placeholder:
 
 ```bash
-cd /opt/zenseai/agents
-cp .env.example .env
+nano /opt/zenseai/frontend/.env.local
 ```
 
-Edit `agents/.env` and fill in your LLM API keys (Google/Azure/OpenAI), Jira credentials, and Knowledge Base settings.
+### 4d. Edit `agents/.env` — LLM Keys and Knowledge Base
+
+```bash
+nano /opt/zenseai/agents/.env
+```
+
+Key sections to update:
+
+```env
+# ─── LLM Provider ─────────────────────────────────────────
+# Set to "google" or "azure_foundry" depending on your provider
+LLM_PROVIDER=google                                          # <-- CHANGE if using Azure
+
+# ─── Google Gemini (if LLM_PROVIDER=google) ───────────────
+GOOGLE_API_KEY=<your-google-api-key>                         # <-- CHANGE
+GOOGLE_MODEL=gemini-2.5-flash
+
+# ─── Azure AI Foundry (if LLM_PROVIDER=azure_foundry) ─────
+AZURE_OPENAI_ENDPOINT=https://<resource>.services.ai.azure.com  # <-- CHANGE
+AZURE_OPENAI_API_KEY=<your-azure-api-key>                       # <-- CHANGE
+AZURE_OPENAI_MODEL=Llama-3.3-70B-Instruct
+
+# ─── Knowledge Base DB ────────────────────────────────────
+# Must match the user/password/dbname from Step 2b.
+KB_DATABASE_URL=postgresql+asyncpg://zenseai:zenseai_secure_password@localhost:5433/zenseai_knowledge
+
+# ─── Jira (optional) ──────────────────────────────────────
+JIRA_SERVER=https://your-domain.atlassian.net                # <-- CHANGE
+JIRA_EMAIL=<your-email>                                      # <-- CHANGE
+JIRA_API_TOKEN=<your-jira-token>                             # <-- CHANGE
+```
+
+### 4e. Edit per-agent env files (if copied)
+
+**`agents/auto-playpilot/autopilot-ui/.env`** — set production mode:
+
+```bash
+sed -i 's/NODE_ENV=development/NODE_ENV=production/' /opt/zenseai/agents/auto-playpilot/autopilot-ui/.env
+```
+
+**`agents/Accessibility/.env`** — set production mode:
+
+```bash
+sed -i 's/NODE_ENV=development/NODE_ENV=production/' /opt/zenseai/agents/Accessibility/.env
+```
+
+**`agents/deepspeci/.env`** — this is a duplicate of `agents/.env`. The shared `agents/.env` is loaded by all Python agents automatically. No extra edits needed unless DeepSpeci needs overrides.
+
+**`agents/secure-xi/.env`** — LLM keys are passed per-request from the backend. No changes needed unless you want static fallback keys.
 
 ---
 
 ## Step 5: Build Production Artifacts
 
+Three components need a build step. Run each one:
+
 ```bash
-# Backend (TypeScript -> JavaScript)
-cd /opt/zenseai/backend
-npm run build
+cd /opt/zenseai/backend && npm run build
+```
 
-# Frontend (Next.js static optimization)
-cd /opt/zenseai/frontend
-npm run build
+```bash
+cd /opt/zenseai/frontend && npm run build
+```
 
-# Other-Agents (Next.js)
-cd /opt/zenseai/agents/other-agents
-npm run build
+```bash
+cd /opt/zenseai/agents/other-agents && npm run build
 ```
 
 ---
@@ -242,16 +400,15 @@ npm run build
 ## Step 6: Run Prisma Migrations and Seed
 
 ```bash
-cd /opt/zenseai/backend
+cd /opt/zenseai/backend && npx prisma generate
+```
 
-# Generate Prisma client
-npx prisma generate
+```bash
+cd /opt/zenseai/backend && npx prisma migrate deploy
+```
 
-# Apply database migrations
-npx prisma migrate deploy
-
-# Seed agents master data + bootstrap admin user
-npm run prisma:seed
+```bash
+cd /opt/zenseai/backend && npm run prisma:seed
 ```
 
 ---
@@ -259,7 +416,7 @@ npm run prisma:seed
 ## Step 7: Configure Nginx
 
 ```bash
-sudo tee /etc/nginx/conf.d/zenseai.conf > /dev/null <<'NGINX'
+sudo tee /etc/nginx/conf.d/zenseai.conf > /dev/null << 'NGINX'
 upstream frontend    { server 127.0.0.1:3000; }
 upstream backend_api { server 127.0.0.1:3001; }
 
@@ -307,14 +464,22 @@ server {
     }
 }
 NGINX
+```
 
-# Remove default nginx page if it conflicts
+```bash
 sudo rm -f /etc/nginx/conf.d/default.conf
+```
 
-# Test and start
-sudo nginx -t
-sudo systemctl enable nginx
-sudo systemctl restart nginx
+Allow Nginx to connect to upstream services (RHEL SELinux):
+
+```bash
+sudo setsebool -P httpd_can_network_connect 1
+```
+
+Test and start:
+
+```bash
+sudo nginx -t && sudo systemctl enable nginx && sudo systemctl restart nginx
 ```
 
 ---
@@ -322,8 +487,7 @@ sudo systemctl restart nginx
 ## Step 8: Open Firewall
 
 ```bash
-sudo firewall-cmd --permanent --add-service=http
-sudo firewall-cmd --reload
+sudo firewall-cmd --permanent --add-service=http && sudo firewall-cmd --reload
 ```
 
 If using Azure NSG, also allow **inbound TCP port 80** in the VM's Network Security Group via Azure Portal.
@@ -333,13 +497,18 @@ If using Azure NSG, also allow **inbound TCP port 80** in the VM's Network Secur
 ## Step 9: Start All Services with PM2
 
 ```bash
-cd /opt/zenseai
-pm2 start ecosystem.config.js
+cd /opt/zenseai && pm2 start ecosystem.config.js
+```
 
-# Verify all services are online
+Verify all services are online:
+
+```bash
 pm2 status
+```
 
-# Check logs if anything shows errored
+Check logs if anything shows errored:
+
+```bash
 pm2 logs --lines 50
 ```
 
@@ -347,9 +516,13 @@ pm2 logs --lines 50
 
 ```bash
 pm2 save
-pm2 startup
-# Run the command it outputs (starts with sudo env ...)
 ```
+
+```bash
+pm2 startup
+```
+
+> The `pm2 startup` command prints a `sudo env ...` command. **Copy and run that command** to enable auto-start on boot.
 
 ---
 
@@ -358,24 +531,34 @@ pm2 startup
 After startup, verify each service:
 
 ```bash
-# Core services
-curl -s http://localhost:3001/api/health | head -c 200    # Backend
-curl -s -o /dev/null -w "%{http_code}" http://localhost:3000  # Frontend
+curl -s http://localhost:3001/api/health | head -c 200
+```
 
-# Python agents
-for port in 8000 8001 8004 8006 8007 8008 8009 8010 8011 8012; do
-  code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:$port/ 2>/dev/null)
-  echo "Port $port: $code"
+```bash
+curl -s -o /dev/null -w "Frontend: %{http_code}\n" http://localhost:3000
+```
+
+Check all agent ports:
+
+```bash
+cat > /tmp/check-ports.sh << 'SCRIPT'
+#!/bin/bash
+echo "=== Checking all services ==="
+for entry in "3000:frontend" "3001:backend" "8000:deepspeci" "8001:casegeni" "8002:auto-playpilot" "8003:other-agents" "8004:secure-xi" "8005:accessibility" "8006:game-xi" "8007:datageni" "8008:perf-xi" "8009:knowledge" "8010:ria" "8011:defect-intel" "8012:payments-rail"; do
+  port="${entry%%:*}"
+  name="${entry##*:}"
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://localhost:$port/ 2>/dev/null)
+  if [ "$code" = "000" ]; then
+    echo "  FAIL  $name (:$port) - not responding"
+  else
+    echo "  OK    $name (:$port) - HTTP $code"
+  fi
 done
-
-# Node agents
-for port in 8002 8003 8005; do
-  code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:$port/ 2>/dev/null)
-  echo "Port $port: $code"
-done
-
-# Nginx (from VM itself)
-curl -s -o /dev/null -w "%{http_code}" http://localhost/
+echo ""
+echo "=== Nginx (public) ==="
+curl -s -o /dev/null -w "  HTTP %{http_code}\n" http://localhost/
+SCRIPT
+bash /tmp/check-ports.sh
 ```
 
 Then open `http://<VM_IP>` in a browser from your office network.
@@ -409,33 +592,41 @@ Then open `http://<VM_IP>` in a browser from your office network.
 
 ## Common Operations
 
+### Restart a single service
+
 ```bash
-# View all service statuses
-pm2 status
-
-# Restart a single service
 pm2 restart frontend
-pm2 restart backend
+```
 
-# View logs for a service
+### View logs
+
+```bash
 pm2 logs backend --lines 100
+```
 
-# Restart everything
-pm2 restart all
+### Pull latest code and redeploy
 
-# Pull latest code and redeploy
-cd /opt/zenseai
-git pull origin development
+```bash
+cd /opt/zenseai && git pull origin development
+```
 
-# Rebuild what changed
-cd /opt/zenseai/backend  && npm run build
+```bash
+cd /opt/zenseai/backend && npm run build
+```
+
+```bash
 cd /opt/zenseai/frontend && npm run build
+```
+
+```bash
 cd /opt/zenseai/agents/other-agents && npm run build
+```
 
-# Apply new migrations if any
+```bash
 cd /opt/zenseai/backend && npx prisma migrate deploy
+```
 
-# Restart
+```bash
 pm2 restart all
 ```
 
@@ -452,5 +643,7 @@ pm2 restart all
 | Knowledge service fails | Ensure podman container `zenseai-knowledge-db` is running on port 5433 |
 | Nginx 502 Bad Gateway | Service not started yet; run `pm2 restart all` and wait 10s |
 | Browser can't reach VM | Check Azure NSG allows port 80 inbound + `firewall-cmd` on VM |
-| Python agent: `No module named ...` | Re-run `cd agents/<name> && .venv/bin/pip install -r requirements.txt` |
+| Python agent: `No module named ...` | `cd agents/<name> && .venv/bin/pip install -r requirements.txt` |
 | SELinux blocking Nginx | `sudo setsebool -P httpd_can_network_connect 1` |
+| DB credentials mismatch | Ensure `podman run -e POSTGRES_USER/PASSWORD` matches `DATABASE_URL` in `.env` |
+| Secrets placeholder error | Run the `node -e "console.log(...)"` command to generate, paste into `.env` |
