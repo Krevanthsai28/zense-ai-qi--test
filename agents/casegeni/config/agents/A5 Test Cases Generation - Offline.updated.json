@@ -987,5 +987,6 @@
       ],
       "expected": "The system handles the boundary input consistently with the documented business rule — either accepting it and processing correctly, or rejecting it with a specific, descriptive validation message."
     }
-  }
+  },
+  "target_environment": "Test"
 }
