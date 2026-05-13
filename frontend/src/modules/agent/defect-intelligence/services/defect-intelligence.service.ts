@@ -1,4 +1,4 @@
-import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent } from "../types";
+import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent, TestCaseDetail } from "../types";
 import { getConnectedSources } from "@/modules/integrations/services/integration.service";
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
@@ -253,7 +253,7 @@ export async function autoIngestToKB(
         `## Severity\n${cluster.severity}`,
         `## Affected Tests\n${cluster.affected_count} test cases`,
         `## Recommended Fix\n${cluster.recommended_fix || "None"}`,
-        `## Affected Test Cases\n${cluster.affected_test_cases.slice(0, 10).map((tc: string | Record<string, unknown>) => typeof tc === "string" ? tc : (tc as Record<string, string>).name || JSON.stringify(tc)).join("\n")}`,
+        `## Affected Test Cases\n${cluster.affected_test_cases.slice(0, 10).map((tc: string | TestCaseDetail) => typeof tc === "string" ? tc : tc.name || JSON.stringify(tc)).join("\n")}`,
       ].join("\n\n"),
       content_type: "documentation",
       metadata: {
@@ -437,10 +437,10 @@ export function getJiraConfig(): { baseUrl: string; email: string; apiToken: str
     const token = tokens["jira"];
     if (!token) return null;
     return {
-      baseUrl: (jira as Record<string, unknown>).baseUrl as string || "",
+      baseUrl: (jira as unknown as Record<string, unknown>).baseUrl as string || "",
       email: jira.email,
       apiToken: token,
-      projectKey: (jira as Record<string, unknown>).projectKey as string || "",
+      projectKey: (jira as unknown as Record<string, unknown>).projectKey as string || "",
     };
   } catch {
     return null;

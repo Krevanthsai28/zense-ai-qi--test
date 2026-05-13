@@ -318,6 +318,7 @@ export function IntegrationsWorkspace() {
 
     const entry: ConnectedLLM = {
       ...selectedLLM,
+      model: llmSelectedModel,
       models: isAzure
         ? azureSelectedModels
         : (selectedLLM.id === "gemini" && geminiFetchedModels.length > 0)

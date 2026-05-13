@@ -276,6 +276,13 @@ const AGENTS: AgentSeed[] = [
     baseUrlEnv: "DATAGENI_URL",
     transport: AgentTransport.HTTP,
   },
+  {
+    code: "payments-rail",
+    name: "Payments Rail QE",
+    description: "Rail-aware test scenario generation for ACH, FedNow, SWIFT, EFT/RTC, ISO 20022",
+    baseUrlEnv: "PAYMENTS_RAIL_URL",
+    transport: AgentTransport.HTTP,
+  },
 ];
 
 async function main() {

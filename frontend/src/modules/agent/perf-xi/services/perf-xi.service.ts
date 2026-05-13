@@ -8,6 +8,8 @@ import type {
   BrownfieldResult,
   GreenfieldConfig,
   GreenfieldResult,
+  LoadProfile,
+  LoadProfileConfig,
   ScriptAutomationConfig,
   ScriptAutomationResult,
   ScriptLogicPreview,
@@ -83,6 +85,10 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
   const form = new FormData();
   form.append("source_type", config.sourceType);
   form.append("settings", JSON.stringify(config.settings));
+  form.append("persona_mode", config.personaMode ?? "auto");
+  if (config.personaMode === "manual" && config.journeys?.length) {
+    form.append("journeys", JSON.stringify(config.journeys));
+  }
 
   if (config.sourceType === "file") {
     if (!config.uploadFile) {
@@ -111,6 +117,36 @@ export async function runBrownfield(config: BrownfieldConfig): Promise<Brownfiel
     formData: form,
   });
   return result.data;
+}
+// ─── Load Profile ─────────────────────────────────────────────────────────────
+
+export async function generateLoadProfile(config: LoadProfileConfig): Promise<LoadProfile> {
+  const body = {
+    mode: config.mode,
+    target_vu: config.target_vu ?? null,
+    observed_tps: config.observed_tps,
+    ramp_up_min: config.ramp_up_min,
+    steady_state_min: config.steady_state_min,
+    ramp_down_min: config.ramp_down_min,
+    think_sigma_factor: config.think_sigma_factor ?? 0,
+    think_override_min_ms: config.think_override_min_ms ?? null,
+    think_override_max_ms: config.think_override_max_ms ?? null,
+    persona_model: config.persona_model,
+    endpoints: config.endpoints,
+  };
+
+  const res = await fetch(`${BASE_URL}/brownfield/load-profile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(body || `Load profile generation failed: ${res.status}`);
+  }
+
+  return res.json() as Promise<LoadProfile>;
 }
 
 // ─── Script Automation — Step 1: logic generation (multipart) ─────────────

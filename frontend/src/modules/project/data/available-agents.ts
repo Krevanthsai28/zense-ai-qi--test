@@ -37,6 +37,14 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     category: "generation",
   },
   {
+    id: "payments-rail",
+    name: "Payments Rail QE",
+    description:
+      "Rail-aware scenario generation (ACH, FedNow, SWIFT, EFT/RTC, ISO 20022) with compliance packs",
+    route: "/agents/payments-rail",
+    category: "generation",
+  },
+  {
     id: "test-reviewer",
     name: "AI Test Reviewer",
     description: "Apply policy packs to CaseGeni output and flag gaps before automation",

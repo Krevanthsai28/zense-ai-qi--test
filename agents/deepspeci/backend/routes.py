@@ -515,6 +515,8 @@ def _run_pipeline_with_progress(
     set_progress_callback(_on_progress)
     set_cancel_event(cancel_event)
 
+    print(f"[DeepSpeci] Worker initial_state kb_project_ids={(kb_project_ids or ['global'])!r} kb_enabled={kb_enabled} (raw_arg={kb_project_ids!r})")
+
     initial_state = {
         "raw_input": text,
         "extracted_text": text,
@@ -617,6 +619,7 @@ def process_document_stream(req: ProcessRequest):
         raise HTTPException(status_code=400, detail="Input text is empty")
     
     print(f"[DeepSpeci] Received config - gate_compliance_threshold: {req.gate_compliance_threshold}, max_refinement_attempts: {req.max_refinement_attempts}, llm_model: {req.llm_model}, llm_provider: {req.llm_provider}")
+    print(f"[DeepSpeci] Received kb_project_ids={req.kb_project_ids!r} kb_enabled={req.kb_enabled} sector_hint={req.sector_hint!r}")
 
     # ── Resolve provider config: frontend values → .env fallback ──
     import os

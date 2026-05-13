@@ -34,26 +34,62 @@ export async function azureFoundryCompletion(args: {
   const startedAt = Date.now();
 
   try {
-    const { url, headers, body, parser } = isClaude
+    const primary = isClaude
       ? buildClaudeRequest(args, base)
       : buildOpenAIRequest(args, base);
 
-    const response = await fetch(url, {
+    let response = await fetch(primary.url, {
       method: "POST",
-      headers,
-      body: JSON.stringify(body),
+      headers: primary.headers,
+      body: JSON.stringify(primary.body),
       signal: controller.signal,
     });
 
-    const text = await response.text();
+    let text = await response.text();
+
+    // Fallback: if the multi-model inference path (/openai/v1/) returns 400
+    // with "unsupported", retry via the deployment-specific path.  This
+    // covers Azure AI resources that don't expose the multi-model API.
+    if (
+      !isClaude &&
+      response.status === 400 &&
+      text.toLowerCase().includes("unsupported")
+    ) {
+      const fallback = buildDeploymentRequest(args, base);
+      response = await fetch(fallback.url, {
+        method: "POST",
+        headers: fallback.headers,
+        body: JSON.stringify(fallback.body),
+        signal: controller.signal,
+      });
+      text = await response.text();
+      if (!response.ok) {
+        throw new AppError(
+          `Azure Foundry upstream ${response.status} (${fallback.url}): ${text.slice(0, 300)}`,
+          502,
+        );
+      }
+      const { content, usage } = fallback.parser(text);
+      if (!content) {
+        throw new AppError("Azure Foundry upstream returned no content", 502);
+      }
+      return {
+        providerCode: "azure-foundry" as const,
+        model: args.model,
+        content,
+        durationMs: Date.now() - startedAt,
+        ...(usage && { usage }),
+      };
+    }
+
     if (!response.ok) {
       throw new AppError(
-        `Azure Foundry upstream ${response.status} (${url}): ${text.slice(0, 300)}`,
+        `Azure Foundry upstream ${response.status} (${primary.url}): ${text.slice(0, 300)}`,
         502,
       );
     }
 
-    const { content, usage } = parser(text);
+    const { content, usage } = primary.parser(text);
     if (!content) {
       throw new AppError("Azure Foundry upstream returned no content", 502);
     }
@@ -118,20 +154,48 @@ function buildOpenAIRequest(
       "api-key": args.apiKey,
     },
     body,
-    parser: (text) => {
-      const parsed = JSON.parse(text) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-      };
-      const content = parsed.choices?.[0]?.message?.content ?? "";
-      if (!parsed.usage) return { content };
-      const usage: NonNullable<BuiltRequest["parser"] extends (s: string) => infer R ? R : never>["usage"] = {};
-      if (parsed.usage.prompt_tokens !== undefined) usage.promptTokens = parsed.usage.prompt_tokens;
-      if (parsed.usage.completion_tokens !== undefined) usage.completionTokens = parsed.usage.completion_tokens;
-      if (parsed.usage.total_tokens !== undefined) usage.totalTokens = parsed.usage.total_tokens;
-      return { content, usage };
-    },
+    parser: parseOpenAIResponse,
   };
+}
+
+/**
+ * Deployment-specific path — works on both classic Azure OpenAI resources
+ * (`openai.azure.com`) **and** Azure AI Foundry resources that expose
+ * standard deployments instead of multi-model inference.
+ */
+function buildDeploymentRequest(
+  args: { apiKey: string; model: string; messages: ChatMessage[]; temperature?: number; maxTokens?: number },
+  base: string,
+): BuiltRequest {
+  const body: Record<string, unknown> = {
+    messages: args.messages,
+  };
+  if (args.temperature !== undefined) body.temperature = args.temperature;
+  if (args.maxTokens !== undefined) body.max_completion_tokens = args.maxTokens;
+
+  return {
+    url: `${base}/openai/deployments/${args.model}/chat/completions?api-version=2024-08-01-preview`,
+    headers: {
+      "content-type": "application/json",
+      "api-key": args.apiKey,
+    },
+    body,
+    parser: parseOpenAIResponse,
+  };
+}
+
+function parseOpenAIResponse(text: string) {
+  const parsed = JSON.parse(text) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  };
+  const content = parsed.choices?.[0]?.message?.content ?? "";
+  if (!parsed.usage) return { content };
+  const usage: NonNullable<BuiltRequest["parser"] extends (s: string) => infer R ? R : never>["usage"] = {};
+  if (parsed.usage.prompt_tokens !== undefined) usage.promptTokens = parsed.usage.prompt_tokens;
+  if (parsed.usage.completion_tokens !== undefined) usage.completionTokens = parsed.usage.completion_tokens;
+  if (parsed.usage.total_tokens !== undefined) usage.totalTokens = parsed.usage.total_tokens;
+  return { content, usage };
 }
 
 function buildClaudeRequest(

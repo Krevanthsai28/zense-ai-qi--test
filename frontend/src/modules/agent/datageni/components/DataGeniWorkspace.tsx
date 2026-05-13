@@ -289,6 +289,42 @@ export function DataGeniWorkspace() {
     return false;
   }, [running, sourceMode, effectiveTestCases.length, proseInput, outputFormats.length]);
 
+  /**
+   * Parse an explicit record/row count from the prose description.
+   * Looks for patterns like "Generate 200 records", "create 1000 rows",
+   * "need 50 customer entries", "500 test data rows", etc.
+   */
+  const proseRowCount = useMemo(() => {
+    if (sourceMode !== "prose" || !proseInput.trim()) return null;
+    // Match "Generate/create/need/produce N records/rows/entries/customers/…"
+    const m = proseInput.match(
+      /(?:generate|create|produce|need|want|make|prepare|build)\s+([\d,]+)\s+(?:\w+\s+){0,3}(?:records?|rows?|entries|samples?|data\s*(?:points?|sets?)?|customers?|users?|accounts?|transactions?|applications?|items?)/i,
+    );
+    if (m) {
+      const n = parseInt(m[1].replace(/,/g, ""), 10);
+      if (n > 0 && n <= (backendConfig?.max_rows_per_entity ?? 10_000)) return n;
+    }
+    // Fallback: "N <entity>" at start of sentence (e.g. "200 retail banking customer records")
+    const m2 = proseInput.match(
+      /\b([\d,]+)\s+(?:\w+\s+){0,4}(?:records?|rows?|entries|samples?|data\s*(?:points?|sets?)?|customers?|users?|accounts?|transactions?|applications?|items?)\b/i,
+    );
+    if (m2) {
+      const n = parseInt(m2[1].replace(/,/g, ""), 10);
+      if (n > 0 && n <= (backendConfig?.max_rows_per_entity ?? 10_000)) return n;
+    }
+    return null;
+  }, [sourceMode, proseInput, backendConfig?.max_rows_per_entity]);
+
+  // Auto-apply parsed row count from prose when user hasn't manually changed the default
+  const proseRowApplied = useRef(false);
+  useEffect(() => {
+    if (proseRowCount && !proseRowApplied.current) {
+      setRowsPerEntity(proseRowCount);
+      proseRowApplied.current = true;
+    }
+    if (!proseRowCount) proseRowApplied.current = false;
+  }, [proseRowCount]);
+
   const handleRun = useCallback(() => {
     if (!canRun) return;
     setError(null);
@@ -624,16 +660,28 @@ export function DataGeniWorkspace() {
                 <label className="text-sm font-semibold text-foreground">
                   Rows per entity
                 </label>
-                {suggestedRows !== null && suggestedRows !== rowsPerEntity && (
-                  <button
-                    type="button"
-                    onClick={() => setRowsPerEntity(suggestedRows)}
-                    className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/5 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/10 transition-colors"
-                    title={`Calculated from ${effectiveTestCases.length} test case${effectiveTestCases.length === 1 ? "" : "s"}: functional → 1 row, regression → 2, negative/boundary → 3, security → 5, performance → 100`}
-                  >
-                    Suggest: {suggestedRows.toLocaleString()}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {proseRowCount !== null && proseRowCount !== rowsPerEntity && (
+                    <button
+                      type="button"
+                      onClick={() => setRowsPerEntity(proseRowCount)}
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-violet-500/40 bg-violet-500/5 text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 transition-colors"
+                      title={`Detected "${proseRowCount.toLocaleString()}" from your description`}
+                    >
+                      From text: {proseRowCount.toLocaleString()}
+                    </button>
+                  )}
+                  {suggestedRows !== null && suggestedRows !== rowsPerEntity && (
+                    <button
+                      type="button"
+                      onClick={() => setRowsPerEntity(suggestedRows)}
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/5 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/10 transition-colors"
+                      title={`Calculated from ${effectiveTestCases.length} test case${effectiveTestCases.length === 1 ? "" : "s"}: functional → 1 row, regression → 2, negative/boundary → 3, security → 5, performance → 100`}
+                    >
+                      Suggest: {suggestedRows.toLocaleString()}
+                    </button>
+                  )}
+                </div>
               </div>
               <input
                 type="number"
@@ -644,7 +692,15 @@ export function DataGeniWorkspace() {
                 className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
               />
               <p className="text-xs text-muted-foreground mt-1">
-                {suggestedRows !== null ? (
+                {proseRowCount !== null ? (
+                  <>
+                    Detected{" "}
+                    <span className="font-semibold text-violet-700 dark:text-violet-300">
+                      {proseRowCount.toLocaleString()}
+                    </span>{" "}
+                    from your description · Cap: {backendConfig?.max_rows_per_entity ?? 10_000}
+                  </>
+                ) : suggestedRows !== null ? (
                   <>
                     Suggested for {effectiveTestCases.length} test case
                     {effectiveTestCases.length === 1 ? "" : "s"}:{" "}

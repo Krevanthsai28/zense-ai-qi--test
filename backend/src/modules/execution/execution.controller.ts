@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { executionService } from "./execution.service.js";
 import { BadRequestError } from "../../core/errors/index.js";
-import { getRouting, resolveSyncPath } from "../../integrations/ai/agent-routing.js";
+import { getRouting, resolveSyncPath, resolveStreamPath } from "../../integrations/ai/agent-routing.js";
 import { relaySSE } from "../../integrations/ai/upstream-sse.client.js";
 import { forwardMultipartUpstream } from "../../integrations/ai/upstream-multipart.client.js";
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
@@ -40,13 +40,19 @@ export const executionController = {
       if (!agentCode) throw new BadRequestError("agentCode is required");
       const body = req.body as { input?: unknown };
       if (body.input === undefined) throw new BadRequestError("input is required");
+      const subPath = typeof req.query["subPath"] === "string" ? req.query["subPath"] : undefined;
 
       const routing = getRouting(agentCode);
       if (!routing) {
         throw new BadRequestError(`Agent '${agentCode}' has no upstream routing`);
       }
-      if (!routing.streamPath) {
-        throw new BadRequestError(`Agent '${agentCode}' has no streaming endpoint`);
+      const streamPath = resolveStreamPath(routing, subPath);
+      if (!streamPath) {
+        throw new BadRequestError(
+          subPath
+            ? `Agent '${agentCode}' has no stream path '${subPath}'`
+            : `Agent '${agentCode}' has no streaming endpoint`,
+        );
       }
 
       const { tenantId } = req.user!;
@@ -62,10 +68,10 @@ export const executionController = {
 
       await relaySSE({
         baseUrlEnv: routing.baseUrlEnv,
-        path: routing.streamPath,
+        path: streamPath,
         body: merged,
         res,
-        label: agentCode,
+        label: subPath ? `${agentCode}:${subPath}` : agentCode,
       });
     } catch (err) {
       if (!res.headersSent) {

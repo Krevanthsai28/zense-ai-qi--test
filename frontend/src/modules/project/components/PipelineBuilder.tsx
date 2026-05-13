@@ -12,14 +12,17 @@ import {
   ArrowRight,
   Workflow,
   Layers,
+  LayoutGrid,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
 import { useSector } from "@/modules/sector";
-import type { PipelineAgent } from "../types";
+import type { AvailableAgent, PipelineAgent } from "../types";
 import { AVAILABLE_AGENTS } from "../data/available-agents";
+import type { PipelineTemplate } from "../templates/catalog";
+import { PipelineTemplatePicker } from "./PipelineTemplatePicker";
 
 const CATEGORY_INFO = {
   generation: { label: "Generation", color: "text-emerald-600 dark:text-emerald-400" },
@@ -41,6 +44,7 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [showAgentPicker, setShowAgentPicker] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<AvailableAgent["category"] | "all">("all");
 
   // Sync pipeline changes with parent component
@@ -60,6 +64,23 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
     };
     updatePipeline([...pipeline, newAgent]);
     setShowAgentPicker(false);
+  };
+
+  const applyTemplate = (tpl: PipelineTemplate) => {
+    const agents: PipelineAgent[] = tpl.agents.map((a, i) => {
+      const reg = AVAILABLE_AGENTS.find((r) => r.id === a.agentId);
+      return {
+        id: `${a.agentId}-${Date.now()}-${i}`,
+        agentId: a.agentId,
+        name: reg?.name ?? a.agentId,
+        description: reg?.description ?? "",
+        order: i,
+        configured: false,
+        config: a.config,
+      };
+    });
+    updatePipeline(agents);
+    setShowTemplatePicker(false);
   };
 
   const removeFromPipeline = (index: number) => {
@@ -138,6 +159,10 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
             </div>
           </div>
           <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowTemplatePicker(true)}>
+              <LayoutGrid className="w-4 h-4 mr-2" />
+              Use Template
+            </Button>
             <Button onClick={() => setShowAgentPicker(true)}>
               <Plus className="w-4 h-4 mr-2" />
               Add Capability
@@ -154,7 +179,15 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
             <Layers className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
             <p className="text-muted-foreground mb-2">No capabilities in pipeline</p>
             <p className="text-sm text-muted-foreground/70">
-              Click to add your first capability and start building your automation pipeline
+              Click to add capabilities manually, or{" "}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShowTemplatePicker(true); }}
+                className="text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                use a workflow template
+              </button>{" "}
+              to get started instantly
             </p>
           </div>
         ) : (
@@ -378,6 +411,17 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
           </div>
         </div>
       )}
+
+      {/* Template Picker Modal */}
+      {showTemplatePicker && (
+        <PipelineTemplatePicker
+          sector={sectorConfig?.id ?? null}
+          onApply={applyTemplate}
+          onClose={() => setShowTemplatePicker(false)}
+          warning="This will replace the current pipeline with the template's agents. You can still add or remove agents afterwards."
+        />
+      )}
     </div>
   );
 }
+
