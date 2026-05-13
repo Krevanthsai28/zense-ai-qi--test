@@ -102,6 +102,34 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
       chat: "/chat/stream",
     },
   },
+  "visual-detector": {
+    baseUrlEnv: "VISUAL_DETECTOR_URL",
+    syncPath: "/run",
+    streamPath: "/run/stream",
+    altPaths: {
+      // Run management
+      "runs-list": "/api/runs",
+      "run-status": "/api/runs",
+      "run-cancel": "/api/runs",
+      // AI Analysis
+      analysis: "/api/analysis",
+      // Visual Eyes
+      comparison: "/api/comparison",
+      "comparison-onion": "/api/comparison",
+      "comparison-heatmap": "/api/comparison",
+      // Reports
+      "report-summary": "/api/reports",
+      "report-html": "/api/reports",
+      // Artifacts (image/file serving)
+      artifacts: "/api/artifacts",
+      // Ignore regions
+      "ignore-regions": "/api/ignore-regions",
+      // Snapshots
+      snapshots: "/api/snapshots",
+      // Cloud device catalog
+      "cloud-devices": "/api/cloud-devices",
+    },
+  },
   // insights360 is a placeholder — no upstream wired yet.
 };
 

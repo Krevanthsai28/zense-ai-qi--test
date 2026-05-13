@@ -1,0 +1,954 @@
+"use client";
+
+import { useState, useCallback, useEffect, useRef } from "react";
+import {
+  AlertTriangle,
+  RotateCcw,
+  Eye,
+  Play,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Monitor,
+  Smartphone,
+  Cloud,
+  ExternalLink,
+  ChevronRight,
+  FlaskConical,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  LLMProviderModelPicker,
+  getDefaultLLMPickerValue,
+} from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
+import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { cn } from "@/lib/utils";
+import { getConnectedSources } from "@/modules/integrations/services/integration.service";
+import { useVisualDetector } from "../hooks/use-visual-detector";
+import { AIAnalysisPanel } from "./AIAnalysisPanel";
+import { VisualEyesPanel } from "./VisualEyesPanel";
+import { getAgentIcon } from "../../agent-icons";
+import type {
+  VisualDetectorInput,
+  WizardStep,
+  ProgressEvent,
+  AIAnalysis,
+} from "../types";
+
+// ─── Figma URL Parser ──────────────────────────────────────────────────────
+
+function parseFigmaUrl(url: string): {
+  fileKey: string | null;
+  nodeId: string | null;
+} {
+  try {
+    const u = new URL(url);
+    const pathParts = u.pathname.split("/");
+    // URL format: /design/<fileKey>/... or /file/<fileKey>/...
+    const designIdx = pathParts.indexOf("design");
+    const fileIdx = pathParts.indexOf("file");
+    const idx = designIdx !== -1 ? designIdx : fileIdx;
+    const fileKey = idx !== -1 ? pathParts[idx + 1] ?? null : null;
+    const nodeId = u.searchParams.get("node-id");
+    return { fileKey, nodeId };
+  } catch {
+    return { fileKey: null, nodeId: null };
+  }
+}
+
+// ─── Default & Sample Inputs ────────────────────────────────────────────────
+
+const DEFAULT_INPUT: VisualDetectorInput = {
+  figmaFileKey: "",
+  figmaNodeId: "",
+  targetUrl: "",
+  label: "",
+  deviceProfile: "desktop",
+};
+
+const SAMPLE_DESKTOP = {
+  label: "Michael Kors Product Page",
+  figmaUrl:
+    "https://www.figma.com/design/1VU55sAh7dj5hk7Fuc5A1k/MK-Sample?node-id=1-1127&t=RAHoSIdV77syHNfN-0",
+  targetUrl:
+    "https://www.michaelkors.global/in/en/nolita-medium-signature-logo-print-denim-convertible-shoulder-bag/30S6GY5L2C.html?dwvar_30S6GY5L2C_color=3765",
+};
+
+const SAMPLE_MOBILE = {
+  label: "Michael Kors Product Page (Mobile)",
+  figmaUrl:
+    "https://www.figma.com/design/jqQ4W0q1YcWZ1YjbtYqY9C/Desktop-updates?node-id=3173-12509&t=7o20dlPW65HCuQfT-0",
+  targetUrl:
+    "https://www.michaelkors.global/in/en/nolita-medium-signature-logo-print-denim-convertible-shoulder-bag/30S6GY5L2C.html?dwvar_30S6GY5L2C_color=3765",
+};
+
+// ─── Stepper ────────────────────────────────────────────────────────────────
+
+const WIZARD_STEPS: Array<{ key: WizardStep; label: string }> = [
+  { key: "configure", label: "Configure" },
+  { key: "review", label: "Review" },
+  { key: "running", label: "Running" },
+  { key: "results", label: "Results" },
+];
+
+function StepperBar({
+  current,
+  onStepClick,
+}: {
+  current: WizardStep;
+  onStepClick: (step: WizardStep) => void;
+}) {
+  const currentIdx = WIZARD_STEPS.findIndex((s) => s.key === current);
+  return (
+    <div className="flex items-center gap-2">
+      {WIZARD_STEPS.map((step, i) => {
+        const isComplete = i < currentIdx;
+        const isCurrent = step.key === current;
+        const isClickable = i < currentIdx;
+        return (
+          <div key={step.key} className="flex items-center gap-2">
+            {i > 0 && (
+              <ChevronRight
+                className={cn(
+                  "w-4 h-4",
+                  isComplete ? "text-primary" : "text-muted-foreground/40",
+                )}
+              />
+            )}
+            <button
+              onClick={() => isClickable && onStepClick(step.key)}
+              disabled={!isClickable}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all",
+                isCurrent &&
+                  "bg-primary text-primary-foreground shadow-sm",
+                isComplete &&
+                  "bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer",
+                !isCurrent &&
+                  !isComplete &&
+                  "text-muted-foreground/60 cursor-default",
+              )}
+            >
+              {isComplete && <CheckCircle2 className="w-3.5 h-3.5" />}
+              {step.label}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Progress Display ───────────────────────────────────────────────────────
+
+function ProgressDisplay({ progress }: { progress: ProgressEvent }) {
+  return (
+    <div className="space-y-6 py-8">
+      <div className="flex flex-col items-center gap-4">
+        <Loader2 className="w-12 h-12 text-primary animate-spin" />
+        <div className="text-center">
+          <p className="text-lg font-semibold">{progress.message || "Processing..."}</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Stage: {progress.stage || "initializing"}
+          </p>
+        </div>
+      </div>
+      <div className="w-full max-w-md mx-auto">
+        <div className="h-2 bg-muted rounded-full overflow-hidden">
+          <div
+            className="h-full bg-primary rounded-full transition-all duration-500"
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground text-center mt-2">
+          {progress.percent}% complete
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Results Dashboard ──────────────────────────────────────────────────────
+
+function ResultsDashboard({
+  result,
+  error,
+}: {
+  result: ReturnType<typeof useVisualDetector>["result"];
+  error: string | null;
+}) {
+  const [tab, setTab] = useState<"summary" | "analysis" | "visual-eyes">("summary");
+
+  if (error) {
+    return (
+      <div className="flex items-center gap-3 p-4 rounded-lg border border-destructive/30 bg-destructive/5">
+        <XCircle className="w-5 h-5 text-destructive shrink-0" />
+        <div>
+          <p className="text-sm font-medium text-destructive">Run Failed</p>
+          <p className="text-xs text-muted-foreground mt-1">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!result) return null;
+
+  const summary = result.summary;
+  const analysis = result.analysis;
+
+  return (
+    <div className="space-y-4">
+      {/* Tab bar */}
+      <div className="flex gap-1 border-b">
+        <button
+          onClick={() => setTab("summary")}
+          className={cn(
+            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
+            tab === "summary"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Summary
+        </button>
+        <button
+          onClick={() => setTab("analysis")}
+          className={cn(
+            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
+            tab === "analysis"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          AI Analysis
+        </button>
+        <button
+          onClick={() => setTab("visual-eyes")}
+          className={cn(
+            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
+            tab === "visual-eyes"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Visual Eyes
+        </button>
+      </div>
+
+      {/* Summary tab */}
+      {tab === "summary" && summary && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg border">
+            <p className="text-xs text-muted-foreground">Result</p>
+            <Badge
+              className={cn(
+                "mt-1",
+                summary.result === "PASSED"
+                  ? "bg-green-500 text-white"
+                  : "bg-red-500 text-white",
+              )}
+            >
+              {summary.result}
+            </Badge>
+          </div>
+          <div className="p-4 rounded-lg border">
+            <p className="text-xs text-muted-foreground">Tests</p>
+            <p className="text-2xl font-bold mt-1">{summary.totalTests}</p>
+          </div>
+          <div className="p-4 rounded-lg border">
+            <p className="text-xs text-muted-foreground">Passed</p>
+            <p className="text-2xl font-bold text-green-600 mt-1">
+              {summary.passed}
+            </p>
+          </div>
+          <div className="p-4 rounded-lg border">
+            <p className="text-xs text-muted-foreground">Duration</p>
+            <p className="text-2xl font-bold mt-1">
+              {((summary.durationMs || 0) / 1000).toFixed(1)}s
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Analysis tab */}
+      {tab === "analysis" && analysis && (
+        <AIAnalysisPanel analysis={analysis} />
+      )}
+      {tab === "analysis" && !analysis && (
+        <p className="text-sm text-muted-foreground py-4">
+          AI analysis data not available for this run.
+        </p>
+      )}
+
+      {/* Visual Eyes tab */}
+      {tab === "visual-eyes" && result?.run_id && (
+        <VisualEyesPanel runId={result.run_id} />
+      )}
+    </div>
+  );
+}
+
+// ─── AI Analysis Summary ────────────────────────────────────────────────────
+
+function AIAnalysisSummary({ analysis }: { analysis?: AIAnalysis | null }) {
+  if (!analysis) {
+    return (
+      <p className="text-sm text-muted-foreground py-4">
+        AI analysis data not available for this run.
+      </p>
+    );
+  }
+
+  const sections = [
+    {
+      key: "narration",
+      label: "Visual Diff",
+      available: !!analysis.narration,
+      score: analysis.narration?.overallFidelity,
+    },
+    {
+      key: "compliance",
+      label: "Compliance",
+      available: !!analysis.compliance,
+      score: analysis.compliance?.overallScore,
+    },
+    {
+      key: "components",
+      label: "Components",
+      available: !!analysis.components,
+      score: analysis.components?.overallComponentScore,
+    },
+    {
+      key: "designTokens",
+      label: "Design Tokens",
+      available: !!analysis.designTokens,
+      score: analysis.designTokens?.summary?.tokenCoverage
+        ? Math.round(analysis.designTokens.summary.tokenCoverage * 100)
+        : undefined,
+    },
+    {
+      key: "accessibility",
+      label: "Accessibility",
+      available: !!analysis.accessibility,
+      score: analysis.accessibility?.overallScore,
+    },
+    {
+      key: "cssFixes",
+      label: "CSS Fixes",
+      available: !!analysis.cssFixes,
+      score: undefined,
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+      {sections.map((s) => (
+        <div
+          key={s.key}
+          className={cn(
+            "p-4 rounded-lg border",
+            s.available ? "bg-card" : "bg-muted/30 opacity-60",
+          )}
+        >
+          <p className="text-xs text-muted-foreground">{s.label}</p>
+          {s.score !== undefined ? (
+            <p
+              className={cn(
+                "text-2xl font-bold mt-1",
+                s.score >= 80
+                  ? "text-green-600"
+                  : s.score >= 50
+                    ? "text-amber-600"
+                    : "text-red-600",
+              )}
+            >
+              {s.score}%
+            </p>
+          ) : (
+            <p className="text-sm mt-1 text-muted-foreground">
+              {s.available ? "Available" : "Not run"}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Main Workspace ─────────────────────────────────────────────────────────
+
+export function VisualDetectorWorkspace() {
+  const {
+    status,
+    progress,
+    result,
+    error,
+    run,
+    reset: resetRun,
+  } = useVisualDetector();
+  const { Icon, gradient } = getAgentIcon("visual-detector");
+
+  // Wizard
+  const [step, setStep] = useState<WizardStep>("configure");
+  const [form, setForm] = useState<VisualDetectorInput>(DEFAULT_INPUT);
+  const [figmaUrl, setFigmaUrl] = useState("");
+
+  // Integration checks
+  const [hasFigma, setHasFigma] = useState(false);
+  const [hasLambdaTest, setHasLambdaTest] = useState(false);
+
+  useEffect(() => {
+    const sources = getConnectedSources();
+    setHasFigma(sources.some((s) => s.id === "figma"));
+    setHasLambdaTest(sources.some((s) => s.id === "lambdatest"));
+  }, []);
+
+  // Cloud device catalog (static — matches agents/visual-detector/backend/app/core/cloud_device_catalog.json)
+  const CLOUD_DEVICE_CATALOG: Record<string, Array<{ id: string; label: string }>> = {
+    android: [
+      { id: "galaxy-s26-ultra", label: "Samsung Galaxy S26 Ultra (Android 16)" },
+      { id: "galaxy-s25", label: "Samsung Galaxy S25 (Android 15)" },
+      { id: "galaxy-s24", label: "Samsung Galaxy S24 (Android 14)" },
+      { id: "pixel-9", label: "Google Pixel 9 (Android 15)" },
+      { id: "pixel-8", label: "Google Pixel 8 (Android 14)" },
+    ],
+    ios: [
+      { id: "iphone-17-pro", label: "iPhone 17 Pro (iOS 26)" },
+      { id: "iphone-16-pro", label: "iPhone 16 Pro (iOS 18)" },
+      { id: "iphone-16", label: "iPhone 16 (iOS 18)" },
+      { id: "iphone-15-pro", label: "iPhone 15 Pro (iOS 17)" },
+      { id: "iphone-15", label: "iPhone 15 (iOS 17)" },
+    ],
+  };
+
+  const [cloudDevices, setCloudDevices] = useState<
+    Array<{ id: string; label: string }>
+  >([]);
+
+  const fetchCloudDevices = useCallback((platform: string) => {
+    setCloudDevices(CLOUD_DEVICE_CATALOG[platform] ?? []);
+  }, []);
+
+  // LLM picker
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
+    const defaults = getDefaultLLMPickerValue();
+    return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
+
+  // Re-seed LLM picker if provider was added after mount
+  useEffect(() => {
+    if (!llmPicker.providerId) {
+      const d = getDefaultLLMPickerValue();
+      if (d) setLlmPicker(d);
+    }
+  }, [llmPicker.providerId]);
+
+  // Close settings panel on outside click
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setShowSettings(false);
+      }
+    };
+    if (showSettings) document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showSettings]);
+
+  // Auto-parse Figma URL
+  const handleFigmaUrlChange = useCallback((url: string) => {
+    setFigmaUrl(url);
+    const { fileKey, nodeId } = parseFigmaUrl(url);
+    if (fileKey) {
+      setForm((prev) => ({
+        ...prev,
+        figmaFileKey: fileKey,
+        figmaNodeId: nodeId ?? prev.figmaNodeId,
+      }));
+    }
+  }, []);
+
+  // Auto-advance to running/results when status changes
+  useEffect(() => {
+    if (status === "running") setStep("running");
+    if (status === "complete" || status === "error") setStep("results");
+  }, [status]);
+
+  const cloudDeviceValid =
+    form.mobileMode !== "cloud-device" ||
+    (hasLambdaTest && form.cloudPlatform && form.cloudDeviceId);
+
+  const canRun =
+    hasFigma &&
+    form.figmaFileKey &&
+    form.figmaNodeId &&
+    form.targetUrl &&
+    llmPicker.providerId &&
+    cloudDeviceValid;
+
+  const handleRun = useCallback(async () => {
+    await run(form, {
+      model: llmPicker.model,
+      temperature: llmPicker.temperature,
+    });
+  }, [form, llmPicker, run]);
+
+  const loadSample = useCallback(() => {
+    const sample = form.deviceProfile === "mobile" ? SAMPLE_MOBILE : SAMPLE_DESKTOP;
+    const { fileKey, nodeId } = parseFigmaUrl(sample.figmaUrl);
+    setFigmaUrl(sample.figmaUrl);
+    setForm((prev) => ({
+      ...prev,
+      label: sample.label,
+      figmaFileKey: fileKey ?? "",
+      figmaNodeId: nodeId ?? "",
+      targetUrl: sample.targetUrl,
+    }));
+  }, [form.deviceProfile]);
+
+  const handleReset = useCallback(() => {
+    resetRun();
+    setForm(DEFAULT_INPUT);
+    setFigmaUrl("");
+    setStep("configure");
+  }, [resetRun]);
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <div
+              className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center`}
+            >
+              <Icon className="w-5 h-5 text-white" />
+            </div>
+            <h1 className="text-2xl font-semibold">Visual Detector</h1>
+          </div>
+          <p className="text-sm text-muted-foreground max-w-xl">
+            Figma-to-live visual comparison with AI-powered design analysis
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* LLM Settings popover */}
+          {status === "idle" && (
+            <div className="relative" ref={settingsRef}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSettings((v) => !v)}
+                className={showSettings ? "border-primary text-primary" : ""}
+              >
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} icon="settings" />
+                <span className="ml-1.5">{llmPicker.model || "LLM Settings"}</span>
+              </Button>
+              {showSettings && (
+                <div className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border bg-card shadow-lg p-4">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                    LLM Configuration
+                  </p>
+                  <LLMProviderModelPicker
+                    value={llmPicker}
+                    onChange={setLlmPicker}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {(step === "results" || status === "error") && (
+            <Button variant="outline" size="sm" onClick={handleReset} className="gap-1.5">
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              New Run
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Stepper */}
+      <StepperBar current={step} onStepClick={setStep} />
+
+      {/* Step: Configure */}
+      {step === "configure" && (
+        <div className="space-y-5">
+          {/* ── Top bar: Device toggle + Load Sample ── */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center bg-muted rounded-lg p-0.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((f) => ({
+                    ...f,
+                    deviceProfile: "desktop",
+                    mobileMode: undefined,
+                    cloudPlatform: undefined,
+                    cloudDeviceId: undefined,
+                  }))
+                }
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all",
+                  form.deviceProfile === "desktop"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-card/50",
+                )}
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                Desktop
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((f) => ({
+                    ...f,
+                    deviceProfile: "mobile",
+                    mobileMode: "browser-responsive",
+                    cloudPlatform: undefined,
+                    cloudDeviceId: undefined,
+                  }))
+                }
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all",
+                  form.deviceProfile === "mobile"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-card/50",
+                )}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                Mobile
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={loadSample}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-400 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/40 transition-colors"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              Load Sample
+            </button>
+          </div>
+
+          {/* ── Mobile sub-options (responsive vs cloud) ── */}
+          {form.deviceProfile === "mobile" && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      mobileMode: "browser-responsive",
+                      cloudPlatform: undefined,
+                      cloudDeviceId: undefined,
+                    }))
+                  }
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
+                    form.mobileMode === "browser-responsive"
+                      ? "bg-primary/10 border-primary/30 text-primary"
+                      : "bg-card border-border text-muted-foreground hover:border-primary/20",
+                  )}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  Browser Responsive
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((f) => ({ ...f, mobileMode: "cloud-device" }))
+                  }
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
+                    form.mobileMode === "cloud-device"
+                      ? "bg-primary/10 border-primary/30 text-primary"
+                      : "bg-card border-border text-muted-foreground hover:border-primary/20",
+                  )}
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  Cloud Device
+                </button>
+              </div>
+
+              {/* Cloud device: LambdaTest warning or platform/device pickers */}
+              {form.mobileMode === "cloud-device" && (
+                <div className="animate-in slide-in-from-top-1 duration-200">
+                  {!hasLambdaTest ? (
+                    <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-200 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/20">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                          LambdaTest not configured
+                        </p>
+                        <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                          Go to{" "}
+                          <a href="/integrations" className="underline font-medium">
+                            Integrations
+                          </a>{" "}
+                          to add your LambdaTest credentials before using cloud device testing.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      {/* Android / iOS toggle */}
+                      <div className="flex items-center bg-muted rounded-lg p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForm((f) => ({ ...f, cloudPlatform: "android", cloudDeviceId: undefined }));
+                            fetchCloudDevices("android");
+                          }}
+                          className={cn(
+                            "px-3 py-1.5 rounded-md text-xs font-semibold transition-all",
+                            form.cloudPlatform === "android"
+                              ? "bg-card text-green-700 dark:text-green-400 shadow-sm"
+                              : "text-muted-foreground hover:bg-card/50",
+                          )}
+                        >
+                          Android
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForm((f) => ({ ...f, cloudPlatform: "ios", cloudDeviceId: undefined }));
+                            fetchCloudDevices("ios");
+                          }}
+                          className={cn(
+                            "px-3 py-1.5 rounded-md text-xs font-semibold transition-all",
+                            form.cloudPlatform === "ios"
+                              ? "bg-card text-foreground shadow-sm"
+                              : "text-muted-foreground hover:bg-card/50",
+                          )}
+                        >
+                          iOS
+                        </button>
+                      </div>
+
+                      {/* Device dropdown */}
+                      {form.cloudPlatform && (
+                        <div className="flex-1 max-w-xs">
+                          <Select
+                            value={form.cloudDeviceId ?? ""}
+                            onValueChange={(v) => setForm((f) => ({ ...f, cloudDeviceId: v }))}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select device..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {cloudDevices.map((d) => (
+                                <SelectItem key={d.id} value={d.id} className="text-xs">
+                                  {d.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Warnings ── */}
+          {!hasFigma && (
+            <div className="flex items-start gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive/5">
+              <AlertTriangle className="w-4 h-4 text-destructive mt-0.5 shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-destructive">
+                  Figma token not configured
+                </p>
+                <p className="text-xs text-destructive/80 mt-0.5">
+                  Go to{" "}
+                  <a href="/integrations" className="underline font-medium">
+                    Integrations
+                  </a>{" "}
+                  and connect your Figma account to use Visual Detector.
+                </p>
+              </div>
+            </div>
+          )}
+          {!llmPicker.providerId && (
+            <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-200 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/20">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                  No LLM provider configured
+                </p>
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                  Go to{" "}
+                  <a href="/integrations" className="underline font-medium">
+                    Integrations
+                  </a>{" "}
+                  to connect an LLM provider.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* ── Figma Design ── */}
+          <div className="rounded-xl border p-6 space-y-4">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <Eye className="w-4 h-4 text-primary" />
+              Figma Design
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+              <div className="md:col-span-5 space-y-1.5">
+                <Label>Figma Design URL</Label>
+                <Input
+                  placeholder="https://www.figma.com/design/ABC123/MyFile?node-id=1-234"
+                  value={figmaUrl}
+                  onChange={(e) => handleFigmaUrlChange(e.target.value)}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Paste the full Figma URL — file key and node ID are auto-parsed.
+                  Select the specific frame in Figma before copying to ensure node-id is present.
+                </p>
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <Label>File Key</Label>
+                <Input
+                  value={form.figmaFileKey}
+                  onChange={(e) => setForm((f) => ({ ...f, figmaFileKey: e.target.value }))}
+                  placeholder="Auto-parsed from URL"
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div className="md:col-span-2 space-y-1.5">
+                <Label>Node ID</Label>
+                <Input
+                  value={form.figmaNodeId}
+                  onChange={(e) => setForm((f) => ({ ...f, figmaNodeId: e.target.value }))}
+                  placeholder="e.g. 3173:11975"
+                  className="font-mono text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ── Target & Label ── */}
+          <div className="rounded-xl border p-6 space-y-4">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <ExternalLink className="w-4 h-4 text-primary" />
+              Target Website
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+              <div className="md:col-span-4 space-y-1.5">
+                <Label>Target URL</Label>
+                <Input
+                  placeholder="https://www.example.com/product-page"
+                  value={form.targetUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, targetUrl: e.target.value }))}
+                />
+              </div>
+              <div className="md:col-span-1 space-y-1.5">
+                <Label>
+                  Label <span className="text-muted-foreground font-normal text-xs">(optional)</span>
+                </Label>
+                <Input
+                  placeholder="My test run"
+                  value={form.label ?? ""}
+                  onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ── Next ── */}
+          <div className="flex justify-end">
+            <Button
+              onClick={() => setStep("review")}
+              disabled={!canRun}
+              className="gap-2"
+            >
+              Review & Run
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step: Review */}
+      {step === "review" && (
+        <div className="space-y-6">
+          <div className="rounded-xl border p-6 space-y-3">
+            <h2 className="text-sm font-semibold">Review Configuration</h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div>
+                <p className="text-xs text-muted-foreground">File Key</p>
+                <p className="font-mono text-xs mt-0.5">{form.figmaFileKey}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Node ID</p>
+                <p className="font-mono text-xs mt-0.5">{form.figmaNodeId}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Target URL</p>
+                <p className="text-xs mt-0.5 truncate">{form.targetUrl}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Device</p>
+                <p className="text-xs mt-0.5 capitalize">
+                  {form.deviceProfile}
+                  {form.deviceProfile === "mobile" && form.mobileMode && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      ({form.mobileMode === "cloud-device"
+                        ? `Cloud — ${form.cloudPlatform ?? ""} ${form.cloudDeviceId ?? ""}`
+                        : "Browser Responsive"})
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            {form.label && (
+              <div>
+                <p className="text-xs text-muted-foreground">Label</p>
+                <p className="text-xs mt-0.5">{form.label}</p>
+              </div>
+            )}
+            <div>
+              <p className="text-xs text-muted-foreground">LLM</p>
+              <p className="text-xs mt-0.5">
+                {llmPicker.model || "Default"} (temp:{" "}
+                {llmPicker.temperature ?? 1.0})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-between">
+            <Button variant="outline" onClick={() => setStep("configure")}>
+              Back
+            </Button>
+            <Button onClick={handleRun} className="gap-2">
+              <Play className="w-4 h-4" />
+              Run Visual Detection
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step: Running */}
+      {step === "running" && <ProgressDisplay progress={progress} />}
+
+      {/* Step: Results */}
+      {step === "results" && (
+        <ResultsDashboard result={result} error={error} />
+      )}
+    </div>
+  );
+}

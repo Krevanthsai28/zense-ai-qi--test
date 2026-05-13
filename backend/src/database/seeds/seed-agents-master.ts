@@ -141,6 +141,12 @@ const SOURCE_PROVIDERS: SourceProviderSeed[] = [
   { code: "github", name: "GitHub", description: "GitHub repositories (PAT)", category: SourceCategory.VCS },
   { code: "gitlab", name: "GitLab", description: "GitLab repositories", category: SourceCategory.VCS, requiresBaseUrl: true },
   { code: "bitbucket", name: "Bitbucket", description: "Atlassian Bitbucket repositories", category: SourceCategory.VCS, requiresEmail: true },
+
+  // ── Design tools ──
+  { code: "figma", name: "Figma", description: "Design collaboration platform — required for Visual Detector agent", category: SourceCategory.DESIGN_TOOL },
+
+  // ── Cloud devices ──
+  { code: "lambdatest", name: "LambdaTest", description: "Cloud cross-browser and real device testing platform", category: SourceCategory.CLOUD_DEVICE, requiresEmail: true },
 ];
 
 // ─── Sector registry ──────────────────────────────────────
@@ -281,6 +287,13 @@ const AGENTS: AgentSeed[] = [
     name: "Payments Rail QE",
     description: "Rail-aware test scenario generation for ACH, FedNow, SWIFT, EFT/RTC, ISO 20022",
     baseUrlEnv: "PAYMENTS_RAIL_URL",
+    transport: AgentTransport.HTTP,
+  },
+  {
+    code: "visual-detector",
+    name: "Visual Detector",
+    description: "Figma-to-live visual comparison with AI-powered design analysis and visual regression testing",
+    baseUrlEnv: "VISUAL_DETECTOR_URL",
     transport: AgentTransport.HTTP,
   },
 ];
