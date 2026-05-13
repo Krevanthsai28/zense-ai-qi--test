@@ -138,7 +138,8 @@ class A5TestGeneration(AgentBase):
             test_data.append(f"User Role: {ctx['role_hint']}")
             test_data.append(f"Target Record ID: Existing {ctx['module']} record in test environment")
             test_data.append(f"Field Under Test: {ctx['field_name']}{boundary_note}{format_note}")
-            test_data.append("Environment: UAT or System Integration Test")
+            _env = self.config.get("target_environment", "Test")
+            test_data.append(f"Environment: {_env}")
         elif layer == "API":
             test_data.append(f"Endpoint: PUT or POST /api/v1/{ctx['module'].lower().replace(' ', '-')}/{{id}}")
             test_data.append(f"Auth Token: Bearer token with {ctx['module'].replace(' ', '')}_UPDATE scope")
@@ -178,7 +179,7 @@ class A5TestGeneration(AgentBase):
             "test_data": test_data,
             "steps": steps,
             "expected_result": expected,
-            "tags": [domain, layer, seed_type, bp.get("focus", ""), bp["ac_id"]],
+            "tags": [],  # domain/layer/seed_type/ac_id are dedicated fields — not repeated here
             "risk_tags": list(bp.get("risk_tags", [])),
             "source": "offline_rules",
         }
@@ -342,7 +343,7 @@ class A5TestGeneration(AgentBase):
             "GOLDEN PRINCIPLES — every test case MUST follow all of these:\n"
             "PRECONDITIONS — state only, never actions:\n"
             "  - Describe system state, user role with exact permissions, config, and required data BEFORE execution.\n"
-            "  - NEVER write actions. BAD: 'Navigate to application'. GOOD: 'Application is deployed and accessible in UAT environment.'\n"
+            f"  - NEVER write actions. BAD: 'Navigate to application'. GOOD: 'Application is deployed and accessible in {self.config.get('target_environment', 'Test')} environment.'\n"
             "  - NEVER be vague. BAD: 'User is logged in'. GOOD: 'User account exists with role Customer_Service_Agent and has edit permission on Customer Profile module.'\n"
             "TEST DATA — specific values, never placeholders:\n"
             "  - GOOD: 'Customer ID: CUST-10045', 'Name: John Smith', 'Phone: +1-555-0100'.\n"
@@ -351,6 +352,7 @@ class A5TestGeneration(AgentBase):
             "  - For address fields use abstract references such as '123 Test Street, Sample City, TC 00001' — avoid real-world city names, postal codes, or street names.\n"
             "STEPS — one action per step, verb-first, no assertions:\n"
             "  - BAD: 'Verify salary is calculated'. GOOD: 'Click the Save button.'\n"
+            "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Step 2 is 'Enter valid credentials (username and password) and click the Login button.' Never skip login — even if the user being logged in is stated in preconditions, the steps must be executable end-to-end from a fresh browser session.\n"
             "EXPECTED RESULTS — assertive, measurable, present-tense:\n"
             "  - BAD: 'System works as expected'.\n"
             "  - GOOD (UI layer): 'An inline validation error appears beneath the Name field: Name is required. The Save button remains disabled.'\n"
@@ -402,7 +404,7 @@ class A5TestGeneration(AgentBase):
                     "Titles must be concrete and outcome-specific. BAD: 'Validate AC-01'. GOOD: 'Blank name field returns inline validation error on Save'.",
                     "PRECONDITIONS: system state and user role only. Never actions, never vague.",
                     "TEST DATA: concrete values and identifiers. Never placeholders. For email fields, write them as 'testuser[at]example[dot]com' — never use the @ symbol in email addresses. For address fields use fictional values such as '123 Test Street, Sample City, TC 00001' — never use real city names, postal codes, or street names.",
-                    "STEPS: one verb-first action per step. No assertions in steps.",
+                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.' and Step 2 must always be 'Enter valid credentials and click the Login button.' — even if the logged-in state is listed in preconditions. Steps must be fully executable from a fresh browser session.",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
                 ],
             }, indent=2)
