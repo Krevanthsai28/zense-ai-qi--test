@@ -77,10 +77,11 @@ export const llmValidationService = {
         maxTokens: 5,
         temperature: 0,
       });
+      const latency = Date.now() - startedAt;
       return {
         status: "ok",
-        message: `Reached ${result.providerCode} / ${result.model}`,
-        latency_ms: Date.now() - startedAt,
+        message: `Connected · ${latency}ms`,
+        latency_ms: latency,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

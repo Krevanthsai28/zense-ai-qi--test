@@ -79,7 +79,9 @@ export function KnowledgeBaseMultiSelect({
         }
         // Add "Global" as a pseudo-KB if not already in the list
         if (showGlobal) {
-          const hasGlobal = kbs.some(kb => kb.id === 'global');
+          const hasGlobal = kbs.some(
+            kb => kb.id === 'global' || (kb as unknown as Record<string, unknown>).external_id === 'global' || (kb.domain === 'global')
+          );
           if (!hasGlobal) {
             kbs.unshift({
               id: 'global',

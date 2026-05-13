@@ -427,7 +427,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const handleAutoIngest = async () => {
     if (kbIngested) return;
     // Build an AnalysisResult-like object from the adapter's data
-    const analysisResult = (result as Record<string, unknown>).__rawResult;
+    const analysisResult = result.__rawResult;
     if (analysisResult) {
       const res = await autoIngestToKB(analysisResult as Parameters<typeof autoIngestToKB>[0]);
       if (res.success) {
@@ -1158,12 +1158,13 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     
                     // Build insights from categories
                     const topCategories = issueCategories.slice(0, 3);
-                    const categoryInsights = topCategories.map(cat => 
+                    const categoryInsights = topCategories.map((cat: any) =>
                       `<li><strong>${cleanCategoryLabel(cat.category)}:</strong> ${cat.count} failures (${(cat.percentage || 0).toFixed(1)}% of failures)</li>`
                     ).join('');
                     
-                    const failureRate = ((1 - (summary.passRate || 0) / 100) * 100).toFixed(1);
-                    const failureRateColor = failureRate > 50 ? '#ef4444' : '#f59e0b';
+                    const failureRateNum = (1 - (summary.passRate || 0) / 100) * 100;
+                    const failureRate = failureRateNum.toFixed(1);
+                    const failureRateColor = failureRateNum > 50 ? '#ef4444' : '#f59e0b';
                     const riskColor = (summary.passRate || 0) > 80 ? '#10b981' : (summary.passRate || 0) > 50 ? '#f59e0b' : '#ef4444';
                     const riskLabel = (summary.passRate || 0) > 80 ? '🟢 Low' : (summary.passRate || 0) > 50 ? '🟡 Medium' : '🔴 Critical';
                     
@@ -1624,7 +1625,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
 
   // Unique categories for filter
   const clusterCategories = Array.from(
-    new Set((analysis?.failureClusters ?? []).map((c) => getEffectiveCategory(c)))
+    new Set((analysis?.failureClusters ?? []).map((c: any) => getEffectiveCategory(c)))
   );
 
   return (
@@ -1815,7 +1816,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   Top Error Patterns
                 </h3>
                 <div className="space-y-2">
-                  {analysis.errorPatterns.slice(0, 5).map((pattern, i) => (
+                  {analysis.errorPatterns.slice(0, 5).map((pattern: any, i: number) => (
                     <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-muted/50">
                       <span className="flex-shrink-0 w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">
                         {i + 1}
@@ -1838,7 +1839,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   Module Hotspots
                 </h3>
                 <div className="space-y-2">
-                  {analysis.moduleHotspots.slice(0, 5).map((hotspot, i) => (
+                  {analysis.moduleHotspots.slice(0, 5).map((hotspot: any, i: number) => (
                     <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-muted/50">
                       <span className="text-sm font-medium truncate" title={hotspot.module}>{hotspot.module}</span>
                       <div className="flex items-center gap-2">
@@ -2228,7 +2229,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             const ftEntries = Array.from(ftMap.entries()).sort((a, b) => b[1] - a[1]);
 
             // Filtered + searched list
-            const filtered = allTestCases.filter((item) => {
+            const filtered = allTestCases.filter((item: any) => {
               const ft = getEffectiveTcFailureType(item.key, item.defaultFailureType);
               const matchesFilter = tcFilter === "all" || ft === tcFilter;
               const q = tcSearch.trim().toLowerCase();
@@ -2330,7 +2331,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     {filtered.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground">No test cases match your search.</div>
                     ) : (
-                      filtered.map((item) => {
+                      filtered.map((item: any) => {
                         const { key, tc, clusterLabel, defaultFailureType, rootCause, suggestedFix, impactLevel } = item;
                         const effFt = getEffectiveTcFailureType(key, defaultFailureType);
                         const cc = getCategoryColor(effFt);
@@ -2534,10 +2535,10 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="list-disc list-inside text-sm space-y-1 text-red-800 dark:text-red-300">
                       {(keyTakeaways.primaryFailureModes || keyTakeaways.primary_failure_modes || [])
-                        .map(mode => hasArtifacts(mode) ? cleanRawText(mode) : mode)
-                        .filter(mode => mode.length > 10 && mode.length < 300)
+                        .map((mode: any) => hasArtifacts(mode) ? cleanRawText(mode) : mode)
+                        .filter((mode: any) => mode.length > 10 && mode.length < 300)
                         .slice(0, 5)
-                        .map((mode, i) => (
+                        .map((mode: any, i: number) => (
                           <li key={i}>{cleanMd(mode)}</li>
                         ))}
                     </ul>
@@ -2599,7 +2600,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Quick Wins
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.quickWins || recommendations.quick_wins || []).map((item, i) => (
+                      {(recommendations.quickWins || recommendations.quick_wins || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-green-800 dark:text-green-300">
                           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2615,7 +2616,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Sprint Focus
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.sprintFocus || recommendations.sprint_focus || []).map((item, i) => (
+                      {(recommendations.sprintFocus || recommendations.sprint_focus || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-orange-800 dark:text-orange-300">
                           <Target className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2631,7 +2632,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Medium Term
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.mediumTerm || recommendations.medium_term || []).map((item, i) => (
+                      {(recommendations.mediumTerm || recommendations.medium_term || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-blue-800 dark:text-blue-300">
                           <FileText className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2658,7 +2659,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🔴 Critical ({priorityMatrix.critical.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.critical.map((item, i) => (
+                      {priorityMatrix.critical.map((item: any, i: number) => (
                         <li key={i} className="text-red-800 dark:text-red-300 border-b border-red-200 dark:border-red-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2670,7 +2671,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🟠 High ({priorityMatrix.high.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.high.map((item, i) => (
+                      {priorityMatrix.high.map((item: any, i: number) => (
                         <li key={i} className="text-orange-800 dark:text-orange-300 border-b border-orange-200 dark:border-orange-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2682,7 +2683,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🟡 Medium ({priorityMatrix.medium.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.medium.map((item, i) => (
+                      {priorityMatrix.medium.map((item: any, i: number) => (
                         <li key={i} className="text-yellow-800 dark:text-yellow-300 border-b border-yellow-200 dark:border-yellow-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2694,7 +2695,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       ⚪ Ongoing ({priorityMatrix.ongoing.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.ongoing.map((item, i) => (
+                      {priorityMatrix.ongoing.map((item: any, i: number) => (
                         <li key={i} className="text-muted-foreground border-b border-border pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>

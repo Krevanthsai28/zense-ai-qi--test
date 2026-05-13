@@ -53,6 +53,10 @@ const CORE_AGENT_IDS = [
   "secure-xi",
 ];
 
+// Domain Intelligence — sector / domain-aware capabilities (rendered above
+// Core Intelligence on the QI Foundry landing).
+const DOMAIN_AGENT_IDS = ["payments-rail"];
+
 export const COMING_SOON_IDS: string[] = [];
 
 /* ── Sector-specific hero content ── */
@@ -205,11 +209,20 @@ export function OnboardingHome() {
     (a) => !PIPELINE_ONLY_IDS.includes(a.id),
   );
 
+  const domainAgents = visibleAgents.filter(
+    (a) => DOMAIN_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
+  );
   const coreAgents = visibleAgents.filter(
-    (a) => CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
+    (a) =>
+      CORE_AGENT_IDS.includes(a.id) &&
+      !DOMAIN_AGENT_IDS.includes(a.id) &&
+      personaMatches(a.personas),
   );
   const otherAgents = visibleAgents.filter(
-    (a) => !CORE_AGENT_IDS.includes(a.id) && personaMatches(a.personas),
+    (a) =>
+      !CORE_AGENT_IDS.includes(a.id) &&
+      !DOMAIN_AGENT_IDS.includes(a.id) &&
+      personaMatches(a.personas),
   );
 
   return (
@@ -331,12 +344,34 @@ export function OnboardingHome() {
           </Dialog>
         </div>
 
-        {coreAgents.length === 0 && otherAgents.length === 0 ? (
+        {coreAgents.length === 0 && otherAgents.length === 0 && domainAgents.length === 0 ? (
           <div className="py-16 text-center text-muted-foreground">
             No capabilities match the selected role yet.
           </div>
         ) : (
           <>
+            {/* Domain Intelligence */}
+            {domainAgents.length > 0 && (
+              <div className="mb-10">
+                <div className="flex items-center gap-3 mb-4">
+                  <h3 className="text-lg font-semibold text-foreground">Domain Intelligence</h3>
+                  <span className="px-2 py-0.5 text-xs font-medium bg-sky-500/10 text-sky-600 dark:text-sky-400 rounded-full">
+                    {domainAgents.length} {domainAgents.length === 1 ? "Capability" : "Capabilities"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {domainAgents.map((agent) => (
+                    <AgentCard
+                      key={agent.id}
+                      agent={agent}
+                      onClick={handleAgentClick}
+                      comingSoon={COMING_SOON_IDS.includes(agent.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Core Intelligence */}
             {coreAgents.length > 0 && (
               <div className="mb-10">

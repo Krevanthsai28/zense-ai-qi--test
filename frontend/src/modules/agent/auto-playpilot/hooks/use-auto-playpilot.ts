@@ -36,6 +36,7 @@ export interface UseAutoPlayPilotReturn {
     testCaseFiles: File[],
     testDataFiles: File[],
     apiDocFiles: File[],
+    pipelineAgentId?: string,
   ) => Promise<void>;
   reset: () => void;
   cancel: () => void;

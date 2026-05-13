@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, FolderOpen, GitBranch, Plus, Edit, Trash2, Activity,
   Clock, CheckCircle2, Play, AlertCircle, Loader2, AlertTriangle,
-  User, Calendar, MoreHorizontal, Settings, Network,
+  User, Calendar, MoreHorizontal, Settings, Network, LayoutGrid,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +31,10 @@ import {
 } from "../services/pipeline-data.service";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { TraceabilityMatrix } from "./TraceabilityMatrix";
+import { PipelineTemplatePicker } from "./PipelineTemplatePicker";
+import { instantiatePipelineFromTemplate } from "../templates/instantiate";
+import type { PipelineTemplate } from "../templates/catalog";
+import type { SectorId } from "@/modules/sector/types";
 
 const STATUS_COLORS = {
   active:   { bg: "bg-green-50/80 dark:bg-green-950/40",  ring: "ring-green-200/50 dark:ring-green-700/40",  text: "text-green-600 dark:text-green-400",  badge: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" },
@@ -196,6 +200,8 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
   const [pipelineToDelete, setPipelineToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [activeTab, setActiveTab] = useState<"pipelines" | "traceability">("pipelines");
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -253,6 +259,24 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
       toast.error("Failed to delete pipeline", {
         description: err instanceof Error ? err.message : String(err),
       });
+    }
+  };
+
+  const handleApplyTemplate = async (template: PipelineTemplate) => {
+    if (applyingTemplate) return;
+    setApplyingTemplate(true);
+    try {
+      const { pipelineId } = await instantiatePipelineFromTemplate(projectId, template, {
+        seedSampleRequirements: true,
+      });
+      toast.success(`Pipeline created from "${template.name}"`);
+      setShowTemplatePicker(false);
+      router.push(`/projects/${projectId}/pipelines/${pipelineId}`);
+    } catch (err) {
+      toast.error("Failed to create pipeline from template", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      setApplyingTemplate(false);
     }
   };
 
@@ -378,9 +402,14 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-lg">Pipelines</h3>
             {pipelines.length > 0 && (
-              <Button size="sm" onClick={() => router.push(`/projects/${projectId}/pipelines/new`)}>
-                <Plus className="w-4 h-4 mr-2" />New Pipeline
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setShowTemplatePicker(true)}>
+                  <LayoutGrid className="w-4 h-4 mr-2" />Use Template
+                </Button>
+                <Button size="sm" onClick={() => router.push(`/projects/${projectId}/pipelines/new`)}>
+                  <Plus className="w-4 h-4 mr-2" />New Pipeline
+                </Button>
+              </div>
             )}
           </div>
 
@@ -389,9 +418,14 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
               <GitBranch className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
               <p className="font-medium text-muted-foreground">No pipelines yet</p>
               <p className="text-sm text-muted-foreground mt-1 mb-4">Create your first pipeline to start running QI foundry capabilities</p>
-              <Button onClick={() => router.push(`/projects/${projectId}/pipelines/new`)}>
-                <Plus className="w-4 h-4 mr-2" />Create Pipeline
-              </Button>
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="outline" onClick={() => setShowTemplatePicker(true)}>
+                  <LayoutGrid className="w-4 h-4 mr-2" />Use Template
+                </Button>
+                <Button onClick={() => router.push(`/projects/${projectId}/pipelines/new`)}>
+                  <Plus className="w-4 h-4 mr-2" />Create Pipeline
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -498,6 +532,17 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
 
       {/* Invisible: markProjectLive is exposed for PipelineDetailPage to call */}
       <button className="hidden" id={`mark-live-${projectId}`} onClick={markProjectLive} />
+
+      {/* ── Template Picker (create new pipeline from template) ── */}
+      {showTemplatePicker && (
+        <PipelineTemplatePicker
+          sector={(project?.sectorId as SectorId | undefined) ?? null}
+          onApply={handleApplyTemplate}
+          onClose={() => setShowTemplatePicker(false)}
+          confirmLabel="Create Pipeline"
+          applying={applyingTemplate}
+        />
+      )}
     </div>
   );
 }

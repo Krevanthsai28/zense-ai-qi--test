@@ -105,6 +105,7 @@ export interface StreamCallbacks {
 export interface LLMOverride {
   model?: string;
   temperature?: number;
+  providerId?: string;
   kbProjectIds?: string[];
 }
 

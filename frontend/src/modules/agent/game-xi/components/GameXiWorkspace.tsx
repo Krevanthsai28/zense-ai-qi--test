@@ -24,7 +24,7 @@ import { getAgentIcon } from "../../agent-icons";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/game-xi.service";
 import { cn } from "@/lib/utils";
-import type { GameXiInput } from "../types";
+import type { GameXiInput, Violation } from "../types";
 
 export function GameXiWorkspace() {
   const { sectorConfig } = useSector();
@@ -221,11 +221,11 @@ export function GameXiWorkspace() {
           {/* Save to KB Panel — above the report, same as DeepSpeci */}
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={(result.violations ?? []).map((v: Record<string, unknown>) => ({
-                title: (v.rule_title as string) || (v.rule_id as string) || "Validation Finding",
+              items={(result.violations ?? []).map((v: Violation) => ({
+                title: v.title || v.rule_id || "Validation Finding",
                 content: JSON.stringify(v, null, 2),
                 content_type: "game_scenario",
-                external_id: v.rule_id as string,
+                external_id: v.rule_id,
               }))}
               agentSource="game-xi"
               providerId={llmPicker.providerId}

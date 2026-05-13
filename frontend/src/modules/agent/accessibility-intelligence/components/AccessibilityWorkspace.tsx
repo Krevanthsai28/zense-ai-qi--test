@@ -37,6 +37,7 @@ const SAMPLE_INPUT: AccessibilityInput = {
   waitTime: 1500,
   viewportWidth: 1280,
   viewportHeight: 720,
+  useAICrawl: false,
 };
 
 export function AccessibilityWorkspace() {

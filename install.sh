@@ -178,8 +178,7 @@ check_prereqs
 
 # ── Tesseract OCR ─────────────────────────────────────────────────────────
 # Install before Python packages so pytesseract can bind to it.
-# Tesseract is optional — failure here should not abort the install.
-install_tesseract || echo "  ⚠ Tesseract skipped — install Homebrew (brew.sh) then re-run for PDF image support."
+install_tesseract
 
 if $TESSERACT_ONLY; then
   echo ""
@@ -269,6 +268,9 @@ install_python "zenria" "$AGENTS/ria"
 
 # 14. DataGeni — Schema-aware test data generator (Python FastAPI — port 8007)
 install_python "datageni" "$AGENTS/datageni"
+
+# 15. Payments Rail QE — Rail-aware test scenario generator (Python FastAPI — port 8012)
+install_python "payments-rail" "$AGENTS/payments-rail"
 
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""

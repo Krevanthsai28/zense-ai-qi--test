@@ -244,6 +244,14 @@ class DeepSpecState(TypedDict):
     # Fail-fast flag: set when refinement produces invalid/empty output
     _pipeline_failed: bool
 
+    # Knowledge Base settings (forwarded from /process/stream request)
+    # NOTE: these MUST be declared on the TypedDict — LangGraph filters out
+    # any keys in the initial state that aren't part of the schema, which
+    # caused kb_project_ids to silently revert to ['global'] in retrieve_context_node.
+    kb_project_ids: list
+    kb_enabled: bool
+    sector_hint: str
+
 
 # ── Core pipeline nodes ──────────────────────────────────────────
 

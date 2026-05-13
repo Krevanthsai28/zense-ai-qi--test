@@ -52,12 +52,9 @@ export function LLMStatusDot({
   const Icon = icon === "settings" ? Settings2 : Sparkles;
 
   return (
-    <Icon
-      className={`w-3.5 h-3.5 ${colorClass}`}
-      title={title}
-      aria-label={title}
-      role="status"
-    />
+    <span title={title} role="status" aria-label={title}>
+      <Icon className={`w-3.5 h-3.5 ${colorClass}`} />
+    </span>
   );
 }
 
