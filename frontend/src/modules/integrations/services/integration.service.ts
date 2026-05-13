@@ -46,6 +46,22 @@ function preferredProviderId(): string {
   return normalizeProviderId(getGlobalLLMProvider());
 }
 
+// ── Pub/sub for LLM config changes ──────────────────────────────────────────
+const llmChangeListeners = new Set<() => void>();
+
+/**
+ * Subscribe to connected-LLM list changes.
+ * Returns an unsubscribe function.
+ */
+export function onConnectedLLMsChange(cb: () => void): () => void {
+  llmChangeListeners.add(cb);
+  return () => { llmChangeListeners.delete(cb); };
+}
+
+function notifyLLMChange(): void {
+  llmChangeListeners.forEach((cb) => cb());
+}
+
 /**
  * Get all connected LLMs (with masked keys for display)
  */
@@ -72,6 +88,7 @@ export function saveConnectedLLMs(llms: ConnectedLLM[]): void {
   
   try {
     localStorage.setItem(LLM_STORAGE_KEY, JSON.stringify(llms));
+    notifyLLMChange();
   } catch (error) {
     console.error("Error saving LLM integrations:", error);
   }
