@@ -7,16 +7,13 @@
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
 import { llmProviders } from "../data";
-import { apiPost } from "@/lib/apiClient";
+import { apiPost, apiClient } from "@/lib/apiClient";
 
 const LLM_STORAGE_KEY = "zenseai_llm_integrations";
 const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
 
 // Store actual API keys separately (not exposed in the UI)
 const LLM_KEYS_STORAGE_KEY = "zenseai_llm_api_keys";
-
-// Knowledge Base API base URL (same as KB service)
-const KB_API_URL = process.env.NEXT_PUBLIC_KNOWLEDGE_URL || "http://localhost:8009";
 
 export interface LLMApiKeyEntry {
   providerId: string;
@@ -367,10 +364,9 @@ export async function syncLLMConfigsToDB(): Promise<void> {
         };
       });
 
-    await fetch(`${KB_API_URL}/api/integrations/llm/sync`, {
+    await apiClient.request("/kb/proxy/integrations/llm/sync", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(configs),
+      body: configs,
     });
 
     console.log("[Integration] Synced LLM configs to DB:", configs.length, "providers");
@@ -387,12 +383,10 @@ export async function loadLLMConfigsFromDB(): Promise<boolean> {
   if (typeof window === "undefined") return false;
 
   try {
-    const res = await fetch(`${KB_API_URL}/api/integrations/llm`, {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await apiClient.request<{ providers: Array<Record<string, any>> }>("/kb/proxy/integrations/llm", {
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) return false;
-
-    const data = await res.json();
     const providers = data.providers || [];
     if (providers.length === 0) return false;
 

@@ -1,7 +1,7 @@
 /**
  * Test Reviewer LLM service.
  *
- * Calls the knowledge service backend (port 8009) to evaluate LLM-backed
+ * Calls the Common Backend KB proxy to evaluate LLM-backed
  * policy rules with optional KB grounding.
  *
  * Frontend cannot call LLM providers directly (no browser-side API keys),
@@ -9,6 +9,7 @@
  */
 
 import { getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { apiClient, getAuthToken } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   PolicyCitation,
@@ -16,10 +17,6 @@ import type {
   PolicyRuleResult,
   PolicySeverity,
 } from "../types";
-
-const KB_BASE_URL =
-  (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_KNOWLEDGE_URL) ||
-  "http://localhost:8009";
 
 interface LLMRulePayload {
   id: string;
@@ -158,9 +155,14 @@ export async function evaluateLLMRules({
 
   let resp: Response;
   try {
-    resp = await fetch(`${KB_BASE_URL}/api/test-reviewer/evaluate-llm-rules`, {
+    const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
+    const token = getAuthToken();
+    resp = await fetch(`${baseUrl}/kb/proxy/test-reviewer/evaluate-llm-rules`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
       body: JSON.stringify(body),
     });
   } catch (e) {
