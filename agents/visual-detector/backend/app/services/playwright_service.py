@@ -73,7 +73,7 @@ def _invoke_playwright(env: dict[str, str], log_path: Path) -> int:
         timeout = PLAYWRIGHT_CLOUD_TIMEOUT
     else:
         from app.core.settings import settings
-        cmd = ["npx", "playwright", "test", "--config", "playwright.config.ts"]
+        cmd = ["npx", "playwright", "test", "tests/visual-validation.spec.ts", "--config", "playwright.config.ts"]
         if settings.PLAYWRIGHT_HEADED:
             cmd.append("--headed")
         timeout = PLAYWRIGHT_TIMEOUT

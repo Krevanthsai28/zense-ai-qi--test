@@ -110,6 +110,14 @@ async def execute_run(
         logger.error("Run %s not found in db", run_id)
         return {"error": "RUN_NOT_FOUND"}
 
+    # Capture metadata early for trend tracking (avoids scope issues in nested try/except)
+    _run_meta = {
+        "label": run.label,
+        "targetUrl": run.input.targetUrl,
+        "figmaFileKey": run.input.figmaFileKey,
+        "figmaNodeId": run.input.figmaNodeId,
+    }
+
     await run_repository.set_running(run_id)
     logger.info("Run %s started (profile=%s)", run_id, run.input.deviceProfile)
 
@@ -163,6 +171,10 @@ async def execute_run(
                 if lt_config:
                     lt_username = lt_config.username
                     lt_access_key = lt_config.access_key
+            if not lt_username or not lt_access_key:
+                logger.error("Run %s: cloud-device mode but LambdaTest credentials missing", run_id)
+                await run_repository.set_failed(run_id, "LambdaTest credentials not configured. Re-save LambdaTest on the Integrations page.")
+                return {"run_id": run_id, "status": "failed", "error": "LAMBDATEST_CREDENTIALS_MISSING"}
 
         playwright_env = env_service.build_playwright_env(
             target_url=run.input.targetUrl,
@@ -219,8 +231,8 @@ async def execute_run(
                 encoding="utf-8",
             )
 
-            # Record in trends
-            trend_service.record_analysis_result(run_id, analysis_results)
+            # Record in trends (use _run_meta captured before the try block)
+            trend_service.record_analysis_result(run_id, analysis_results, run_meta=_run_meta)
             logger.info("Run %s: AI analysis complete", run_id)
         except Exception as analysis_exc:
             logger.warning("Run %s: AI analysis failed (non-fatal): %s", run_id, analysis_exc)

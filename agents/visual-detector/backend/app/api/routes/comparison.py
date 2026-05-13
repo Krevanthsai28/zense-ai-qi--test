@@ -62,6 +62,22 @@ class OnionSkinRequest(BaseModel):
 # ── Comparison ────────────────────────────────────────────────────────────────
 
 
+class ComparisonBodyRequest(BaseModel):
+    """Accepts run_id in the body — used by the platform's altPath routing."""
+    run_id: str
+    matchLevel: str = "strict"
+    ignoreRegions: Optional[list] = None
+
+
+@router.post("/comparison")
+async def run_comparison_from_body(req: ComparisonBodyRequest):
+    """Platform-compatible wrapper: run_id in body instead of path."""
+    return await run_comparison(req.run_id, ComparisonRequest(
+        matchLevel=req.matchLevel,
+        ignoreRegions=req.ignoreRegions,
+    ))
+
+
 @router.post("/comparison/{run_id}")
 async def run_comparison(run_id: str, req: ComparisonRequest):
     """Run visual comparison at the specified match level."""

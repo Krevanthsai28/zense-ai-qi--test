@@ -22,7 +22,10 @@ function getFigmaToken(): string | undefined {
     if (!raw) return undefined;
     const sources = JSON.parse(raw) as Array<Record<string, unknown>>;
     const figma = sources.find((s) => s.id === "figma");
-    return (figma?._rawToken as string) || (figma?.apiTokenMasked as string) || undefined;
+    // Only return the real token, never the masked value (contains •• chars)
+    const token = (figma?._rawToken as string) || undefined;
+    if (token && token.includes("\u2022")) return undefined; // masked, not usable
+    return token;
   } catch {
     return undefined;
   }
@@ -34,8 +37,9 @@ function getLambdaTestCreds(): { username: string; access_key: string } | undefi
     if (!raw) return undefined;
     const sources = JSON.parse(raw) as Array<Record<string, unknown>>;
     const lt = sources.find((s) => s.id === "lambdatest");
-    if (!lt?.email || !lt?._rawToken) return undefined;
-    return { username: lt.email as string, access_key: lt._rawToken as string };
+    const key = (lt?._rawToken as string) || undefined;
+    if (!lt?.email || !key || key.includes("\u2022")) return undefined;
+    return { username: lt.email as string, access_key: key };
   } catch {
     return undefined;
   }

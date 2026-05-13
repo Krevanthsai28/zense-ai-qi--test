@@ -3,7 +3,7 @@ import { resolveBaseUrl } from "./upstream-http.client.js";
 import { logger } from "../../core/logger/index.js";
 import { AppError } from "../../core/errors/index.js";
 
-const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 min — streams can be long
+const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000; // 20 min — cloud device runs (Visual Detector + LambdaTest) can take 15+ min
 
 export interface SSERelayArgs {
   baseUrlEnv: string;
@@ -103,8 +103,11 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
       if (done) break;
       const chunk = decoder.decode(value, { stream: true });
 
-      // Forward raw chunk to the client
+      // Forward raw chunk to the client and flush immediately for SSE
       args.res.write(chunk);
+      if (typeof (args.res as unknown as { flush?: () => void }).flush === "function") {
+        (args.res as unknown as { flush: () => void }).flush();
+      }
 
       // Track events for persistence
       buffer += chunk;

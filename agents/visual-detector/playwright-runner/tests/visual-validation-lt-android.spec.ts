@@ -615,13 +615,14 @@ async function captureHighlightedScreenshot(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+// Traces can't be replayed on real devices — disable to avoid
+// broken trace viewer links in the HTML report.
+test.use({ trace: "off" });
+
 test.describe(
   `Page Validation on LambdaTest (${LT_DEVICE_NAME} / Android ${LT_PLATFORM_VERSION})`,
   () => {
     test.setTimeout(600_000);
-    // Traces can't be replayed on real devices — disable to avoid
-    // broken trace viewer links in the HTML report.
-    test.use({ trace: "off" });
 
     let appPage: AppPage;
     let page: Page;

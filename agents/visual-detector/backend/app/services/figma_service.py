@@ -4,6 +4,7 @@ Calls Figma REST API; does NOT read from .env — callers pass credentials direc
 """
 import asyncio
 import logging
+import os
 from typing import Any, Optional
 
 import httpx
@@ -14,6 +15,9 @@ FIGMA_API = "https://api.figma.com"
 
 _MAX_RETRIES = 5
 _INITIAL_BACKOFF = 10  # seconds
+
+# SSL verification — disable with SSL_VERIFY=false for corporate proxies or macOS cert issues
+_SSL_VERIFY: bool = os.getenv("SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
 
 
 class FigmaError(Exception):
@@ -69,7 +73,7 @@ async def get_image_url(file_key: str, node_id: str, token: str, scale: float = 
 
 
 async def download_image(url: str) -> bytes:
-    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True, verify=_SSL_VERIFY) as client:
         resp = await client.get(url)
         resp.raise_for_status()
         return resp.content
@@ -120,7 +124,7 @@ async def _figma_get_with_retry(
 ) -> httpx.Response:
     """GET with automatic retry on 429 (rate limit) using exponential backoff."""
     for attempt in range(_MAX_RETRIES + 1):
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, verify=_SSL_VERIFY) as client:
             resp = await client.get(
                 url, params=params, headers={"X-Figma-Token": token}
             )

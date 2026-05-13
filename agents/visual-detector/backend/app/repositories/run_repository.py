@@ -5,6 +5,7 @@ Replaces the old json_db-based run_repository.
 """
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -15,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    """Naive UTC datetime — Prisma uses TIMESTAMP(3) without timezone."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _row_to_run(row: dict) -> Run:
@@ -100,22 +102,23 @@ async def create_run(
 ) -> Run:
     pool = await get_pool()
     now = _utcnow()
+    run_id = str(uuid.uuid4())
     row = await pool.fetchrow(
         """
         INSERT INTO visual_detector_runs (
-            tenant_id, project_id, pipeline_run_id, user_id, label, status,
+            id, tenant_id, project_id, pipeline_run_id, user_id, label, status,
             figma_file_key, figma_node_id, target_url,
             device_profile, mobile_mode, cloud_platform, cloud_device_id,
             created_at, updated_at
         ) VALUES (
-            $1, $2, $3, $4, $5, 'QUEUED',
-            $6, $7, $8,
-            $9, $10, $11, $12,
-            $13, $13
+            $1, $2, $3, $4, $5, $6, 'QUEUED',
+            $7, $8, $9,
+            $10, $11, $12, $13,
+            $14, $14
         )
         RETURNING *
         """,
-        tenant_id, project_id, pipeline_run_id, user_id, label,
+        run_id, tenant_id, project_id, pipeline_run_id, user_id, label,
         figma_file_key, figma_node_id, target_url,
         device_profile, mobile_mode, cloud_platform, cloud_device_id,
         now,

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from app.schemas.run_schemas import RunInputRequest, HttpAuthInput
 from app.services import run_service
+from app.repositories.db import get_pool
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -43,21 +44,47 @@ class PlatformRunRequest(BaseModel):
 
 def _extract_llm_config(req: PlatformRunRequest) -> Optional[dict]:
     """Extract LLM config from the platform request (multiple formats supported)."""
+    def _s(v: Optional[str]) -> Optional[str]:
+        return v.strip() if isinstance(v, str) else v
+
     if req.llm and req.llm.get("api_key"):
         return {
-            "provider": req.llm.get("provider"),
-            "model": req.llm.get("model"),
-            "api_key": req.llm.get("api_key") or req.llm.get("apiKey"),
-            "endpoint": req.llm.get("endpoint"),
+            "provider": _s(req.llm.get("provider")),
+            "model": _s(req.llm.get("model")),
+            "api_key": _s(req.llm.get("api_key") or req.llm.get("apiKey")),
+            "endpoint": _s(req.llm.get("endpoint")),
         }
     if req.llm_api_key:
         return {
-            "provider": req.llm_provider,
-            "model": req.llm_model,
-            "api_key": req.llm_api_key,
-            "endpoint": req.llm_endpoint,
+            "provider": _s(req.llm_provider),
+            "model": _s(req.llm_model),
+            "api_key": _s(req.llm_api_key),
+            "endpoint": _s(req.llm_endpoint),
         }
     return None
+
+
+async def _resolve_tenant_id(raw: str) -> str:
+    """
+    Resolve a tenant identifier to the actual UUID.
+
+    The frontend sends ``"TENANT_DEFAULT"`` as a placeholder — the Common
+    Backend normally resolves the real tenant from the JWT. When the agent
+    receives the raw placeholder we look up the ``default`` tenant by slug.
+    If ``raw`` is already a valid UUID, return it as-is.
+    """
+    # Already a UUID?
+    if len(raw) == 36 and "-" in raw:
+        return raw
+    # Map known placeholders to slug
+    slug = "default" if raw == "TENANT_DEFAULT" else raw.lower().replace("tenant_", "")
+    pool = await get_pool()
+    row = await pool.fetchrow("SELECT id FROM tenants WHERE slug = $1", slug)
+    if row:
+        return row["id"]
+    # Last resort: return the first tenant
+    row = await pool.fetchrow("SELECT id FROM tenants ORDER BY created_at LIMIT 1")
+    return row["id"] if row else raw
 
 
 def _extract_figma_token(payload: dict) -> Optional[str]:
@@ -101,13 +128,14 @@ async def run_sync(body: PlatformRunRequest):
     Used by the Common Backend's ``callUpstream()`` for sync agent calls.
     """
     try:
+        tenant_id = await _resolve_tenant_id(body.tenant_id)
         run_input = _extract_run_input(body.payload)
         llm_config = _extract_llm_config(body)
         figma_token = _extract_figma_token(body.payload)
         lambdatest_creds = _extract_lambdatest_creds(body.payload)
 
         run = await run_service.create_run(
-            tenant_id=body.tenant_id,
+            tenant_id=tenant_id,
             req=run_input,
             user_id=body.user_id,
             project_id=body.project_id,
@@ -117,7 +145,7 @@ async def run_sync(body: PlatformRunRequest):
 
         result = await run_service.execute_run(
             run_id=run.id,
-            tenant_id=body.tenant_id,
+            tenant_id=tenant_id,
             llm_config=llm_config,
             figma_token=figma_token,
             lambdatest_creds=lambdatest_creds,
@@ -144,6 +172,7 @@ async def run_stream(body: PlatformRunRequest):
     SSE streaming execution — emits progress events during the run.
     Used by the Common Backend's ``relaySSE()`` for streaming agent calls.
     """
+    tenant_id = await _resolve_tenant_id(body.tenant_id)
     run_input = _extract_run_input(body.payload)
     llm_config = _extract_llm_config(body)
     figma_token = _extract_figma_token(body.payload)
@@ -151,7 +180,7 @@ async def run_stream(body: PlatformRunRequest):
 
     try:
         run = await run_service.create_run(
-            tenant_id=body.tenant_id,
+            tenant_id=tenant_id,
             req=run_input,
             user_id=body.user_id,
             project_id=body.project_id,
@@ -176,7 +205,7 @@ async def run_stream(body: PlatformRunRequest):
         task = asyncio.create_task(
             run_service.execute_run(
                 run_id=run.id,
-                tenant_id=body.tenant_id,
+                tenant_id=tenant_id,
                 llm_config=llm_config,
                 on_progress=on_progress,
                 figma_token=figma_token,

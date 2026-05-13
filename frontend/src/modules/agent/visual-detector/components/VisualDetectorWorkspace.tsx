@@ -15,6 +15,8 @@ import {
   ExternalLink,
   ChevronRight,
   FlaskConical,
+  Lock,
+  EyeOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -184,9 +186,16 @@ function ProgressDisplay({ progress }: { progress: ProgressEvent }) {
 function ResultsDashboard({
   result,
   error,
+  figmaFileKey,
+  figmaNodeId,
 }: {
   result: ReturnType<typeof useVisualDetector>["result"];
   error: string | null;
+  figmaFileKey?: string;
+  figmaNodeId?: string;
+  deviceProfile?: "desktop" | "mobile";
+  mobileMode?: string;
+  cloudDeviceId?: string;
 }) {
   const [tab, setTab] = useState<"summary" | "analysis" | "visual-eyes">("summary");
 
@@ -293,7 +302,14 @@ function ResultsDashboard({
 
       {/* Visual Eyes tab */}
       {tab === "visual-eyes" && result?.run_id && (
-        <VisualEyesPanel runId={result.run_id} />
+        <VisualEyesPanel
+          runId={result.run_id}
+          figmaFileKey={figmaFileKey}
+          figmaNodeId={figmaNodeId}
+          deviceProfile={deviceProfile}
+          mobileMode={mobileMode}
+          cloudDeviceId={cloudDeviceId}
+        />
       )}
     </div>
   );
@@ -403,6 +419,10 @@ export function VisualDetectorWorkspace() {
   const [step, setStep] = useState<WizardStep>("configure");
   const [form, setForm] = useState<VisualDetectorInput>(DEFAULT_INPUT);
   const [figmaUrl, setFigmaUrl] = useState("");
+  const [httpAuthEnabled, setHttpAuthEnabled] = useState(false);
+  const [httpAuthUser, setHttpAuthUser] = useState("");
+  const [httpAuthPass, setHttpAuthPass] = useState("");
+  const [showHttpPass, setShowHttpPass] = useState(false);
 
   // Integration checks
   const [hasFigma, setHasFigma] = useState(false);
@@ -499,11 +519,17 @@ export function VisualDetectorWorkspace() {
     cloudDeviceValid;
 
   const handleRun = useCallback(async () => {
-    await run(form, {
+    const input = {
+      ...form,
+      httpAuth: httpAuthEnabled && httpAuthUser.trim()
+        ? { username: httpAuthUser.trim(), password: httpAuthPass }
+        : undefined,
+    };
+    await run(input, {
       model: llmPicker.model,
       temperature: llmPicker.temperature,
     });
-  }, [form, llmPicker, run]);
+  }, [form, httpAuthEnabled, httpAuthUser, httpAuthPass, llmPicker, run]);
 
   const loadSample = useCallback(() => {
     const sample = form.deviceProfile === "mobile" ? SAMPLE_MOBILE : SAMPLE_DESKTOP;
@@ -800,62 +826,14 @@ export function VisualDetectorWorkspace() {
             </div>
           )}
 
-          {/* ── Figma Design ── */}
+          {/* ── Run Configuration — single row ── */}
           <div className="rounded-xl border p-6 space-y-4">
             <h2 className="text-sm font-semibold flex items-center gap-2">
               <Eye className="w-4 h-4 text-primary" />
-              Figma Design
+              Run Configuration
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-              <div className="md:col-span-5 space-y-1.5">
-                <Label>Figma Design URL</Label>
-                <Input
-                  placeholder="https://www.figma.com/design/ABC123/MyFile?node-id=1-234"
-                  value={figmaUrl}
-                  onChange={(e) => handleFigmaUrlChange(e.target.value)}
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Paste the full Figma URL — file key and node ID are auto-parsed.
-                  Select the specific frame in Figma before copying to ensure node-id is present.
-                </p>
-              </div>
-              <div className="md:col-span-3 space-y-1.5">
-                <Label>File Key</Label>
-                <Input
-                  value={form.figmaFileKey}
-                  onChange={(e) => setForm((f) => ({ ...f, figmaFileKey: e.target.value }))}
-                  placeholder="Auto-parsed from URL"
-                  className="font-mono text-xs"
-                />
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               <div className="md:col-span-2 space-y-1.5">
-                <Label>Node ID</Label>
-                <Input
-                  value={form.figmaNodeId}
-                  onChange={(e) => setForm((f) => ({ ...f, figmaNodeId: e.target.value }))}
-                  placeholder="e.g. 3173:11975"
-                  className="font-mono text-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ── Target & Label ── */}
-          <div className="rounded-xl border p-6 space-y-4">
-            <h2 className="text-sm font-semibold flex items-center gap-2">
-              <ExternalLink className="w-4 h-4 text-primary" />
-              Target Website
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-              <div className="md:col-span-4 space-y-1.5">
-                <Label>Target URL</Label>
-                <Input
-                  placeholder="https://www.example.com/product-page"
-                  value={form.targetUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, targetUrl: e.target.value }))}
-                />
-              </div>
-              <div className="md:col-span-1 space-y-1.5">
                 <Label>
                   Label <span className="text-muted-foreground font-normal text-xs">(optional)</span>
                 </Label>
@@ -865,7 +843,91 @@ export function VisualDetectorWorkspace() {
                   onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
                 />
               </div>
+              <div className="md:col-span-5 space-y-1.5">
+                <Label>Figma Design URL</Label>
+                <Input
+                  placeholder="https://www.figma.com/design/ABC123/MyFile?node-id=1-234"
+                  value={figmaUrl}
+                  onChange={(e) => handleFigmaUrlChange(e.target.value)}
+                />
+                {figmaUrl && !form.figmaNodeId && (
+                  <p className="text-[11px] text-destructive">
+                    No node-id found in URL. Select the specific frame in Figma before copying.
+                  </p>
+                )}
+                {figmaUrl && form.figmaFileKey && form.figmaNodeId && (
+                  <p className="text-[11px] text-green-600 dark:text-green-400">
+                    File: {form.figmaFileKey} | Node: {form.figmaNodeId}
+                  </p>
+                )}
+              </div>
+              <div className="md:col-span-5 space-y-1.5">
+                <Label>Target Site URL</Label>
+                <Input
+                  placeholder="https://www.example.com/product-page"
+                  value={form.targetUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, targetUrl: e.target.value }))}
+                />
+              </div>
             </div>
+          </div>
+
+          {/* ── HTTP Basic Auth (optional) ── */}
+          <div className="rounded-xl border p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold flex items-center gap-2">
+                <Lock className="w-4 h-4 text-muted-foreground" />
+                HTTP Authentication
+                <span className="text-muted-foreground font-normal text-xs">(optional)</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setHttpAuthEnabled(!httpAuthEnabled)}
+                className={cn(
+                  "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+                  httpAuthEnabled ? "bg-primary" : "bg-muted",
+                )}
+              >
+                <span className={cn(
+                  "inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform shadow-sm",
+                  httpAuthEnabled ? "translate-x-4.5" : "translate-x-0.5",
+                )} />
+              </button>
+            </div>
+            {httpAuthEnabled && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in slide-in-from-top-1 duration-200">
+                <div className="space-y-1.5">
+                  <Label>Username</Label>
+                  <Input
+                    placeholder="username"
+                    value={httpAuthUser}
+                    onChange={(e) => setHttpAuthUser(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Password</Label>
+                  <div className="relative">
+                    <Input
+                      type={showHttpPass ? "text" : "password"}
+                      placeholder="password"
+                      value={httpAuthPass}
+                      onChange={(e) => setHttpAuthPass(e.target.value)}
+                      className="pr-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowHttpPass(!showHttpPass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showHttpPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground md:col-span-2">
+                  For staging sites behind server-level HTTP Basic Authentication.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* ── Next ── */}
@@ -887,14 +949,10 @@ export function VisualDetectorWorkspace() {
         <div className="space-y-6">
           <div className="rounded-xl border p-6 space-y-3">
             <h2 className="text-sm font-semibold">Review Configuration</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
               <div>
-                <p className="text-xs text-muted-foreground">File Key</p>
-                <p className="font-mono text-xs mt-0.5">{form.figmaFileKey}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Node ID</p>
-                <p className="font-mono text-xs mt-0.5">{form.figmaNodeId}</p>
+                <p className="text-xs text-muted-foreground">Figma</p>
+                <p className="font-mono text-xs mt-0.5 truncate">{form.figmaFileKey} / {form.figmaNodeId}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Target URL</p>
@@ -928,6 +986,12 @@ export function VisualDetectorWorkspace() {
                 {llmPicker.temperature ?? 1.0})
               </p>
             </div>
+            {httpAuthEnabled && httpAuthUser && (
+              <div>
+                <p className="text-xs text-muted-foreground">HTTP Auth</p>
+                <p className="text-xs mt-0.5">{httpAuthUser} / ********</p>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-between">
@@ -947,7 +1011,15 @@ export function VisualDetectorWorkspace() {
 
       {/* Step: Results */}
       {step === "results" && (
-        <ResultsDashboard result={result} error={error} />
+        <ResultsDashboard
+          result={result}
+          error={error}
+          figmaFileKey={form.figmaFileKey}
+          figmaNodeId={form.figmaNodeId}
+          deviceProfile={form.deviceProfile}
+          mobileMode={form.mobileMode}
+          cloudDeviceId={form.cloudDeviceId}
+        />
       )}
     </div>
   );

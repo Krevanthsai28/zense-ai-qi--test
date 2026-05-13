@@ -2,6 +2,7 @@
 Ignore region repository — CRUD on ``visual_detector_ignore_regions``.
 """
 import logging
+import uuid
 from typing import Optional
 from dataclasses import dataclass
 
@@ -58,11 +59,11 @@ async def save_regions(
                 row = await conn.fetchrow(
                     """
                     INSERT INTO visual_detector_ignore_regions
-                        (tenant_id, figma_file_key, figma_node_id, x, y, width, height, label)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                        (id, tenant_id, figma_file_key, figma_node_id, x, y, width, height, label)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                     RETURNING id, figma_file_key, figma_node_id, x, y, width, height, label
                     """,
-                    tenant_id, file_key, node_id,
+                    str(uuid.uuid4()), tenant_id, file_key, node_id,
                     r["x"], r["y"], r["width"], r["height"], r.get("label"),
                 )
                 result.append(IgnoreRegion(**dict(row)))
@@ -76,11 +77,11 @@ async def add_region(
     row = await pool.fetchrow(
         """
         INSERT INTO visual_detector_ignore_regions
-            (tenant_id, figma_file_key, figma_node_id, x, y, width, height, label)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (id, tenant_id, figma_file_key, figma_node_id, x, y, width, height, label)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING id, figma_file_key, figma_node_id, x, y, width, height, label
         """,
-        tenant_id, file_key, node_id,
+        str(uuid.uuid4()), tenant_id, file_key, node_id,
         region["x"], region["y"], region["width"], region["height"], region.get("label"),
     )
     return IgnoreRegion(**dict(row))

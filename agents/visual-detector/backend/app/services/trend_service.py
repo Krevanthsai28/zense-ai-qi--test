@@ -11,8 +11,6 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.paths import STORAGE_DIR, run_dir
-from app.repositories import run_repository
-
 logger = logging.getLogger(__name__)
 
 TRENDS_FILE = STORAGE_DIR / "trends" / "trend_data.json"
@@ -35,24 +33,24 @@ def _save_trends(data: dict) -> None:
     TRENDS_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def record_analysis_result(run_id: str, analysis: dict) -> None:
+def record_analysis_result(run_id: str, analysis: dict, run_meta: Optional[dict] = None) -> None:
     """
     Record a completed AI analysis result for trend tracking.
     Called after run_full_analysis() completes.
-    """
-    run = run_repository.get_run(run_id)
-    if not run:
-        return
 
+    ``run_meta`` is an optional dict with keys: label, targetUrl, figmaFileKey, figmaNodeId.
+    Passed by the caller so we don't need an async DB call here.
+    """
+    meta = run_meta or {}
     trends = _ensure_trends_file()
 
     entry = {
         "runId": run_id,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "label": run.label or run.input.figmaFileKey,
-        "targetUrl": run.input.targetUrl,
-        "figmaFileKey": run.input.figmaFileKey,
-        "figmaNodeId": run.input.figmaNodeId,
+        "label": meta.get("label", ""),
+        "targetUrl": meta.get("targetUrl", ""),
+        "figmaFileKey": meta.get("figmaFileKey", ""),
+        "figmaNodeId": meta.get("figmaNodeId", ""),
     }
 
     # Extract scores from analysis
@@ -91,12 +89,12 @@ def record_analysis_result(run_id: str, analysis: dict) -> None:
     trends["entries"].append(entry)
 
     # Track per-page trends (by targetUrl + nodeId)
-    page_key = f"{run.input.targetUrl}|{run.input.figmaNodeId}"
+    page_key = f"{meta.get('targetUrl', '')}|{meta.get('figmaNodeId', '')}"
     if page_key not in trends["pages"]:
         trends["pages"][page_key] = {
-            "targetUrl": run.input.targetUrl,
-            "figmaNodeId": run.input.figmaNodeId,
-            "label": run.label or run.input.figmaFileKey,
+            "targetUrl": meta.get("targetUrl", ""),
+            "figmaNodeId": meta.get("figmaNodeId", ""),
+            "label": meta.get("label", "") or meta.get("figmaFileKey", ""),
             "history": [],
         }
 

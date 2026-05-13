@@ -23,7 +23,10 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    # SSL verification for outbound HTTP (Figma API, LLM APIs)
+    SSL_VERIFY: bool = True
+
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
     @field_validator("PLAYWRIGHT_PROJECT_DIR")
     @classmethod

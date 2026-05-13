@@ -2,6 +2,7 @@
 Snapshot repository — CRUD on ``visual_detector_snapshots``.
 """
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 from dataclasses import dataclass
@@ -61,11 +62,11 @@ async def create_snapshot(
     row = await pool.fetchrow(
         """
         INSERT INTO visual_detector_snapshots
-            (tenant_id, figma_file_key, figma_node_id, version_id, image_path, status)
-        VALUES ($1, $2, $3, $4, $5, 'pending')
+            (id, tenant_id, figma_file_key, figma_node_id, version_id, image_path, status)
+        VALUES ($1, $2, $3, $4, $5, $6, 'pending')
         RETURNING *
         """,
-        tenant_id, file_key, node_id, version_id, image_path,
+        str(uuid.uuid4()), tenant_id, file_key, node_id, version_id, image_path,
     )
     return _row_to_snapshot(dict(row))
 
@@ -74,7 +75,7 @@ async def review_snapshot(
     tenant_id: str, snapshot_id: str, status: str, user_id: Optional[str] = None,
 ) -> Optional[Snapshot]:
     pool = await get_pool()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     row = await pool.fetchrow(
         """
         UPDATE visual_detector_snapshots
