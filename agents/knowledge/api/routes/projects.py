@@ -14,9 +14,27 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db import get_db, Project, KnowledgeItem, DataSource
+from schemas import IntegrationConfig
+from core.embeddings import set_embedding_config, clear_embedding_config
 
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
+
+
+def _apply_integration_config(integration):
+    """Apply integration config to thread-local embedding settings."""
+    if not integration:
+        return
+    set_embedding_config(
+        provider=integration.embedding_provider.value if integration.embedding_provider else None,
+        azure_endpoint=integration.azure_endpoint,
+        azure_api_key=integration.azure_api_key,
+        azure_model=integration.azure_model,
+        google_api_key=integration.google_api_key,
+        google_model=integration.google_model,
+        ollama_host=integration.ollama_host,
+        ollama_model=integration.ollama_model,
+    )
 
 
 # ── Request/Response Models ────────────────────────────────────────
@@ -299,6 +317,7 @@ class BulkItemsRequest(BaseModel):
     agent_source: str = Field(default="deepspeci", description="Source agent (deepspeci, casegeni, etc.)")
     items: List[BulkItemCreate] = Field(..., min_length=1, description="Items to import")
     skip_duplicates: bool = Field(default=True, description="Skip items with same content hash")
+    integration: Optional[IntegrationConfig] = Field(None, description="Per-request embedding provider config")
 
 
 class BulkItemsResponse(BaseModel):
@@ -306,6 +325,7 @@ class BulkItemsResponse(BaseModel):
     success: bool
     project_id: str
     items_created: int
+    items_updated: int = 0
     items_skipped: int
     errors: List[str] = Field(default_factory=list)
 
@@ -324,105 +344,164 @@ async def bulk_create_items(
     """
     from core.embeddings import get_embedding_service
     
-    # Get project
-    result = await db.execute(
-        select(Project).where(Project.external_id == project_id)
-    )
-    project = result.scalar_one_or_none()
+    # Apply integration config if provided (so embedding uses correct provider)
+    _apply_integration_config(request.integration)
     
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project '{project_id}' not found"
+    try:
+        # Get project
+        result = await db.execute(
+            select(Project).where(Project.external_id == project_id)
         )
-    
-    # Get embedding service
-    embedding_service = get_embedding_service()
-    
-    items_created = 0
-    items_skipped = 0
-    errors = []
-    
-    # Map string content_type to enum
-    from db import ContentType, AgentSource
-    
-    content_type_map = {
-        "user_story": ContentType.USER_STORY,
-        "requirement": ContentType.REQUIREMENT,
-        "acceptance_criteria": ContentType.ACCEPTANCE_CRITERIA,
-        "test_case": ContentType.TEST_CASE,
-        "test_scenario": ContentType.TEST_SCENARIO,
-        "feature": ContentType.FEATURE,
-        "documentation": ContentType.DOCUMENTATION,
-        "standard": ContentType.STANDARD,
-        "other": ContentType.OTHER,
-    }
-    
-    agent_source_map = {
-        "deepspeci": AgentSource.DEEPSPECI,
-        "casegeni": AgentSource.CASEGENI,
-        "secure_xi": AgentSource.SECURE_XI,
-        "game_xi": AgentSource.GAME_XI,
-        "perf_xi": AgentSource.PERF_XI,
-        "accessibility": AgentSource.ACCESSIBILITY,
-        "autoplaypilot": AgentSource.AUTOPLAYPILOT,
-        "manual": AgentSource.MANUAL,
-    }
-    
-    agent_source = agent_source_map.get(request.agent_source.lower(), AgentSource.MANUAL)
-    
-    for item in request.items:
-        try:
-            # Generate content hash for deduplication
-            content_hash = embedding_service.content_hash(item.content)
-            
-            # Check for duplicates
-            if request.skip_duplicates:
-                existing = await db.execute(
-                    select(KnowledgeItem).where(
-                        KnowledgeItem.project_id == project.id,
-                        KnowledgeItem.content_hash == content_hash,
-                    )
+        project = result.scalar_one_or_none()
+        
+        if not project:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Project '{project_id}' not found"
+            )
+        
+        # Get embedding service
+        embedding_service = get_embedding_service()
+        
+        items_created = 0
+        items_updated = 0
+        items_skipped = 0
+        errors = []
+        
+        # Map string content_type to enum
+        from db import ContentType, AgentSource
+        
+        content_type_map = {
+            "user_story": ContentType.USER_STORY,
+            "requirement": ContentType.REQUIREMENT,
+            "acceptance_criteria": ContentType.ACCEPTANCE_CRITERIA,
+            "test_case": ContentType.TEST_CASE,
+            "test_scenario": ContentType.TEST_SCENARIO,
+            "feature": ContentType.FEATURE,
+            "documentation": ContentType.DOCUMENTATION,
+            "standard": ContentType.STANDARD,
+            "other": ContentType.OTHER,
+        }
+        
+        agent_source_map = {
+            "deepspeci": AgentSource.DEEPSPECI,
+            "casegeni": AgentSource.CASEGENI,
+            "secure_xi": AgentSource.SECURE_XI,
+            "game_xi": AgentSource.GAME_XI,
+            "perf_xi": AgentSource.PERF_XI,
+            "accessibility": AgentSource.ACCESSIBILITY,
+            "autoplaypilot": AgentSource.AUTOPLAYPILOT,
+            "manual": AgentSource.MANUAL,
+        }
+        
+        agent_source = agent_source_map.get(request.agent_source.lower(), AgentSource.MANUAL)
+        
+        # ── Phase 1: Dedup check — determine which items need embedding ──
+        # This avoids embedding items we'll skip, and lets us batch all
+        # embeddings in a single API call (much faster than one-at-a-time).
+        
+        items_to_embed = []  # (index, item, content_hash, content_type, "create"|"update", existing_item?)
+        
+        for idx, item in enumerate(request.items):
+            try:
+                content_hash = embedding_service.content_hash(item.content)
+                content_type = content_type_map.get(
+                    item.content_type.lower(), 
+                    ContentType.OTHER
                 )
-                if existing.scalar_one_or_none():
-                    items_skipped += 1
+                
+                existing_item = None
+                
+                if item.external_id:
+                    result_existing = await db.execute(
+                        select(KnowledgeItem).where(
+                            KnowledgeItem.project_id == project.id,
+                            KnowledgeItem.external_id == item.external_id,
+                            KnowledgeItem.content_type == content_type,
+                        )
+                    )
+                    existing_item = result_existing.scalar_one_or_none()
+                
+                if existing_item:
+                    if existing_item.content_hash == content_hash:
+                        items_skipped += 1
+                        continue
+                    # Content changed — needs new embedding
+                    items_to_embed.append((idx, item, content_hash, content_type, "update", existing_item))
                     continue
+                
+                # No external_id match — check content hash for dedup
+                if request.skip_duplicates:
+                    existing_hash = await db.execute(
+                        select(KnowledgeItem).where(
+                            KnowledgeItem.project_id == project.id,
+                            KnowledgeItem.content_hash == content_hash,
+                        )
+                    )
+                    if existing_hash.scalar_one_or_none():
+                        items_skipped += 1
+                        continue
+                
+                items_to_embed.append((idx, item, content_hash, content_type, "create", None))
+                
+            except Exception as e:
+                errors.append(f"Error processing '{item.title}': {str(e)}")
+        
+        # ── Phase 2: Batch embed all texts at once ──
+        if items_to_embed:
+            texts_to_embed = [item.content for (_, item, *_rest) in items_to_embed]
             
-            # Generate embedding
-            embeddings = await embedding_service.embed_texts([item.content])
+            try:
+                all_embeddings = await embedding_service.embed_texts(texts_to_embed)
+            except Exception as e:
+                # If batch embedding fails entirely, report it
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Embedding generation failed: {str(e)}"
+                )
             
-            # Determine content type
-            content_type = content_type_map.get(
-                item.content_type.lower(), 
-                ContentType.OTHER
-            )
-            
-            # Create knowledge item
-            knowledge_item = KnowledgeItem(
-                project_id=project.id,
-                agent_source=agent_source,
-                content_type=content_type,
-                title=item.title,
-                content=item.content,
-                content_hash=content_hash,
-                embedding=embeddings[0],
-                external_id=item.external_id,
-                external_url=item.external_url,
-                metadata_=item.metadata or {},
-            )
-            
-            db.add(knowledge_item)
-            items_created += 1
-            
-        except Exception as e:
-            errors.append(f"Error processing '{item.title}': {str(e)}")
-    
-    await db.commit()
-    
-    return BulkItemsResponse(
-        success=len(errors) == 0,
-        project_id=project_id,
-        items_created=items_created,
-        items_skipped=items_skipped,
-        errors=errors,
-    )
+            # ── Phase 3: Persist items with their embeddings ──
+            for embed_idx, (_, item, content_hash, content_type, action, existing_item) in enumerate(items_to_embed):
+                try:
+                    embedding = all_embeddings[embed_idx]
+                    
+                    if action == "update":
+                        existing_item.title = item.title
+                        existing_item.content = item.content
+                        existing_item.content_hash = content_hash
+                        existing_item.embedding = embedding
+                        existing_item.version = (existing_item.version or 1) + 1
+                        existing_item.metadata_ = {**(existing_item.metadata_ or {}), **(item.metadata or {})}
+                        existing_item.updated_at = datetime.utcnow()
+                        items_updated += 1
+                    else:
+                        knowledge_item = KnowledgeItem(
+                            project_id=project.id,
+                            agent_source=agent_source,
+                            content_type=content_type,
+                            title=item.title,
+                            content=item.content,
+                            content_hash=content_hash,
+                            embedding=embedding,
+                            external_id=item.external_id,
+                            external_url=item.external_url,
+                            metadata_=item.metadata or {},
+                        )
+                        db.add(knowledge_item)
+                        items_created += 1
+                        
+                except Exception as e:
+                    errors.append(f"Error saving '{item.title}': {str(e)}")
+        
+        await db.commit()
+        
+        return BulkItemsResponse(
+            success=len(errors) == 0,
+            project_id=project_id,
+            items_created=items_created,
+            items_updated=items_updated,
+            items_skipped=items_skipped,
+            errors=errors,
+        )
+    finally:
+        clear_embedding_config()

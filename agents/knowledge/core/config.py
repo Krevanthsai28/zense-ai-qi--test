@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     
     # ── Database Configuration ─────────────────────────────────────
     KNOWLEDGE_DB_HOST: str = Field(default="localhost")
-    KNOWLEDGE_DB_PORT: int = Field(default=5432)
+    KNOWLEDGE_DB_PORT: int = Field(default=5433)
     KNOWLEDGE_DB_NAME: str = Field(default="zenseai_knowledge")
     KNOWLEDGE_DB_USER: str = Field(default="zenseai")
     KNOWLEDGE_DB_PASSWORD: str = Field(default="zenseai_secure_password")
@@ -41,14 +41,18 @@ class Settings(BaseSettings):
         return (
             f"postgresql+asyncpg://{self.KNOWLEDGE_DB_USER}:{self.KNOWLEDGE_DB_PASSWORD}"
             f"@{self.KNOWLEDGE_DB_HOST}:{self.KNOWLEDGE_DB_PORT}/{self.KNOWLEDGE_DB_NAME}"
+            f"?ssl=disable"
         )
     
     @property
     def DATABASE_URL_SYNC(self) -> str:
-        """Sync PostgreSQL connection string for migrations."""
+        """Sync PostgreSQL connection string for migrations (psycopg2).
+        Note: psycopg2 uses 'sslmode' not the asyncpg '?ssl=' query param.
+        """
         return (
             f"postgresql://{self.KNOWLEDGE_DB_USER}:{self.KNOWLEDGE_DB_PASSWORD}"
             f"@{self.KNOWLEDGE_DB_HOST}:{self.KNOWLEDGE_DB_PORT}/{self.KNOWLEDGE_DB_NAME}"
+            f"?sslmode=disable"
         )
     
     # ── Embedding Configuration ────────────────────────────────────

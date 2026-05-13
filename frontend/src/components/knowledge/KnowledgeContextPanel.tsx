@@ -111,13 +111,35 @@ const agentSourceColors: Record<string, string> = {
 };
 
 // ── Knowledge Base API ────────────────────────────────────────────────────
+// All KB calls go through the backend proxy at /api/kb/proxy. The backend
+// injects the tenant's embedding integration server-side.
 
-const KB_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
+const TOKEN_STORAGE_KEY = 'zenseai_api_token';
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...extra };
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers['Authorization'] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
+
+function kbProxyUrl(upstreamPath: string): string {
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${API_BASE_URL}/kb/proxy/${stripped}`;
+}
 
 async function fetchKnowledgeBases(): Promise<KnowledgeBase[]> {
   try {
-    const response = await fetch(`${KB_URL}/api/projects/`, {
-      headers: { 'Content-Type': 'application/json' },
+    const response = await fetch(kbProxyUrl('/api/projects/'), {
+      headers: authHeaders(),
     });
 
     if (!response.ok) {
@@ -158,9 +180,9 @@ async function searchKnowledge(
     ...(contentTypes?.length && { content_types: contentTypes }),
   };
 
-  const response = await fetch(`${KB_URL}/api/search`, {
+  const response = await fetch(kbProxyUrl('/api/search'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify(requestBody),
   });
 
@@ -204,9 +226,9 @@ async function getRecentItems(
   };
 
   try {
-    const response = await fetch(`${KB_URL}/api/retrieve`, {
+    const response = await fetch(kbProxyUrl('/api/retrieve'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(requestBody),
     });
 

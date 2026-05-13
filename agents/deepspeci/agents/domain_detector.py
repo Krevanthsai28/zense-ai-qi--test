@@ -2,12 +2,88 @@ import json
 import re
 from llm.model_adapter import generate_response, parse_json_response
 
+# ── Sector → preferred domains mapping ──────────────────────────
+# When a sector is selected, these domains are preferred over false positives
+_SECTOR_PREFERRED_DOMAINS = {
+    "bfsi": ["Banking / Fintech", "Insurance"],
+    "mcs": ["E-Commerce", "Logistics"],
+    "hls": ["Healthcare"],
+    "tmt": ["Telecom", "Gaming & Interactive Entertainment"],
+}
+
+# Sector → fallback domain when keywords are ambiguous
+_SECTOR_FALLBACK_DOMAIN = {
+    "bfsi": "Banking / Fintech",
+    "mcs": "E-Commerce",
+    "hls": "Healthcare",
+    "tmt": "Telecom",
+}
+
+
+def resolve_domain_with_sector(
+    detected_domain: str,
+    keyword_confidence: float,
+    sector_hint: str,
+    text: str,
+) -> str:
+    """Use LLM to detect domain when sector hint is available.
+    
+    The LLM is given the sector's preferred domains and asked to pick the best match.
+    Falls back to keyword/sector heuristics if LLM call fails.
+    """
+    preferred = _SECTOR_PREFERRED_DOMAINS.get(sector_hint, [])
+    fallback = _SECTOR_FALLBACK_DOMAIN.get(sector_hint)
+    
+    if not fallback:
+        return detected_domain
+
+    # Build the candidate domain list: sector-preferred + General software
+    candidate_domains = preferred + ["General software"]
+    domain_list = "\n".join(f"- {d}" for d in candidate_domains)
+    
+    try:
+        prompt = f"""Analyze the following document and determine which business domain it belongs to.
+
+Choose EXACTLY ONE from this list:
+{domain_list}
+
+Rules:
+- Pick the domain that best matches the document's business context.
+- Pick "General software" ONLY if the content has no clear connection to any specific domain.
+- Base your decision on the overall business intent, not just individual keywords.
+
+Return ONLY a JSON object: {{"domain": "CHOSEN_DOMAIN"}}
+
+Document:
+{text[:4000]}"""
+        
+        response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "domain_detection"})
+        data = parse_json_response(response_text)
+        llm_domain = data.get("domain", "").strip()
+        
+        # Validate it's one of the candidates
+        if llm_domain in candidate_domains:
+            print(f"   [Domain] LLM sector-aware detection: '{llm_domain}' (sector={sector_hint}, candidates={candidate_domains})")
+            # If LLM says General software, use sector fallback
+            if llm_domain == "General software":
+                print(f"   [Domain] LLM chose General software → using sector fallback '{fallback}'")
+                return fallback
+            return llm_domain
+        else:
+            print(f"   [Domain] LLM returned '{llm_domain}' not in candidates — using fallback '{fallback}'")
+            return fallback
+            
+    except Exception as e:
+        print(f"   [Domain] LLM sector-aware detection failed: {e} — using fallback '{fallback}'")
+        return fallback
+
+
 # ── Keyword dictionaries for hybrid domain detection ────────────
 
 _DOMAIN_KEYWORDS = {
     "Banking / Fintech": [
         "loan", "borrower", "credit score", "risk assessment", "interest rate",
-        "account", "transaction", "repayment", "mortgage", "deposit", "withdrawal",
+        "bank account", "transaction", "repayment", "mortgage", "deposit", "withdrawal",
         "banking", "fintech", "ledger", "debit", "credit", "wire transfer",
         "overdraft", "collateral", "amortization", "fico", "underwriting",
         "kyc", "aml", "anti-money laundering", "know your customer",
@@ -38,6 +114,9 @@ _DOMAIN_KEYWORDS = {
         "marketplace", "storefront", "coupon", "discount code", "product listing",
         "return policy", "refund", "payment processing", "merchant",
         "buy now", "price comparison", "customer review", "rating",
+        "ecommerce", "e-commerce", "online store", "order", "orders",
+        "login", "sign in", "sign up", "register", "account",
+        "guest checkout", "cart", "social login", "forgot password",
     ],
     "Telecom": [
         "subscriber", "sim card", "roaming", "bandwidth", "data plan",

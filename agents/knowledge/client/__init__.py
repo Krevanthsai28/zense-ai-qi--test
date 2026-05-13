@@ -167,10 +167,12 @@ class KnowledgeClient:
 
     async def __aenter__(self) -> "KnowledgeClient":
         """Async context manager entry."""
+        verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=self.timeout,
             headers={"Content-Type": "application/json"},
+            verify=verify_ssl,
         )
         return self
 
@@ -183,10 +185,12 @@ class KnowledgeClient:
     async def _ensure_client(self):
         """Ensure HTTP client is initialized."""
         if not self._client:
+            verify_ssl = os.environ.get("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
             self._client = httpx.AsyncClient(
                 base_url=self.base_url,
                 timeout=self.timeout,
                 headers={"Content-Type": "application/json"},
+                verify=verify_ssl,
             )
 
     async def close(self):

@@ -22,8 +22,16 @@ API Endpoints:
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
+
+# Fix gRPC SSL on macOS — must happen before any grpc/google imports
+try:
+    import certifi
+    os.environ.setdefault("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", certifi.where())
+except ImportError:
+    pass
 
 import uvicorn
 from fastapi import FastAPI
@@ -35,6 +43,10 @@ from api import core_router
 from api.routes.connectors import router as connectors_router
 from api.routes.projects import router as projects_router
 from api.routes.traceability import router as traceability_router
+from api.routes.integrations import router as integrations_router
+from api.routes.smart_retrieve import router as smart_retrieve_router
+from api.routes.prompt_hub import router as prompt_hub_router
+from api.routes.test_reviewer import router as test_reviewer_router
 
 
 # Configure logging
@@ -61,13 +73,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize database
     try:
         await init_db()
-        logger.info("✓ Database initialized successfully")
+        logger.info("[OK] Database initialized successfully")
     except Exception as e:
-        logger.error(f"✗ Database initialization failed: {e}")
+        logger.error(f"[FAIL] Database initialization failed: {e}")
         raise
     
-    logger.info(f"✓ Embedding provider: {settings.EMBEDDING_PROVIDER}")
-    logger.info(f"✓ Server running on port {settings.PORT}")
+    logger.info(f"[OK] Embedding provider: {settings.EMBEDDING_PROVIDER}")
+    logger.info(f"[OK] Server running on port {settings.PORT}")
     logger.info("=" * 60)
     
     yield
@@ -102,6 +114,10 @@ app.include_router(core_router, prefix="/api", tags=["Core"])
 app.include_router(connectors_router, prefix="/api", tags=["Connectors"])
 app.include_router(projects_router, prefix="/api", tags=["Projects"])
 app.include_router(traceability_router, prefix="/api", tags=["Traceability"])
+app.include_router(integrations_router, prefix="/api", tags=["Integrations"])
+app.include_router(smart_retrieve_router, prefix="/api", tags=["Smart Retrieve"])
+app.include_router(prompt_hub_router, prefix="/api", tags=["PromptHub"])
+app.include_router(test_reviewer_router, prefix="/api", tags=["Test Reviewer"])
 
 
 # Root endpoint

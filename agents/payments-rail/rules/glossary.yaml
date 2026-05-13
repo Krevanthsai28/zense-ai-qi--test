@@ -1,0 +1,150 @@
+# Payments Rail Domain Glossary + Rail Classification Rules
+# Source of truth for terminology, corridor classification, approved
+# fallback wording, and cash-funded indicators. The LLM enricher and
+# chat assistant MUST treat this file as authoritative.
+
+version: 1
+last_reviewed: "2026-05-11"
+
+# ─── Approved terminology (canonical names) ──────────────────────────────────
+
+approved_rails:
+  - ACH                # US Automated Clearing House
+  - FedNow             # US instant
+  - RTP                # US real-time payments (TCH)
+  - Wire               # Fedwire / SWIFT correspondent
+  - EFT                # SA electronic funds transfer (BankservAfrica)
+  - RTC                # SA real-time clearing
+  - PayShap            # SA real-time proxy payments
+  - SWIFT              # Cross-border MT/MX
+  - SARB-RTGS          # SA central bank settlement
+
+approved_customer_tiers:
+  - Retail
+  - SME
+  - Corporate
+  - Private banking
+  - Embassy / Diplomatic
+  - Foreign-resident
+
+approved_corridor_classifications:
+  - Domestic
+  - Cross-border CMA              # Common Monetary Area (SA/LS/NA/SZ)
+  - Cross-border non-CMA Africa
+  - Cross-border international
+  - Domestic correspondent
+
+approved_settlement_states:
+  - Accepted
+  - Pending settlement
+  - Settled
+  - Rejected
+  - Pending investigation
+  - Returned
+  - Recalled
+
+approved_message_formats:
+  - pain.001
+  - pain.002
+  - pacs.008
+  - pacs.002
+  - pacs.004
+  - camt.054
+  - camt.056
+  - MT103
+  - MT202
+  - MT202COV
+  - NACHA
+
+approved_compliance_constructs:
+  - KYC verification
+  - Sanctions screening
+  - PEP screening
+  - BoP (Balance of Payments) reporting
+  - FinSurv reporting
+  - SARB exchange-control approval
+  - OFAC screening
+  - BSA / AML monitoring
+  - Suspicious Activity Report (SAR)
+  - Currency Transaction Report (CTR)    # Cash-funded only
+  - Cash Threshold Report (CTR-SA)       # Cash-funded only
+  - Regulation E disclosure
+  - Regulation CC funds availability
+
+# ─── Rail classification rules ───────────────────────────────────────────────
+# Used to decide whether the input + retrieved knowledge confirms a rail or
+# whether it must be marked "Inferred" / "To be confirmed".
+
+rail_classification:
+  confirmed_when:
+    - "User input explicitly names a rail in approved_rails"
+    - "Retrieved knowledge (Static RAG or Dynamic RAG) cites a rail with a regulatory or scheme reference"
+  inferred_when:
+    - "Currency + region uniquely imply a single rail in approved_rails (e.g. ZAR + instant + < R3m → PayShap)"
+    - "Beneficiary country combined with amount range matches only one approved rail"
+  to_be_confirmed_when:
+    - "Multiple rails could carry the payment and neither input nor retrieved knowledge disambiguates"
+    - "Currency or corridor is supplied but no rail mapping exists in the rules"
+
+# ─── Cash-funded indicators ─────────────────────────────────────────────────
+# Currency Transaction Reporting (CTR) and SA Cash Threshold Reporting MUST
+# NOT be introduced for purely electronic payments. Only attach when ANY of
+# these indicators appears in the user input OR retrieved knowledge.
+
+cash_funded_indicators:
+  - "cash deposit"
+  - "cash payout"
+  - "cash-in"
+  - "cash-out"
+  - "physical cash"
+  - "banknotes"
+  - "teller deposit"
+  - "atm deposit"
+  - "cash pickup"
+  - "money services business"     # often cash-handling
+  - "currency exchange counter"
+  - "walk-in customer"
+
+# ─── Approved fallback wording ──────────────────────────────────────────────
+# When the rail, threshold, cut-off, fee, limit, or reporting lifecycle is
+# NOT confirmed by input or retrieved knowledge, scenarios MUST use these
+# canonical placeholders. Never fabricate a specific number or label.
+
+fallback_wording:
+  rail: "rail to be confirmed"
+  amount_limit: "amount limit to be confirmed against the scheme rulebook"
+  cut_off: "cut-off time to be confirmed against the scheme rulebook"
+  fee: "fee schedule to be confirmed against the product tariff"
+  threshold: "regulatory threshold to be confirmed against the active compliance pack"
+  reporting_lifecycle: "reporting lifecycle to be confirmed against the regulator's guidance"
+  corridor: "corridor classification to be confirmed against the beneficiary country"
+  settlement_window: "settlement window to be confirmed against the scheme rulebook"
+
+# ─── Preservation policy ────────────────────────────────────────────────────
+# Fields the enricher / chat assistant MUST preserve EXACTLY as supplied by
+# the user, unless retrieved knowledge clearly contradicts them. When a
+# contradiction is found, the assistant must call it out — never overwrite
+# silently.
+
+preserve_exactly:
+  - bank_name
+  - amount
+  - currency
+  - beneficiary_country
+  - originator_country
+  - customer_type
+  - payment_purpose
+  - customer_tier
+
+# ─── Confidence + source labels ─────────────────────────────────────────────
+
+confidence_labels:
+  - Confirmed
+  - Inferred
+  - To be confirmed
+
+source_basis_labels:
+  - User input
+  - Static RAG
+  - Dynamic RAG
+  - Attachment

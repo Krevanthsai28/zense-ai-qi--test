@@ -168,13 +168,15 @@ app.post('/api/kb/projects', async (req, res) => {
 
 app.post('/api/kb/items/bulk', async (req, res) => {
   try {
-    const { project_id, agent_source = 'auto-playpilot', items, skip_duplicates = true } = req.body;
+    const { project_id, agent_source = 'auto-playpilot', items, skip_duplicates = true, integration } = req.body;
+    const payload = { project_id, agent_source, items, skip_duplicates };
+    if (integration) payload.integration = integration;
     
     const kbRes = await fetch(`${KB_SERVICE_URL}/api/projects/${project_id}/items/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project_id, agent_source, items, skip_duplicates }),
-      signal: AbortSignal.timeout(30000),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(300000),
     });
     
     if (kbRes.status === 404) {
@@ -200,11 +202,51 @@ app.post('/api/save-config', upload.fields([
   try {
     const { appName, projectName, appUrl, outputFolder, framework, language, testType, testTypes, locatorStrategy, locatorAppUrl, locatorUsername, locatorPassword, codeSourceLang, codeDestLang, reports, pipeline, additionalTesting, documentation, maintainTestData, repoUrl, repoBranch, repoToken, mode } = req.body;
 
-    const uploadedTestCaseFiles = (req.files && req.files['testCaseFiles']) || [];
-    const uploadedTestDataFiles = (req.files && req.files['testDataFiles']) || [];
+    // ── Filepath Mode: read files from local paths instead of uploads (DLP workaround) ──
+    const isFilePathMode = req.body.filePathMode === 'true';
+    let uploadedTestCaseFiles = (req.files && req.files['testCaseFiles']) || [];
+    let uploadedTestDataFiles = (req.files && req.files['testDataFiles']) || [];
 
-    // Clear old files before saving new ones
-    if (uploadedTestCaseFiles.length > 0) {
+    if (isFilePathMode) {
+      // Parse file paths from form fields
+      const tcPaths = req.body.testCaseFilePaths
+        ? (Array.isArray(req.body.testCaseFilePaths) ? req.body.testCaseFilePaths : [req.body.testCaseFilePaths])
+        : [];
+      const tdPaths = req.body.testDataFilePaths
+        ? (Array.isArray(req.body.testDataFilePaths) ? req.body.testDataFilePaths : [req.body.testDataFilePaths])
+        : [];
+
+      // Validate and copy files from local paths into uploads directory
+      const copyLocalFile = (srcPath, destDir) => {
+        const resolved = path.resolve(srcPath);
+        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+          throw new Error(`File not found: ${srcPath}`);
+        }
+        const originalName = path.basename(resolved);
+        const safeName = originalName.replace(/[^a-z0-9.-]/gi, '_').toLowerCase();
+        const destName = `${Date.now()}-${safeName}`;
+        const destPath = path.join(destDir, destName);
+        fs.copyFileSync(resolved, destPath);
+        return {
+          fieldname: destDir === testcasesDir ? 'testCaseFiles' : 'testDataFiles',
+          originalname: originalName,
+          filename: destName,
+          path: destPath,
+          size: fs.statSync(destPath).size,
+          mimetype: 'application/octet-stream',
+        };
+      };
+
+      // Clear existing files in upload dirs before copying
+      clearDirectory(testcasesDir);
+      clearDirectory(testdataDir);
+
+      uploadedTestCaseFiles = tcPaths.map(p => copyLocalFile(p, testcasesDir));
+      uploadedTestDataFiles = tdPaths.map(p => copyLocalFile(p, testdataDir));
+    }
+
+    // Clear old files before saving new ones (skip if filepath mode already cleared dirs)
+    if (!isFilePathMode && uploadedTestCaseFiles.length > 0) {
       // Remove previously uploaded files from testcases dir (except the ones just uploaded)
       const newTestCaseNames = new Set(uploadedTestCaseFiles.map(f => f.filename));
       const existingTcFiles = fs.readdirSync(testcasesDir);
@@ -214,7 +256,7 @@ app.post('/api/save-config', upload.fields([
         }
       }
     }
-    if (uploadedTestDataFiles.length > 0) {
+    if (!isFilePathMode && uploadedTestDataFiles.length > 0) {
       const newTestDataNames = new Set(uploadedTestDataFiles.map(f => f.filename));
       const existingTdFiles = fs.readdirSync(testdataDir);
       for (const file of existingTdFiles) {
@@ -306,6 +348,8 @@ app.post('/api/save-config', upload.fields([
       llmEndpoint: req.body.llmEndpoint || null,
       llmDeploymentName: req.body.llmDeploymentName || null,
       llmApiVersion: req.body.llmApiVersion || null,
+      kb_enabled: req.body.kb_enabled === 'true' || req.body.kb_enabled === true,
+      kb_project_ids: req.body.kb_project_ids ? String(req.body.kb_project_ids).split(',').filter(Boolean) : [],
       reports: reports ? (Array.isArray(reports) ? reports : [reports]) : [],
       testCaseFiles: testCaseFiles,
       testDataFiles: testDataFiles,
@@ -353,6 +397,19 @@ app.post('/api/generate', async (req, res) => {
     }
 
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+    // Merge LLM credentials injected by the common backend into the saved
+    // config so the generator uses the tenant's configured provider instead
+    // of falling back to environment defaults.
+    if (req.body.llmApiKey)    config.llmApiKey    = req.body.llmApiKey;
+    if (req.body.llmProvider)  config.llmProvider  = req.body.llmProvider;
+    if (req.body.llmModel)     config.llmModel     = req.body.llmModel;
+    if (req.body.llmEndpoint)  config.llmEndpoint  = req.body.llmEndpoint;
+    // Also accept snake_case (Python convention used by some callers)
+    if (req.body.llm_api_key)   config.llmApiKey   = req.body.llm_api_key;
+    if (req.body.llm_provider)  config.llmProvider  = req.body.llm_provider;
+    if (req.body.llm_model)     config.llmModel     = req.body.llm_model;
+    if (req.body.llm_endpoint)  config.llmEndpoint  = req.body.llm_endpoint;
 
     const result = await generateProject(config);
 

@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import type { FileSet } from "../hooks/use-predictive-intelligence";
 
@@ -50,11 +51,13 @@ interface UploadZoneProps {
   zone: ZoneConfig;
   files: File[];
   onAdd: (files: FileList | null) => void;
+  onAddFile: (file: File) => void;
   onRemove: (index: number) => void;
   disabled?: boolean;
+  filePathMode?: boolean;
 }
 
-function UploadZone({ zone, files, onAdd, onRemove, disabled }: UploadZoneProps) {
+function UploadZone({ zone, files, onAdd, onAddFile, onRemove, disabled, filePathMode }: UploadZoneProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -83,13 +86,13 @@ function UploadZone({ zone, files, onAdd, onRemove, disabled }: UploadZoneProps)
       <div
         className={cn(
           "flex flex-col items-center justify-center min-h-[100px] rounded-xl border-2 border-dashed transition-colors",
-          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+          disabled ? "opacity-50 cursor-not-allowed" : filePathMode ? "" : "cursor-pointer",
           dragging ? "border-violet-500 bg-violet-500/5" : "border-border hover:border-violet-400/60 bg-background",
         )}
-        onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={disabled ? undefined : handleDrop}
-        onClick={() => !disabled && inputRef.current?.click()}
+        onDragOver={filePathMode ? undefined : (e) => { e.preventDefault(); if (!disabled) setDragging(true); }}
+        onDragLeave={filePathMode ? undefined : () => setDragging(false)}
+        onDrop={disabled || filePathMode ? undefined : handleDrop}
+        onClick={filePathMode ? undefined : () => !disabled && inputRef.current?.click()}
       >
         <input
           ref={inputRef}
@@ -101,7 +104,35 @@ function UploadZone({ zone, files, onAdd, onRemove, disabled }: UploadZoneProps)
           onChange={(e) => onAdd(e.target.files)}
         />
 
-        {files.length === 0 ? (
+        {filePathMode ? (
+          <div className="w-full p-3">
+            <FilePathInput
+              onFileLoaded={onAddFile}
+              placeholder={`/path/to/${zone.role}_file`}
+              disabled={disabled}
+            />
+            {files.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {files.map((f, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-500/10 text-xs"
+                  >
+                    <FileText className="w-3 h-3 text-violet-600 dark:text-violet-400 shrink-0" />
+                    <span className="max-w-[140px] truncate">{f.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(i)}
+                      className="text-muted-foreground hover:text-destructive transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : files.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 text-center px-4">
             <Upload className="w-5 h-5 text-muted-foreground" />
             <p className="text-xs text-muted-foreground">{zone.hint}</p>
@@ -154,6 +185,7 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
     testcases: [],
     sourcecode: [],
   });
+  const [filePathMode, setFilePathMode] = useState(false);
 
   const addFiles = (role: keyof FileSet, incoming: FileList | null) => {
     if (!incoming) return;
@@ -170,6 +202,13 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
     }));
   };
 
+  const addFileToRole = (role: keyof FileSet, file: File) => {
+    setFiles((prev) => ({
+      ...prev,
+      [role]: [...prev[role], file],
+    }));
+  };
+
   const canSubmit =
     !disabled &&
     files.requirements.length > 0 &&
@@ -179,10 +218,13 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-border bg-card p-5 space-y-5">
-        <p className="text-sm text-muted-foreground">
-          Upload all three inputs — the AI cross-references requirements, test cases, and source
-          code to predict pass/fail outcomes before execution.
-        </p>
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Upload all three inputs — the AI cross-references requirements, test cases, and source
+            code to predict pass/fail outcomes before execution.
+          </p>
+          <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+        </div>
 
         {ZONES.map((zone) => (
           <UploadZone
@@ -190,8 +232,10 @@ export function InputPanel({ onAnalyse, disabled }: InputPanelProps) {
             zone={zone}
             files={files[zone.role]}
             onAdd={(fl) => addFiles(zone.role, fl)}
+            onAddFile={(file) => addFileToRole(zone.role, file)}
             onRemove={(i) => removeFile(zone.role, i)}
             disabled={disabled}
+            filePathMode={filePathMode}
           />
         ))}
       </div>

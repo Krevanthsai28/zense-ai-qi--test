@@ -1,11 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowLeft, FileUp, Play, Plug, X } from "lucide-react";
+import { ArrowLeft, FileUp, Play, Plug, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import {
   Select,
   SelectContent,
@@ -19,6 +20,7 @@ import type {
   BrownfieldApmTool,
   BrownfieldConfig,
   BrownfieldSourceType,
+  JourneyConfig,
 } from "../../types";
 
 interface BrownfieldInputPanelProps {
@@ -36,20 +38,42 @@ const DEFAULT_SETTINGS: BrownfieldAnalysisSettings = {
 export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProps) {
   const [sourceType, setSourceType] = useState<BrownfieldSourceType>("file");
   const [file, setFile] = useState<File | undefined>();
+  const [filePath, setFilePath] = useState<string | undefined>();
   const [apm, setApm] = useState<BrownfieldApmConfig>({ tool: "elastic" });
   const [settings, setSettings] = useState<BrownfieldAnalysisSettings>(DEFAULT_SETTINGS);
+  const [filePathMode, setFilePathMode] = useState(false);
+  const [personaMode, setPersonaMode] = useState<"auto" | "manual">("auto");
+  const [journeys, setJourneys] = useState<JourneyConfig[]>([
+    { persona: "", steps: [], think_time_ms: 3000 },
+  ]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const canRun = sourceType === "file" ? !!file : !!apm.tool;
+  const canRun = sourceType === "file" ? (filePathMode ? !!filePath : !!file) : !!apm.tool;
 
   const handleRun = () => {
-    onRun({
+    const config: BrownfieldConfig = {
       sourceType,
-      uploadFile: sourceType === "file" ? file : undefined,
-      apmConfig: sourceType === "apm" ? apm : undefined,
       settings,
-    });
+      personaMode,
+      journeys: personaMode === "manual" ? journeys.filter((j) => j.persona.trim()) : undefined,
+    };
+    if (sourceType === "file" && filePathMode && filePath) {
+      config.uploadFilePath = filePath;
+    } else {
+      config.uploadFile = sourceType === "file" ? file : undefined;
+      config.apmConfig = sourceType === "apm" ? apm : undefined;
+    }
+    onRun(config);
   };
+
+  const addJourney = () =>
+    setJourneys((prev) => [...prev, { persona: "", steps: [], think_time_ms: 3000 }]);
+
+  const removeJourney = (idx: number) =>
+    setJourneys((prev) => prev.filter((_, i) => i !== idx));
+
+  const updateJourney = (idx: number, patch: Partial<JourneyConfig>) =>
+    setJourneys((prev) => prev.map((j, i) => (i === idx ? { ...j, ...patch } : j)));
 
   return (
     <div className="space-y-4">
@@ -89,44 +113,74 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
 
         {sourceType === "file" ? (
           <div className="space-y-2">
-            <Label>Traffic log</Label>
-            {file ? (
-              <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm truncate">{file.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </p>
+            <div className="flex items-center justify-between">
+              <Label>Traffic log</Label>
+              <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} />
+            </div>
+            {filePathMode ? (
+              <div className="space-y-3">
+                <FilePathInput
+                  onPathCollected={(p) => setFilePath(p)}
+                  placeholder="/path/to/traffic.csv"
+                  buttonLabel="Add"
+                />
+                {filePath && (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                      <p className="text-sm truncate">{filePath.split("/").pop()}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFilePath(undefined)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFile(undefined)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-lg border-2 border-dashed border-border hover:border-pink-500/50 hover:bg-muted/30 transition-colors py-8 flex flex-col items-center gap-2"
-              >
-                <FileUp className="w-6 h-6 text-muted-foreground" />
-                <span className="text-sm font-medium">Click to upload traffic log</span>
-                <span className="text-xs text-muted-foreground">CSV, JSON, LOG</span>
-              </button>
+              <>
+                {file ? (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm truncate">{file.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {(file.size / 1024).toFixed(1)} KB
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFile(undefined)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full rounded-lg border-2 border-dashed border-border hover:border-pink-500/50 hover:bg-muted/30 transition-colors py-8 flex flex-col items-center gap-2"
+                  >
+                    <FileUp className="w-6 h-6 text-muted-foreground" />
+                    <span className="text-sm font-medium">Click to upload traffic log</span>
+                    <span className="text-xs text-muted-foreground">CSV, JSON, LOG</span>
+                  </button>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.json,.log,.txt"
+                  className="hidden"
+                  onChange={(e) => setFile(e.target.files?.[0])}
+                />
+              </>
             )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,.json,.log,.txt"
-              className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
           </div>
         ) : (
           <ApmConfigForm value={apm} onChange={setApm} />
@@ -180,6 +234,113 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
             />
           </div>
         </div>
+      </div>
+
+      {/* Persona detection mode */}
+      <div className="rounded-xl border bg-card p-5 space-y-4">
+        <div>
+          <h3 className="font-semibold text-sm">Persona Detection</h3>
+          <p className="text-xs text-muted-foreground">
+            Choose how user personas are identified from the traffic data.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <SourceCard
+            active={personaMode === "auto"}
+            onClick={() => setPersonaMode("auto")}
+            icon={<span className="text-sm font-bold">K</span>}
+            title="Auto-detect (K-Means)"
+            description="Discover behaviour clusters automatically"
+          />
+          <SourceCard
+            active={personaMode === "manual"}
+            onClick={() => setPersonaMode("manual")}
+            icon={<span className="text-sm font-bold">M</span>}
+            title="Manual (define journeys)"
+            description="Match sessions against named step sequences"
+          />
+        </div>
+
+        {personaMode === "manual" && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Define one or more user journeys. Sessions are assigned to the first matching journey
+              (subsequence match — steps don&apos;t need to be consecutive).
+            </p>
+            <div className="space-y-2">
+              {journeys.map((j, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-[1fr_2fr_6rem_2rem] gap-2 items-start rounded-lg border bg-muted/20 p-3"
+                >
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Persona name
+                    </Label>
+                    <Input
+                      value={j.persona}
+                      placeholder="e.g. Checkout User"
+                      className="h-7 text-xs"
+                      onChange={(e) => updateJourney(idx, { persona: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Steps (comma-separated endpoints)
+                    </Label>
+                    <Input
+                      value={j.steps.join(", ")}
+                      placeholder="/home, /product/{id}, /cart"
+                      className="h-7 text-xs font-mono"
+                      onChange={(e) =>
+                        updateJourney(idx, {
+                          steps: e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Think time (ms)
+                    </Label>
+                    <Input
+                      type="number"
+                      value={j.think_time_ms}
+                      min={0}
+                      max={60000}
+                      className="h-7 text-xs"
+                      onChange={(e) =>
+                        updateJourney(idx, { think_time_ms: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeJourney(idx)}
+                    className="mt-5 text-muted-foreground hover:text-rose-500 transition-colors"
+                    disabled={journeys.length === 1}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addJourney}
+              className="text-xs h-7"
+            >
+              <Plus className="w-3 h-3 mr-1" />
+              Add journey
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-end">

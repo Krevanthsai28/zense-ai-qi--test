@@ -22,6 +22,8 @@ AZURE_OPENAI_API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-pre
 # Used when the frontend sends a model name that differs from the deployment ID.
 AZURE_MODEL_TO_DEPLOYMENT = {
     "Llama-3.3-70B-Instruct": "Llama-3.3-70B-Instruct",
+    "gpt-5.4":     "gpt-5.4",
+    "gpt-5.4-pro": "gpt-5.4-pro",
     "gpt-5.4-mini": "gpt-5.4-mini",
     "gpt-5.4-nano": "gpt-5.4-nano",
     "claude-sonnet-4-5": "claude-sonnet-4-5",
@@ -67,13 +69,15 @@ SUPPORTED_GOOGLE_MODELS = [
 # When the primary model fails (API error, quota, invalid response),
 # the adapter tries models from this chain left-to-right.
 FALLBACK_MAP = {
-    "gemini-2.5-flash":             ["gemini-2.5-flash-lite", "gemini-2.5-pro"],
-    "gemini-2.5-pro":               ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-    "gemini-2.5-flash-lite":        ["gemini-2.5-flash", "gemini-2.5-pro"],
+    # Flash variants stay within the flash family — never escalate to pro
+    "gemini-2.5-flash":             ["gemini-2.5-flash-lite", "gemini-2.0-flash"],
+    "gemini-2.5-flash-lite":        ["gemini-2.5-flash", "gemini-2.0-flash"],
     "gemini-2.0-flash":             ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-2.0-flash-lite":        ["gemini-2.0-flash", "gemini-2.5-flash"],
+    # Pro variants fall back within their tier first
+    "gemini-2.5-pro":               ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-3.1-pro-preview":       ["gemini-2.5-pro", "gemini-2.5-flash"],
-    "gemini-3-flash-preview":       ["gemini-2.5-flash", "gemini-2.5-pro"],
+    "gemini-3-flash-preview":       ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
     "gemini-3.1-flash-lite-preview":["gemini-2.5-flash-lite", "gemini-2.5-flash"],
 }
 
@@ -109,9 +113,11 @@ TASK_MODEL_ROUTING = {
 # Maximum context tokens for each model family (input + output combined).
 # These are conservative estimates; actual limits may vary by deployment.
 MODEL_CONTEXT_LIMITS = {
-    # GPT-5 series (Azure AI Foundry)
-    "gpt-5.4-mini":     128_000,
-    "gpt-5.4-nano":     64_000,
+    # GPT-5.4 series (OpenAI + Azure AI Foundry)
+    "gpt-5.4":          1_050_000,
+    "gpt-5.4-pro":      1_050_000,
+    "gpt-5.4-mini":     400_000,
+    "gpt-5.4-nano":     128_000,
     "gpt-5":            128_000,
     # GPT-4 series
     "gpt-4o":           128_000,
@@ -148,15 +154,20 @@ TASK_TOKEN_LIMITS = {
     "classification":        256,
     "classify_and_detect":   256,
     # Tier 2 — analysis (medium JSON output)
+    # NOTE: bumped from 512 → 4096 because Claude Opus (used as eval model)
+    # returns multi-story analyses ~2000+ chars and was being truncated
+    # mid-string, breaking JSON parsing for ambiguity & testability reports.
     "feature_extraction":    512,
     "capability_extraction": 512,
-    "ambiguity_detection":   512,
-    "conflict_detection":    512,
-    "testability_analysis":  512,
+    "ambiguity_detection":   4096,
+    "conflict_detection":    4096,
+    "testability_analysis":  4096,
     "critique":              768,
     # Tier 3 — generation (large JSON output — multiple stories with full ACs)
-    "story_generation":      8192,
-    "story_refinement":      8192,
+    # NOTE: bumped 8192 -> 16384 to prevent mid-token JSON truncation observed
+    # with refined stories that include 10+ ACs per story.
+    "story_generation":      16384,
+    "story_refinement":      16384,
     "ac_rewrite":            2048,
     "validation":            768,
 }

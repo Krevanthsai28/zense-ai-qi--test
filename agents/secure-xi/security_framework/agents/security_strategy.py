@@ -924,6 +924,10 @@ class SecurityStrategyAgent(SecurityAgent):
             "required_strategy_toc": self._strategy_toc(),
             "required_test_plan_toc": self._test_plan_toc(),
         }
+        # Inject Knowledge Base context if available (RAG)
+        kb_ctx = shared_context.get("kb_context", "")
+        if kb_ctx:
+            prompt_input["knowledge_base_context"] = kb_ctx
 
         primary_tokens, fallback_tokens = self._strategy_llm_token_budget()
         context_limit_tokens = self._strategy_context_limit_tokens(request)

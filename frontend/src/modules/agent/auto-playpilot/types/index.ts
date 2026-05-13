@@ -3,7 +3,7 @@
 export type Framework = "Playwright" | "Cypress" | "Selenium" | "WebdriverIO";
 export type Language = "TypeScript" | "JavaScript" | "Python" | "Java" | "C#";
 export type TestType = "Web UI" | "API";
-export type ReportType = "HTML" | "JUnit" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
+export type ReportType = "HTML" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
 
 // Top-level user journey mode
 export type Mode = "test-script" | "framework" | "code-conversion";
@@ -81,6 +81,16 @@ export interface ProjectConfig {
   // Knowledge Base Settings
   kb_project_ids?: string[];
   kb_enabled?: boolean;
+
+  // Filepath mode (DLP workaround — send local paths instead of uploading files)
+  filePathMode?: boolean;
+  testCaseFilePaths?: string[];
+  testDataFilePaths?: string[];
+  apiDocFilePaths?: string[];
+
+  // UI-only runtime flag so progress can distinguish framework-only vs
+  // framework-plus-scripts generations.
+  generationHasTestCases?: boolean;
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────
@@ -164,6 +174,8 @@ export interface FrameworkValidation {
 export interface GenerationResult {
   projectPath: string;
   filesCreated: string[];
+  files?: { path: string; content: string }[];
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
+  _elapsedMs?: number;
 }

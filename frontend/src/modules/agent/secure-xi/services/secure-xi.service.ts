@@ -1,59 +1,41 @@
 import type { PipelineReport, SecureXiInput } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
 
-// Map our internal provider IDs to secure-xi provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  claude: "claude",
-  openai: "openai",
-  gemini: "openai", // Gemini uses OpenAI-compatible endpoint — backend handles it
-  "azure-foundry": "azure_foundry",
-  grok: "grok",
-  llama: "ollama_cli",
-  mistral: "ollama_cli",
-};
-
+/**
+ * Run the secure-xi agent through the Node backend. The browser sends only
+ * the analysis payload + selected agents — LLM credentials are injected
+ * server-side from the tenant's default config.
+ */
 export async function runAnalysis(
   input: SecureXiInput,
   selectedAgents?: string[],
-  options?: { providerId?: string; model?: string; temperature?: number },
+  options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
 ): Promise<PipelineReport> {
-  // Get LLM config — prefer the user's selected provider, fall back to default
-  const llmConfig = (options?.providerId ? getLLMConfigForProvider(options.providerId) : null)
-    ?? getDefaultLLMConfig();
-
-  const llmOverride = llmConfig
-    ? {
-        provider: PROVIDER_MAP[llmConfig.providerId] ?? "openai",
-        model: options?.model ?? llmConfig.model,
-        api_key: llmConfig.apiKey,
-        temperature: options?.temperature ?? 1.0,
-        // For Azure: pass endpoint as base_url (secure-xi backend uses base_url for the endpoint)
-        ...(llmConfig.endpoint ? { base_url: llmConfig.endpoint } : {}),
-      }
-    : undefined;
-
-  const res = await fetch(`${BASE_URL}/run`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      tenant_id: "TENANT_DEFAULT",
-      payload: input,
-      ...(llmOverride ? { llm: llmOverride } : {}),
-      ...(selectedAgents ? { selected_agents: selectedAgents } : {}),
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(
-      (err as Record<string, string>).detail ?? `Analysis failed: ${res.status}`,
-    );
+  const body: Record<string, unknown> = {
+    tenant_id: "TENANT_DEFAULT",
+    payload: input,
+    kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
+    kb_project_ids: options?.kbProjectIds ?? [],
+  };
+  if (selectedAgents) body.selected_agents = selectedAgents;
+  if (options?.model || options?.temperature !== undefined) {
+    body.llm = {
+      ...(options?.model ? { model: options.model } : {}),
+      ...(options?.temperature !== undefined
+        ? { temperature: options.temperature }
+        : { temperature: 1.0 }),
+    };
   }
 
-  return res.json() as Promise<PipelineReport>;
+  const result = await executeAgent<PipelineReport>({
+    agentCode: "secure-xi",
+    input: body,
+    runId: getCurrentPipelineRunId() ?? undefined,
+  });
+  return result.data;
 }
 
 export async function checkHealth(): Promise<{ status: string }> {
@@ -93,6 +75,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -137,7 +127,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save security findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
       method: 'POST',
@@ -148,7 +138,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

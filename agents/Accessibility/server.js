@@ -15,6 +15,7 @@ const cors = require('cors');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const { runAccessibilityAudit } = require('./audit-engine');
+const { retrieveKnowledgeContext } = require('./knowledge_client');
 
 // Polished HTML report generator
 const { generateHtmlReport } = require('./generate-report');
@@ -205,13 +206,15 @@ app.post('/api/kb/projects', async (req, res) => {
 
 app.post('/api/kb/items/bulk', async (req, res) => {
   try {
-    const { project_id, agent_source = 'accessibility', items, skip_duplicates = true } = req.body;
+    const { project_id, agent_source = 'accessibility', items, skip_duplicates = true, integration } = req.body;
+    const payload = { project_id, agent_source, items, skip_duplicates };
+    if (integration) payload.integration = integration;
     
     const kbRes = await fetch(`${KB_SERVICE_URL}/api/projects/${project_id}/items/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project_id, agent_source, items, skip_duplicates }),
-      signal: AbortSignal.timeout(30000),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(300000),
     });
     
     if (kbRes.status === 404) {
@@ -255,6 +258,8 @@ app.post('/api/accessibility/audit', async (req, res) => {
       llm_model,
       llm_endpoint,
       llm_temperature,
+      // Knowledge Base
+      kb_project_ids,
     } = req.body;
 
     // Configure LLM from frontend settings if provided
@@ -267,6 +272,22 @@ app.post('/api/accessibility/audit', async (req, res) => {
         temperature: llm_temperature,
       });
       console.log(`[accessibility] LLM configured from frontend: ${llm_provider} / ${llm_model}`);
+    }
+
+    // Fetch Knowledge Base context if project IDs provided
+    if (llm && kb_project_ids && kb_project_ids.length > 0) {
+      try {
+        const kbQuery = `WCAG accessibility audit for ${projectName || websiteUrl}`;
+        const kbCtx = await retrieveKnowledgeContext(kbQuery, kb_project_ids);
+        if (kbCtx) {
+          llm.setKBContext(kbCtx);
+          console.log(`[accessibility] KB context loaded (${kbCtx.length} chars) from ${kb_project_ids.length} projects`);
+        }
+      } catch (err) {
+        console.warn('[accessibility] KB context fetch failed:', err.message);
+      }
+    } else if (llm) {
+      llm.clearKBContext();
     }
 
     // Validate required fields

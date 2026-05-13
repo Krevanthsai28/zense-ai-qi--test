@@ -242,6 +242,7 @@ class RetrieveRequest(BaseModel):
     filters: RetrieveFilters = Field(default_factory=RetrieveFilters)
     limit: int = Field(default=10, ge=1, le=100)
     include_global: bool = Field(default=True, description="Include global knowledge")
+    integration: Optional[IntegrationConfig] = Field(None, description="Embedding config override")
 
 
 class RetrieveItem(BaseModel):
@@ -292,6 +293,32 @@ class SearchResponse(BaseModel):
     search_mode: SearchModeEnum
     items: List[RetrieveItem]
     total_count: int
+
+
+# ── Feedback Schemas ───────────────────────────────────────────────
+
+class FeedbackRequest(BaseModel):
+    """Submit feedback on a retrieved KB item."""
+    item_id: str
+    project_id: str
+    query: str
+    is_positive: bool
+    agent_source: Optional[AgentSourceEnum] = None
+
+
+class FeedbackStatsItem(BaseModel):
+    """Aggregated feedback stats for a single KB item."""
+    item_id: str
+    thumbs_up: int = 0
+    thumbs_down: int = 0
+    net_score: int = 0  # thumbs_up - thumbs_down
+
+
+class FeedbackStatsResponse(BaseModel):
+    """Aggregated feedback stats for multiple items."""
+    project_id: str
+    items: List[FeedbackStatsItem]
+    total_feedback: int
 
 
 # ── Project Schemas ────────────────────────────────────────────────

@@ -94,7 +94,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "AIza...",
         "key_env":     "GOOGLE_API_KEY",
-        "key_help":    "Get your key at aistudio.google.com → API Keys",
+        "key_help":    "Get your key at aistudio.google.com -> API Keys",
         # Google's OpenAI-compatible endpoint
         "base_url":    "https://generativelanguage.googleapis.com/v1beta/openai/",
     },
@@ -108,7 +108,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "sk-ant-api03-...",
         "key_env":     "ANTHROPIC_API_KEY",
-        "key_help":    "Get your key at console.anthropic.com → API Keys",
+        "key_help":    "Get your key at console.anthropic.com -> API Keys",
     },
     "openai": {
         "label":       "OpenAI",
@@ -121,7 +121,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "sk-...",
         "key_env":     "OPENAI_API_KEY",
-        "key_help":    "Get your key at platform.openai.com → API Keys",
+        "key_help":    "Get your key at platform.openai.com -> API Keys",
     },
     "github_copilot": {
         "label":       "GitHub Copilot",
@@ -231,6 +231,12 @@ class LLMClient:
         # Build client
         self._init_client()
 
+    # ── Public properties ──────────────────────────────────────────────────────
+
+    @property
+    def model(self) -> str:
+        return self._model
+
     # ── Client initialisation ─────────────────────────────────────────────────
 
     def _init_client(self):
@@ -289,11 +295,11 @@ class LLMClient:
                         if endpoint:
                             kwargs["azure_endpoint"] = endpoint
                         kwargs["api_version"] = self._api_version or "2024-12-01-preview"
-                        self._client = _oai.AzureOpenAI(**kwargs)
+                        self._client = _oai.AzureOpenAI(**kwargs)  # type: ignore[arg-type]
                 else:
                     if self._base_url:
                         kwargs["base_url"] = self._base_url
-                    self._client = _oai.OpenAI(**kwargs)
+                    self._client = _oai.OpenAI(**kwargs)  # type: ignore[arg-type]
             except ImportError:
                 pass
 
@@ -378,14 +384,14 @@ class LLMClient:
         try:
             if self._provider == "anthropic":
                 import anthropic as _ant
-                self._client.messages.create(
+                self._client.messages.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=10,
                     messages=[{"role": "user", "content": "ping"}],
                 )
             else:
                 # OpenAI-compatible (openai / github_copilot / ollama / azure_openai)
-                self._client.chat.completions.create(
+                self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=10,
                     messages=[{"role": "user", "content": "ping"}],
@@ -417,14 +423,14 @@ class LLMClient:
 
         try:
             if self._provider == "anthropic":
-                resp = self._client.messages.create(
+                resp = self._client.messages.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=mt,
                     temperature=self._temperature,
                     system=system_prompt,
                     messages=[{"role": "user", "content": user_prompt}],
                 )
-                return resp.content[0].text.strip()
+                return resp.content[0].text.strip()  # type: ignore[union-attr]
             elif self._provider == "google":
                 # Gemini 2.5 models (Flash and Pro) spend thinking tokens first,
                 # silently consuming the max_tokens budget before writing any output.
@@ -435,7 +441,7 @@ class LLMClient:
                 effective_mt = mt
                 if "gemini-2.5" in self._model.lower():
                     effective_mt = min(max(mt, 16_000), 65_536)
-                resp = self._client.chat.completions.create(
+                resp = self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=effective_mt,
                     temperature=self._temperature,
@@ -444,10 +450,10 @@ class LLMClient:
                         {"role": "user",   "content": user_prompt},
                     ],
                 )
-                return resp.choices[0].message.content.strip()
+                return resp.choices[0].message.content.strip()  # type: ignore[union-attr]
             else:
                 # Generic OpenAI-compatible (openai, github_copilot, ollama, azure_openai)
-                resp = self._client.chat.completions.create(
+                resp = self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=mt,
                     temperature=self._temperature,
@@ -456,13 +462,13 @@ class LLMClient:
                         {"role": "user",   "content": user_prompt},
                     ],
                 )
-                return resp.choices[0].message.content.strip()
+                return resp.choices[0].message.content.strip()  # type: ignore[union-attr]
         except Exception as e:
             msg = str(e)
             if self._provider == "azure_openai" and "404" in msg:
                 raise LLMNotConfiguredError(
                     f"LLM call failed ({self._provider}): Azure resource not found (404). "
-                    "Check that your endpoint URL and deployment name are correct in Integrations → Azure AI Foundry. "
+                    "Check that your endpoint URL and deployment name are correct in Integrations -> Azure AI Foundry. "
                     f"Endpoint used: {self._base_url!r}, Model/deployment: {self._model!r}. "
                     f"Original error: {e}"
                 ) from e

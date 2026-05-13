@@ -5,7 +5,7 @@ import { generateTestCaseOptimization } from '@/agents/test-case-optimization/op
 
 export async function POST(req: NextRequest) {
   try {
-    const { files } = await req.json();
+    const { files, llm_provider, llm_api_key, llm_endpoint, modelName, temperature } = await req.json();
 
     // Validate inputs
     if (!files || files.length === 0) {
@@ -26,7 +26,14 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate test case optimization
-    const optimizationResults = await generateTestCaseOptimization({ files: validFiles });
+    const optimizationResults = await generateTestCaseOptimization({
+      files: validFiles,
+      llmProvider: llm_provider,
+      llmApiKey: llm_api_key,
+      llmEndpoint: llm_endpoint,
+      modelName,
+      temperature,
+    });
 
     // Create output folder if it doesn't exist
     const outputDir = path.join(process.cwd(), 'src', 'data', 'Output_Test_Case_Optimization');

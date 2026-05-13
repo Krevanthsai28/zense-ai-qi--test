@@ -140,7 +140,7 @@ function RequirementNode({ data, selected }: TraceabilityNodeProps) {
       {/* Pipeline run indicator */}
       <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
         <span className="text-[9px] text-muted-foreground font-mono">
-          {data.pipelineRunId}
+          {data.displayRunId || data.pipelineRunId}
         </span>
         <ChevronRight className="w-3 h-3 text-muted-foreground/50" />
       </div>

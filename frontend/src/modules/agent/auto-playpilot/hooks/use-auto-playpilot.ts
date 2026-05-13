@@ -36,6 +36,7 @@ export interface UseAutoPlayPilotReturn {
     testCaseFiles: File[],
     testDataFiles: File[],
     apiDocFiles: File[],
+    pipelineAgentId?: string,
   ) => Promise<void>;
   reset: () => void;
   cancel: () => void;
@@ -91,10 +92,17 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
   }, []);
 
   const run = useCallback(
-    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[]) => {
+    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[], pipelineAgentId?: string) => {
       setError(null);
       setResult(null);
       cancelledRef.current = false;
+      const runStartTime = Date.now();
+
+      setConfig((currentConfig) => ({
+        ...currentConfig,
+        generationHasTestCases:
+          testCaseFiles.length > 0 || (currentConfig.testCaseFilePaths?.length ?? 0) > 0,
+      }));
 
       try {
         setStatus("saving");
@@ -109,7 +117,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
         // Start progress simulation
         startProgressSimulation();
         
-        const generated = await generateProject(saved.configId);
+        const generated = await generateProject(saved.configId, pipelineAgentId);
 
         if (cancelledRef.current) return;
 
@@ -121,6 +129,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
           filesCreated: generated.filesCreated,
           config: generated.config,
           validation: generated.validation,
+          _elapsedMs: Date.now() - runStartTime,
         });
         setStatus("complete");
       } catch (err: unknown) {

@@ -8,9 +8,10 @@ export async function POST(req: NextRequest) {
   try {
     console.log('🔍 Defect Intelligence API - Starting analysis...');
     
-    const { files, modelName, temperature } = await req.json();
-    
+    const { files, modelName, temperature, llm_provider, llm_api_key, llm_endpoint } = await req.json();
+
     console.log('🎯 Using model:', modelName || 'default (from env)');
+    console.log('🤖 LLM Provider:', llm_provider || 'env default');
     console.log('🌡️ Temperature:', temperature ?? 'default');
 
     // Validate inputs
@@ -120,20 +121,28 @@ export async function POST(req: NextRequest) {
 
     console.log(`✓ ${validFiles.length} valid file(s) ready for analysis`);
     
-    // Check for API key
-    if (!process.env.GOOGLE_API_KEY) {
-      console.log('❌ GOOGLE_API_KEY not configured');
-      return NextResponse.json({ 
-        error: 'API key not configured. Please set GOOGLE_API_KEY in your environment variables.' 
+    // Validate that some API key is available for the requested provider
+    const isAzure = llm_provider === 'azure_foundry' || llm_provider === 'azure-foundry';
+    const hasApiKey = isAzure
+      ? !!(llm_api_key || process.env.AZURE_OPENAI_API_KEY)
+      : !!(llm_api_key || process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
+
+    if (!hasApiKey) {
+      console.log('❌ No API key available');
+      return NextResponse.json({
+        error: 'No API key configured. Please add an LLM provider in Integrations settings or set environment variables.',
       }, { status: 500 });
     }
 
     // Generate defect analysis
     console.log('🤖 Generating defect analysis with AI...');
-    const analysisResults = await generateDefectAnalysis({ 
+    const analysisResults = await generateDefectAnalysis({
       files: validFiles,
       modelName,
-      temperature
+      temperature,
+      llmProvider: llm_provider,
+      llmApiKey: llm_api_key,
+      llmEndpoint: llm_endpoint,
     });
 
     console.log('✓ Analysis complete, saving reports...');

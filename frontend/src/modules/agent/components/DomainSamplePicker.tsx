@@ -2,11 +2,14 @@
 
 import {
   GraduationCap,
+  Globe,
   Landmark,
   Plane,
   ShoppingBag,
   Stethoscope,
   UtensilsCrossed,
+  Radio,
+  Warehouse,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -24,7 +27,10 @@ export type ProductDomainId =
   | "healthcare"
   | "travel"
   | "edtech"
-  | "food-delivery";
+  | "food-delivery"
+  | "telecom"
+  | "mcs"
+  | "wms";
 
 interface ProductDomain {
   id: ProductDomainId;
@@ -77,6 +83,27 @@ export const PRODUCT_DOMAINS: ProductDomain[] = [
     Icon: UtensilsCrossed,
     gradient: "from-red-500 to-orange-600",
   },
+  {
+    id: "telecom",
+    label: "Telecom",
+    description: "Quotes, billing & network services",
+    Icon: Radio,
+    gradient: "from-violet-500 to-purple-600",
+  },
+  {
+    id: "mcs",
+    label: "Cargo & Logistics",
+    description: "Freight, cargo tracking & logistics platforms",
+    Icon: Globe,
+    gradient: "from-sky-500 to-indigo-600",
+  },
+  {
+    id: "wms",
+    label: "Warehouse Management",
+    description: "Inbound receiving, inventory & Oracle WMS",
+    Icon: Warehouse,
+    gradient: "from-teal-500 to-emerald-600",
+  },
 ];
 
 interface DomainSamplePickerProps {
@@ -86,6 +113,8 @@ interface DomainSamplePickerProps {
   samples: Record<ProductDomainId, string>;
   title?: string;
   description?: string;
+  /** If provided, only these domains are shown */
+  domainFilter?: ProductDomainId[];
 }
 
 export function DomainSamplePicker({
@@ -95,6 +124,7 @@ export function DomainSamplePicker({
   samples,
   title = "Pick a product domain",
   description = "Select a domain to load a matching sample user story into the input.",
+  domainFilter,
 }: DomainSamplePickerProps) {
   const handlePick = (id: ProductDomainId) => {
     const sample = samples[id];
@@ -102,6 +132,10 @@ export function DomainSamplePicker({
     onSelect(sample);
     onOpenChange(false);
   };
+
+  const visibleDomains = domainFilter
+    ? PRODUCT_DOMAINS.filter((d) => domainFilter.includes(d.id))
+    : PRODUCT_DOMAINS;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -112,7 +146,7 @@ export function DomainSamplePicker({
         </DialogHeader>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-          {PRODUCT_DOMAINS.map(({ id, label, description: desc, Icon, gradient }) => (
+          {visibleDomains.map(({ id, label, description: desc, Icon, gradient }) => (
             <button
               key={id}
               type="button"

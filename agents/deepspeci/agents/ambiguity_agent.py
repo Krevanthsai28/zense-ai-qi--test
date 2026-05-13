@@ -1,5 +1,5 @@
 import json
-from llm.model_adapter import generate_response, parse_json_response
+from llm.model_adapter import generate_eval_response, parse_json_response
 
 
 def _compact_stories(stories: list) -> str:
@@ -40,10 +40,17 @@ If no ambiguities are found, return: {{"ambiguities": []}}
 Stories:
 {stories_text}
 """
-    response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "ambiguity_detection", "json_mode": True})
-    try:
-        data = parse_json_response(response_text)
-        return data.get("ambiguities", [])
-    except Exception as e:
-        print(f"Ambiguity detection parse error: {e}")
-        return []
+    # Retry logic for transient LLM failures
+    for attempt in range(2):
+        try:
+            response_text = generate_eval_response(prompt, model_config={"temperature": 0.1, "task": "ambiguity_detection", "json_mode": True})
+            data = parse_json_response(response_text)
+            return data.get("ambiguities", [])
+        except Exception as e:
+            exc_type = type(e).__name__
+            if attempt == 0 and "InvalidArgument" in exc_type:
+                print(f"   [RETRY] Ambiguity detection failed with {exc_type}: {e} — retrying (attempt 2/2)")
+                continue
+            print(f"Ambiguity detection error ({exc_type}): {e}")
+            return []
+    return []

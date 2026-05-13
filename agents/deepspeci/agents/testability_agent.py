@@ -1,5 +1,5 @@
 import json
-from llm.model_adapter import generate_response, parse_json_response
+from llm.model_adapter import generate_eval_response, parse_json_response
 
 
 def _compact_stories(stories: list) -> str:
@@ -38,7 +38,7 @@ Return ONLY a JSON object with this exact schema:
 Stories:
 {stories_text}
 """
-    response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "testability_analysis", "json_mode": True})
+    response_text = generate_eval_response(prompt, model_config={"temperature": 0.1, "task": "testability_analysis", "json_mode": True})
     try:
         data = parse_json_response(response_text)
         return data.get("testability", [])

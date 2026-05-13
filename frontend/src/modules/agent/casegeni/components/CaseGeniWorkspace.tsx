@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, CheckCircle2, History, Clock, ChevronRight, ChevronLeft, Brain } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, FileText, CheckCircle2, History, Clock, ChevronRight, ChevronLeft, Brain, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useCaseGeni } from "../hooks/use-casegeni";
@@ -16,8 +16,12 @@ import type { CaseGeniResult } from "../types";
 import type { AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
-import { fetchKBProjects } from "../services/casegeni.service";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { useSector } from "@/modules/sector";
+import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/casegeni.service";
 
 interface DeepSpeciUserStory {
   title?: string;
@@ -107,6 +111,7 @@ function normalizeUserStories(stories: DeepSpeciUserStory[]): NormalizedUserStor
 }
 
 export function CaseGeniWorkspace() {
+  const { sectorConfig } = useSector();
   const router = useRouter();
   const {
     status,
@@ -121,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -135,8 +140,10 @@ export function CaseGeniWorkspace() {
   const hasLoadedViewResults = useRef(false);
   const hasLoadedPipelineInput = useRef(false);
   const hasSavedResult = useRef(false);
+  const runStartTime = useRef<number>(0);
   // Knowledge Base context
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
 
   // Seed LLM config from first configured provider on mount
   useEffect(() => {
@@ -147,13 +154,16 @@ export function CaseGeniWorkspace() {
         providerId: defaults.providerId,
         llm_model: defaults.model,
         llm_temperature: defaults.temperature,
+        sector_hint: sectorConfig?.id,
       });
+    } else if (sectorConfig?.id && config.sector_hint !== sectorConfig.id) {
+      setConfig({ ...config, sector_hint: sectorConfig.id });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load previous results when viewResults is true
+  // Load previous results when viewResults is true — wait for hydration
   useEffect(() => {
-    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+    if (hydrated && pipelineContext?.viewResults && !hasLoadedViewResults.current) {
       hasLoadedViewResults.current = true;
       hasSavedResult.current = true; // Prevent auto-save treating this as a new run
       const history = getRunHistory("casegeni");
@@ -172,7 +182,7 @@ export function CaseGeniWorkspace() {
         // "current" output pointer in localStorage (would pollute the new pipeline).
       }
     }
-  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
+  }, [hydrated, pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, selectRun, setResult]);
 
   // Check for pipeline input from DeepSpeci
   useEffect(() => {
@@ -190,7 +200,8 @@ export function CaseGeniWorkspace() {
     if (status === "complete" && result && pipelineContext && !hasSavedResult.current) {
       hasSavedResult.current = true;
       // Save the result to pipeline data (not validated yet - user needs to validate)
-      const runId = saveOutput("casegeni", result, false);
+      const _elapsedMs = runStartTime.current > 0 ? Date.now() - runStartTime.current : undefined;
+      const runId = saveOutput("casegeni", { ...result, _elapsedMs }, false);
       if (runId) {
         setSelectedRunId(runId);
         // Update run history
@@ -204,6 +215,7 @@ export function CaseGeniWorkspace() {
   useEffect(() => {
     if (status === "running") {
       hasSavedResult.current = false;
+      runStartTime.current = Date.now();
     }
   }, [status]);
 
@@ -213,10 +225,6 @@ export function CaseGeniWorkspace() {
       // Close Settings popover
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setShowSettings(false);
-      }
-      // Close Knowledge popover
-      if (knowledgeRef.current && !knowledgeRef.current.contains(event.target as Node)) {
-        setShowKnowledgePanel(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -324,29 +332,32 @@ export function CaseGeniWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={config.kb_project_ids || []}
-                  onChange={(ids) => {
-                    setConfig({
-                      ...config,
-                      kb_project_ids: ids,
-                      kb_enabled: ids.length > 0,
-                    });
-                  }}
-                  disabled={status === "running"}
-                  fetchProjects={fetchKBProjects}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={config.kb_project_ids || []}
+                onChange={(ids) => {
+                  setConfig({
+                    ...config,
+                    kb_project_ids: ids,
+                    kb_enabled: ids.length > 0,
+                  });
+                }}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
@@ -358,7 +369,7 @@ export function CaseGeniWorkspace() {
                 onClick={() => setShowSettings(!showSettings)}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={config.providerId} model={config.llm_model} />
                 <span className="hidden sm:inline">{config.llm_model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>
@@ -588,7 +599,17 @@ export function CaseGeniWorkspace() {
           );
         }
 
-        return <ResultsDashboard result={result} selectedRunId={selectedRunId} />;
+        return (
+          <ResultsDashboard
+            result={result}
+            selectedRunId={selectedRunId}
+            providerId={config.providerId}
+            filterDomains={sectorConfig?.kbDomains}
+            fetchProjects={fetchKBProjects}
+            createProject={(data) => createKBProject(data as Parameters<typeof createKBProject>[0])}
+            bulkSave={(data) => bulkSaveKBItems(data as Parameters<typeof bulkSaveKBItems>[0])}
+          />
+        );
       })()}
 
       {status === "error" && (

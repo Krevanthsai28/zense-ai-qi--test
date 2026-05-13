@@ -123,14 +123,19 @@ Example:
 
 ## 🏗️ Architecture Decision
 
-### ✅ Phase 1: Modular Monolith
+### ✅ Phase 1: Modular Monolith — **implemented**
 
 We use a **Modular Monolith Architecture** with:
 
-- Single backend (Node.js)
-- Clear module separation
-- Central orchestrator
-- Pluggable agent system
+- Single backend (Node 22 / Express 5 / TypeScript / Prisma 7 / PostgreSQL) — see `backend/`
+- Clear module separation (auth, tenant, sector, project, pipeline, pipeline-run, agent, agent-output, llm-integration, llm, kb, ria, …)
+- Central orchestrator (`backend/src/orchestrator/step-runner.ts` — runs JSON, SSE-streamed, or multipart agent calls)
+- Pluggable agent system (registry + factory + per-agent `<name>.agent.ts` implementation)
+- Tenant-scoped, encrypted credentials (AES-256-GCM) so the browser never sees raw API keys
+
+The frontend (Next.js 16) speaks **only** to this backend over Bearer-JWT —
+agent credentials, KB calls, and RIA chat all flow through the backend
+which fans out to the Python/Node agent services.
 
 ---
 
@@ -186,24 +191,37 @@ Responsible for:
 
 ### 5. Async Processing
 
-- Bull + Redis (queue system)
+- Bull + Redis (queue system) — **planned, not yet wired**
 - Worker services for:
   - Auto-PlayPilot execution
   - Perf-Xi testing
   - Secure-Xi scans
 
+> Today the Common Backend performs SSE relay synchronously inside the API
+> process. Moving long-running work behind a queue is captured under "open
+> follow-ups" in [docs/migration-status.md](../migration-status.md).
+
 ---
 
 ### 6. Database
 
-#### Primary DB: PostgreSQL
+#### Primary DB: PostgreSQL — `zense_ai_qi` (port 5432)
 
-Used for:
+Used by the Common Backend for:
 
-- Projects
-- Pipelines
-- Agents
-- Execution tracking
+- Tenants, users, refresh tokens
+- Sectors (per-tenant enablement)
+- Projects, pipelines, pipeline runs, agent outputs
+- Encrypted tenant LLM configs (AES-256-GCM)
+- Source integrations, activity log
+
+#### Knowledge Base DB: PostgreSQL + pgvector — `zenseai_knowledge` (port 5433, Podman)
+
+Used by the Knowledge Base agent for:
+
+- Indexed knowledge items + embeddings
+- Traceability links + coverage metrics
+- RAG feedback
 
 #### Optional (Future): MongoDB
 

@@ -27,6 +27,13 @@ function normalizeReport(raw: unknown[]): string[] {
       out.push(item);
     } else if (item && typeof item === "object") {
       const obj = item as Record<string, unknown>;
+      // Skip items that explicitly report no issue found
+      if (
+        typeof obj.status === "string" &&
+        /no.*(duplicate|conflict|issue)/i.test(obj.status)
+      ) {
+        continue;
+      }
       // {story_id, issues[]}
       if (typeof obj.story_id === "string" && Array.isArray(obj.issues)) {
         const issues = (obj.issues as unknown[]).map(String).join("; ");
@@ -35,9 +42,21 @@ function normalizeReport(raw: unknown[]): string[] {
       } else if (Array.isArray(obj.story_ids) && typeof obj.description === "string") {
         const ids = (obj.story_ids as unknown[]).map(String).join(" & ");
         out.push(`${ids}: ${obj.description}`);
+      // {story_id_1, story_id_2, duplicate?, conflict?, notes}  — conflict/duplicate pairs
+      } else if (typeof obj.story_id_1 === "string" && typeof obj.story_id_2 === "string") {
+        const flags: string[] = [];
+        if (obj.duplicate) flags.push("duplicate");
+        if (obj.conflict) flags.push("conflict");
+        const label = flags.length ? flags.join(" & ") : "related";
+        const notes = typeof obj.notes === "string" ? ` — ${obj.notes}` : "";
+        out.push(`${obj.story_id_1} ↔ ${obj.story_id_2} (${label})${notes}`);
       // {story_id, message}
       } else if (typeof obj.story_id === "string" && typeof obj.message === "string") {
         out.push(`${obj.story_id}: ${obj.message}`);
+      // {story_id, duplicate_of[]}  — duplicate pair from gate 7
+      } else if (typeof obj.story_id === "string" && Array.isArray(obj.duplicate_of)) {
+        const dups = (obj.duplicate_of as unknown[]).map(String);
+        if (dups.length) out.push(`${obj.story_id} duplicates: ${dups.join(", ")}`);
       // {message} only
       } else if (typeof obj.message === "string") {
         out.push(obj.message);

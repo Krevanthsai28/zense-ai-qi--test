@@ -1,123 +1,36 @@
-import type { AccessibilityInput, AuditReport, AuditProgress, AccessibilityProject, Violation, AIExecutiveSummary, AIRemediation, AICodeFixResult, AIStatus } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import type {
+  AccessibilityInput,
+  AuditReport,
+  AuditProgress,
+  AccessibilityProject,
+  Violation,
+  AIExecutiveSummary,
+  AIRemediation,
+  AICodeFixResult,
+  AIStatus,
+} from "../types";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_ACCESSIBILITY_API_URL ?? "http://localhost:8005";
 
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure_foundry",
-  "gemini": "gemini",
-  "google-gemini": "google",
-  "openai": "openai",
-  "claude": "openai",  // Claude via OpenAI-compatible API
-  "llama": "ollama",
-  "mistral": "ollama",
-};
-
 /**
- * Start an accessibility audit
+ * Run an accessibility audit through the Node backend. The backend resolves
+ * the tenant's LLM credentials server-side and forwards to the upstream
+ * Accessibility service. Progress callbacks are accepted for API compat
+ * but the current backend route is sync-only — no events are emitted.
  */
 export async function runAccessibilityAudit(
   input: AccessibilityInput,
-  onProgress?: (progress: AuditProgress) => void
+  _onProgress?: (progress: AuditProgress) => void,
 ): Promise<AuditReport> {
-  try {
-    // Resolve LLM config from provider ID
-    const llmConfig = (input.llm_provider ? getLLMConfigForProvider(input.llm_provider) : null)
-      ?? getDefaultLLMConfig();
-    const isAzure = llmConfig?.providerId === "azure-foundry";
-
-    // Map provider ID to backend-expected format
-    const mappedProvider = llmConfig?.providerId 
-      ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId) 
-      : "google";
-
-    // Build request body with resolved LLM credentials
-    const requestBody = {
-      ...input,
-      // LLM configuration for backend
-      llm_api_key: llmConfig?.apiKey ?? "",
-      llm_model: input.llm_model ?? llmConfig?.model ?? "gemini-2.5-flash",
-      llm_temperature: input.llm_temperature ?? 1.0,
-      llm_provider: mappedProvider,
-      // Azure AI Foundry specific - add endpoint
-      ...(isAzure && llmConfig?.endpoint && {
-        llm_endpoint: llmConfig.endpoint,
-      }),
-    };
-
-    console.log("[Accessibility] Audit config:", {
-      llm_provider: requestBody.llm_provider,
-      llm_model: requestBody.llm_model,
-      llm_temperature: requestBody.llm_temperature,
-      hasApiKey: !!requestBody.llm_api_key,
-      scanMode: requestBody.scanMode,
-      useAICrawl: requestBody.useAICrawl,
-      crawlDepth: requestBody.crawlDepth,
-    });
-
-    const response = await fetch(`${API_BASE}/api/accessibility/audit`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(requestBody),
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: "Audit failed" }));
-      throw new Error(error.message || "Failed to run accessibility audit");
-    }
-
-    // If streaming progress is supported
-    if (response.headers.get("content-type")?.includes("text/event-stream")) {
-      return handleStreamedResponse(response, onProgress);
-    }
-
-    return response.json();
-  } catch (err) {
-    if (err instanceof TypeError && err.message.includes("fetch")) {
-      throw new Error(
-        `Cannot connect to Accessibility API at ${API_BASE}. Please ensure the backend server is running (cd agents/Accessibility && npm start)`
-      );
-    }
-    throw err;
-  }
-}
-
-/**
- * Handle SSE streaming for progress updates
- */
-async function handleStreamedResponse(
-  response: Response,
-  onProgress?: (progress: AuditProgress) => void
-): Promise<AuditReport> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("No response body");
-
-  const decoder = new TextDecoder();
-  let result: AuditReport | null = null;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    const chunk = decoder.decode(value);
-    const lines = chunk.split("\n");
-
-    for (const line of lines) {
-      if (line.startsWith("data: ")) {
-        const data = JSON.parse(line.slice(6));
-        if (data.type === "progress" && onProgress) {
-          onProgress(data.payload);
-        } else if (data.type === "complete") {
-          result = data.payload;
-        }
-      }
-    }
-  }
-
-  if (!result) throw new Error("No audit result received");
-  return result;
+  void _onProgress;
+  const result = await executeAgent<AuditReport>({
+    agentCode: "accessibility-intelligence",
+    input,
+    runId: getCurrentPipelineRunId() ?? undefined,
+  });
+  return result.data;
 }
 
 /**
@@ -189,10 +102,7 @@ export async function rerunAudit(
     throw new Error(error.message || "Failed to re-run audit");
   }
 
-  if (response.headers.get("content-type")?.includes("text/event-stream")) {
-    return handleStreamedResponse(response, onProgress);
-  }
-
+  void onProgress; // legacy SSE progress not surfaced for re-runs
   return response.json();
 }
 
@@ -347,6 +257,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 /**
@@ -391,7 +309,7 @@ export async function createKBProject(request: KBCreateProjectRequest): Promise<
 /**
  * Bulk save accessibility findings to a Knowledge Base project
  */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${API_BASE}/api/kb/items/bulk`, {
       method: 'POST',
@@ -402,7 +320,7 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     if (data.error) {
       return { success: false, error: data.error };
     }
-    return { success: true, created: data.created, skipped: data.skipped };
+    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };

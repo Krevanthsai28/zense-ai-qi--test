@@ -288,6 +288,16 @@ export interface DeepSpecResult {
   // AC review approvals (set by user in Results Dashboard)
   ac_approvals?: ACApprovals;
 
+  // LLM metadata reported by the pipeline
+  ai_metadata?: {
+    model: string;
+    provider: string;
+    /** Evaluation model used for quality scoring; equals model when no separate eval model is configured */
+    eval_model?: string;
+    /** True when eval_model is the same as the main model (no separate eval model configured) */
+    eval_model_is_default?: boolean;
+  };
+
   // LLM Error Tracking
   llm_errors?: {
     provider: string;
@@ -386,10 +396,13 @@ export interface GenerationConfig {
   kb_project_id: string;              // primary KB ID (for backward compat)
   kb_project_ids: string[];           // array of selected KB IDs (can include "global")
   kb_include_global: boolean;         // include global knowledge (standards, guidelines)
+  // Sector hint for domain detection
+  sector_hint?: string;               // e.g. "bfsi", "mcs", "hls", "tmt"
 }
 
 export interface KnowledgeBase {
   id: string;
+  external_id?: string;
   name: string;
   description?: string;
   domain?: string;

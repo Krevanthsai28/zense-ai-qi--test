@@ -9,6 +9,7 @@ const path = require('path');
 const XLSX = require('xlsx');
 const { execSync } = require('child_process');
 const llm = require('./llm');
+const { retrieveKnowledgeContext } = require('./knowledge_client');
 
 /**
  * Read and parse test case files to extract test case content
@@ -114,7 +115,8 @@ async function saveProjectConfig(opts) {
     configId,
     appName: opts.appName,
     projectName: opts.projectName,
-    appUrl: opts.appUrl,
+    // Frontend sends the URL as locatorAppUrl; fall back so opts.appUrl is always populated downstream.
+    appUrl: opts.appUrl || opts.locatorAppUrl,
     outputFolder: opts.outputFolder,
     framework: opts.framework,
     language: opts.language,
@@ -178,6 +180,10 @@ function generateConfigId() {
  * @returns {{ projectPath, filesCreated, config }}
  */
 async function generateProject(opts) {
+  // Defensive: older saved configs may have appUrl=undefined and only locatorAppUrl set.
+  // Normalize once so every scaffolder/template sees the correct URL.
+  if (!opts.appUrl && opts.locatorAppUrl) opts.appUrl = opts.locatorAppUrl;
+
   const { appName, projectName, appUrl, outputFolder, framework, language, pipeline, reports, testCaseFiles } = opts;
 
   // Log received config similar to DeepSpeci
@@ -221,9 +227,31 @@ async function generateProject(opts) {
 
   // Read and parse test case files to extract content
   const testCases = readTestCaseFiles(testCaseFiles || []);
+
+  // Fetch Knowledge Base context if configured
+  let kbContext = '';
+  const kbProjectIds = opts.kb_project_ids || [];
+  if (kbProjectIds.length > 0) {
+    try {
+      const kbQuery = `Test automation framework ${framework} ${language} for ${appName}`;
+      kbContext = await retrieveKnowledgeContext(kbQuery, kbProjectIds);
+      if (kbContext) {
+        console.log(`[generateProject] KB context loaded (${kbContext.length} chars) from ${kbProjectIds.length} projects`);
+      }
+    } catch (err) {
+      console.warn('[generateProject] KB context fetch failed:', err.message);
+    }
+  }
   
-  // Add testCases to opts for scaffold functions
-  const optsWithTestCases = { ...opts, testCases };
+  // Add testCases and kbContext to opts for scaffold functions
+  const optsWithTestCases = { ...opts, testCases, kbContext };
+
+  // Set KB context on LLM module so all generate() calls include it
+  if (kbContext) {
+    llm.setKBContext(kbContext);
+  } else {
+    llm.clearKBContext();
+  }
 
   const projectPath = path.resolve(outputFolder, projectName);
 
@@ -408,48 +436,53 @@ async function scaffoldPlaywright(root, opts) {
   files.push(`fixtures/testFixtures.${ext}`);
 
   // Generate test files from test cases (with LLM/MCP if available)
-  // For Framework mode (no test cases), create sample test files instead
-  if (testCases && testCases.trim()) {
-    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
-    
-    // Check if we should use MCP (valid app URL provided)
-    const useMCP = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com';
-    if (useMCP) {
-      console.log('[scaffoldPlaywright] MCP mode enabled - will extract real locators from:', llmConfig.appUrl);
-    }
-    
-    for (let i = 0; i < tcs.length; i++) {
-      const tc = tcs[i];
-      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
-      const filename = `tests/${slugify(tcId)}.spec.${ext}`;
+  // Skip regular test scripts when BDD is enabled — BDD feature files replace them
+  if (!opts.bddEnabled) {
+    // For Framework mode (no test cases), create sample test files instead
+    if (testCases && testCases.trim()) {
+      const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
       
-      let testCode;
-      if (useLLM) {
-        console.log(`[scaffoldPlaywright] Generating test script for: ${tc.title}`);
-        try {
-          // Use MCP-enhanced generation for Playwright when valid URL exists
-          if (useMCP) {
-            console.log(`[scaffoldPlaywright] Using MCP for locator extraction...`);
-            testCode = await llm.generateTestScriptWithMCP(tc, llmConfig);
-          } else {
-            testCode = await llm.generateTestScript(tc, llmConfig);
-          }
-        } catch (err) {
-          console.warn(`[scaffoldPlaywright] Generation failed for ${tc.title}, using template:`, err.message);
-          testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
-        }
-      } else {
-        testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+      // Check if we should use MCP (valid app URL provided)
+      const useMCP = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com';
+      if (useMCP) {
+        console.log('[scaffoldPlaywright] MCP mode enabled - will extract real locators from:', llmConfig.appUrl);
       }
       
-      writeFile(root, filename, testCode);
-      files.push(filename);
+      for (let i = 0; i < tcs.length; i++) {
+        const tc = tcs[i];
+        const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+        const filename = `tests/${slugify(tcId)}.spec.${ext}`;
+        
+        let testCode;
+        if (useLLM) {
+          console.log(`[scaffoldPlaywright] Generating test script for: ${tc.title}`);
+          try {
+            // Use MCP-enhanced generation for Playwright when valid URL exists
+            if (useMCP) {
+              console.log(`[scaffoldPlaywright] Using MCP for locator extraction...`);
+              testCode = await llm.generateTestScriptWithMCP(tc, llmConfig);
+            } else {
+              testCode = await llm.generateTestScript(tc, llmConfig);
+            }
+          } catch (err) {
+            console.warn(`[scaffoldPlaywright] Generation failed for ${tc.title}, using template:`, err.message);
+            testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+          }
+        } else {
+          testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+        }
+        
+        writeFile(root, filename, testCode);
+        files.push(filename);
+      }
+    } else {
+      // Framework mode - create sample test files
+      console.log('[scaffoldPlaywright] Framework mode - creating sample test files');
+      writeFile(root, `tests/sample.spec.${ext}`, samplePlaywrightTest(llmConfig.appUrl, isTs, hasWebUI, hasAPI));
+      files.push(`tests/sample.spec.${ext}`);
     }
   } else {
-    // Framework mode - create sample test files
-    console.log('[scaffoldPlaywright] Framework mode - creating sample test files');
-    writeFile(root, `tests/sample.spec.${ext}`, samplePlaywrightTest(llmConfig.appUrl, isTs, hasWebUI, hasAPI));
-    files.push(`tests/sample.spec.${ext}`);
+    console.log('[scaffoldPlaywright] BDD enabled - skipping regular test scripts (will generate BDD feature files instead)');
   }
 
   // Page Object base
@@ -496,7 +529,7 @@ async function scaffoldPlaywright(root, opts) {
   // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
   if (opts.bddEnabled) {
     console.log('[scaffoldPlaywright] BDD enabled - generating Cucumber/Gherkin structure');
-    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    const bddFiles = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig);
     files.push(...bddFiles);
   }
 
@@ -537,36 +570,41 @@ async function scaffoldCypress(root, opts) {
   }
 
   // Generate test files from test cases (with LLM if available)
-  // For Framework mode (no test cases), create sample test files instead
-  if (testCases && testCases.trim()) {
-    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
-    
-    for (let i = 0; i < tcs.length; i++) {
-      const tc = tcs[i];
-      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
-      const filename = `cypress/e2e/${slugify(tcId)}.cy.${ext}`;
+  // Skip regular test scripts when BDD is enabled — BDD feature files replace them
+  if (!opts.bddEnabled) {
+    // For Framework mode (no test cases), create sample test files instead
+    if (testCases && testCases.trim()) {
+      const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
       
-      let testCode;
-      if (useLLM) {
-        console.log(`[scaffoldCypress] Generating test script with LLM for: ${tc.title}`);
-        try {
-          testCode = await llm.generateTestScript(tc, llmConfig);
-        } catch (err) {
-          console.warn(`[scaffoldCypress] LLM failed for ${tc.title}, using template:`, err.message);
+      for (let i = 0; i < tcs.length; i++) {
+        const tc = tcs[i];
+        const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+        const filename = `cypress/e2e/${slugify(tcId)}.cy.${ext}`;
+        
+        let testCode;
+        if (useLLM) {
+          console.log(`[scaffoldCypress] Generating test script with LLM for: ${tc.title}`);
+          try {
+            testCode = await llm.generateTestScript(tc, llmConfig);
+          } catch (err) {
+            console.warn(`[scaffoldCypress] LLM failed for ${tc.title}, using template:`, err.message);
+            testCode = cypressTestTemplate(tc, appUrl, isTs);
+          }
+        } else {
           testCode = cypressTestTemplate(tc, appUrl, isTs);
         }
-      } else {
-        testCode = cypressTestTemplate(tc, appUrl, isTs);
+        
+        writeFile(root, filename, testCode);
+        files.push(filename);
       }
-      
-      writeFile(root, filename, testCode);
-      files.push(filename);
+    } else {
+      // Framework mode - create sample test file
+      console.log('[scaffoldCypress] Framework mode - creating sample test file');
+      writeFile(root, `cypress/e2e/sample.cy.${ext}`, sampleCypressTest(appUrl, isTs));
+      files.push(`cypress/e2e/sample.cy.${ext}`);
     }
   } else {
-    // Framework mode - create sample test file
-    console.log('[scaffoldCypress] Framework mode - creating sample test file');
-    writeFile(root, `cypress/e2e/sample.cy.${ext}`, sampleCypressTest(appUrl, isTs));
-    files.push(`cypress/e2e/sample.cy.${ext}`);
+    console.log('[scaffoldCypress] BDD enabled - skipping regular test scripts (will generate BDD feature files instead)');
   }
 
   writeFile(root, `cypress/support/commands.${ext}`, cypressCommands(isTs));
@@ -598,7 +636,7 @@ async function scaffoldCypress(root, opts) {
   // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
   if (opts.bddEnabled) {
     console.log('[scaffoldCypress] BDD enabled - generating Cucumber/Gherkin structure');
-    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    const bddFiles = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig);
     files.push(...bddFiles);
   }
 
@@ -636,22 +674,26 @@ async function scaffoldSeleniumJS(root, opts) {
   files.push('package.json');
   if (isTs) { writeFile(root, 'tsconfig.json', tsconfigJson()); files.push('tsconfig.json'); }
 
-  if (testCases && testCases.trim()) {
-    const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
-    for (let i = 0; i < tcs.length; i++) {
-      const tc = tcs[i];
-      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
-      const filename = `tests/${slugify(tcId)}.test.${ext}`;
-      let testCode;
-      if (useLLM) {
-        try { testCode = await llm.generateTestScript(tc, llmConfig); }
-        catch (err) { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
-      } else { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
-      writeFile(root, filename, testCode); files.push(filename);
+  if (!opts.bddEnabled) {
+    if (testCases && testCases.trim()) {
+      const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+      for (let i = 0; i < tcs.length; i++) {
+        const tc = tcs[i];
+        const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+        const filename = `tests/${slugify(tcId)}.test.${ext}`;
+        let testCode;
+        if (useLLM) {
+          try { testCode = await llm.generateTestScript(tc, llmConfig); }
+          catch (err) { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
+        } else { testCode = seleniumTestTemplate(tc, appUrl, isTs); }
+        writeFile(root, filename, testCode); files.push(filename);
+      }
+    } else {
+      writeFile(root, `tests/sample.test.${ext}`, sampleSeleniumTest(appUrl, isTs));
+      files.push(`tests/sample.test.${ext}`);
     }
   } else {
-    writeFile(root, `tests/sample.test.${ext}`, sampleSeleniumTest(appUrl, isTs));
-    files.push(`tests/sample.test.${ext}`);
+    console.log('[scaffoldSeleniumJS] BDD enabled - skipping regular test scripts');
   }
 
   writeFile(root, `utils/driver.${ext}`, seleniumDriverUtil(isTs)); files.push(`utils/driver.${ext}`);
@@ -663,7 +705,7 @@ async function scaffoldSeleniumJS(root, opts) {
       for (const u of caps) { writeFile(root, `utils/${u.filename}`, u.content); files.push(`utils/${u.filename}`); }
     } catch (_) {}
   }
-  if (opts.bddEnabled) { const b = scaffoldBDDStructure(root, opts, isTs, ext); files.push(...b); }
+  if (opts.bddEnabled) { const b = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig); files.push(...b); }
   return files;
 }
 
@@ -1136,7 +1178,7 @@ async function scaffoldWebdriverIO(root, opts) {
   // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
   if (opts.bddEnabled) {
     console.log('[scaffoldWebdriverIO] BDD enabled - generating Cucumber/Gherkin structure');
-    const bddFiles = scaffoldBDDStructure(root, opts, isTs, ext);
+    const bddFiles = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig);
     files.push(...bddFiles);
   }
 
@@ -1144,23 +1186,73 @@ async function scaffoldWebdriverIO(root, opts) {
 }
 
 // ── BDD (Cucumber/Gherkin) Structure ─────────────────────────
-function scaffoldBDDStructure(root, opts, isTs, ext) {
+async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
   const files = [];
+  const useLLM = llm.isConfigured();
+  const testCases = opts.testCases;
   
   // Create BDD directories
   ensureDir(path.join(root, 'features'));
   ensureDir(path.join(root, 'features', 'step-definitions'));
   ensureDir(path.join(root, 'features', 'support'));
   
-  // Sample feature file
-  writeFile(root, 'features/sample.feature', bddFeatureTemplate(opts));
-  files.push('features/sample.feature');
+  // Generate feature files from test cases using LLM, or fall back to sample template
+  if (testCases && testCases.trim() && useLLM) {
+    console.log('[scaffoldBDDStructure] LLM enabled - generating real feature files from test cases');
+    const tcs = await llm.parseTestCases(testCases);
+    
+    for (let i = 0; i < tcs.length; i++) {
+      const tc = tcs[i];
+      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+      const slug = slugify(tcId);
+      const featureFilename = `features/${slug}.feature`;
+      const stepsFilename = `features/step-definitions/${slug}.steps.${ext}`;
+      
+      // Generate feature file via LLM
+      let featureContent;
+      try {
+        console.log(`[scaffoldBDDStructure] Generating feature file for: ${tc.title}`);
+        featureContent = await llm.generateFeatureFile(tc, llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+        writeFile(root, featureFilename, featureContent);
+        files.push(featureFilename);
+      } catch (err) {
+        console.warn(`[scaffoldBDDStructure] LLM feature generation failed for ${tc.title}, using test-case-based fallback:`, err.message);
+        writeFile(root, featureFilename, bddFeatureFromTestCase(tc, opts));
+        files.push(featureFilename);
+        featureContent = null;
+      }
+      
+      // Generate step definitions via LLM
+      if (featureContent) {
+        try {
+          console.log(`[scaffoldBDDStructure] Generating step definitions for: ${tc.title}`);
+          const stepCode = await llm.generateStepDefinitions(featureContent, llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+          writeFile(root, stepsFilename, stepCode);
+          files.push(stepsFilename);
+        } catch (err) {
+          console.warn(`[scaffoldBDDStructure] LLM step generation failed for ${tc.title}, using template:`, err.message);
+          writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+          files.push(stepsFilename);
+        }
+      } else {
+        writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+        files.push(stepsFilename);
+      }
+    }
+  } else {
+    // No test cases or no LLM — generate feature from test case text if available
+    console.log(`[scaffoldBDDStructure] No LLM or test cases empty (testCases length=${testCases ? testCases.length : 0}, useLLM=${useLLM}) — using template`);
+    const featureContent = testCases && testCases.trim()
+      ? bddFeatureFromText(opts, testCases)
+      : bddFeatureTemplate(opts);
+    writeFile(root, 'features/sample.feature', featureContent);
+    files.push('features/sample.feature');
+    
+    writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+    files.push(`features/step-definitions/common.steps.${ext}`);
+  }
   
-  // Step definitions
-  writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs));
-  files.push(`features/step-definitions/common.steps.${ext}`);
-  
-  // World/Support file
+  // World/Support file (always generated from template)
   writeFile(root, `features/support/world.${ext}`, bddWorldTemplate(isTs));
   files.push(`features/support/world.${ext}`);
   
@@ -1172,12 +1264,80 @@ function scaffoldBDDStructure(root, opts, isTs, ext) {
   writeFile(root, 'docs/BDD_GUIDE.md', bddGuideDocTemplate(opts));
   files.push('docs/BDD_GUIDE.md');
   
-  console.log('[scaffoldBDDStructure] Created BDD/Cucumber structure with feature files and step definitions');
+  console.log(`[scaffoldBDDStructure] Created BDD/Cucumber structure with ${files.length} files` + (useLLM && testCases ? ' (LLM-generated from test cases)' : ' (sample templates)'));
   
   return files;
 }
 
 // ── BDD Template Functions ───────────────────────────────────
+
+/**
+ * Generate a .feature file directly from a parsed test case object (no LLM needed)
+ */
+function bddFeatureFromTestCase(tc, opts) {
+  const appUrl = opts.appUrl || opts.locatorAppUrl || 'https://example.com';
+  const title = tc.title || 'Untitled Test Case';
+  const steps = (tc.steps && tc.steps.length > 0) ? tc.steps : ['Navigate to the application', 'Verify the page loads correctly'];
+  const expected = tc.expected || 'The test completes successfully';
+
+  let gherkin = `Feature: ${title}\n`;
+  gherkin += `  As a user of the application\n`;
+  gherkin += `  I want to ${title.toLowerCase()}\n`;
+  gherkin += `  So that I can verify the expected behavior\n\n`;
+  gherkin += `  Background:\n`;
+  gherkin += `    Given I am on the application "${appUrl}"\n\n`;
+  gherkin += `  @regression\n`;
+  gherkin += `  Scenario: ${title}\n`;
+  for (let i = 0; i < steps.length; i++) {
+    const keyword = i === 0 ? 'Given' : (steps[i].toLowerCase().startsWith('verify') || steps[i].toLowerCase().startsWith('then') || steps[i].toLowerCase().startsWith('expect') ? 'Then' : 'When');
+    const stepText = steps[i].replace(/^(given|when|then|and|but)\s+/i, '');
+    gherkin += `    ${keyword} ${stepText}\n`;
+  }
+  gherkin += `    Then ${expected}\n`;
+  return gherkin;
+}
+
+/**
+ * Generate a .feature file from raw test case text (fallback when LLM not available)
+ */
+function bddFeatureFromText(opts, testCasesText) {
+  const appUrl = opts.appUrl || opts.locatorAppUrl || 'https://example.com';
+  const appName = opts.appName || 'Application';
+  // Parse using simple line-based parsing (same logic as llm.js simpleParseTestCases)
+  const lines = testCasesText.split('\n').map(l => l.trim()).filter(Boolean);
+  const tcs = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const idMatch = line.match(/^\[ID:([^\]]+)\]\s*/);
+    const cleanLine = idMatch ? line.slice(idMatch[0].length) : line;
+    const m = cleanLine.match(/^(TC\d+):?\s*(.+?)(?:\s*\|\s*Steps?:\s*(.+?))?(?:\s*\|\s*Expected:\s*(.+))?$/i);
+    if (m) {
+      tcs.push({ title: m[2].trim(), steps: m[3] ? m[3].split(/[;,]/).map(s => s.trim()) : [], expected: m[4] || '' });
+    } else {
+      tcs.push({ title: cleanLine, steps: [], expected: '' });
+    }
+  }
+
+  let gherkin = `Feature: ${appName} Tests\n`;
+  gherkin += `  As a user of ${appName}\n`;
+  gherkin += `  I want to verify the application functionality\n\n`;
+  gherkin += `  Background:\n`;
+  gherkin += `    Given I am on the application "${appUrl}"\n\n`;
+
+  for (const tc of tcs) {
+    gherkin += `  @regression\n`;
+    gherkin += `  Scenario: ${tc.title}\n`;
+    const steps = (tc.steps && tc.steps.length > 0) ? tc.steps : ['Navigate to the application'];
+    for (let i = 0; i < steps.length; i++) {
+      const keyword = i === 0 ? 'Given' : 'When';
+      gherkin += `    ${keyword} ${steps[i]}\n`;
+    }
+    gherkin += `    Then ${tc.expected || 'the expected result is verified'}\n\n`;
+  }
+
+  return gherkin;
+}
+
 function bddFeatureTemplate(opts) {
   const appUrl = opts.appUrl || opts.locatorAppUrl || 'https://example.com';
   return `# Sample Feature File
@@ -1223,8 +1383,8 @@ Feature: Sample Application Tests
 `;
 }
 
-function bddStepDefinitionsTemplate(isTs) {
-  const importStatement = isTs 
+function bddStepDefinitionsTemplate(isTs, appUrl) {
+  const importStatement = isTs
     ? `import { Given, When, Then, Before, After } from '@cucumber/cucumber';
 import { expect, Page, Browser, chromium } from '@playwright/test';
 import { World } from '../support/world';`
@@ -1232,7 +1392,9 @@ import { World } from '../support/world';`
 const { expect, chromium } = require('@playwright/test');`;
 
   const typeAnnotation = isTs ? ': World' : '';
-  
+  const baseUrlFallback = appUrl || 'https://example.com';
+  const apiUrlFallback = appUrl ? `${appUrl.replace(/\/$/, '')}/api` : 'https://api.example.com';
+
   return `${importStatement}
 
 // ─── Hooks ───────────────────────────────────────────────────
@@ -1252,13 +1414,13 @@ After(async function(this${typeAnnotation}) {
 // ─── Given Steps ─────────────────────────────────────────────
 
 Given('I am on the application home page', async function(this${typeAnnotation}) {
-  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  const baseUrl = process.env.BASE_URL || '${baseUrlFallback}';
   await this.page.goto(baseUrl);
   await this.page.waitForLoadState('networkidle');
 });
 
 Given('I am on the form page', async function(this${typeAnnotation}) {
-  const baseUrl = process.env.BASE_URL || 'https://example.com';
+  const baseUrl = process.env.BASE_URL || '${baseUrlFallback}';
   await this.page.goto(\`\${baseUrl}/form\`);
 });
 
@@ -1278,7 +1440,7 @@ When('I enter {string} in the {string} field', async function(this${typeAnnotati
 });
 
 When('I send a GET request to the API endpoint', async function(this${typeAnnotation}) {
-  const apiUrl = process.env.API_URL || 'https://api.example.com';
+  const apiUrl = process.env.API_URL || '${apiUrlFallback}';
   this.apiResponse = await this.page.request.get(\`\${apiUrl}/data\`);
 });
 

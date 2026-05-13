@@ -33,7 +33,7 @@ export interface UsePerfXiReturn {
   runGreenfieldFlow: (config: GreenfieldConfig) => Promise<void>;
   runBrownfieldFlow: (config: BrownfieldConfig) => Promise<void>;
   runScriptLogic: (config: ScriptAutomationConfig) => Promise<void>;
-  runScriptBundle: (journeyId: string, tool: ScriptTool, approvedLogic: Record<string, unknown>, options?: { providerId?: string; model?: string; temperature?: number }) => Promise<void>;
+  runScriptBundle: (journeyId: string, tool: ScriptTool, approvedLogic: Record<string, unknown>, options?: { model?: string; temperature?: number }) => Promise<void>;
 
   reset: () => void;
 }
@@ -165,7 +165,7 @@ export function usePerfXi(): UsePerfXiReturn {
     journeyId: string,
     tool: ScriptTool,
     approvedLogic: Record<string, unknown>,
-    options?: { providerId?: string; model?: string; temperature?: number },
+    options?: { model?: string; temperature?: number },
   ) => {
     setError(null);
     setScriptResult(null);

@@ -230,6 +230,9 @@ export function ResultsDashboard({ result }: ResultsDashboardProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground px-1">
         <span className="flex items-center gap-1"><Cpu className="w-3 h-3" />{result.llm_provider_used ?? "unknown"}</span>
         <span className="flex items-center gap-1"><Brain className="w-3 h-3" />{result.llm_model_used ?? "unknown"}</span>
+        {result.eval_llm_model && (
+          <span className="flex items-center gap-1 text-violet-600 dark:text-violet-400">🔬 Eval: {result.eval_llm_model}</span>
+        )}
         {result.input_confidence != null && (
           <span>
             Confidence:{" "}

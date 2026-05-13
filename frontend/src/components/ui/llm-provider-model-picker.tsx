@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
-import { Sparkles } from "lucide-react";
+import { useEffect, useMemo } from "react";
+import { Sparkles, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { LLMConfigWarning } from "./llm-config-warning";
 import {
   getConfiguredLLMProviders,
+  setGlobalLLMProvider,
 } from "@/modules/integrations/services/integration.service";
 import { getDefaultTemperature, getMaxTemperature } from "@/modules/integrations/data";
+import { useLLMStatus } from "@/hooks/use-llm-status";
 
 export interface LLMPickerValue {
   providerId: string;
@@ -31,6 +33,7 @@ interface Props {
  */
 export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
   const providers = useMemo(() => getConfiguredLLMProviders(), []);
+  const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
 
   if (providers.length === 0) {
     return <LLMConfigWarning />;
@@ -40,10 +43,34 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
   const availableModels = currentProvider?.availableModels ?? [];
   const maxTemp = getMaxTemperature(value.model, value.providerId);
 
+  // Auto-select the sole option(s) so the user isn't asked to pick from a
+  // dropdown that has only one entry. Also handles the case where the
+  // currently-selected model isn't in the new provider's catalog.
+  useEffect(() => {
+    if (providers.length === 0) return;
+    const needsProvider = !value.providerId || !providers.some(p => p.providerId === value.providerId);
+    const effectiveProvider = needsProvider ? providers[0] : currentProvider;
+    if (!effectiveProvider) return;
+    const models = effectiveProvider.availableModels;
+    const modelOk = !!value.model && models.includes(value.model);
+    const needsModel = !modelOk && models.length > 0;
+    if (needsProvider || needsModel) {
+      const nextModel = modelOk ? value.model : (effectiveProvider.defaultModel || models[0]);
+      onChange({
+        providerId: effectiveProvider.providerId,
+        model: nextModel,
+        temperature: getDefaultTemperature(nextModel, effectiveProvider.providerId),
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providers.length, value.providerId, value.model]);
+
   const handleProviderChange = (providerId: string) => {
     const p = providers.find(x => x.providerId === providerId);
     if (!p) return;
     const model = p.availableModels[0] ?? value.model;
+    // Set global LLM provider so all agents use this provider
+    setGlobalLLMProvider(providerId);
     onChange({ providerId, model, temperature: getDefaultTemperature(model, providerId) });
   };
 
@@ -83,20 +110,32 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
         </div>
       )}
 
-      {/* Model selector */}
+      {/* Model selector — auto-collapse to label when only one model exists */}
       <div className="space-y-1.5">
         <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           Model
         </label>
-        <select
-          className="w-full rounded-lg border border-input dark:border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm"
-          value={value.model}
-          onChange={e => handleModelChange(e.target.value)}
-        >
-          {availableModels.map(m => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </select>
+        {availableModels.length <= 1 ? (
+          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-muted/50 text-xs text-muted-foreground">
+            <Sparkles className="w-3 h-3 text-primary" />
+            <span>
+              Using:{" "}
+              <strong className="text-foreground">
+                {availableModels[0] ?? value.model ?? "—"}
+              </strong>
+            </span>
+          </div>
+        ) : (
+          <select
+            className="w-full rounded-lg border border-input dark:border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm"
+            value={value.model}
+            onChange={e => handleModelChange(e.target.value)}
+          >
+            {availableModels.map(m => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Temperature slider */}
@@ -117,6 +156,52 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
           <span>0 — deterministic</span>
           <span>{maxTemp} — max</span>
         </div>
+      </div>
+
+      {/* LLM Status Indicator */}
+      <div className="pt-2 border-t border-border overflow-hidden">
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            {llmStatus === "checking" && (
+              <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin" />
+            )}
+            {llmStatus === "ok" && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+            )}
+            {llmStatus === "error" && (
+              <XCircle className="w-3.5 h-3.5 text-red-500" />
+            )}
+            {llmStatus === "idle" && (
+              <span className="w-2 h-2 rounded-full bg-muted-foreground/40" />
+            )}
+            <span
+              className={`text-xs truncate ${
+                llmStatus === "ok"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : llmStatus === "error"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-muted-foreground"
+              }`}
+              title={llmStatus === "idle" ? "Not checked" : llmMessage}
+            >
+              {llmStatus === "idle" ? "Not checked" : llmMessage}
+            </span>
+          </div>
+          {llmStatus !== "checking" && (
+            <button
+              onClick={recheck}
+              className="p-1 rounded-md hover:bg-muted transition-colors"
+              title="Re-check connection"
+            >
+              <RefreshCw className="w-3 h-3 text-muted-foreground" />
+            </button>
+          )}
+        </div>
+        {llmStatus === "error" && (
+          <p className="text-[10px] text-red-500/80 mt-1 leading-snug break-words">
+            Check your API key and model name in Integrations settings.
+          </p>
+        )}
       </div>
     </div>
   );

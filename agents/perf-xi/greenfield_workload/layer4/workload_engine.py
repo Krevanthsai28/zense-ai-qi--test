@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from typing import Any, Dict, List, Optional, Tuple
 from config.settings import OUTPUT_DIR
 
 
@@ -49,7 +50,7 @@ def _parse_range(value: str) -> Tuple[float, float]:
 
     # Range: two numbers separated by -
     parts = re.split(r"\s*-\s*", value.strip())
-    nums = []
+    nums: List[float] = []
     for p in parts:
         p = p.strip()
         if p:
@@ -70,25 +71,25 @@ def _midpoint(value: str) -> float:
     return (lo + hi) / 2.0
 
 
-def _get_assumption(register: List[Dict], *name_fragments: str) -> Optional[Dict]:
+def _get_assumption(register: List[Dict[str, Any]], *name_fragments: str) -> Optional[Dict[str, Any]]:
     """Find assumption by matching name fragments (case-insensitive)."""
     for assumption in register:
-        name_lower = assumption.get("name", "").lower()
+        name_lower = str(assumption.get("name", "")).lower()
         if all(frag.lower() in name_lower for frag in name_fragments):
             return assumption
     return None
 
 
-def _val(assumption: Optional[Dict], fallback: float = 0.0) -> float:
+def _val(assumption: Optional[Dict[str, Any]], fallback: float = 0.0) -> float:
     if not assumption:
         return fallback
-    return _midpoint(assumption.get("value", str(fallback)))
+    return _midpoint(str(assumption.get("value", str(fallback))))
 
 
-def _ref(assumption: Optional[Dict]) -> str:
+def _ref(assumption: Optional[Dict[str, Any]]) -> str:
     if not assumption:
         return "NO_REF"
-    return assumption.get("assumption_id", "UNKNOWN")
+    return str(assumption.get("assumption_id", "UNKNOWN"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -108,76 +109,76 @@ HOURLY_PROFILES: Dict[str, List[float]] = {
         0.2, 0.1, 0.1, 0.1, 0.1, 0.2, 0.4, 1.0, 2.8, 4.2, 5.0, 5.5,
         5.8, 5.2, 4.5, 4.0, 4.2, 4.8, 6.0, 7.5, 8.2, 7.0, 5.0, 2.5,
     ],
+    "otp_dependency_flow": [
+        0.2, 0.1, 0.1, 0.1, 0.1, 0.2, 0.5, 1.5, 3.0, 4.5, 5.0, 5.5,
+        6.0, 5.5, 5.0, 4.5, 4.8, 5.2, 6.5, 7.8, 8.0, 7.0, 4.5, 2.0,
+    ],
+    "document_upload_flow": [
+        0.2, 0.1, 0.1, 0.1, 0.1, 0.2, 0.4, 1.0, 3.2, 5.0, 6.0, 6.5,
+        6.8, 6.2, 5.5, 5.0, 4.8, 5.0, 5.5, 6.0, 6.5, 5.5, 4.0, 2.0,
+    ],
+    "status_tracking_flow": [
+        0.4, 0.3, 0.2, 0.2, 0.2, 0.3, 0.8, 1.8, 3.5, 5.0, 6.0, 6.5,
+        7.0, 6.5, 6.0, 5.5, 5.0, 5.5, 6.5, 7.0, 7.5, 6.5, 4.5, 2.0,
+    ],
+    "search_heavy_portal": [
+        0.3, 0.2, 0.1, 0.1, 0.1, 0.3, 0.8, 2.0, 3.5, 4.5, 5.0, 5.5,
+        5.8, 5.5, 5.0, 4.8, 5.0, 5.5, 7.0, 8.5, 9.0, 7.5, 5.0, 2.5,
+    ],
+    "payment_flow": [
+        0.3, 0.2, 0.1, 0.1, 0.1, 0.2, 0.5, 1.2, 2.5, 3.8, 4.5, 5.5,
+        6.5, 6.0, 5.5, 5.0, 5.2, 5.8, 7.0, 8.5, 9.5, 8.0, 5.5, 2.5,
+    ],
     "default": [
         0.5, 0.3, 0.2, 0.2, 0.2, 0.4, 1.0, 2.0, 4.0, 5.5, 6.0, 6.5,
         7.0, 6.5, 6.0, 5.5, 5.5, 6.0, 7.0, 7.5, 7.0, 6.0, 4.0, 2.0,
     ],
 }
 
-# Transaction mix by pattern — % of total requests per transaction type
-# Naming convention:
-#   - If BRD Section 4.3 specifies explicit API paths → use API path format
-#   - Otherwise → use descriptive workflow names extracted from BRD
-TRANSACTION_MIX_PROFILES: Dict[str, Dict[str, float]] = {
-    # acquisition_funnel: BRD Section 4.3 specifies microservices API paths
-    "acquisition_funnel": {
-        "POST /api/v1/applications/pre-qualify":      14.0,   # Quick Eligibility Check
-        "GET  /api/v1/offers":                        12.0,   # Card Comparison / Pre-Approved
-        "POST /api/v1/applications":                   8.0,   # New Application submit
-        "PUT  /api/v1/applications/{id}":             10.0,   # Form step save / auto-save
-        "GET  /api/v1/applications/{id}/status":       9.0,   # Real-Time Status Tracker
-        "POST /api/v1/kyc/ekyc":                       7.0,   # Aadhaar eKYC
-        "POST /api/v1/kyc/pan-verify":                 6.0,   # PAN Verification
-        "POST /api/v1/kyc/otp-send":                   5.0,   # OTP trigger
-        "POST /api/v1/kyc/otp-verify":                 5.0,   # OTP verification
-        "POST /api/v1/documents/upload":               8.0,   # Document Upload
-        "POST /api/v1/documents/ocr-extract":          4.0,   # OCR auto-extraction
-        "POST /api/v1/decisions/evaluate":             3.0,   # Credit bureau + decision
-        "GET  /api/v1/decisions/{id}":                 3.0,   # Decision result fetch
-        "POST /api/v1/notifications/send":             3.0,   # Stage notifications
-        "GET  /api/v1/notifications/history":          3.0,   # Notification history
-    },
-    # multi_step_onboarding: workflow names (BRD describes steps, not API paths)
-    "multi_step_onboarding": {
-        "Save Form Step":                             22.0,   # Step save / auto-save
-        "Review Application Summary":                 14.0,   # Review & Consent step
-        "Upload Document":                            18.0,   # Document Upload
-        "Process Document OCR":                        8.0,   # OCR on upload
-        "Send OTP":                                    7.0,   # OTP for sensitive step
-        "Verify OTP":                                  7.0,
-        "Verify Aadhaar eKYC":                         6.0,   # Aadhaar eKYC
-        "Verify PAN":                                  5.0,   # PAN verify
-        "Submit Application":                          5.0,   # Final submission
-        "Check Application Status":                    8.0,   # Status tracker polling
-    },
-    # otp_dependency_flow: workflow names
-    "otp_dependency_flow": {
-        "Send OTP":                                   35.0,
-        "Verify OTP":                                 30.0,
-        "Resend OTP":                                 20.0,
-        "Check KYC Status":                           15.0,
-    },
-    # document_upload_flow: workflow names
-    "document_upload_flow": {
-        "Upload Document":                            40.0,
-        "Process Document OCR":                       20.0,
-        "Fetch Document":                             15.0,
-        "Update Document Status":                     15.0,
-        "Re-upload Rejected Document":                10.0,
-    },
-    # status_tracking_flow: workflow names
-    "status_tracking_flow": {
-        "Check Application Status":                   50.0,
-        "View Notification History":                  20.0,
-        "Re-upload Document":                         15.0,
-        "View Application Summary":                   15.0,
-    },
-    "default": {
-        "Check Application Status":                   40.0,
-        "Submit Application":                         30.0,
-        "Save Form Step":                             20.0,
-        "Send Notification":                          10.0,
-    },
+# ── Domain-specific average API calls per user session ────────────────────────
+# Used to convert arrival_rate → peak TPS.  Reflects how many backend
+# requests a typical session generates in each domain.
+DOMAIN_AVG_API_CALLS: Dict[str, int] = {
+    "healthcare":                  8,   # scheduling + records + lab results + auth
+    "financial_services":          7,   # application steps + KYC + OTP + decision
+    "banking_core":                4,   # balance + transfer + statement + OTP
+    "insurance":                   6,   # quote + document + underwriting + policy
+    "capital_markets_trading":    15,   # market data + order + fill + confirmations
+    "ecommerce_retail":            8,   # search + browse + cart + checkout + payment
+    "manufacturing_supply_chain": 10,   # BOM + order + approval + dispatch chain
+    "logistics_transportation":    6,   # track + manifest + status + update
+    "construction_real_estate":    8,   # document-heavy project management steps
+    "identity_access_management":  3,   # authenticate + authorise + token issue
+    "enterprise_admin_platform":   6,   # configure + audit + report + export
+    "human_resources_payroll":     5,   # HR self-service: leave + payslip + profile
+    "telecommunications":          5,   # recharge + plan + usage + support
+    "energy_utilities":            4,   # bill + payment + meter + outage report
+    "government_public_sector":    6,   # citizen service multi-step + upload + verify
+    "education_edtech":            7,   # course + lesson + quiz + progress + cert
+    "generic":                     5,   # generic enterprise portal baseline
+}
+
+# ── Domain-specific fallback traffic defaults ─────────────────────────────────
+# Used only when the BRD has no volumetric data (RED gap).
+# All values are range strings parsed by _parse_range().
+DOMAIN_TRAFFIC_DEFAULTS: Dict[str, Dict[str, str]] = {
+    "healthcare":                 {"monthly": "10000-100000",    "peak_pct": "12-18", "session_min": "11"},
+    "financial_services":        {"monthly": "100000-500000",   "peak_pct": "10-15", "session_min": "9"},
+    "banking_core":              {"monthly": "500000-2000000",  "peak_pct": "8-12",  "session_min": "5"},
+    "insurance":                 {"monthly": "50000-200000",    "peak_pct": "10-15", "session_min": "15"},
+    "capital_markets_trading":   {"monthly": "5000-50000",      "peak_pct": "20-30", "session_min": "75"},
+    "ecommerce_retail":          {"monthly": "500000-5000000",  "peak_pct": "10-18", "session_min": "6"},
+    "manufacturing_supply_chain":{"monthly": "1000-20000",      "peak_pct": "12-20", "session_min": "22"},
+    "logistics_transportation":  {"monthly": "10000-100000",    "peak_pct": "12-18", "session_min": "7"},
+    "construction_real_estate":  {"monthly": "5000-50000",      "peak_pct": "10-15", "session_min": "15"},
+    "identity_access_management":{"monthly": "10000-100000",    "peak_pct": "15-25", "session_min": "3"},
+    "enterprise_admin_platform": {"monthly": "1000-20000",      "peak_pct": "15-25", "session_min": "22"},
+    "human_resources_payroll":   {"monthly": "5000-50000",      "peak_pct": "12-20", "session_min": "11"},
+    "telecommunications":        {"monthly": "500000-2000000",  "peak_pct": "10-15", "session_min": "7"},
+    "energy_utilities":          {"monthly": "50000-500000",    "peak_pct": "10-15", "session_min": "10"},
+    "government_public_sector":  {"monthly": "100000-1000000",  "peak_pct": "12-20", "session_min": "11"},
+    "education_edtech":          {"monthly": "50000-500000",    "peak_pct": "12-20", "session_min": "32"},
+    "generic":                   {"monthly": "50000-500000",    "peak_pct": "10-15", "session_min": "7"},
 }
 
 
@@ -193,21 +194,33 @@ class WorkloadEngine:
     every number is fully traceable to its source.
     """
 
-    def __init__(self, assumption_register: Dict, pattern_report: Dict):
-        self.assumptions: List[Dict] = assumption_register.get("assumptions", [])
+    def __init__(
+        self,
+        assumption_register: Dict[str, Any],
+        pattern_report: Dict[str, Any],
+        output_dir: Optional[str] = None,
+        extraction_results: Optional[Dict[str, Any]] = None,
+        domain: str = "generic",
+    ):
+        self.assumptions: List[Dict[str, Any]] = assumption_register.get("assumptions", [])
         self.pattern_report = pattern_report
-        self.primary_pattern_id: str = (
-            pattern_report.get("primary_pattern", {}) or {}
-        ).get("pattern_id", "default")
+        self.output_dir = output_dir or OUTPUT_DIR
+        self._extraction_results = extraction_results or {}
+        self._domain = domain
+        from typing import cast as _cast
+        _pp_raw = pattern_report.get("primary_pattern")
+        _pp: Dict[str, Any] = _cast(Dict[str, Any], _pp_raw) if isinstance(_pp_raw, dict) else {}
+        self.primary_pattern_id: str = str(_pp.get("pattern_id", "default"))
+        print(f"[WORKLOAD ENGINE] domain='{domain}' | pattern='{self.primary_pattern_id}'")
 
     # ── Lookup helpers ────────────────────────────────────────────────────────
 
-    def _a(self, *fragments) -> Optional[Dict]:
+    def _a(self, *fragments: str) -> Optional[Dict[str, Any]]:
         return _get_assumption(self.assumptions, *fragments)
 
     # ── Step 1: Base traffic derivation ──────────────────────────────────────
 
-    def _derive_traffic(self) -> Dict:
+    def _derive_traffic(self) -> Dict[str, Any]:
         """
         Monthly → Daily → Hourly → Peak-hour traffic derivation.
 
@@ -215,15 +228,33 @@ class WorkloadEngine:
             daily_visitors  = monthly_visitors / 30
             peak_hour_users = daily_visitors × peak_hour_share
         """
-        a_monthly = self._a("monthly", "visitor")
-        a_daily   = self._a("daily", "active")
-        a_peak    = self._a("peak hour", "traffic")
+        # Try progressively broader fragments so LLM-extracted names like
+        # "Monthly Active Users" or "Monthly Traffic" are found before falling
+        # back to the benchmark default.
+        a_monthly = (
+            self._a("monthly", "visitor")
+            or self._a("monthly", "unique")
+            or self._a("monthly", "user")
+            or self._a("monthly", "traffic")
+            or self._a("monthly", "active")
+            or self._a("monthly")
+        )
+        _a_daily   = self._a("daily", "active") or self._a("daily", "user")
+        a_peak    = (
+            self._a("peak hour", "traffic")
+            or self._a("peak", "hour", "share")
+            or self._a("peak", "hour")
+            or self._a("peak", "traffic")
+        )
+
+        # Use domain-specific defaults when no BRD volumetrics were extracted
+        _td = DOMAIN_TRAFFIC_DEFAULTS.get(self._domain, DOMAIN_TRAFFIC_DEFAULTS["generic"])
 
         monthly_lo, monthly_hi = _parse_range(
-            (a_monthly or {}).get("value", "100000-500000")
+            (a_monthly or {}).get("value", _td["monthly"])
         )
         peak_pct_lo, peak_pct_hi = _parse_range(
-            (a_peak or {}).get("value", "10-15")
+            (a_peak or {}).get("value", _td["peak_pct"])
         )
 
         daily_lo = monthly_lo / 30
@@ -256,7 +287,7 @@ class WorkloadEngine:
 
     # ── Step 2: Hourly distribution ───────────────────────────────────────────
 
-    def _derive_hourly_distribution(self, traffic: Dict) -> Dict:
+    def _derive_hourly_distribution(self, traffic: Dict[str, Any]) -> Dict[str, Any]:
         """
         Distribute daily visitors across 24 hours using the pattern profile.
         Returns hourly visitor counts (mid estimate).
@@ -284,7 +315,7 @@ class WorkloadEngine:
 
     # ── Step 3: Concurrency model (Little's Law) ──────────────────────────────
 
-    def _derive_concurrency(self, traffic: Dict) -> Dict:
+    def _derive_concurrency(self, traffic: Dict[str, Any]) -> Dict[str, Any]:
         """
         Little's Law: L = λ × W
             L = average concurrent users (sessions)
@@ -294,10 +325,21 @@ class WorkloadEngine:
         Peak concurrency = peak_hour_users × (session_duration_sec / 3600)
         Active request concurrency = peak_concurrent_sessions × concurrency_ratio
         """
-        a_session  = self._a("session", "duration")
-        a_conc_ratio = self._a("concurrent", "session", "ratio")
+        a_session  = (
+            self._a("session", "duration")
+            or self._a("average", "session")
+            or self._a("session", "length")
+            or self._a("session", "time")
+        )
+        a_conc_ratio = (
+            self._a("concurrent", "session", "ratio")
+            or self._a("concurrent", "ratio")
+            or self._a("concurrency", "ratio")
+        )
 
-        session_min_mid = _val(a_session, fallback=9.0)   # minutes
+        # Domain-specific session duration fallback
+        _td = DOMAIN_TRAFFIC_DEFAULTS.get(self._domain, DOMAIN_TRAFFIC_DEFAULTS["generic"])
+        session_min_mid = _val(a_session, fallback=float(_td["session_min"]))  # minutes
         session_sec     = session_min_mid * 60
 
         peak_users_mid = traffic["peak_hour_users"]["mid"]
@@ -342,94 +384,142 @@ class WorkloadEngine:
 
     # ── Step 4: Transaction mix ───────────────────────────────────────────────
 
-    def _derive_transaction_mix(self, traffic: Dict, concurrency: Dict) -> Dict:
+    def _derive_transaction_mix(self, traffic: Dict[str, Any], concurrency: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Distribute peak-hour requests across transaction types using the
-        pattern-specific transaction mix profile.
+        Build the transaction mix for this run.
 
-        TPS per transaction = system_peak_tps × transaction_share%
+        Priority 1 — BRD-extracted transactions (from Layer 2 output):
+            Each extracted transaction gets a weight based on type and whether
+            it carries an explicit latency target.  Weights are normalised to
+            100%.  This ensures the mix always reflects the actual input document,
+            not any hardcoded domain-specific API list.
 
-        System peak TPS is derived from:
-            arrival_rate_per_sec × avg_requests_per_user_session
-        where avg_requests_per_user_session ~ 6 (typical for multi-step form portal).
+        Priority 2 — generic pattern-based fallback:
+            Used only when Layer 2 extracted no transactions.  Names are
+            workflow-level (no hardcoded API paths or domain names).
 
-        This keeps TPS proportional to real user arrival rates, NOT inflated
-        by connection pool sizes.
+        TPS = arrival_rate × DOMAIN_AVG_API_CALLS[domain]
         """
-        # Primary pattern defines the dominant transaction shape
-        mix_profile = dict(TRANSACTION_MIX_PROFILES.get(
-            self.primary_pattern_id,
-            TRANSACTION_MIX_PROFILES["default"],
-        ))
+        # ── Priority 1: use extracted transactions ────────────────────────────
+        extracted_txns: List[Dict] = (
+            self._extraction_results.get("transactions", {}).get("data", []) or []
+        )
+        mix_profile: Dict[str, float] = {}
 
-        # Detected secondary patterns contribute at 30% weight
-        secondary_pattern_ids = [
-            m.get("pattern_id") for m in
-            self.pattern_report.get("secondary_patterns", [])
-        ]
-        for sec_pat in secondary_pattern_ids:
-            for tx, pct in TRANSACTION_MIX_PROFILES.get(sec_pat, {}).items():
-                if tx not in mix_profile:
-                    mix_profile[tx] = pct * 0.30
+        if extracted_txns:
+            for txn in extracted_txns:
+                name = str(txn.get("name", "")).strip()
+                if not name or len(name) < 3:
+                    continue
+                txn_type = str(txn.get("type", "Read"))
+                # Write operations are heavier; latency-sensitive ones are critical
+                weight = 3.0 if txn_type == "Write" else 2.0
+                if txn.get("expected_latency"):
+                    weight += 1.0
+                mix_profile[name] = weight
 
-        # Every remaining known pattern also contributes at 10% weight so
-        # the full application transaction catalogue is always represented.
-        primary_and_secondary = set([self.primary_pattern_id] + secondary_pattern_ids + ["default"])
-        for pat_id, pat_txns in TRANSACTION_MIX_PROFILES.items():
-            if pat_id in primary_and_secondary:
-                continue
-            for tx, pct in pat_txns.items():
-                if tx not in mix_profile:
-                    mix_profile[tx] = pct * 0.10
+        if mix_profile:
+            tx_source = "brd_extracted"
+            print(f"[WORKLOAD ENGINE] Transaction mix from {len(mix_profile)} BRD-extracted transactions (domain={self._domain})")
+        else:
+            # ── Priority 2: generic pattern fallback (no domain-locked names) ─
+            _GENERIC_PATTERN_MIX: Dict[str, Dict[str, float]] = {
+                "acquisition_funnel": {
+                    "Eligibility Check":          14.0, "Product / Offer Listing":   12.0,
+                    "Submit Primary Form":          8.0, "Save Form Step":            10.0,
+                    "Check Status":                 9.0, "Identity Verification":      7.0,
+                    "Document Upload":              8.0, "OTP Send":                   5.0,
+                    "OTP Verify":                   5.0, "Decision Fetch":             6.0,
+                    "Notification Send":            3.0, "Notification History":       3.0,
+                    "OCR Extraction":               4.0, "Final Confirmation":         6.0,
+                },
+                "multi_step_onboarding": {
+                    "Save Form Step":              22.0, "Upload Document":            18.0,
+                    "Review Summary":              14.0, "Process Document":            8.0,
+                    "OTP Send":                     7.0, "OTP Verify":                  7.0,
+                    "Identity Verification":        6.0, "Submit":                      5.0,
+                    "Check Status":                 8.0, "Load Form Step":              5.0,
+                },
+                "otp_dependency_flow": {
+                    "Send OTP": 35.0, "Verify OTP": 30.0,
+                    "Resend OTP": 20.0, "Check Status": 15.0,
+                },
+                "document_upload_flow": {
+                    "Upload Document": 40.0, "Process Document": 20.0,
+                    "Fetch Document": 15.0,  "Update Status": 15.0, "Re-upload": 10.0,
+                },
+                "status_tracking_flow": {
+                    "Check Status": 50.0, "View History": 20.0,
+                    "Re-upload":    15.0, "View Summary": 15.0,
+                },
+                "search_heavy_portal": {
+                    "Search Query": 40.0, "Detail Load": 25.0,
+                    "Filter Results": 20.0, "Add to Cart / Save": 15.0,
+                },
+                "payment_flow": {
+                    "Initiate Payment": 30.0, "Confirm Payment": 25.0,
+                    "Check Payment Status": 20.0, "Request Refund": 10.0, "Fetch Receipt": 15.0,
+                },
+                "default": {
+                    "Primary Read Operation":   35.0, "Primary Write Operation":   25.0,
+                    "Secondary Read":           20.0, "Status Check":              10.0,
+                    "Notification / Callback":  10.0,
+                },
+            }
+            primary_p = self.primary_pattern_id
+            mix_profile = dict(_GENERIC_PATTERN_MIX.get(primary_p, _GENERIC_PATTERN_MIX["default"]))
+            # Blend secondary patterns at 30% weight
+            for sec_pat in self.pattern_report.get("secondary_patterns", []):
+                sec_id = sec_pat.get("pattern_id") if isinstance(sec_pat, dict) else str(sec_pat)
+                for tx, pct in _GENERIC_PATTERN_MIX.get(str(sec_id), {}).items():
+                    if tx not in mix_profile:
+                        mix_profile[tx] = pct * 0.30
+            tx_source = "pattern_default"
+            print(f"[WORKLOAD ENGINE] No extracted transactions — using pattern '{primary_p}' generic mix (domain={self._domain})")
 
-        # Normalise to 100%
+        # ── Normalise ──────────────────────────────────────────────────────────
         total = sum(mix_profile.values())
         normalised = {tx: round(pct / total * 100, 2) for tx, pct in mix_profile.items()}
 
-        # Peak TPS derived from arrival rate × avg API calls per user session.
-        # avg_api_calls_per_session = 6 for a multi-step credit-card onboarding portal
-        # (personalDetails + employment + documents + OTP + review + submit).
-        # This is calibrated to produce a reasonable, defensible TPS figure.
+        # ── TPS derivation (domain-specific avg calls per session) ────────────
+        avg_calls = DOMAIN_AVG_API_CALLS.get(self._domain, DOMAIN_AVG_API_CALLS["generic"])
         arrival_mid = concurrency["arrival_rate_per_sec"]["mid"]
         arrival_hi  = concurrency["arrival_rate_per_sec"]["high"]
-        avg_api_calls_per_session = 6
+        reqs_per_sec_mid = round(arrival_mid * avg_calls, 2)
+        reqs_per_sec_hi  = round(arrival_hi  * avg_calls, 2)
 
-        reqs_per_sec_mid = round(arrival_mid * avg_api_calls_per_session, 2)
-        reqs_per_sec_hi  = round(arrival_hi  * avg_api_calls_per_session, 2)
-
-        transactions = {}
+        transactions: Dict[str, Any] = {}
         for tx_name, share_pct in normalised.items():
             share = share_pct / 100.0
-            tps_mid = round(reqs_per_sec_mid * share, 4)
-            tps_hi  = round(reqs_per_sec_hi  * share, 4)
             transactions[tx_name] = {
                 "share_pct": share_pct,
-                "tps_mid": tps_mid,
-                "tps_peak": tps_hi,
+                "tps_mid":   round(reqs_per_sec_mid * share, 4),
+                "tps_peak":  round(reqs_per_sec_hi  * share, 4),
                 "type": "Read" if any(
                     kw in tx_name.lower()
-                    for kw in ["browse", "load", "fetch", "status", "query", "check", "poll", "get"]
+                    for kw in ["read", "browse", "load", "fetch", "status", "query",
+                               "check", "poll", "get", "view", "list", "search",
+                               "detail", "history", "receipt", "summary"]
                 ) else "Write",
             }
 
         return {
             "pattern_used": self.primary_pattern_id,
+            "domain": self._domain,
+            "transaction_source": tx_source,
             "peak_requests_per_sec": {
-                "mid": reqs_per_sec_mid,
+                "mid":  reqs_per_sec_mid,
                 "high": reqs_per_sec_hi,
-                "formula": "arrival_rate_per_sec × avg_api_calls_per_session (6)",
-                "note": (
-                    "avg_api_calls_per_session=6 reflects the multi-step credit card "
-                    "onboarding journey: personal details, employment, documents, OTP, "
-                    "review and submit. Calibrated for reasonable, provable TPS estimates."
-                ),
+                "formula": f"arrival_rate_per_sec × avg_api_calls ({avg_calls})",
+                "avg_api_calls_source": f"domain heuristic for '{self._domain}' ({avg_calls} calls/session)",
             },
             "transactions": transactions,
         }
 
+
     # ── Step 5: TPS bands ─────────────────────────────────────────────────────
 
-    def _derive_tps_bands(self, tx_mix: Dict, traffic: Dict) -> Dict:
+    def _derive_tps_bands(self, tx_mix: Dict[str, Any], traffic: Dict[str, Any]) -> Dict[str, Any]:
         """
         For each transaction, derive min/avg/max TPS bands:
             min = off-peak TPS (quietest hour ≈ 0.3% of daily traffic)
@@ -476,7 +566,7 @@ class WorkloadEngine:
 
     # ── Step 6: Campaign burst scenario ──────────────────────────────────────
 
-    def _derive_campaign_scenario(self, traffic: Dict, concurrency: Dict, tx_mix: Dict) -> Dict:
+    def _derive_campaign_scenario(self, traffic: Dict[str, Any], concurrency: Dict[str, Any], tx_mix: Dict[str, Any]) -> Dict[str, Any]:
         """
         Apply campaign uplift multiplier to peak load figures.
 
@@ -490,13 +580,37 @@ class WorkloadEngine:
         states a higher value it is used, otherwise defaults to 2x–3x to
         keep numbers presentable and provable in a review.
         """
-        a_uplift = self._a("campaign", "uplift")
-        uplift_lo_raw, uplift_hi_raw = _parse_range(
-            (a_uplift or {}).get("value", "2-3")
+        a_uplift = (
+            self._a("campaign", "uplift")
+            or self._a("campaign", "multiplier")
+            or self._a("traffic", "uplift")
+            or self._a("campaign", "traffic")
+            or self._a("uplift", "multiplier")
         )
-        # Cap at 3x so campaign TPS stays provable and reasonable
-        uplift_lo  = min(uplift_lo_raw, 3.0)
-        uplift_hi  = min(uplift_hi_raw, 3.0)
+        # Only trust uplift from BRD (BUSINESS_INPUT / RAG_EXTRACTED).
+        # Benchmark defaults for campaign uplift are domain-wide generalisations
+        # (e.g. 5x–10x for ecommerce) and are far too aggressive when the BRD
+        # does not explicitly state a campaign scenario.
+        _brd_provenances = {"BUSINESS_INPUT", "RAG_EXTRACTED", "SME_CONFIRMED"}
+        _uplift_from_brd = (
+            a_uplift is not None
+            and a_uplift.get("provenance") in _brd_provenances
+        )
+        if _uplift_from_brd:
+            uplift_lo_raw, uplift_hi_raw = _parse_range(a_uplift.get("value", "2-3"))
+            # Still cap at a defensible ceiling even if BRD states something extreme
+            _uplift_cap = 5.0
+            uplift_lo = min(uplift_lo_raw, _uplift_cap)
+            uplift_hi = min(uplift_hi_raw, _uplift_cap)
+            _uplift_note = "Sourced from BRD — architect should validate this figure."
+        else:
+            # No BRD campaign data — use conservative safe default regardless of domain
+            uplift_lo = 1.5
+            uplift_hi = 3.0
+            _uplift_note = (
+                "No campaign uplift stated in BRD. Conservative default (1.5x–3x) applied. "
+                "Provide explicit BRD evidence to adjust."
+            )
         uplift_mid = (uplift_lo + uplift_hi) / 2
 
         peak_users_hi   = traffic["peak_hour_users"]["high"]
@@ -510,12 +624,8 @@ class WorkloadEngine:
                 "low": uplift_lo,
                 "mid": uplift_mid,
                 "high": uplift_hi,
-                "assumption_ref": _ref(a_uplift),
-                "note": (
-                    "Uplift capped at 3x for a credit-card acquisition portal. "
-                    "Typical email/SMS campaign burst drives 2x–3x above peak organic "
-                    "traffic. Values above 3x require explicit BRD evidence."
-                ),
+                "assumption_ref": _ref(a_uplift) if _uplift_from_brd else "BENCHMARK_SKIPPED",
+                "note": _uplift_note,
             },
             "campaign_peak_users": {
                 "mid": int(peak_users_hi * uplift_mid),
@@ -533,16 +643,12 @@ class WorkloadEngine:
                 "formula": "peak_system_tps × uplift_multiplier",
             },
             "burst_duration_hours": 2,
-            "note": (
-                "Campaign burst assumed to last 2 hours after send. "
-                "Email/SMS drops drive near-simultaneous arrival. "
-                "System must sustain campaign TPS for the full 2-hour window."
-            ),
+            "note": _uplift_note,
         }
 
     # ── Main run ──────────────────────────────────────────────────────────────
 
-    def run(self) -> Dict:
+    def run(self) -> Dict[str, Any]:
         """Compute and return the full workload model."""
 
         traffic      = self._derive_traffic()
@@ -552,7 +658,7 @@ class WorkloadEngine:
         tps_bands    = self._derive_tps_bands(tx_mix, traffic)
         campaign     = self._derive_campaign_scenario(traffic, concurrency, tx_mix)
 
-        workload_model = {
+        workload_model: Dict[str, Any] = {
             "primary_pattern": self.primary_pattern_id,
             "traffic_distribution": traffic,
             "hourly_distribution": hourly,
@@ -569,9 +675,9 @@ class WorkloadEngine:
 
         return workload_model
 
-    def save_model(self, model: Dict) -> str:
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "workload_model.json")
+    def save_model(self, model: Dict[str, Any]) -> str:
+        os.makedirs(self.output_dir, exist_ok=True)
+        filepath = os.path.join(self.output_dir, "workload_model.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(model, f, indent=2, ensure_ascii=False)
         return filepath

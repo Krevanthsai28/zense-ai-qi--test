@@ -8,21 +8,26 @@ import {
   ChevronDown,
   AlertTriangle,
   Brain,
+  Database,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { useSector } from "@/modules/sector";
 import { useGameXi } from "../hooks/use-game-xi";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
 import { getAgentIcon } from "../../agent-icons";
-import { fetchKBProjects } from "../services/game-xi.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/game-xi.service";
 import { cn } from "@/lib/utils";
-import type { GameXiInput } from "../types";
+import type { GameXiInput, Violation } from "../types";
 
 export function GameXiWorkspace() {
+  const { sectorConfig } = useSector();
   const { status, progress, result, error, run, cancel, reset } = useGameXi();
   const { Icon, gradient } = getAgentIcon("game-xi");
   const [showSettings, setShowSettings] = useState(false);
@@ -37,6 +42,7 @@ export function GameXiWorkspace() {
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(
     getDefaultLLMPickerValue() ?? { providerId: "", model: "", temperature: 0.3 }
   );
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -46,19 +52,13 @@ export function GameXiWorkspace() {
       ) {
         setShowSettings(false);
       }
-      if (
-        knowledgeRef.current &&
-        !knowledgeRef.current.contains(event.target as Node)
-      ) {
-        setShowKnowledgePanel(false);
-      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const handleRun = (input: GameXiInput) => {
-    run(input, { model: llmPicker.model, temperature: llmPicker.temperature, providerId: llmPicker.providerId });
+    run(input, { model: llmPicker.model, temperature: llmPicker.temperature, providerId: llmPicker.providerId, kbProjectIds: selectedKBIds });
   };
 
   return (
@@ -118,23 +118,26 @@ export function GameXiWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment game accessibility validation with domain guidelines.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment game accessibility validation with domain guidelines.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
@@ -149,7 +152,7 @@ export function GameXiWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>
@@ -181,6 +184,17 @@ export function GameXiWorkspace() {
             </div>
           )}
 
+          {status === "complete" && result && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error" || status === "cancelled") && (
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -202,7 +216,30 @@ export function GameXiWorkspace() {
         />
       )}
 
-      {status === "complete" && result && <ResultsDashboard result={result} />}
+      {status === "complete" && result && (
+        <>
+          {/* Save to KB Panel — above the report, same as DeepSpeci */}
+          {showSaveToKB && (
+            <SharedSaveToKBPanel
+              items={(result.violations ?? []).map((v: Violation) => ({
+                title: v.title || v.rule_id || "Validation Finding",
+                content: JSON.stringify(v, null, 2),
+                content_type: "game_scenario",
+                external_id: v.rule_id,
+              }))}
+              agentSource="game-xi"
+              providerId={llmPicker.providerId}
+              itemLabel="validation findings"
+              fetchProjects={fetchKBProjects}
+              createProject={createKBProject}
+              bulkSave={bulkSaveKBItems}
+              onClose={() => setShowSaveToKB(false)}
+              filterDomains={sectorConfig?.kbDomains}
+            />
+          )}
+          <ResultsDashboard result={result} />
+        </>
+      )}
 
       {status === "cancelled" && (
         <div className="rounded-xl border border-border bg-card p-8 text-center">

@@ -23,6 +23,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import type {
   Framework,
@@ -64,6 +65,8 @@ interface PipelineConfigFormProps {
   onUseManualInput: () => void;
   disabled?: boolean;
   humanInLoop?: boolean; // When true, show all test cases for manual selection; when false, auto-filter to "Yes" only
+  /** "framework" = Auto-PlayPilot Framework & Scripts (always generates); "test-script" = uses existing framework */
+  mode?: "framework" | "test-script";
 }
 
 const FRAMEWORKS: { value: Framework; disabled: boolean }[] = [
@@ -81,29 +84,53 @@ const FRAMEWORK_LANGUAGES: Partial<Record<Framework, Language[]>> = {
 };
 
 // Reports allowed per framework+language (undefined key = use default REPORTS list)
+// Cucumber is injected dynamically when BDD is enabled — do NOT include it here
 const FRAMEWORK_LANGUAGE_REPORTS: Record<string, { value: ReportType; disabled: boolean }[]> = {
   "Selenium:Java": [
     { value: "Extent",    disabled: false },
     { value: "Allure",    disabled: false },
-    { value: "Cucumber",  disabled: false },
   ],
   "Selenium:C#": [
     { value: "SpecFlow",  disabled: false },
+    { value: "Allure",    disabled: false },
   ],
   "Selenium:Python": [
     { value: "HTML",      disabled: false },
     { value: "Allure",    disabled: false },
-    { value: "Cucumber",  disabled: false },
+  ],
+  "Playwright:JavaScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "Playwright:TypeScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "Cypress:JavaScript": [
+    { value: "HTML",         disabled: false },
+    { value: "Mochawesome",  disabled: false },
+    { value: "Allure",       disabled: false },
+  ],
+  "Cypress:TypeScript": [
+    { value: "HTML",         disabled: false },
+    { value: "Mochawesome",  disabled: false },
+    { value: "Allure",       disabled: false },
+  ],
+  "WebdriverIO:JavaScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
+  ],
+  "WebdriverIO:TypeScript": [
+    { value: "HTML",      disabled: false },
+    { value: "Allure",    disabled: false },
   ],
 };
 
+// Default fallback reports
 const REPORTS: { value: ReportType; disabled: boolean }[] = [
-  { value: "HTML", disabled: false },
-  { value: "JUnit", disabled: false },
-  { value: "Extent", disabled: false },
-  { value: "Cucumber", disabled: false },
-  { value: "Allure", disabled: true },
-  { value: "Mochawesome", disabled: true },
+  { value: "HTML",    disabled: false },
+  { value: "Allure",  disabled: false },
+  { value: "Extent",  disabled: false },
 ];
 
 const PIPELINES: { value: string; label: string; disabled: boolean }[] = [
@@ -196,12 +223,13 @@ export function PipelineConfigForm({
   onUseManualInput,
   disabled,
   humanInLoop = true,
+  mode = "test-script",
 }: PipelineConfigFormProps) {
-  // Pipeline always operates in test-script mode since it has test cases from CaseGeni
-  // Set immediately on mount so the hook's config state is correct before any submission
+  // Set the correct pipeline mode on mount so the hook's config state is correct before any submission
   useEffect(() => {
-    if (config.mode !== "test-script") {
-      onConfigChange({ ...config, mode: "test-script" });
+    const targetMode = mode === "framework" ? "framework" : "test-script";
+    if (config.mode !== targetMode) {
+      onConfigChange({ ...config, mode: targetMode });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -227,12 +255,15 @@ export function PipelineConfigForm({
   );
   const [expandedTestCase, setExpandedTestCase] = useState<string | null>(null);
   const [apiDocFiles, setApiDocFiles] = useState<File[]>([]);
+  const [apiDocPaths, setApiDocPaths] = useState<string[]>([]);
   const [apiDocsEnabled, setApiDocsEnabled] = useState(false);
   const [webUIEnabled, setWebUIEnabled] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authMethod, setAuthMethod] = useState<"basic" | "sso">("basic");
   const [testDataFiles, setTestDataFiles] = useState<File[]>([]);
   const [testDataEnabled, setTestDataEnabled] = useState(false);
+  const [testDataPaths, setTestDataPaths] = useState<string[]>([]);
+  const [filePathMode, setFilePathMode] = useState(false);
   const [frameworkSource, setFrameworkSource] = useState<"generate" | "existing">("generate");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [pipelineEnabled, setPipelineEnabled] = useState(false);
@@ -320,7 +351,12 @@ export function PipelineConfigForm({
 
   // Helper to get test case name
   const getTestCaseName = (tc: TestCase): string => {
-    return tc.title || tc.test_case_name || tc.description || "Untitled Test Case";
+    const name = tc.title || tc.test_case_name || "";
+    // If the name is just an ID (e.g., "ST1", "TC001"), prefer description
+    if (name && /^[A-Z]{1,4}[\-_]?\d+$/i.test(name.trim()) && tc.description) {
+      return tc.description;
+    }
+    return name || tc.description || "Untitled Test Case";
   };
 
   // Helper to get test case ID
@@ -372,24 +408,44 @@ export function PipelineConfigForm({
 
     // Create a JSON file — the backend's JSON parser extracts structured test cases
     // (title, steps, expected result) far more reliably than plain text
-    const jsonPayload = selectedTCs.map((tc) => ({
-      title: getTestCaseName(tc),
-      test_case_id: tc.tc_id || tc.test_case_id,
-      description: tc.description || "",
-      steps: tc.test_steps?.map((s) => `${s.action}${s.expected_result ? ' → ' + s.expected_result : ''}`)
+    const jsonPayload = selectedTCs.map((tc) => {
+      const steps = tc.test_steps
+        ?.filter((s) => s.action)
+        .map((s) => `${s.action}${s.expected_result ? ' → Expected: ' + s.expected_result : ''}${s.test_data ? ' [Data: ' + s.test_data + ']' : ''}`)
         ?? tc.steps
-        ?? [],
-      expected_result: tc.expected_result || "",
-      preconditions: tc.preconditions || [],
-      layer: tc.test_case_layer || tc.layer || "",
-      priority: tc.priority || "",
-      tags: tc.tags || [],
-    }));
+        ?? [];
+      return {
+        title: getTestCaseName(tc),
+        test_case_id: tc.tc_id || tc.test_case_id,
+        description: tc.description || getTestCaseName(tc),
+        steps,
+        expected_result: tc.expected_result
+          || tc.test_steps?.map((s) => s.expected_result).filter(Boolean).join("; ")
+          || "",
+        preconditions: tc.preconditions || [],
+        layer: tc.test_case_layer || tc.layer || "",
+        priority: tc.priority || "",
+        tags: tc.tags || [],
+      };
+    });
 
     const blob = new Blob([JSON.stringify(jsonPayload, null, 2)], { type: "application/json" });
     const file = new File([blob], "pipeline-test-cases.json", { type: "application/json" });
 
-    onSubmit([file], testDataEnabled ? testDataFiles : [], apiDocsEnabled ? apiDocFiles : []);
+    // In filepath mode, set paths on config so the service uses the proxy BFF
+    if (filePathMode && (testDataPaths.length > 0 || apiDocPaths.length > 0)) {
+      onConfigChange({
+        ...config,
+        filePathMode: true,
+        testDataFilePaths: testDataEnabled ? testDataPaths : [],
+        apiDocFilePaths: apiDocsEnabled ? apiDocPaths : [],
+      });
+      // Pass the in-memory test case file; empty arrays for data/doc files
+      // (the service will send paths via the proxy instead)
+      onSubmit([file], [], []);
+    } else {
+      onSubmit([file], testDataEnabled ? testDataFiles : [], apiDocsEnabled ? apiDocFiles : []);
+    }
   };
 
   const addFiles = (
@@ -673,40 +729,68 @@ export function PipelineConfigForm({
       {/* Test Data Files with Toggle */}
       <div className="rounded-xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <label className="text-sm font-medium">Test Data Files</label>
-          <button
-            type="button"
-            onClick={() => {
-              setTestDataEnabled(!testDataEnabled);
-              if (testDataEnabled) setTestDataFiles([]);
-            }}
-            disabled={disabled}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-              testDataEnabled ? "bg-primary" : "bg-muted"
-            } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                testDataEnabled ? "translate-x-4" : "translate-x-1"
-              }`}
-            />
-          </button>
+          <div className="flex items-center gap-3">
+            <label className="text-sm font-medium">Test Data Files</label>
+            <button
+              type="button"
+              onClick={() => {
+                setTestDataEnabled(!testDataEnabled);
+                if (testDataEnabled) setTestDataFiles([]);
+              }}
+              disabled={disabled}
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                testDataEnabled ? "bg-primary" : "bg-muted"
+              } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  testDataEnabled ? "translate-x-4" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+          {testDataEnabled && (
+            <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+          )}
         </div>
         {testDataEnabled && (
-          <UploadZone
-            files={testDataFiles}
-            accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
-            label=""
-            hint="JSON, CSV, XML, XLSX, YAML (optional)"
-            onAdd={(fl) => addFiles(setTestDataFiles, fl)}
-            onRemove={(i) => removeFile(setTestDataFiles, i)}
-            disabled={disabled}
-          />
+          filePathMode ? (
+            <div className="space-y-2">
+              <FilePathInput
+                onPathCollected={(p) => setTestDataPaths((prev) => [...prev, p])}
+                placeholder="/path/to/test_data.json"
+                disabled={disabled}
+              />
+              {testDataPaths.length > 0 && (
+                <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                  {testDataPaths.map((p, i) => (
+                    <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
+                      <FileText className="w-3 h-3 text-primary shrink-0" />
+                      <span className="max-w-[160px] truncate">{p.split("/").pop()}</span>
+                      <button type="button" onClick={() => setTestDataPaths((prev) => prev.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive transition-colors">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <UploadZone
+              files={testDataFiles}
+              accept=".json,.csv,.xml,.xlsx,.xls,.yaml,.yml"
+              label=""
+              hint="JSON, CSV, XML, XLSX, YAML (optional)"
+              onAdd={(fl) => addFiles(setTestDataFiles, fl)}
+              onRemove={(i) => removeFile(setTestDataFiles, i)}
+              disabled={disabled}
+            />
+          )
         )}
       </div>
 
-      {/* Framework Source Selection */}
-      <div className="rounded-xl border border-border bg-card p-5 space-y-4">
+      {/* Framework Source Selection — hidden when mode is 'framework' (Auto-PlayPilot Framework & Scripts always generates new) */}
+      {mode !== "framework" && <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
             Framework
@@ -771,7 +855,7 @@ export function PipelineConfigForm({
             </div>
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* Framework Configuration */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
@@ -1208,15 +1292,38 @@ export function PipelineConfigForm({
             </div>
 
             {apiDocsEnabled && (
-              <UploadZone
-                files={apiDocFiles}
-                accept=".json,.yaml,.yml"
-                label="API Spec Files"
-                hint="OpenAPI, Swagger, or Postman Collection (JSON / YAML)"
-                onAdd={(fl) => addFiles(setApiDocFiles, fl)}
-                onRemove={(i) => removeFile(setApiDocFiles, i)}
-                disabled={disabled}
-              />
+              filePathMode ? (
+                <div className="space-y-2">
+                  <FilePathInput
+                    onPathCollected={(p) => setApiDocPaths((prev) => [...prev, p])}
+                    placeholder="/path/to/openapi.json"
+                    disabled={disabled}
+                  />
+                  {apiDocPaths.length > 0 && (
+                    <div className="flex flex-wrap gap-2 p-3 rounded-xl border-2 border-dashed border-border bg-background">
+                      {apiDocPaths.map((p, i) => (
+                        <div key={i} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-xs">
+                          <FileText className="w-3 h-3 text-primary shrink-0" />
+                          <span className="max-w-[160px] truncate">{p.split("/").pop()}</span>
+                          <button type="button" onClick={() => setApiDocPaths((prev) => prev.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive transition-colors">
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <UploadZone
+                  files={apiDocFiles}
+                  accept=".json,.yaml,.yml"
+                  label="API Spec Files"
+                  hint="OpenAPI, Swagger, or Postman Collection (JSON / YAML)"
+                  onAdd={(fl) => addFiles(setApiDocFiles, fl)}
+                  onRemove={(i) => removeFile(setApiDocFiles, i)}
+                  disabled={disabled}
+                />
+              )
             )}
           </div>
         )}
@@ -1225,7 +1332,11 @@ export function PipelineConfigForm({
       {/* Report Format */}
       {(() => {
         const reportKey = `${config.framework}:${config.language}`;
-        const activeReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        const baseReports = FRAMEWORK_LANGUAGE_REPORTS[reportKey] ?? REPORTS;
+        // Show Cucumber report option only when BDD is enabled
+        const activeReports = bddEnabled
+          ? [...baseReports, { value: "Cucumber" as ReportType, disabled: false }]
+          : baseReports.filter(r => r.value !== "Cucumber");
         return (
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
