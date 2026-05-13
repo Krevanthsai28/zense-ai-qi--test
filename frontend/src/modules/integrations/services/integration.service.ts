@@ -7,6 +7,7 @@
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
 import { llmProviders } from "../data";
+import { apiPost } from "@/lib/apiClient";
 
 const LLM_STORAGE_KEY = "zenseai_llm_integrations";
 const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
@@ -604,23 +605,15 @@ export async function validateLLMProvider(
   }
 
   try {
-    const res = await fetch(`${KB_API_URL}/api/integrations/llm/validate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider_id: normalizedProviderId,
+    const data = await apiPost<{ status: string; message: string; latency_ms?: number }>(
+      "/integrations/llm/validate",
+      {
+        providerCode: normalizedProviderId,
         model,
-        api_key: provider.apiKey,
-        endpoint: provider.endpoint ?? null,
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-
-    if (!res.ok) {
-      return { status: "error", message: `Validation service error (HTTP ${res.status})` };
-    }
-
-    const data = await res.json();
+        apiKey: provider.apiKey,
+        endpoint: provider.endpoint ?? undefined,
+      },
+    );
     return {
       status: data.status === "ok" ? "ok" : "error",
       message: data.message ?? "Unknown",
@@ -662,19 +655,10 @@ export async function discoverAzureModels(
   endpoint: string,
   apiKey: string,
 ): Promise<AzureDiscoverResult> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/azure/discover-models`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint, api_key: apiKey }),
-    signal: AbortSignal.timeout(20000),
+  return apiPost<AzureDiscoverResult>("/integrations/llm/azure/discover-models", {
+    endpoint,
+    apiKey,
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: "Failed to discover models" }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
-  }
-
-  return res.json();
 }
 
 /**
@@ -686,19 +670,15 @@ export async function validateAzureDeployments(
   apiKey: string,
   modelIds: string[],
 ): Promise<{ deployed: string[]; not_deployed: string[] }> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/azure/validate-deployments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint, api_key: apiKey, model_ids: modelIds }),
-    signal: AbortSignal.timeout(30000),
-  });
-
-  if (!res.ok) {
+  try {
+    return await apiPost<{ deployed: string[]; not_deployed: string[] }>(
+      "/integrations/llm/azure/validate-deployments",
+      { endpoint, apiKey, modelIds },
+    );
+  } catch {
     // If validation fails, return all as deployed (benefit of doubt)
     return { deployed: modelIds, not_deployed: [] };
   }
-
-  return res.json();
 }
 
 // ─── Google Gemini — List Models ─────────────────────────────────────────────
@@ -723,19 +703,7 @@ export interface GeminiListResult {
 export async function fetchGeminiModels(
   apiKey: string,
 ): Promise<GeminiListResult> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/google/list-models`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: apiKey }),
-    signal: AbortSignal.timeout(15000),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: "Failed to list models" }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
-  }
-
-  return res.json();
+  return apiPost<GeminiListResult>("/integrations/llm/google/list-models", { apiKey });
 }
 
 // ─── Azure Model Routing ─────────────────────────────────────────────────────
