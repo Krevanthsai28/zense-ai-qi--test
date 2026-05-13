@@ -7,7 +7,7 @@
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
 import { llmProviders } from "../data";
-import { apiPost, apiClient } from "@/lib/apiClient";
+import { apiPost, apiPut, apiDelete, apiClient } from "@/lib/apiClient";
 
 const LLM_STORAGE_KEY = "zenseai_llm_integrations";
 const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
@@ -160,6 +160,22 @@ export async function saveLLMApiKey(
     };
 
     localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+
+    // Sync to backend DB (tenant_llm_configs) so agents can resolve the key
+    try {
+      await apiPut(`/integrations/llm/${encodeURIComponent(normalizedProviderId)}`, {
+        apiKey,
+        model: model || undefined,
+        endpoint: extraConfig?.endpoint || undefined,
+        selectedModels: extraConfig?.selectedModels || undefined,
+        embeddingModel: extraConfig?.embeddingModel || undefined,
+        embeddingEndpoint: extraConfig?.embeddingEndpoint || undefined,
+        evaluationModel: extraConfig?.evaluationModel || undefined,
+        isEnabled: true,
+      });
+    } catch (err) {
+      console.warn("[Integration] Backend upsert failed:", err);
+    }
 
     // Sync to Knowledge Base DB and report status
     try {
@@ -316,7 +332,9 @@ export function deleteLLMApiKey(providerId: string): void {
       if (normalizedProviderId !== providerId) delete keys[providerId];
       localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
     }
-    // Sync deletion to DB
+    // Remove from backend DB
+    apiDelete(`/integrations/llm/${encodeURIComponent(normalizedProviderId)}`).catch(() => {});
+    // Sync deletion to KB
     syncLLMConfigsToDB().catch(() => {});
   } catch (error) {
     console.error("Error deleting LLM API key:", error);
