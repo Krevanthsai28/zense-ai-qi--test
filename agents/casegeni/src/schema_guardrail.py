@@ -20,8 +20,8 @@ TEST_CASE_SCHEMA_DEFAULTS = {
     "execution_tags": [],
     "non_functional_type": "",
     "priority": "P2",
-    "automation_hint": "May be",
-    "automated": "May be",
+    "automation_hint": "Maybe",
+    "automated": "Maybe",
     "preconditions": [],
     "test_data": [],
     "steps": [],
@@ -41,7 +41,7 @@ VALID_TEST_TYPES = {"Functional", "Non-Functional"}
 VALID_NON_FUNCTIONAL_TYPES = {"Performance", "Security", "Compatibility", ""}
 VALID_EXECUTION_TAGS = {"Smoke", "E2E", "Integration", "Regression", "UAT", "Parity", "Migration"}
 VALID_PRIORITIES = {"P0", "P1", "P2", "P3"}
-VALID_AUTOMATED = {"Yes", "No", "May be", "Maybe"}
+VALID_AUTOMATED = {"Yes", "No", "Maybe"}
 
 
 def _ensure_list(value: Any) -> list:
@@ -153,8 +153,8 @@ def apply_schema_guardrail(test_case: dict, index: int = 0) -> dict:
     if not tc["execution_tags"]:
         tc["execution_tags"] = ["Regression"]  # default all tests to Regression tag
     tc["priority"] = _norm_set(tc.get("priority"), VALID_PRIORITIES, "P2", {"blocker": "P0", "critical": "P0", "must test": "P0", "high": "P1", "medium": "P2", "low": "P3"})
-    automated = _ensure_string(tc.get("automated") or tc.get("automation_hint") or "May be")
-    tc["automation_hint"] = _norm_set(automated, VALID_AUTOMATED, "May be", {"maybe": "May be", "yes": "Yes", "no": "No"})
+    automated = _ensure_string(tc.get("automated") or tc.get("automation_hint") or "Maybe")
+    tc["automation_hint"] = _norm_set(automated, VALID_AUTOMATED, "Maybe", {"may be": "Maybe", "yes": "Yes", "no": "No"})
     tc["automated"] = tc["automation_hint"]
     tc["expected_result"] = _ensure_string(tc.get("expected_result"))
     tc["preconditions"] = _normalize_list_of_strings(tc.get("preconditions"))

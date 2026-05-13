@@ -506,6 +506,8 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         try:
             gen = a5.execute(
                 scn["scenario_blueprints"], req.text, execution_mode, llm_config,
+                selected_exec_tags=req.execution_tags or [],
+                selected_test_types=effective_test_types,
                 progress_callback=_a5_progress if total_blueprints > 0 else None,
                 kb_context=kb_context,
             )
@@ -517,6 +519,8 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 try:
                     gen = a5.execute(
                         scn["scenario_blueprints"], req.text, execution_mode, fallback_llm,
+                        selected_exec_tags=req.execution_tags or [],
+                        selected_test_types=effective_test_types,
                         progress_callback=_a5_progress if total_blueprints > 0 else None,
                         kb_context=kb_context,
                     )
