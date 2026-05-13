@@ -65,6 +65,13 @@ export const agents: Agent[] = [
     personas: ["test-analyst", "automation-engineer"],
   },
   {
+    id: "payments-rail",
+    name: "Payments Rail QE",
+    description:
+      "Rail-aware test scenario generation for ACH, FedNow, SWIFT, EFT/RTC, and ISO 20022 with built-in compliance packs (SARB, FinSurv, OFAC, Reg E)",
+    personas: ["business-analyst", "test-analyst"],
+  },
+  {
     id: "defect-intelligence",
     name: "Defect Intelligence",
     description:

@@ -17,12 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import ssl
 from typing import Optional
-
-# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
-# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
-_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
 
 
 class LLMNotConfiguredError(RuntimeError):
@@ -36,11 +31,9 @@ MODEL_CONTEXT_LIMITS = {
     "gpt-4o": 128_000, "gpt-4o-mini": 128_000, "gpt-4-turbo": 128_000, "gpt-4": 8_192,
     "claude-sonnet-4": 200_000, "claude-opus-4": 200_000, "claude-haiku-4": 200_000,
     "claude-3.5-sonnet": 200_000, "claude-3-opus": 200_000,
-    "llama-3.3-70b": 128_000, "llama3.3": 128_000,  # covers llama3.3:70b (Ollama format)
-    "llama3.2": 128_000, "llama3.1": 128_000, "llama3": 128_000,
-    "mistral": 32_000, "mixtral": 32_000, "qwen2.5": 128_000,
+    "llama-3.3-70b": 128_000, "llama3.2": 128_000, "llama3.1": 128_000,
     "gemini-2.5": 1_000_000, "gemini-2.0": 1_000_000,
-    "default": 32_000,
+    "default": 8_192,
 }
 
 
@@ -84,7 +77,7 @@ def calculate_dynamic_max_tokens(
     dynamic_max = max(min_tokens, min(dynamic_max, 32_768))
     
     if dynamic_max != default_max:
-        print(f"   [DYNAMIC TOKENS] input~{input_tokens}, context={context_limit}, default={default_max}, dynamic={dynamic_max}")
+        print(f"   [DYNAMIC TOKENS] input≈{input_tokens}, context={context_limit}, default={default_max}, dynamic={dynamic_max}")
     return dynamic_max
 
 
@@ -101,7 +94,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "AIza...",
         "key_env":     "GOOGLE_API_KEY",
-        "key_help":    "Get your key at aistudio.google.com → API Keys",
+        "key_help":    "Get your key at aistudio.google.com -> API Keys",
         # Google's OpenAI-compatible endpoint
         "base_url":    "https://generativelanguage.googleapis.com/v1beta/openai/",
     },
@@ -115,7 +108,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "sk-ant-api03-...",
         "key_env":     "ANTHROPIC_API_KEY",
-        "key_help":    "Get your key at console.anthropic.com → API Keys",
+        "key_help":    "Get your key at console.anthropic.com -> API Keys",
     },
     "openai": {
         "label":       "OpenAI",
@@ -128,7 +121,7 @@ PROVIDERS = {
         ],
         "key_placeholder": "sk-...",
         "key_env":     "OPENAI_API_KEY",
-        "key_help":    "Get your key at platform.openai.com → API Keys",
+        "key_help":    "Get your key at platform.openai.com -> API Keys",
     },
     "github_copilot": {
         "label":       "GitHub Copilot",
@@ -302,11 +295,11 @@ class LLMClient:
                         if endpoint:
                             kwargs["azure_endpoint"] = endpoint
                         kwargs["api_version"] = self._api_version or "2024-12-01-preview"
-                        self._client = _oai.AzureOpenAI(**kwargs)
+                        self._client = _oai.AzureOpenAI(**kwargs)  # type: ignore[arg-type]
                 else:
                     if self._base_url:
                         kwargs["base_url"] = self._base_url
-                    self._client = _oai.OpenAI(**kwargs)
+                    self._client = _oai.OpenAI(**kwargs)  # type: ignore[arg-type]
             except ImportError:
                 pass
 
@@ -391,14 +384,14 @@ class LLMClient:
         try:
             if self._provider == "anthropic":
                 import anthropic as _ant
-                self._client.messages.create(
+                self._client.messages.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=10,
                     messages=[{"role": "user", "content": "ping"}],
                 )
             else:
                 # OpenAI-compatible (openai / github_copilot / ollama / azure_openai)
-                self._client.chat.completions.create(
+                self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=10,
                     messages=[{"role": "user", "content": "ping"}],
@@ -430,14 +423,14 @@ class LLMClient:
 
         try:
             if self._provider == "anthropic":
-                resp = self._client.messages.create(
+                resp = self._client.messages.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=mt,
                     temperature=self._temperature,
                     system=system_prompt,
                     messages=[{"role": "user", "content": user_prompt}],
                 )
-                return resp.content[0].text.strip()
+                return resp.content[0].text.strip()  # type: ignore[union-attr]
             elif self._provider == "google":
                 # Gemini 2.5 models (Flash and Pro) spend thinking tokens first,
                 # silently consuming the max_tokens budget before writing any output.
@@ -448,7 +441,7 @@ class LLMClient:
                 effective_mt = mt
                 if "gemini-2.5" in self._model.lower():
                     effective_mt = min(max(mt, 16_000), 65_536)
-                resp = self._client.chat.completions.create(
+                resp = self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
                     max_tokens=effective_mt,
                     temperature=self._temperature,
@@ -457,40 +450,25 @@ class LLMClient:
                         {"role": "user",   "content": user_prompt},
                     ],
                 )
-                return resp.choices[0].message.content.strip()
+                return resp.choices[0].message.content.strip()  # type: ignore[union-attr]
             else:
                 # Generic OpenAI-compatible (openai, github_copilot, ollama, azure_openai)
-                # Newer models (gpt-5+, o-series) prefer max_completion_tokens over max_tokens.
-                extra_kwargs: dict = {}
-                model_lower = self._model.lower()
-                is_new_model = any(x in model_lower for x in ("gpt-5", "o1", "o3", "o4"))
-                if is_new_model:
-                    extra_kwargs["max_completion_tokens"] = mt
-                else:
-                    extra_kwargs["max_tokens"] = mt
-                # gpt-5+ / o-series models may reject temperature — omit it for those
-                if not is_new_model:
-                    extra_kwargs["temperature"] = self._temperature
-                resp = self._client.chat.completions.create(
+                resp = self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._model,
+                    max_tokens=mt,
+                    temperature=self._temperature,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user",   "content": user_prompt},
                     ],
-                    **extra_kwargs,
                 )
-                content = resp.choices[0].message.content
-                if content is None:
-                    # Newer models may return None content (reasoning refusal / content filter)
-                    print(f"   [LLM WARNING] {self._model} returned None content — finish_reason={resp.choices[0].finish_reason}")
-                    return ""
-                return content.strip()
+                return resp.choices[0].message.content.strip()  # type: ignore[union-attr]
         except Exception as e:
             msg = str(e)
             if self._provider == "azure_openai" and "404" in msg:
                 raise LLMNotConfiguredError(
                     f"LLM call failed ({self._provider}): Azure resource not found (404). "
-                    "Check that your endpoint URL and deployment name are correct in Integrations → Azure AI Foundry. "
+                    "Check that your endpoint URL and deployment name are correct in Integrations -> Azure AI Foundry. "
                     f"Endpoint used: {self._base_url!r}, Model/deployment: {self._model!r}. "
                     f"Original error: {e}"
                 ) from e
@@ -505,12 +483,6 @@ class LLMClient:
         """
         import urllib.request
         import urllib.error
-
-        if _SSL_VERIFY:
-            import certifi
-            _ssl_ctx = ssl.create_default_context(cafile=certifi.where())
-        else:
-            _ssl_ctx = ssl._create_unverified_context()
 
         endpoint = self._azure_foundry_endpoint
         # Clean base URL
@@ -545,7 +517,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
+                with urllib.request.urlopen(req, timeout=120) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -580,7 +552,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
+                with urllib.request.urlopen(req, timeout=120) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]
@@ -611,7 +583,7 @@ class LLMClient:
 
             req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=600, context=_ssl_ctx) as resp:
+                with urllib.request.urlopen(req, timeout=120) as resp:
                     data = json.loads(resp.read().decode())
             except urllib.error.HTTPError as e:
                 body = e.read().decode()[:500]

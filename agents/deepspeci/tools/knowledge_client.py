@@ -45,17 +45,12 @@ class KnowledgeBaseClient:
     ) -> Dict[str, Any]:
         """
         Search the Knowledge Base for relevant content.
-        Tries dynamic RAG (/api/smart-retrieve) first, falls back to /api/search.
-        """
-        # Try smart-retrieve first (dynamic RAG)
-        smart_result = self.smart_search(
-            query=query, project_id=project_id, limit=limit,
-            page_context="deepspeci",
-        )
-        if smart_result.get("items"):
-            return smart_result
 
-        # Fallback to legacy /api/search
+        Uses hybrid `/api/search` directly because the smart-retrieve
+        rerank/intent stage was filtering project-scoped chunks down to
+        zero in practice. Hybrid search reliably returns project chunks
+        (matches what CaseGeni / payments-rail do).
+        """
         try:
             payload = {
                 "query": query,
@@ -72,9 +67,31 @@ class KnowledgeBaseClient:
                 json=payload,
             )
             response.raise_for_status()
-            return response.json()
+            data = response.json() or {}
+            # Normalize: /api/search may return 'items', 'results', or 'chunks'.
+            items = data.get("items") or data.get("results") or data.get("chunks") or []
+            # Map fields to the shape downstream callers expect.
+            norm = [
+                {
+                    "title": it.get("title") or it.get("source") or it.get("document") or "",
+                    "content": it.get("content") or it.get("text") or it.get("chunk") or "",
+                    "agent_source": it.get("agent_source", ""),
+                    "content_type": it.get("content_type", ""),
+                    "similarity_score": it.get("score") or it.get("similarity_score") or 0,
+                    "external_id": it.get("external_id", ""),
+                    "external_url": it.get("external_url", ""),
+                    "metadata": it.get("metadata", {}),
+                }
+                for it in items
+                if isinstance(it, dict)
+            ]
+            print(
+                f"[KnowledgeBaseClient] /api/search project={project_id!r} "
+                f"query={query[:60]!r} returned {len(norm)} item(s)"
+            )
+            return {"items": norm}
         except Exception as e:
-            print(f"[KnowledgeBaseClient] Search failed: {e}")
+            print(f"[KnowledgeBaseClient] Search failed (project={project_id!r}): {e}")
             return {"items": [], "error": str(e)}
 
     def smart_search(

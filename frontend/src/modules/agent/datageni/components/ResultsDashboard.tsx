@@ -9,6 +9,7 @@ import {
   Database,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -183,6 +184,7 @@ function SchemaCard({ result }: { result: DataGeniResult }) {
 function RecordsPreview({ result }: { result: DataGeniResult }) {
   const entityNames = useMemo(() => Object.keys(result.records), [result.records]);
   const [active, setActive] = useState(entityNames[0] ?? "");
+  const [page, setPage] = useState(0);
 
   if (entityNames.length === 0) return null;
 
@@ -191,7 +193,17 @@ function RecordsPreview({ result }: { result: DataGeniResult }) {
     () => (rows[0] ? Object.keys(rows[0]) : []),
     [rows],
   );
-  const PREVIEW = 20;
+  const PAGE_SIZE = 20;
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePageIndex = Math.min(page, totalPages - 1);
+  const start = safePageIndex * PAGE_SIZE;
+  const pageRows = rows.slice(start, start + PAGE_SIZE);
+
+  // Reset to first page when switching entities
+  const handleEntitySwitch = (name: string) => {
+    setActive(name);
+    setPage(0);
+  };
 
   return (
     <div className="bg-card border border-border rounded-xl">
@@ -201,7 +213,7 @@ function RecordsPreview({ result }: { result: DataGeniResult }) {
           {entityNames.map((name) => (
             <button
               key={name}
-              onClick={() => setActive(name)}
+              onClick={() => handleEntitySwitch(name)}
               className={cn(
                 "px-2.5 py-1 text-xs rounded-md border transition-colors",
                 active === name
@@ -214,7 +226,9 @@ function RecordsPreview({ result }: { result: DataGeniResult }) {
           ))}
         </div>
         <span className="ml-auto text-xs text-muted-foreground shrink-0">
-          Showing first {Math.min(PREVIEW, rows.length)} of {rows.length}
+          {rows.length > PAGE_SIZE
+            ? `${start + 1}–${Math.min(start + PAGE_SIZE, rows.length)} of ${rows.length}`
+            : `${rows.length} row${rows.length === 1 ? "" : "s"}`}
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -232,8 +246,8 @@ function RecordsPreview({ result }: { result: DataGeniResult }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, PREVIEW).map((row, i) => (
-              <tr key={i} className="hover:bg-muted/20">
+            {pageRows.map((row, i) => (
+              <tr key={start + i} className="hover:bg-muted/20">
                 {headers.map((h) => (
                   <td
                     key={h}
@@ -251,6 +265,48 @@ function RecordsPreview({ result }: { result: DataGeniResult }) {
           </tbody>
         </table>
       </div>
+      {/* Pagination controls */}
+      {totalPages > 1 && (
+        <div className="px-4 py-2.5 border-t border-border flex items-center justify-between">
+          <p className="text-xs text-muted-foreground">
+            Page {safePageIndex + 1} of {totalPages}
+          </p>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={safePageIndex === 0}
+              onClick={() => setPage(0)}
+              className="px-2 py-1 text-xs rounded-md border border-border hover:bg-muted/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              First
+            </button>
+            <button
+              type="button"
+              disabled={safePageIndex === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="px-2 py-1 text-xs rounded-md border border-border hover:bg-muted/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-0.5"
+            >
+              <ChevronLeft className="w-3 h-3" /> Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePageIndex >= totalPages - 1}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              className="px-2 py-1 text-xs rounded-md border border-border hover:bg-muted/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-0.5"
+            >
+              Next <ChevronRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              disabled={safePageIndex >= totalPages - 1}
+              onClick={() => setPage(totalPages - 1)}
+              className="px-2 py-1 text-xs rounded-md border border-border hover:bg-muted/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Last
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

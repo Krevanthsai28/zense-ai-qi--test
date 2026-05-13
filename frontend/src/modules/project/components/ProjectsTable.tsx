@@ -241,7 +241,7 @@ export function ProjectsTable() {
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => setShowTemplateModal(true)}>
             <Sparkles className="w-4 h-4 mr-2" />
-            Use a Template
+            QI Workflow Templates
           </Button>
           <Button onClick={() => setShowNewProjectModal(true)}>
             <Plus className="w-4 h-4 mr-2" />

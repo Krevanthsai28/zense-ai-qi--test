@@ -52,7 +52,9 @@ export const CLAUDE_CONFIG: LLMConfig = {
 };
 
 // Option 4: Azure AI Foundry (Enterprise Azure with GPT or Claude)
-export const AZURE_FOUNDRY_CONFIG: LLMConfig = {
+// NOTE: The canonical AzureFoundryConfig lives in ./azure-foundry.ts.
+// This is a simplified LLMConfig alias used only in QUALITY_RECOMMENDATIONS.
+const AZURE_FOUNDRY_LLM_CONFIG: LLMConfig = {
   provider: 'azure_foundry',
   model: process.env.AZURE_OPENAI_MODEL || 'gpt-4o',
   temperature: 0.1,
@@ -85,7 +87,7 @@ export const QUALITY_RECOMMENDATIONS = {
   "cost_effective": GEMINI_CONFIG,
   "stable_reliable": GPT4_TURBO_CONFIG,
   "budget_option": FALLBACK_CONFIG,
-  "enterprise_azure": AZURE_FOUNDRY_CONFIG,
+  "enterprise_azure": AZURE_FOUNDRY_LLM_CONFIG,
 };
 
 /**

@@ -759,6 +759,7 @@ export function getPreviousAgentId(currentAgentId: string): string | null {
     "auto-playpilot:test-script": "casegeni",
     "auto-playpilot:execution": "auto-playpilot:framework-scripts",
     "defect-intelligence": "auto-playpilot",
+    "payments-rail": "deepspeci",
   };
   return agentFlow[currentAgentId] || null;
 }

@@ -175,6 +175,12 @@ export interface StreamAgentArgs {
   input: unknown;
   /** When set, persists output under this pipeline run. When omitted, uses one-off streaming. */
   runId?: string;
+  /**
+   * Optional alt-path key — selects from the agent's `altPaths` registry on
+   * the backend (e.g. payments-rail:chat → /chat/stream). Only honored by the
+   * one-off streaming endpoint.
+   */
+  subPath?: string;
   /** Called for every SSE event the upstream emits, in order. */
   onEvent?: (event: StreamEvent) => void;
   /** Optional abort signal — closing it aborts the upstream call. */
@@ -193,9 +199,10 @@ export interface StreamAgentArgs {
  */
 export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T | null> {
   const baseUrl = apiClient.baseUrl();
+  const qs = args.subPath ? `?subPath=${encodeURIComponent(args.subPath)}` : "";
   const url = args.runId
-    ? `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/stream`
-    : `${baseUrl}/agents/${args.agentCode}/stream`;
+    ? `${baseUrl}/pipeline-runs/${args.runId}/agents/${args.agentCode}/stream${qs}`
+    : `${baseUrl}/agents/${args.agentCode}/stream${qs}`;
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "text/event-stream",

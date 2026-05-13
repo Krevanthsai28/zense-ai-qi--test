@@ -255,6 +255,29 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     pattern_report = mapper.run()
     mapper.save_report(pattern_report)
 
+    # Enrich pattern_report with domain and application name for explainability
+    pattern_report["domain"] = active_domain
+    # Extract application name: prefer headings that look like a document title
+    # (no leading section numbers like "1.", "2.1", etc.)
+    import re as _re
+    _SKIP_WORDS = {"introduction", "overview", "purpose", "scope", "background",
+                   "context", "contents", "table of contents", "revision history"}
+    _SECTION_NUM = _re.compile(r'^\d+[\.\d]*\s+')
+    _app_name = ""
+    for _sec in sections[:10]:
+        _heading = (getattr(_sec, "heading", "") or "").strip()
+        if not _heading:
+            continue
+        # skip numbered section headings
+        if _SECTION_NUM.match(_heading):
+            continue
+        # skip generic document structure headings
+        if any(w in _heading.lower() for w in _SKIP_WORDS):
+            continue
+        _app_name = _heading
+        break
+    pattern_report["application_name"] = _app_name
+
     assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
@@ -270,7 +293,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     wl_engine.save_model(workload_model)
 
     # ── Layer 5a: Test Strategy ─────────────────────────────────────────────
-    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, output_dir=run_output_dir)
+    strategy_gen = TestStrategyGenerator(workload_model, pattern_report, extraction_results=results, output_dir=run_output_dir)
     test_strategy = strategy_gen.run()
     strategy_gen.save_strategy(test_strategy)
 
@@ -292,6 +315,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     except Exception:
         traceback.print_exc()
         expl_report = {}
+
 
     # ── Build frontend-compatible response ──────────────────────────────────
     summary = gap_report.get("summary", {})
@@ -344,6 +368,8 @@ async def brownfield_analyze(
     settings: str = Form("{}"),
     file: Optional[UploadFile] = File(None),
     apm: Optional[str] = Form(None),
+    persona_mode: str = Form("auto"),
+    journeys: Optional[str] = Form(None),
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
     llm_api_key: Optional[str] = Form(None),
@@ -418,7 +444,19 @@ async def brownfield_analyze(
 
         # ── Persona engine ──────────────────────────────────────────────────
         pe = PersonaEngine(min_session_len=min_session, max_k=persona_max_k)
-        persona_model = pe.run(records)
+        journey_defs = None
+        if persona_mode == "manual" and journeys:
+            from wmt.analysis.persona_engine import JourneyDef  # type: ignore[import]
+            raw_journeys = json.loads(journeys)
+            journey_defs = [
+                JourneyDef(
+                    persona=j.get("persona", f"Journey {idx+1}"),
+                    steps=j.get("steps", []),
+                    think_time_ms=j.get("think_time_ms", 3000),
+                )
+                for idx, j in enumerate(raw_journeys)
+            ]
+        persona_model = pe.run(records, mode=persona_mode, journeys=journey_defs)
 
         # ── Build response ──────────────────────────────────────────────────
         # Convert dataclass → dict safely
@@ -481,6 +519,7 @@ async def brownfield_analyze(
                         "exit": p.get("exit_endpoint", ""),
                         "avg_steps": p.get("avg_session_len", 0),
                         "think_times": p.get("think_times", {}),
+                        "concurrency_vu": p.get("concurrency_vu", 0),
                     }
                     for p in persona_dict.get("personas", [])
                 ],
@@ -490,6 +529,87 @@ async def brownfield_analyze(
         }
 
         return JSONResponse(content=result)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        os.chdir(prev_cwd)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BROWNFIELD  —  POST /brownfield/load-profile
+# ─────────────────────────────────────────────────────────────────────────────
+
+class LoadProfileRequest(BaseModel):
+    mode: str = "manual"                   # "auto" | "manual"
+    target_vu: Optional[int] = None
+    observed_tps: float = 0.0
+    ramp_up_min: float = 10.0
+    steady_state_min: float = 45.0
+    ramp_down_min: float = 5.0
+    think_sigma_factor: float = 0.0        # Gaussian timer σ factor (0 = mean only)
+    think_override_min_ms: Optional[float] = None   # custom think time range lower bound
+    think_override_max_ms: Optional[float] = None   # custom think time range upper bound
+    persona_model: Dict[str, Any] = {}
+    endpoints: list = []
+
+
+@app.post("/brownfield/load-profile")
+async def brownfield_load_profile(req: LoadProfileRequest):
+    """Compute VU distribution, pacing and ramp schedule from a PersonaModel."""
+    _setup_brownfield_imports()
+
+    prev_cwd = os.getcwd()
+    os.chdir(str(BROWNFIELD_DIR))
+    try:
+        from wmt.analysis.load_profile_engine import LoadProfileEngine  # type: ignore[import]
+        from wmt.analysis.persona_engine import PersonaModel, PersonaJourney  # type: ignore[import]
+
+        # Re-hydrate the PersonaModel from the JSON payload.
+        raw_pm = req.persona_model
+        personas = []
+        for p in raw_pm.get("personas") or []:
+            personas.append(PersonaJourney(
+                name=p.get("name", ""),
+                cluster_id=p.get("cluster_id", 0),
+                session_count=p.get("sessions", 0),
+                traffic_share=p.get("share", 0.0),
+                dominant_path=p.get("dominant_path", []),
+                entry_endpoint=p.get("entry", ""),
+                exit_endpoint=p.get("exit", ""),
+                avg_session_len=p.get("avg_steps", 0.0),
+                think_times=p.get("think_times", {}),
+                transitions=p.get("transitions", {}),
+                concurrency_vu=p.get("concurrency_vu", 1),
+            ))
+        pm = PersonaModel(
+            personas=personas,
+            total_sessions=raw_pm.get("total_sessions", 0),
+            signal_used=raw_pm.get("signal", ""),
+            session_coverage=raw_pm.get("coverage", 0.0),
+            available=raw_pm.get("available", True),
+        )
+
+        engine = LoadProfileEngine()
+        profile = engine.run(
+            persona_model=pm,
+            endpoint_stats=req.endpoints,
+            mode=req.mode,
+            target_vu=req.target_vu,
+            observed_tps=req.observed_tps,
+            ramp_up_min=req.ramp_up_min,
+            steady_state_min=req.steady_state_min,
+            ramp_down_min=req.ramp_down_min,
+            think_sigma_factor=req.think_sigma_factor,
+            think_override_min_ms=req.think_override_min_ms,
+            think_override_max_ms=req.think_override_max_ms,
+        )
+
+        from dataclasses import asdict as _asdict
+        return JSONResponse(content=_asdict(profile))
 
     except HTTPException:
         raise

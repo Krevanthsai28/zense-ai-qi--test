@@ -27,6 +27,13 @@ function normalizeReport(raw: unknown[]): string[] {
       out.push(item);
     } else if (item && typeof item === "object") {
       const obj = item as Record<string, unknown>;
+      // Skip items that explicitly report no issue found
+      if (
+        typeof obj.status === "string" &&
+        /no.*(duplicate|conflict|issue)/i.test(obj.status)
+      ) {
+        continue;
+      }
       // {story_id, issues[]}
       if (typeof obj.story_id === "string" && Array.isArray(obj.issues)) {
         const issues = (obj.issues as unknown[]).map(String).join("; ");
@@ -46,6 +53,10 @@ function normalizeReport(raw: unknown[]): string[] {
       // {story_id, message}
       } else if (typeof obj.story_id === "string" && typeof obj.message === "string") {
         out.push(`${obj.story_id}: ${obj.message}`);
+      // {story_id, duplicate_of[]}  — duplicate pair from gate 7
+      } else if (typeof obj.story_id === "string" && Array.isArray(obj.duplicate_of)) {
+        const dups = (obj.duplicate_of as unknown[]).map(String);
+        if (dups.length) out.push(`${obj.story_id} duplicates: ${dups.join(", ")}`);
       // {message} only
       } else if (typeof obj.message === "string") {
         out.push(obj.message);
