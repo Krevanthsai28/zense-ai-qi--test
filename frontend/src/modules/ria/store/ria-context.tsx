@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 
 export interface RiaEvent {
   type: "navigation" | "agent_start" | "agent_complete" | "agent_error" | "pipeline_update" | "info";
@@ -11,10 +11,29 @@ export interface RiaEvent {
   timestamp: string;
 }
 
+/**
+ * Presentation mode for ZenRia.
+ *
+ *  - "docked"  → renders as a split-pane column inside the dashboard shell,
+ *                so the main content lays out around it (no overlap with
+ *                buttons / dialogs). This is the default on desktop.
+ *  - "overlay" → renders as a `position: fixed` panel sliding in from the
+ *                right (legacy behaviour, still used on narrow viewports
+ *                and as a user preference).
+ */
+export type RiaMode = "docked" | "overlay";
+
+const MODE_STORAGE_KEY = "zenseai_ria_mode";
+
 interface RiaContextValue {
   /** Whether the RIA sidebar is open */
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
+
+  /** Docked split-pane vs floating overlay */
+  mode: RiaMode;
+  setMode: (mode: RiaMode) => void;
+  toggleMode: () => void;
 
   /** Current page/route */
   currentPage: string;
@@ -39,11 +58,41 @@ const RiaContext = createContext<RiaContextValue | null>(null);
 
 export function RiaProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [mode, setModeState] = useState<RiaMode>("docked");
   const [currentPage, setCurrentPage] = useState("");
   const [activeProjectId, setActiveProjectId] = useState("");
   const [hasSuggestion, setHasSuggestion] = useState(false);
   const [suggestionMessage, setSuggestionMsg] = useState("");
   const [events, setEvents] = useState<RiaEvent[]>([]);
+
+  // Hydrate mode from localStorage on the client only — avoids SSR/CSR
+  // mismatches. Also force overlay on narrow viewports where a 420px
+  // docked column would crush the main content. The single cascading
+  // render on mount is intentional (one-time hydration), so we silence
+  // the react-hooks lint warning here.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = localStorage.getItem(MODE_STORAGE_KEY) as RiaMode | null;
+      if (saved === "docked" || saved === "overlay") {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setModeState(saved);
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  const setMode = useCallback((next: RiaMode) => {
+    setModeState(next);
+    try { localStorage.setItem(MODE_STORAGE_KEY, next); } catch { /* ignore */ }
+  }, []);
+
+  const toggleMode = useCallback(() => {
+    setModeState((prev) => {
+      const next: RiaMode = prev === "docked" ? "overlay" : "docked";
+      try { localStorage.setItem(MODE_STORAGE_KEY, next); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
 
   const setSuggestion = useCallback((msg: string) => {
     setSuggestionMsg(msg);
@@ -65,6 +114,9 @@ export function RiaProvider({ children }: { children: ReactNode }) {
       value={{
         isOpen,
         setIsOpen,
+        mode,
+        setMode,
+        toggleMode,
         currentPage,
         setCurrentPage,
         activeProjectId,

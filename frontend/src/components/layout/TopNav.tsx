@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Menu, User, Settings, LogOut } from "lucide-react";
+import { Bell, Menu, User, Settings, LogOut, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -16,6 +16,7 @@ import {
 import { useAuth } from "@/modules/auth/hooks/use-auth";
 import { mainNavItems } from "@/constants/navigation";
 import { useSector, SECTORS, SECTOR_ICONS } from "@/modules/sector";
+import { useRia } from "@/modules/ria";
 import { cn } from "@/lib/utils";
 
 interface TopNavProps {
@@ -27,6 +28,7 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
   const router = useRouter();
   const { logout } = useAuth();
   const { sector, clearSector } = useSector();
+  const { isOpen: riaOpen, setIsOpen: setRiaOpen, hasSuggestion } = useRia();
 
   const getPageTitle = () => {
     if (pathname === "/") return "QI Foundry";
@@ -77,6 +79,32 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
         </div>
 
       <div className="flex items-center gap-2">
+        {/* ZenRia launcher — primary entry point. Replaces the old
+            bottom-right floating FAB so it never overlaps page buttons. */}
+        {sectorCfg && (
+          <Button
+            variant={riaOpen ? "default" : "ghost"}
+            size="sm"
+            onClick={() => setRiaOpen(!riaOpen)}
+            className={cn(
+              "relative gap-1.5 h-9 px-3 font-medium",
+              !riaOpen && "bg-gradient-to-r text-white hover:text-white",
+              !riaOpen && sectorCfg.gradient,
+              !riaOpen && "hover:brightness-110",
+            )}
+            title={riaOpen ? "Close ZenRia" : "Ask ZenRia (⌘⇧K)"}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span className="hidden sm:inline">ZenRia</span>
+            {hasSuggestion && !riaOpen && (
+              <span className="absolute -top-1 -right-1 flex items-center justify-center">
+                <span className="absolute w-3 h-3 bg-emerald-400 rounded-full animate-ping opacity-60" />
+                <span className="relative w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-white" />
+              </span>
+            )}
+          </Button>
+        )}
+
         <Button variant="ghost" size="icon" className="relative">
           <Bell className="w-5 h-5" />
           <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-destructive text-destructive-foreground text-xs">

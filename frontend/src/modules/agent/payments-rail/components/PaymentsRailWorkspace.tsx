@@ -179,7 +179,7 @@ const STAGE_MESSAGES: Record<string, string> = {
   story_drafted:    "Drafting the user story…",
   scenarios_generated: "Building test scenarios…",
   kb_retrieved:     "Pulling knowledge base context…",
-  enriching:        "Cooking up the details with DeepSpecI and CaseGenI agents…",
+  enriching:        "Cooking up the details with DeepSpeci and CaseGeni agents…",
   enriched:         "Polishing Given / When / Then…",
   gap_analysis:     "Comparing against your existing tests…",
 };
@@ -400,8 +400,8 @@ export function PaymentsRailWorkspace() {
           content:
             "Hey there! I'm the **Payments Rail QE** assistant. Here's how I work:\n\n" +
             "1. You provide a scenario as input.\n" +
-            "2. I generate User Stories with Acceptance Criteria using the Payments Knowledge Base (via DeepSpecI).\n" +
-            "3. The Acceptance Criteria are converted into Test Scenarios covering Positive, Negative, Boundary, Regulatory, etc. (via CaseGenI).\n\n" +
+            "2. I generate User Stories with Acceptance Criteria using the Payments Knowledge Base (via DeepSpeci).\n" +
+            "3. The Acceptance Criteria are converted into Test Scenarios covering Positive, Negative, Boundary, Regulatory, etc. (via CaseGeni).\n\n" +
             "Try a brief like *\"" + (REGION_SAMPLES[selectedRegion]?.[0] ?? "R50,000 cross-border EFT to Namibia") + "\"* to get started.",
         });
         return;
@@ -985,11 +985,11 @@ function EmptyState({
         </li>
         <li>
           <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">2</span>
-          The system generates <b>User Stories</b> with <b>Acceptance Criteria</b> using the Payments Knowledge Base (via <b>DeepSpecI</b>).
+          The system generates <b>User Stories</b> with <b>Acceptance Criteria</b> using the Payments Knowledge Base (via <b>DeepSpeci</b>).
         </li>
         <li>
           <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">3</span>
-          The Acceptance Criteria are converted into <b>Test Scenarios</b> covering Positive, Negative, Boundary, Regulatory, etc. (via <b>CaseGenI</b>).
+          The Acceptance Criteria are converted into <b>Test Scenarios</b> covering Positive, Negative, Boundary, Regulatory, etc. (via <b>CaseGeni</b>).
         </li>
       </ol>
       <p className="mt-5 text-xs text-muted-foreground">
