@@ -58,7 +58,12 @@ const RiaContext = createContext<RiaContextValue | null>(null);
 
 export function RiaProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [mode, setModeState] = useState<RiaMode>("docked");
+  // Default to "overlay" — many agent workspaces (Payments Rail, CaseGeni,
+  // DeepSpeci) already host their own chat surfaces, so reserving 420px of
+  // permanent docked real estate is hostile to those screens. Users can
+  // opt-in to docked mode for screens with spare width; the preference is
+  // persisted in localStorage.
+  const [mode, setModeState] = useState<RiaMode>("overlay");
   const [currentPage, setCurrentPage] = useState("");
   const [activeProjectId, setActiveProjectId] = useState("");
   const [hasSuggestion, setHasSuggestion] = useState(false);
