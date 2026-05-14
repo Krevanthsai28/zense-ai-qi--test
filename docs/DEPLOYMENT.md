@@ -430,6 +430,35 @@ cd /opt/zenseai/backend && npm run prisma:seed
 
 ## Step 7: Configure Nginx
 
+### 7a. Create the CORS snippet
+
+The frontend's public hostname differs from the agent service URLs only by path, but
+browsers still treat cross-origin preflights strictly. Create a reusable snippet that
+handles CORS for the API and every `/svc/<agent>/` proxy.
+
+> Replace `http://zenseai-qi.eastus.cloudapp.azure.com` with your actual frontend
+> origin if different (must match the `CORS_ORIGIN` value in `backend/.env`).
+
+```bash
+sudo mkdir -p /etc/nginx/snippets && sudo tee /etc/nginx/snippets/cors.conf > /dev/null << 'CORS'
+# ── CORS handling (shared across /api/ and /svc/<agent>/ locations) ──
+if ($request_method = 'OPTIONS') {
+    add_header 'Access-Control-Allow-Origin'      'http://zenseai-qi.eastus.cloudapp.azure.com' always;
+    add_header 'Access-Control-Allow-Methods'     'GET, POST, OPTIONS, PUT, DELETE, PATCH' always;
+    add_header 'Access-Control-Allow-Headers'     'Authorization,Content-Type,Accept,X-Requested-With' always;
+    add_header 'Access-Control-Allow-Credentials' 'true' always;
+    add_header 'Access-Control-Max-Age'           '86400' always;
+    add_header 'Content-Length'                   '0';
+    add_header 'Content-Type'                     'text/plain; charset=utf-8';
+    return 204;
+}
+add_header 'Access-Control-Allow-Origin'      'http://zenseai-qi.eastus.cloudapp.azure.com' always;
+add_header 'Access-Control-Allow-Credentials' 'true' always;
+CORS
+```
+
+### 7b. Write the main site config
+
 ```bash
 sudo tee /etc/nginx/conf.d/zenseai.conf > /dev/null << 'NGINX'
 upstream frontend    { server 127.0.0.1:3000; }
@@ -461,7 +490,10 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://backend_api;
+        include snippets/cors.conf;
+        # Backend runs on a separate VM (10.3.9.4). If you co-locate the
+        # backend on the same VM, use `proxy_pass http://backend_api;` instead.
+        proxy_pass http://10.3.9.4/api/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
         proxy_buffering off;
@@ -479,6 +511,7 @@ server {
     # ports so only port 80 needs to be exposed.
 
     location /svc/deepspeci/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8000/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -489,6 +522,7 @@ server {
     }
 
     location /svc/casegeni/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8001/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -499,6 +533,7 @@ server {
     }
 
     location /svc/auto-playpilot/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8002/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -509,6 +544,7 @@ server {
     }
 
     location /svc/secure-xi/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8004/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -519,6 +555,7 @@ server {
     }
 
     location /svc/accessibility/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8005/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -529,6 +566,7 @@ server {
     }
 
     location /svc/game-xi/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8006/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -539,6 +577,7 @@ server {
     }
 
     location /svc/datageni/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8007/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -549,6 +588,7 @@ server {
     }
 
     location /svc/perf-xi/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8008/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -559,6 +599,7 @@ server {
     }
 
     location /svc/defect-intelligence/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8011/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
@@ -569,6 +610,7 @@ server {
     }
 
     location /svc/payments-rail/ {
+        include snippets/cors.conf;
         proxy_pass http://127.0.0.1:8012/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';

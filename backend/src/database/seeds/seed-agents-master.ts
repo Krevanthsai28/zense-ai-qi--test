@@ -283,6 +283,13 @@ const AGENTS: AgentSeed[] = [
     baseUrlEnv: "PAYMENTS_RAIL_URL",
     transport: AgentTransport.HTTP,
   },
+  {
+    code: "test-reviewer",
+    name: "AI Test Reviewer",
+    description: "Apply policy packs to CaseGeni output and flag gaps before automation (frontend-only)",
+    baseUrlEnv: null,
+    transport: AgentTransport.HTTP,
+  },
 ];
 
 async function main() {
