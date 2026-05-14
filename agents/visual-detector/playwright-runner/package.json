@@ -1,0 +1,37 @@
+{
+  "name": "playwright-visual-automation",
+  "version": "1.0.0",
+  "description": "Production-ready Playwright automation framework for visual regression and UI validation against Figma designs",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug",
+    "test:headed": "playwright test --headed",
+    "test:update-snapshots": "playwright test --update-snapshots",
+    "figma:extract-properties": "node scripts/extract-figma-properties.mjs",
+    "figma:fetch-page-image": "node scripts/fetch-page-image.mjs",
+    "baseline:filter-key-elements": "node scripts/filter-key-elements.mjs",
+    "test:allure": "playwright test && allure generate allure-results -o allure-report",
+    "report": "playwright show-report"
+  },
+  "keywords": [
+    "playwright",
+    "visual-regression",
+    "figma",
+    "automation"
+  ],
+  "author": "Automation Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "@types/node": "^20.10.0",
+    "allure-playwright": "^2.13.0",
+    "dotenv": "^16.3.1",
+    "typescript": "^5.3.0"
+  },
+  "dependencies": {
+    "axios": "^1.6.2",
+    "pngjs": "^7.0.0"
+  }
+}

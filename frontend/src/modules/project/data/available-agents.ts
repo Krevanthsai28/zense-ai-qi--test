@@ -114,6 +114,13 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     route: "/agents/secure-xi",
     category: "execution",
   },
+  {
+    id: "visual-detector",
+    name: "Visual Detector",
+    description: "Figma-to-live visual comparison with AI-powered design analysis",
+    route: "/agents/visual-detector",
+    category: "execution",
+  },
 ];
 
 /** Lookup an available agent (including sub-path variants) by id. */

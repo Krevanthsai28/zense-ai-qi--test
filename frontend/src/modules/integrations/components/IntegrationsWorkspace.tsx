@@ -394,23 +394,27 @@ export function IntegrationsWorkspace() {
   };
 
   const saveSource = () => {
-    if (!selectedSource || !sourceEmail || !sourceToken) return;
-    const entry: ConnectedSource = {
+    if (!selectedSource || !sourceToken) return;
+    // Figma and Design Tools don't require email
+    const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma";
+    if (needsEmail && !sourceEmail) return;
+    const entry: ConnectedSource & { _rawToken?: string } = {
       ...selectedSource,
-      email: sourceEmail,
+      email: sourceEmail || "",
       apiTokenMasked: maskKey(sourceToken),
+      _rawToken: sourceToken,
     };
-    
+
     let updatedSources: ConnectedSource[];
     if (editingSource) {
       updatedSources = connectedSources.map((s) => (s.id === editingSource.id ? entry : s));
     } else {
       updatedSources = [...connectedSources, entry];
     }
-    
+
     setConnectedSources(updatedSources);
-    
-    // Persist to localStorage
+
+    // Persist to localStorage (includes _rawToken for agents that need it client-side)
     saveConnectedSources(updatedSources);
     toast.success(editingSource ? "Source updated" : "Source connected", { description: `${selectedSource.name} configured successfully.` });
     
@@ -815,7 +819,9 @@ export function IntegrationsWorkspace() {
                       </Button>
                     </div>
                   </div>
-                  <CardDescription className="text-xs mt-2">{source.email}</CardDescription>
+                  {source.email && (
+                    <CardDescription className="text-xs mt-2">{source.email}</CardDescription>
+                  )}
                 </CardHeader>
                 <CardContent className="pt-0 space-y-1.5">
                   <div className="text-xs text-muted-foreground font-mono bg-muted px-2 py-1.5 rounded">
@@ -1560,22 +1566,49 @@ export function IntegrationsWorkspace() {
                 Credentials are encrypted and stored securely — used only to sync data with your tools.
               </div>
 
+              {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
+              {selectedSource.id === "lambdatest" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="source-email">Username</Label>
+                  <Input
+                    id="source-email"
+                    type="text"
+                    placeholder="your-lambdatest-username"
+                    value={sourceEmail}
+                    onChange={(e) => setSourceEmail(e.target.value)}
+                  />
+                </div>
+              ) : selectedSource.category !== "Design Tools" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="source-email">Account Email</Label>
+                  <Input
+                    id="source-email"
+                    type="email"
+                    placeholder="your.email@company.com"
+                    value={sourceEmail}
+                    onChange={(e) => setSourceEmail(e.target.value)}
+                  />
+                </div>
+              ) : null}
+
               <div className="space-y-2">
-                <Label htmlFor="source-email">Account Email</Label>
-                <Input
-                  id="source-email"
-                  type="email"
-                  placeholder="your.email@company.com"
-                  value={sourceEmail}
-                  onChange={(e) => setSourceEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="source-token">API Token / Key</Label>
+                <Label htmlFor="source-token">
+                  {selectedSource.id === "lambdatest"
+                    ? "Access Key"
+                    : selectedSource.id === "figma"
+                      ? "Personal Access Token"
+                      : "API Token / Key"}
+                </Label>
                 <Input
                   id="source-token"
                   type="password"
-                  placeholder="Enter your API token or key"
+                  placeholder={
+                    selectedSource.id === "lambdatest"
+                      ? "Enter your LambdaTest access key"
+                      : selectedSource.id === "figma"
+                        ? "figd_xxxxxxxxxxxxxxxxxxxx"
+                        : "Enter your API token or key"
+                  }
                   value={sourceToken}
                   onChange={(e) => setSourceToken(e.target.value)}
                 />
@@ -1583,7 +1616,13 @@ export function IntegrationsWorkspace() {
 
               <div className="flex gap-2 justify-end">
                 <Button variant="outline" onClick={() => setSourceDialogOpen(false)}>Cancel</Button>
-                <Button onClick={saveSource} disabled={!sourceEmail || !sourceToken}>
+                <Button
+                  onClick={saveSource}
+                  disabled={
+                    !sourceToken ||
+                    (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail)
+                  }
+                >
                   {editingSource ? "Update" : "Connect"} Source
                 </Button>
               </div>
