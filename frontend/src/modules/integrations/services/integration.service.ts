@@ -7,15 +7,13 @@
 
 import type { ConnectedLLM, ConnectedSource } from "../types";
 import { llmProviders } from "../data";
+import { apiPost, apiPut, apiDelete, apiClient } from "@/lib/apiClient";
 
 const LLM_STORAGE_KEY = "zenseai_llm_integrations";
 const SOURCES_STORAGE_KEY = "zenseai_source_integrations";
 
 // Store actual API keys separately (not exposed in the UI)
 const LLM_KEYS_STORAGE_KEY = "zenseai_llm_api_keys";
-
-// Knowledge Base API base URL (same as KB service)
-const KB_API_URL = process.env.NEXT_PUBLIC_KNOWLEDGE_URL || "http://localhost:8009";
 
 export interface LLMApiKeyEntry {
   providerId: string;
@@ -46,6 +44,22 @@ function preferredProviderId(): string {
   return normalizeProviderId(getGlobalLLMProvider());
 }
 
+// ── Pub/sub for LLM config changes ──────────────────────────────────────────
+const llmChangeListeners = new Set<() => void>();
+
+/**
+ * Subscribe to connected-LLM list changes.
+ * Returns an unsubscribe function.
+ */
+export function onConnectedLLMsChange(cb: () => void): () => void {
+  llmChangeListeners.add(cb);
+  return () => { llmChangeListeners.delete(cb); };
+}
+
+function notifyLLMChange(): void {
+  llmChangeListeners.forEach((cb) => cb());
+}
+
 /**
  * Get all connected LLMs (with masked keys for display)
  */
@@ -72,6 +86,7 @@ export function saveConnectedLLMs(llms: ConnectedLLM[]): void {
   
   try {
     localStorage.setItem(LLM_STORAGE_KEY, JSON.stringify(llms));
+    notifyLLMChange();
   } catch (error) {
     console.error("Error saving LLM integrations:", error);
   }
@@ -145,6 +160,22 @@ export async function saveLLMApiKey(
     };
 
     localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
+
+    // Sync to backend DB (tenant_llm_configs) so agents can resolve the key
+    try {
+      await apiPut(`/integrations/llm/${encodeURIComponent(normalizedProviderId)}`, {
+        apiKey,
+        model: model || undefined,
+        endpoint: extraConfig?.endpoint || undefined,
+        selectedModels: extraConfig?.selectedModels || undefined,
+        embeddingModel: extraConfig?.embeddingModel || undefined,
+        embeddingEndpoint: extraConfig?.embeddingEndpoint || undefined,
+        evaluationModel: extraConfig?.evaluationModel || undefined,
+        isEnabled: true,
+      });
+    } catch (err) {
+      console.warn("[Integration] Backend upsert failed:", err);
+    }
 
     // Sync to Knowledge Base DB and report status
     try {
@@ -301,7 +332,9 @@ export function deleteLLMApiKey(providerId: string): void {
       if (normalizedProviderId !== providerId) delete keys[providerId];
       localStorage.setItem(LLM_KEYS_STORAGE_KEY, JSON.stringify(keys));
     }
-    // Sync deletion to DB
+    // Remove from backend DB
+    apiDelete(`/integrations/llm/${encodeURIComponent(normalizedProviderId)}`).catch(() => {});
+    // Sync deletion to KB
     syncLLMConfigsToDB().catch(() => {});
   } catch (error) {
     console.error("Error deleting LLM API key:", error);
@@ -349,10 +382,9 @@ export async function syncLLMConfigsToDB(): Promise<void> {
         };
       });
 
-    await fetch(`${KB_API_URL}/api/integrations/llm/sync`, {
+    await apiClient.request("/kb/proxy/integrations/llm/sync", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(configs),
+      body: configs,
     });
 
     console.log("[Integration] Synced LLM configs to DB:", configs.length, "providers");
@@ -369,12 +401,10 @@ export async function loadLLMConfigsFromDB(): Promise<boolean> {
   if (typeof window === "undefined") return false;
 
   try {
-    const res = await fetch(`${KB_API_URL}/api/integrations/llm`, {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = await apiClient.request<{ providers: Array<Record<string, any>> }>("/kb/proxy/integrations/llm", {
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) return false;
-
-    const data = await res.json();
     const providers = data.providers || [];
     if (providers.length === 0) return false;
 
@@ -587,23 +617,15 @@ export async function validateLLMProvider(
   }
 
   try {
-    const res = await fetch(`${KB_API_URL}/api/integrations/llm/validate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider_id: normalizedProviderId,
+    const data = await apiPost<{ status: string; message: string; latency_ms?: number }>(
+      "/integrations/llm/validate",
+      {
+        providerCode: normalizedProviderId,
         model,
-        api_key: provider.apiKey,
-        endpoint: provider.endpoint ?? null,
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-
-    if (!res.ok) {
-      return { status: "error", message: `Validation service error (HTTP ${res.status})` };
-    }
-
-    const data = await res.json();
+        apiKey: provider.apiKey,
+        endpoint: provider.endpoint ?? undefined,
+      },
+    );
     return {
       status: data.status === "ok" ? "ok" : "error",
       message: data.message ?? "Unknown",
@@ -645,19 +667,10 @@ export async function discoverAzureModels(
   endpoint: string,
   apiKey: string,
 ): Promise<AzureDiscoverResult> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/azure/discover-models`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint, api_key: apiKey }),
-    signal: AbortSignal.timeout(20000),
+  return apiPost<AzureDiscoverResult>("/integrations/llm/azure/discover-models", {
+    endpoint,
+    apiKey,
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: "Failed to discover models" }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
-  }
-
-  return res.json();
 }
 
 /**
@@ -669,19 +682,15 @@ export async function validateAzureDeployments(
   apiKey: string,
   modelIds: string[],
 ): Promise<{ deployed: string[]; not_deployed: string[] }> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/azure/validate-deployments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint, api_key: apiKey, model_ids: modelIds }),
-    signal: AbortSignal.timeout(30000),
-  });
-
-  if (!res.ok) {
+  try {
+    return await apiPost<{ deployed: string[]; not_deployed: string[] }>(
+      "/integrations/llm/azure/validate-deployments",
+      { endpoint, apiKey, modelIds },
+    );
+  } catch {
     // If validation fails, return all as deployed (benefit of doubt)
     return { deployed: modelIds, not_deployed: [] };
   }
-
-  return res.json();
 }
 
 // ─── Google Gemini — List Models ─────────────────────────────────────────────
@@ -706,19 +715,7 @@ export interface GeminiListResult {
 export async function fetchGeminiModels(
   apiKey: string,
 ): Promise<GeminiListResult> {
-  const res = await fetch(`${KB_API_URL}/api/integrations/google/list-models`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: apiKey }),
-    signal: AbortSignal.timeout(15000),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: "Failed to list models" }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
-  }
-
-  return res.json();
+  return apiPost<GeminiListResult>("/integrations/llm/google/list-models", { apiKey });
 }
 
 // ─── Azure Model Routing ─────────────────────────────────────────────────────

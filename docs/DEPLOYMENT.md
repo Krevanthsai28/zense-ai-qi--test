@@ -316,16 +316,31 @@ Replace `<VM_IP>` with your actual VM IP address (e.g., `10.0.1.50`):
 
 ```bash
 cat > /opt/zenseai/frontend/.env.local << 'EOF'
+# Common Backend API
 NEXT_PUBLIC_API_BASE_URL=http://<VM_IP>/api
-NEXT_PUBLIC_KB_URL=http://localhost:8009
+
+# Agent service URLs — routed through Nginx /svc/<agent>/ proxy
+NEXT_PUBLIC_DEEPSPECI_URL=http://<VM_IP>/svc/deepspeci
+NEXT_PUBLIC_CASEGENI_URL=http://<VM_IP>/svc/casegeni
+NEXT_PUBLIC_AUTOPLAYPILOT_URL=http://<VM_IP>/svc/auto-playpilot
+NEXT_PUBLIC_SECUREXI_URL=http://<VM_IP>/svc/secure-xi
+NEXT_PUBLIC_ACCESSIBILITY_API_URL=http://<VM_IP>/svc/accessibility
+NEXT_PUBLIC_GAMEXI_URL=http://<VM_IP>/svc/game-xi
+NEXT_PUBLIC_DATAGENI_URL=http://<VM_IP>/svc/datageni
+NEXT_PUBLIC_PERFXI_URL=http://<VM_IP>/svc/perf-xi
+NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL=http://<VM_IP>/svc/defect-intelligence
+NEXT_PUBLIC_PAYMENTS_RAIL_URL=http://<VM_IP>/svc/payments-rail
 EOF
 ```
 
-Then edit it to replace the placeholder:
+Then edit it to replace **all** `<VM_IP>` placeholders:
 
 ```bash
 nano /opt/zenseai/frontend/.env.local
 ```
+
+> **Important:** `NEXT_PUBLIC_*` variables are baked into the frontend at build time.
+> After editing this file you **must** rebuild the frontend (Step 5).
 
 ### 4d. Edit `agents/.env` — LLM Keys and Knowledge Base
 
@@ -455,6 +470,112 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ─── Agent service proxies ────────────────────────────────
+    # The frontend makes direct HTTP calls to some agent endpoints
+    # (health checks, config, cancel, KB operations, file downloads).
+    # These Nginx locations proxy browser requests to internal agent
+    # ports so only port 80 needs to be exposed.
+
+    location /svc/deepspeci/ {
+        proxy_pass http://127.0.0.1:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/casegeni/ {
+        proxy_pass http://127.0.0.1:8001/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/auto-playpilot/ {
+        proxy_pass http://127.0.0.1:8002/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/secure-xi/ {
+        proxy_pass http://127.0.0.1:8004/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/accessibility/ {
+        proxy_pass http://127.0.0.1:8005/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/game-xi/ {
+        proxy_pass http://127.0.0.1:8006/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/datageni/ {
+        proxy_pass http://127.0.0.1:8007/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/perf-xi/ {
+        proxy_pass http://127.0.0.1:8008/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/defect-intelligence/ {
+        proxy_pass http://127.0.0.1:8011/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/payments-rail/ {
+        proxy_pass http://127.0.0.1:8012/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
     location /_next/static/ {

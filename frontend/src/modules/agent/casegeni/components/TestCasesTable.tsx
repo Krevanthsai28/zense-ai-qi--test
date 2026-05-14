@@ -328,16 +328,7 @@ export function TestCasesTable({ testCases }: TestCasesTableProps) {
                           </div>
                         )}
 
-                        {tc.tags && tc.tags.filter(Boolean).length > 0 && (
-                          <div>
-                            <p className="font-medium mb-1">Tags</p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {tc.tags.filter(Boolean).map((tag, i) => (
-                                <span key={i} className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-xs">{tag}</span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        {/* tc.tags intentionally not rendered — internal lineage values; execution_tags is the user-facing tag set */}
                       </div>
                     </td>
                   </tr>
