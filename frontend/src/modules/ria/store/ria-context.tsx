@@ -71,18 +71,17 @@ export function RiaProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<RiaEvent[]>([]);
 
   // Hydrate mode from localStorage on the client only — avoids SSR/CSR
-  // mismatches. Also force overlay on narrow viewports where a 420px
-  // docked column would crush the main content. The single cascading
-  // render on mount is intentional (one-time hydration), so we silence
-  // the react-hooks lint warning here.
+  // mismatches. Docked mode was deprecated (it claimed permanent layout
+  // space which conflicts with chat-heavy agent workspaces), so anyone
+  // who previously saved `"docked"` is silently migrated to overlay.
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
       const saved = localStorage.getItem(MODE_STORAGE_KEY) as RiaMode | null;
-      if (saved === "docked" || saved === "overlay") {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setModeState(saved);
+      if (saved === "docked") {
+        localStorage.removeItem(MODE_STORAGE_KEY);
       }
+      // Always overlay for now; no need to call setModeState.
     } catch { /* ignore */ }
   }, []);
 

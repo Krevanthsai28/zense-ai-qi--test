@@ -5,7 +5,6 @@ import {
   X, Send, Sparkles, RotateCcw, Loader2, ThumbsUp, ThumbsDown,
   MessageSquare, Check, Copy, Download, Search, Zap, Clock,
   ChevronDown, Database, Brain, BookOpen, ExternalLink, AlertTriangle, Settings,
-  PanelRightOpen, PanelRightClose,
 } from "lucide-react";
 import { saveFeedback, updateFeedbackCorrection, getRecentCorrections } from "../services/ria-feedback.service";
 import { buildProjectContext } from "../services/ria-project-context.service";
@@ -421,7 +420,7 @@ interface RiaSidebarProps {
 
 export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   const {
-    isOpen, setIsOpen, mode, toggleMode, currentPage, activeProjectId,
+    isOpen, setIsOpen, currentPage, activeProjectId,
     clearSuggestion,
   } = useRia();
   const { sector } = useSector();
@@ -673,15 +672,9 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
 
   // Outer wrapper styling switches based on host responsibility.
   //
-  //  - embedded            → host (split-pane / `/ria` page) controls
-  //                          sizing & visibility; just render contents.
-  //  - mode === "docked"   → the dashboard renders an embedded copy at
-  //                          xl+ widths, so the global instance hides
-  //                          itself via `xl:hidden` and keeps the legacy
-  //                          overlay drawer available as a fallback on
-  //                          narrow viewports where the docked column
-  //                          can't fit.
-  //  - mode === "overlay"  → legacy fixed drawer, visible at all widths.
+  //  - embedded → host (`/ria` full-page route) controls sizing &
+  //               visibility; we just render contents in a flex column.
+  //  - default  → legacy slide-in overlay drawer fixed to the right.
   const panelWrapperClass = embedded
     ? "h-full w-full bg-background border-l flex flex-col"
     : cn(
@@ -689,7 +682,6 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
         "bg-background border-l shadow-2xl flex flex-col",
         "transition-transform duration-300 ease-out",
         isOpen ? "translate-x-0" : "translate-x-full",
-        mode === "docked" && "xl:hidden",
       );
 
   return (
@@ -716,13 +708,6 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
             </button>
             <button onClick={handleClearChat} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors" title="Clear chat">
               <RotateCcw className="w-4 h-4" />
-            </button>
-            <button
-              onClick={toggleMode}
-              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors hidden xl:inline-flex"
-              title={mode === "docked" ? "Detach (overlay)" : "Dock to side"}
-            >
-              {mode === "docked" ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
             </button>
             <button onClick={() => setIsOpen(false)} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors" title="Close (⌘⇧K)">
               <X className="w-4 h-4" />
