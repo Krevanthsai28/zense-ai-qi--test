@@ -312,28 +312,38 @@ echo "ENCRYPTION_KEY:     $(node -e "console.log(require('crypto').randomBytes(3
 
 ### 4c. Create `frontend/.env.local`
 
-Replace `<VM_IP>` with your actual VM IP address (e.g., `10.0.1.50`):
+> **Critical:** `NEXT_PUBLIC_*` URLs are visible to the browser. Use the **public
+> hostname** (the one users hit, e.g. `zenseai-qi.eastus.cloudapp.azure.com`),
+> **never the private VM IP**. Chrome's *Private Network Access* policy blocks
+> public origins from calling private-IP backends over plain HTTP, even with
+> CORS headers set.
+>
+> The browser always talks to nginx on the frontend VM; nginx is responsible
+> for routing `/api/` to the backend VM (private IP) internally.
+
+Replace `<PUBLIC_HOST>` with your frontend's public hostname (e.g.
+`zenseai-qi.eastus.cloudapp.azure.com`):
 
 ```bash
 cat > /opt/zenseai/frontend/.env.local << 'EOF'
-# Common Backend API
-NEXT_PUBLIC_API_BASE_URL=http://<VM_IP>/api
+# Common Backend API — same-origin, proxied to the backend VM by nginx
+NEXT_PUBLIC_API_BASE_URL=http://<PUBLIC_HOST>/api
 
 # Agent service URLs — routed through Nginx /svc/<agent>/ proxy
-NEXT_PUBLIC_DEEPSPECI_URL=http://<VM_IP>/svc/deepspeci
-NEXT_PUBLIC_CASEGENI_URL=http://<VM_IP>/svc/casegeni
-NEXT_PUBLIC_AUTOPLAYPILOT_URL=http://<VM_IP>/svc/auto-playpilot
-NEXT_PUBLIC_SECUREXI_URL=http://<VM_IP>/svc/secure-xi
-NEXT_PUBLIC_ACCESSIBILITY_API_URL=http://<VM_IP>/svc/accessibility
-NEXT_PUBLIC_GAMEXI_URL=http://<VM_IP>/svc/game-xi
-NEXT_PUBLIC_DATAGENI_URL=http://<VM_IP>/svc/datageni
-NEXT_PUBLIC_PERFXI_URL=http://<VM_IP>/svc/perf-xi
-NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL=http://<VM_IP>/svc/defect-intelligence
-NEXT_PUBLIC_PAYMENTS_RAIL_URL=http://<VM_IP>/svc/payments-rail
+NEXT_PUBLIC_DEEPSPECI_URL=http://<PUBLIC_HOST>/svc/deepspeci
+NEXT_PUBLIC_CASEGENI_URL=http://<PUBLIC_HOST>/svc/casegeni
+NEXT_PUBLIC_AUTOPLAYPILOT_URL=http://<PUBLIC_HOST>/svc/auto-playpilot
+NEXT_PUBLIC_SECUREXI_URL=http://<PUBLIC_HOST>/svc/secure-xi
+NEXT_PUBLIC_ACCESSIBILITY_API_URL=http://<PUBLIC_HOST>/svc/accessibility
+NEXT_PUBLIC_GAMEXI_URL=http://<PUBLIC_HOST>/svc/game-xi
+NEXT_PUBLIC_DATAGENI_URL=http://<PUBLIC_HOST>/svc/datageni
+NEXT_PUBLIC_PERFXI_URL=http://<PUBLIC_HOST>/svc/perf-xi
+NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL=http://<PUBLIC_HOST>/svc/defect-intelligence
+NEXT_PUBLIC_PAYMENTS_RAIL_URL=http://<PUBLIC_HOST>/svc/payments-rail
 EOF
 ```
 
-Then edit it to replace **all** `<VM_IP>` placeholders:
+Then edit it to replace **all** `<PUBLIC_HOST>` placeholders:
 
 ```bash
 nano /opt/zenseai/frontend/.env.local
@@ -341,6 +351,12 @@ nano /opt/zenseai/frontend/.env.local
 
 > **Important:** `NEXT_PUBLIC_*` variables are baked into the frontend at build time.
 > After editing this file you **must** rebuild the frontend (Step 5).
+>
+> If you see browser errors like *"blocked by CORS policy: The request client
+> is not a secure context and the resource is in more-private address space
+> `local`"*, it means the build still has a private IP baked in — re-check
+> `.env.local`, rebuild (`cd /opt/zenseai/frontend && npm run build`), and
+> restart the frontend (`pm2 restart frontend`).
 
 ### 4d. Edit `agents/.env` — LLM Keys and Knowledge Base
 
