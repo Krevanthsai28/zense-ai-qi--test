@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { usePathname } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSector, SECTORS } from "@/modules/sector";
@@ -10,51 +11,33 @@ import { RiaIcon } from "./RiaIcon";
 /**
  * Floating ZenRia launcher.
  *
- *  - Floats above page content, never participates in layout, so it
- *    works on every agent screen including the chat-heavy ones.
- *  - **Drag-to-reposition** anywhere on the viewport — drop position
- *    is preserved exactly (no corner snapping). When the user
- *    minimises the panel, the launcher re-appears at the same spot.
- *  - Position persists in localStorage (`zenseai_ria_fab_pos` as
- *    0..1 viewport percentages so the dot stays sensible across
- *    window resizes).
+ *  - Floats above page content; never participates in layout, so it
+ *    works on every screen including chat-heavy ones.
+ *  - **Drag to reposition** anywhere within the viewport. The drag
+ *    is session-transient: on a page navigation or full refresh the
+ *    launcher snaps back to the bottom-right so it can't be lost
+ *    off-screen or trapped behind a new page's UI.
  *  - Conic-gradient AI ring + breathing halo + shimmer keep the
  *    modern AI-assistant vibe.
  */
 
-const STORAGE_KEY = "zenseai_ria_fab_pos";
 const DRAG_THRESHOLD = 6; // px before we treat as drag vs. click
 const EDGE_MARGIN = 8;    // keep launcher this many px inside viewport
 
-// Estimated launcher dimensions for clamp math. Real values measured
-// from the DOM at runtime; these are just safe fallbacks pre-mount.
+// Estimated launcher dimensions for clamp math pre-mount.
 const APPROX_W = 200;
 const APPROX_H = 56;
 
 interface Position {
-  // 0..1 percentages of viewport, so the launcher stays roughly
+  // 0..1 percentages of viewport — keeps the launcher sensibly
   // anchored when the user resizes the window
   px: number;
   py: number;
 }
 
-function loadPosition(): Position {
-  if (typeof window === "undefined") return { px: 1, py: 1 };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Position>;
-      if (typeof parsed.px === "number" && typeof parsed.py === "number") {
-        return {
-          px: Math.min(1, Math.max(0, parsed.px)),
-          py: Math.min(1, Math.max(0, parsed.py)),
-        };
-      }
-    }
-  } catch { /* ignore */ }
-  // Default: bottom-right
-  return { px: 1, py: 1 };
-}
+// Bottom-right; the default and the place we reset to on every
+// page navigation.
+const DEFAULT_POSITION: Position = { px: 1, py: 1 };
 
 function clampToViewport(x: number, y: number, w: number, h: number) {
   const vw = window.innerWidth;
@@ -69,8 +52,9 @@ export function RiaFloatingLauncher() {
   const { sector } = useSector();
   const sectorCfg = sector ? SECTORS[sector] : null;
   const { isOpen, setIsOpen, hasSuggestion } = useRia();
+  const pathname = usePathname();
 
-  const [position, setPosition] = useState<Position>({ px: 1, py: 1 });
+  const [position, setPosition] = useState<Position>(DEFAULT_POSITION);
   const [dragging, setDragging] = useState(false);
   // Live pixel offset during drag; resolved back to percentages on release.
   const [dragXY, setDragXY] = useState<{ x: number; y: number } | null>(null);
@@ -81,12 +65,13 @@ export function RiaFloatingLauncher() {
     moved: boolean;
   } | null>(null);
 
-  // Hydrate position from localStorage
+  // Reset to bottom-right on every route change — drag is intentionally
+  // not persisted so a user-dragged location can't overlap a new
+  // screen's primary controls.
   useEffect(() => {
-    setPosition(loadPosition());
-  }, []);
+    setPosition(DEFAULT_POSITION);
+  }, [pathname]);
 
-  // Resolve percentage → pixel (top-left corner of the launcher)
   const resolvePx = useCallback((pos: Position) => {
     if (typeof window === "undefined") return { x: 0, y: 0 };
     const w = nodeRef.current?.offsetWidth ?? APPROX_W;
@@ -96,10 +81,6 @@ export function RiaFloatingLauncher() {
     const x = pos.px * (vw - w);
     const y = pos.py * (vh - h);
     return clampToViewport(x, y, w, h);
-  }, []);
-
-  const persist = useCallback((p: Position) => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch { /* ignore */ }
   }, []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -144,20 +125,19 @@ export function RiaFloatingLauncher() {
     setDragXY(null);
 
     if (wasDragging && finalXY) {
-      // Convert pixel position back to (0..1) percentage anchored to the
-      // viewport, so window resizes don't push the launcher off-screen.
+      // Keep the launcher where the user dropped it for this view,
+      // but DO NOT persist; navigation / refresh will reset to the
+      // default bottom-right.
       const w = nodeRef.current?.offsetWidth ?? APPROX_W;
       const h = nodeRef.current?.offsetHeight ?? APPROX_H;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const denomX = Math.max(1, vw - w);
       const denomY = Math.max(1, vh - h);
-      const nextPos: Position = {
+      setPosition({
         px: Math.min(1, Math.max(0, finalXY.x / denomX)),
         py: Math.min(1, Math.max(0, finalXY.y / denomY)),
-      };
-      setPosition(nextPos);
-      persist(nextPos);
+      });
     } else {
       // Treat as click — open the chat overlay
       setIsOpen(!isOpen);
@@ -165,8 +145,6 @@ export function RiaFloatingLauncher() {
   };
 
   // Hide while open — the slide-in panel becomes the visible affordance.
-  // The launcher will reappear in its remembered position when the user
-  // minimises the panel.
   if (!sectorCfg || isOpen) return null;
 
   const xy = dragXY ?? resolvePx(position);
