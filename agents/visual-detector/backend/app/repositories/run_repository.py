@@ -37,6 +37,7 @@ def _row_to_run(row: dict) -> Run:
             mobileMode=row.get("mobile_mode"),
             cloudPlatform=row.get("cloud_platform"),
             cloudDeviceId=row.get("cloud_device_id"),
+            cloudBrowser=row.get("cloud_browser"),
         ),
         providerConfigId=None,
         baseline=RunBaseline(
@@ -96,6 +97,7 @@ async def create_run(
     mobile_mode: Optional[str] = None,
     cloud_platform: Optional[str] = None,
     cloud_device_id: Optional[str] = None,
+    cloud_browser: Optional[str] = None,
     user_id: Optional[str] = None,
     project_id: Optional[str] = None,
     pipeline_run_id: Optional[str] = None,
@@ -108,19 +110,19 @@ async def create_run(
         INSERT INTO visual_detector_runs (
             id, tenant_id, project_id, pipeline_run_id, user_id, label, status,
             figma_file_key, figma_node_id, target_url,
-            device_profile, mobile_mode, cloud_platform, cloud_device_id,
+            device_profile, mobile_mode, cloud_platform, cloud_device_id, cloud_browser,
             created_at, updated_at
         ) VALUES (
             $1, $2, $3, $4, $5, $6, 'QUEUED',
             $7, $8, $9,
-            $10, $11, $12, $13,
-            $14, $14
+            $10, $11, $12, $13, $14,
+            $15, $15
         )
         RETURNING *
         """,
         run_id, tenant_id, project_id, pipeline_run_id, user_id, label,
         figma_file_key, figma_node_id, target_url,
-        device_profile, mobile_mode, cloud_platform, cloud_device_id,
+        device_profile, mobile_mode, cloud_platform, cloud_device_id, cloud_browser,
         now,
     )
     return _row_to_run(dict(row))

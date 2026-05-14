@@ -80,7 +80,7 @@ const DEFAULT_INPUT: VisualDetectorInput = {
 };
 
 const SAMPLE_DESKTOP = {
-  label: "Michael Kors Product Page",
+  label: "MK Product Page",
   figmaUrl:
     "https://www.figma.com/design/1VU55sAh7dj5hk7Fuc5A1k/MK-Sample?node-id=1-1127&t=RAHoSIdV77syHNfN-0",
   targetUrl:
@@ -88,9 +88,9 @@ const SAMPLE_DESKTOP = {
 };
 
 const SAMPLE_MOBILE = {
-  label: "Michael Kors Product Page (Mobile)",
+  label: "MK Product Page (Mobile)",
   figmaUrl:
-    "https://www.figma.com/design/jqQ4W0q1YcWZ1YjbtYqY9C/Desktop-updates?node-id=3173-12509&t=7o20dlPW65HCuQfT-0",
+    "https://www.figma.com/design/ZKO4sFq7ftdOMDp7KBEP6A/SS26?node-id=14075-22712&t=g9rhDx50MnKoUBc3-0",
   targetUrl:
     "https://www.michaelkors.global/in/en/nolita-medium-signature-logo-print-denim-convertible-shoulder-bag/30S6GY5L2C.html?dwvar_30S6GY5L2C_color=3765",
 };
@@ -188,6 +188,9 @@ function ResultsDashboard({
   error,
   figmaFileKey,
   figmaNodeId,
+  deviceProfile,
+  mobileMode,
+  cloudDeviceId,
 }: {
   result: ReturnType<typeof useVisualDetector>["result"];
   error: string | null;
@@ -197,7 +200,7 @@ function ResultsDashboard({
   mobileMode?: string;
   cloudDeviceId?: string;
 }) {
-  const [tab, setTab] = useState<"summary" | "analysis" | "visual-eyes">("summary");
+  const [tab, setTab] = useState<"analysis" | "neural" | "report">("analysis");
 
   if (error) {
     return (
@@ -215,82 +218,36 @@ function ResultsDashboard({
 
   const summary = result.summary;
   const analysis = result.analysis;
+  const AGENT_API = process.env.NEXT_PUBLIC_VISUAL_DETECTOR_URL ?? "http://localhost:8013";
+  const reportUrl = `${AGENT_API}/api/reports/${result.run_id}/html`;
+
+  const tabs = [
+    { id: "analysis" as const, label: "AI Analysis" },
+    { id: "neural" as const, label: "Neural Analysis" },
+    { id: "report" as const, label: "Playwright Report" },
+  ];
 
   return (
     <div className="space-y-4">
       {/* Tab bar */}
       <div className="flex gap-1 border-b">
-        <button
-          onClick={() => setTab("summary")}
-          className={cn(
-            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
-            tab === "summary"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
-        >
-          Summary
-        </button>
-        <button
-          onClick={() => setTab("analysis")}
-          className={cn(
-            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
-            tab === "analysis"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
-        >
-          AI Analysis
-        </button>
-        <button
-          onClick={() => setTab("visual-eyes")}
-          className={cn(
-            "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
-            tab === "visual-eyes"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
-        >
-          Visual Eyes
-        </button>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "px-4 py-2 text-sm font-medium border-b-2 transition-colors",
+              tab === t.id
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {/* Summary tab */}
-      {tab === "summary" && summary && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-4 rounded-lg border">
-            <p className="text-xs text-muted-foreground">Result</p>
-            <Badge
-              className={cn(
-                "mt-1",
-                summary.result === "PASSED"
-                  ? "bg-green-500 text-white"
-                  : "bg-red-500 text-white",
-              )}
-            >
-              {summary.result}
-            </Badge>
-          </div>
-          <div className="p-4 rounded-lg border">
-            <p className="text-xs text-muted-foreground">Tests</p>
-            <p className="text-2xl font-bold mt-1">{summary.totalTests}</p>
-          </div>
-          <div className="p-4 rounded-lg border">
-            <p className="text-xs text-muted-foreground">Passed</p>
-            <p className="text-2xl font-bold text-green-600 mt-1">
-              {summary.passed}
-            </p>
-          </div>
-          <div className="p-4 rounded-lg border">
-            <p className="text-xs text-muted-foreground">Duration</p>
-            <p className="text-2xl font-bold mt-1">
-              {((summary.durationMs || 0) / 1000).toFixed(1)}s
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Analysis tab */}
+      {/* AI Analysis tab */}
       {tab === "analysis" && analysis && (
         <AIAnalysisPanel analysis={analysis} />
       )}
@@ -300,8 +257,8 @@ function ResultsDashboard({
         </p>
       )}
 
-      {/* Visual Eyes tab */}
-      {tab === "visual-eyes" && result?.run_id && (
+      {/* Neural Analysis (Visual Eyes) tab */}
+      {tab === "neural" && result?.run_id && (
         <VisualEyesPanel
           runId={result.run_id}
           figmaFileKey={figmaFileKey}
@@ -310,6 +267,66 @@ function ResultsDashboard({
           mobileMode={mobileMode}
           cloudDeviceId={cloudDeviceId}
         />
+      )}
+
+      {/* Playwright Report tab */}
+      {tab === "report" && (
+        <div className="space-y-4">
+          {/* Summary cards */}
+          {summary && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="p-4 rounded-lg border">
+                <p className="text-xs text-muted-foreground">Result</p>
+                <Badge
+                  className={cn(
+                    "mt-1",
+                    summary.result === "PASSED"
+                      ? "bg-green-500 text-white"
+                      : "bg-red-500 text-white",
+                  )}
+                >
+                  {summary.result}
+                </Badge>
+              </div>
+              <div className="p-4 rounded-lg border">
+                <p className="text-xs text-muted-foreground">Tests</p>
+                <p className="text-2xl font-bold mt-1">{summary.totalTests}</p>
+              </div>
+              <div className="p-4 rounded-lg border">
+                <p className="text-xs text-muted-foreground">Passed</p>
+                <p className="text-2xl font-bold text-green-600 mt-1">
+                  {summary.passed}
+                </p>
+              </div>
+              <div className="p-4 rounded-lg border">
+                <p className="text-xs text-muted-foreground">Duration</p>
+                <p className="text-2xl font-bold mt-1">
+                  {((summary.durationMs || 0) / 1000).toFixed(1)}s
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Playwright HTML report iframe */}
+          <div className="rounded-xl border overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2 bg-muted/50 border-b">
+              <span className="text-xs font-medium text-muted-foreground">Playwright HTML Report</span>
+              <button
+                onClick={() => window.open(reportUrl, "_blank")}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open Full Screen
+              </button>
+            </div>
+            <iframe
+              src={reportUrl}
+              className="w-full border-0"
+              style={{ minHeight: 700 }}
+              title="Playwright HTML Report"
+            />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -444,6 +461,7 @@ export function VisualDetectorWorkspace() {
       { id: "pixel-8", label: "Google Pixel 8 (Android 14)" },
     ],
     ios: [
+      { id: "iphone-17", label: "iPhone 17 (iOS 26)" },
       { id: "iphone-17-pro", label: "iPhone 17 Pro (iOS 26)" },
       { id: "iphone-16-pro", label: "iPhone 16 Pro (iOS 18)" },
       { id: "iphone-16", label: "iPhone 16 (iOS 18)" },
@@ -532,7 +550,8 @@ export function VisualDetectorWorkspace() {
   }, [form, httpAuthEnabled, httpAuthUser, httpAuthPass, llmPicker, run]);
 
   const loadSample = useCallback(() => {
-    const sample = form.deviceProfile === "mobile" ? SAMPLE_MOBILE : SAMPLE_DESKTOP;
+    const isMobile = form.deviceProfile === "mobile";
+    const sample = isMobile ? SAMPLE_MOBILE : SAMPLE_DESKTOP;
     const { fileKey, nodeId } = parseFigmaUrl(sample.figmaUrl);
     setFigmaUrl(sample.figmaUrl);
     setForm((prev) => ({
@@ -542,6 +561,15 @@ export function VisualDetectorWorkspace() {
       figmaNodeId: nodeId ?? "",
       targetUrl: sample.targetUrl,
     }));
+    if ("httpAuth" in sample && sample.httpAuth) {
+      setHttpAuthEnabled(true);
+      setHttpAuthUser(sample.httpAuth.username);
+      setHttpAuthPass(sample.httpAuth.password);
+    } else {
+      setHttpAuthEnabled(false);
+      setHttpAuthUser("");
+      setHttpAuthPass("");
+    }
   }, [form.deviceProfile]);
 
   const handleReset = useCallback(() => {
@@ -693,9 +721,10 @@ export function VisualDetectorWorkspace() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setForm((f) => ({ ...f, mobileMode: "cloud-device" }))
-                  }
+                  onClick={() => {
+                    setForm((f) => ({ ...f, mobileMode: "cloud-device", cloudPlatform: "android", cloudBrowser: "chrome" as const }));
+                    fetchCloudDevices("android");
+                  }}
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                     form.mobileMode === "cloud-device"
@@ -728,13 +757,13 @@ export function VisualDetectorWorkspace() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-3">
-                      {/* Android / iOS toggle */}
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {/* Platform selector — iOS disabled pending LambdaTest WebKit fixes */}
                       <div className="flex items-center bg-muted rounded-lg p-0.5">
                         <button
                           type="button"
                           onClick={() => {
-                            setForm((f) => ({ ...f, cloudPlatform: "android", cloudDeviceId: undefined }));
+                            setForm((f) => ({ ...f, cloudPlatform: "android", cloudDeviceId: undefined, cloudBrowser: "chrome" as const }));
                             fetchCloudDevices("android");
                           }}
                           className={cn(
@@ -745,21 +774,6 @@ export function VisualDetectorWorkspace() {
                           )}
                         >
                           Android
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm((f) => ({ ...f, cloudPlatform: "ios", cloudDeviceId: undefined }));
-                            fetchCloudDevices("ios");
-                          }}
-                          className={cn(
-                            "px-3 py-1.5 rounded-md text-xs font-semibold transition-all",
-                            form.cloudPlatform === "ios"
-                              ? "bg-card text-foreground shadow-sm"
-                              : "text-muted-foreground hover:bg-card/50",
-                          )}
-                        >
-                          iOS
                         </button>
                       </div>
 
@@ -782,6 +796,13 @@ export function VisualDetectorWorkspace() {
                             </SelectContent>
                           </Select>
                         </div>
+                      )}
+
+                      {/* Browser indicator */}
+                      {form.cloudPlatform && (
+                        <span className="px-3 py-1.5 rounded-md text-xs font-semibold bg-muted text-muted-foreground">
+                          Chrome
+                        </span>
                       )}
                     </div>
                   )}
@@ -966,7 +987,7 @@ export function VisualDetectorWorkspace() {
                     <span className="text-muted-foreground">
                       {" "}
                       ({form.mobileMode === "cloud-device"
-                        ? `Cloud — ${form.cloudPlatform ?? ""} ${form.cloudDeviceId ?? ""}`
+                        ? `Cloud — ${form.cloudPlatform ?? ""} ${form.cloudDeviceId ?? ""} (${form.cloudBrowser ?? "chrome"})`
                         : "Browser Responsive"})
                     </span>
                   )}

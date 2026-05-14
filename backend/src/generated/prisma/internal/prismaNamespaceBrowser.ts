@@ -417,6 +417,7 @@ export const VisualDetectorRunScalarFieldEnum = {
   mobileMode: 'mobileMode',
   cloudPlatform: 'cloudPlatform',
   cloudDeviceId: 'cloudDeviceId',
+  cloudBrowser: 'cloudBrowser',
   baselineJsonPath: 'baselineJsonPath',
   baselineImagePath: 'baselineImagePath',
   baselineCacheHit: 'baselineCacheHit',

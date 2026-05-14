@@ -20,7 +20,7 @@ export default defineConfig({
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry strategy */
-  retries: process.env.CI ? 1 : 1,
+  retries: process.env.CI ? 0 : 0,
   /* Opt out of parallel execution for visual tests to reduce noise */
   workers: process.env.CI ? 1 : 1,
   /* Global setup and teardown */

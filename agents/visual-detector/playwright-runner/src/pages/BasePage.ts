@@ -52,9 +52,20 @@ export class BasePage {
     const url = path ? `${this.baseUrl}${path}` : this.baseUrl;
     info(`Navigating to: ${url}`);
 
-    // Single navigation only — no retry goto() which causes double page load
     // domcontentloaded is fast and reliable; we wait for network separately
     await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+
+    // Some staging sites (e.g. stg.michaelkors.com) redirect to a different
+    // domain on first visit but stay on the original URL on the second hit
+    // in the same browser session. Detect this and retry.
+    try {
+      const targetHost = new URL(url).hostname;
+      const currentHost = new URL(this.page.url()).hostname;
+      if (targetHost !== currentHost && targetHost.includes('stg.')) {
+        info(`Redirect detected (${targetHost} → ${currentHost}). Re-navigating to original URL...`);
+        await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      }
+    } catch { /* URL parse failed — skip redirect check */ }
 
     // Soft-wait for network to calm down (don't block on it)
     await this.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {

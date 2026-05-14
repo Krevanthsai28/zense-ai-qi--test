@@ -118,6 +118,7 @@ def _extract_run_input(payload: dict) -> RunInputRequest:
         mobileMode=payload.get("mobileMode"),
         cloudPlatform=payload.get("cloudPlatform"),
         cloudDeviceId=payload.get("cloudDeviceId"),
+        cloudBrowser=payload.get("cloudBrowser"),
     )
 
 

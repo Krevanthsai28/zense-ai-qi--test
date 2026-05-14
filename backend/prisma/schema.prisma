@@ -490,6 +490,7 @@ model VisualDetectorRun {
   mobileMode      String?  @map("mobile_mode")
   cloudPlatform   String?  @map("cloud_platform")
   cloudDeviceId   String?  @map("cloud_device_id")
+  cloudBrowser    String?  @map("cloud_browser")
 
   // Baseline
   baselineJsonPath  String?  @map("baseline_json_path")

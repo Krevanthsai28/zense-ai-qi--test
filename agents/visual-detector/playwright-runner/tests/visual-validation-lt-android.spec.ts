@@ -41,16 +41,11 @@ if (!BASE_URL) {
   throw new Error("BASE_URL env var is required.");
 }
 
-// Build target URL with optional HTTP Basic Auth
+// HTTP Basic Auth — handled via context.setHTTPCredentials on real devices
+// (embedding creds in the URL is rejected by Chrome on Android/iOS)
 const HTTP_AUTH_USER = process.env.HTTP_AUTH_USERNAME;
 const HTTP_AUTH_PASS = process.env.HTTP_AUTH_PASSWORD || "";
-let TARGET_URL = BASE_URL;
-if (HTTP_AUTH_USER) {
-  const urlObj = new URL(BASE_URL);
-  urlObj.username = HTTP_AUTH_USER;
-  urlObj.password = HTTP_AUTH_PASS;
-  TARGET_URL = urlObj.toString();
-}
+const TARGET_URL = BASE_URL;
 
 // Cookie domain for pre-setting consent cookies
 function extractCookieDomain(url: string): string {
@@ -185,7 +180,7 @@ async function setLTStatus(
 
 async function createLTSession(): Promise<LTSession> {
   info(
-    `Connecting to LambdaTest — ${LT_DEVICE_NAME} / Android ${LT_PLATFORM_VERSION}...`,
+    `Connecting to LambdaTest — ${LT_DEVICE_NAME} / Android ${LT_PLATFORM_VERSION} (Chrome)...`,
   );
   const device: AndroidDevice = await _android.connect(LT_WSS_ENDPOINT);
   info(`Connected — model: ${device.model()}, serial: ${device.serial()}`);
@@ -195,6 +190,17 @@ async function createLTSession(): Promise<LTSession> {
 
   info("Launching browser context...");
   const context: BrowserContext = await device.launchBrowser();
+
+  // Set HTTP Basic Auth credentials on the context (Chrome on real devices
+  // rejects embedded user:pass@host URLs with ERR_INVALID_AUTH_CREDENTIALS)
+  if (HTTP_AUTH_USER) {
+    await context.setHTTPCredentials({
+      username: HTTP_AUTH_USER,
+      password: HTTP_AUTH_PASS,
+    });
+    info(`HTTP Basic Auth set for user: ${HTTP_AUTH_USER}`);
+  }
+
   const page: Page = await context.newPage();
 
   info("LambdaTest real device session ready");
@@ -323,205 +329,332 @@ async function prepareContextForOverlays(
 
 /**
  * Capture a full-page screenshot on a real device by scrolling in viewport-
- * height increments and stitching the tiles via the browser's Canvas API.
+ * height increments and stitching strips with pngjs.
  *
- * Why: fullPage:true and CDP captureBeyondViewport both produce tiled/
- * repeated images on LambdaTest real Android devices. Manual scroll-and-
- * stitch is the only reliable approach.
- *
- * Steps:
- *  1. Neutralise fixed/sticky headers so they don't appear in every tile
- *  2. Scroll + viewport screenshot at each position → Buffer[]
- *  3. Serve tiles via page.route() (avoids CDP message size limits)
- *  4. Stitch in-browser on a <canvas> → export PNG base64
+ * Approach (ported from android-scroll-screenshot reference):
+ *  1. Settle page height by scrolling top→bottom to trigger lazy content
+ *  2. Detect sticky header/footer heights
+ *  3. page.screenshot() at each scroll position (browser-agnostic — works with Chrome, WebKit, Firefox)
+ *  4. Hide sticky elements and page header for strips 2+
+ *  5. Crop strips to remove device-pixel-ratio scaling mismatch
+ *  6. Detect visual overlap between consecutive strips
+ *  7. Stitch with pngjs for pixel-perfect compositing
  */
 async function captureFullPageByScrolling(page: Page): Promise<Buffer> {
-  // Lock horizontal overflow only — do NOT hide fixed/sticky elements.
-  // Instead we measure their height and crop the overlap during stitching.
-  await page.addStyleTag({
-    content: `html, body { overflow-x: hidden !important; max-width: 100vw !important; }`,
-  });
+  const PNG = require("pngjs").PNG;
+  const SCROLL_SETTLE_MS = 600;
+  const IMAGE_LOAD_TIMEOUT_MS = 3000;
+  const POST_SCROLL_STABILIZE_MS = 2500;
 
-  // Measure combined height of fixed/sticky elements at the top of the viewport
-  // (e.g. header bars) so we can crop them from tiles 2+ during stitching.
-  const stickyTopHeight = await page.evaluate(() => {
-    let maxBottom = 0;
-    document.querySelectorAll("*").forEach((el) => {
-      const s = window.getComputedStyle(el);
-      if (s.position === "fixed" || s.position === "sticky") {
+  // ── Helper: scroll and wait for stabilisation ──
+  async function scrollToAndStabilize(targetTop: number): Promise<number> {
+    const maxScrollTop = await page.evaluate(() =>
+      Math.max(document.documentElement.scrollHeight - window.innerHeight, 0),
+    );
+    const clamped = Math.min(targetTop, maxScrollTop);
+    await page.evaluate((t: number) => window.scrollTo({ top: t, left: 0, behavior: "instant" }), clamped);
+    await page.waitForFunction(
+      (expected: number) => Math.abs(window.scrollY - expected) <= 2,
+      clamped,
+      { timeout: 10_000 },
+    ).catch(() => {});
+    await page.waitForTimeout(POST_SCROLL_STABILIZE_MS);
+    return page.evaluate(() => window.scrollY);
+  }
+
+  // ── Helper: detect sticky header height ──
+  async function detectStickyHeaderHeight(): Promise<number> {
+    return page.evaluate((): number => {
+      const fixed = Array.from(document.querySelectorAll<HTMLElement>("*")).filter((el) => {
+        const style = window.getComputedStyle(el);
+        if (style.position !== "fixed" && style.position !== "sticky") return false;
         const rect = el.getBoundingClientRect();
-        // Only count elements pinned near the top of the viewport
-        if (rect.top < 100 && rect.height > 0 && rect.height < 200) {
-          maxBottom = Math.max(maxBottom, rect.bottom);
+        return rect.top <= 10 && rect.width > window.innerWidth * 0.5 && rect.height > 0;
+      });
+      return fixed.reduce((max, el) => Math.max(max, el.getBoundingClientRect().bottom), 0);
+    });
+  }
+
+  // ── Helper: hide sticky elements, returns restore fn ──
+  async function hideStickyElements(): Promise<() => Promise<void>> {
+    await page.evaluate(() => {
+      Array.from(document.querySelectorAll<HTMLElement>("*"))
+        .filter((el) => { const p = window.getComputedStyle(el).position; return p === "fixed" || p === "sticky"; })
+        .forEach((el) => { (el as any).__prevVis = el.style.visibility; el.style.visibility = "hidden"; });
+    });
+    return async () => {
+      await page.evaluate(() => {
+        Array.from(document.querySelectorAll<HTMLElement>("*"))
+          .filter((el) => (el as any).__prevVis !== undefined)
+          .forEach((el) => { el.style.visibility = (el as any).__prevVis; delete (el as any).__prevVis; });
+      });
+    };
+  }
+
+  // ── Helper: hide page header, returns restore fn + height ──
+  async function hidePageHeader(): Promise<{ restore: () => Promise<void>; headerHeight: number }> {
+    const headerHeight = await page.evaluate(() => {
+      for (const sel of ["header", '[role="banner"]', ".header", ".site-header", ".navbar", "nav"]) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const docTop = rect.top + window.scrollY;
+        if ((rect.top <= 50 || docTop <= 200) && el.offsetHeight > 0) {
+          const h = el.offsetHeight;
+          (el as any).__hdrHidden = true;
+          (el as any).__prevDisplay = el.style.display;
+          el.style.display = "none";
+          return h;
         }
       }
+      return 0;
     });
-    return Math.ceil(maxBottom);
-  });
-  info(`Sticky header height: ${stickyTopHeight}px`);
-
-  // Slowly scroll through the entire page to trigger ALL lazy-loaded images,
-  // then scroll back to top and wait for everything to render.
-  const preScrollHeight = await page.evaluate(() =>
-    Math.max(document.body.scrollHeight, document.documentElement.scrollHeight),
-  );
-  const preVpHeight = await page.evaluate(() => window.innerHeight);
-  for (let sy = 0; sy < preScrollHeight; sy += preVpHeight) {
-    await page.evaluate((y) => window.scrollTo(0, y), sy);
-    await page.waitForTimeout(500);
+    const restore = async () => {
+      await page.evaluate(() => {
+        for (const sel of ["header", '[role="banner"]', ".header", ".site-header", ".navbar", "nav"]) {
+          const el = document.querySelector<HTMLElement>(sel);
+          if (!el || !(el as any).__hdrHidden) continue;
+          el.style.display = (el as any).__prevDisplay;
+          delete (el as any).__hdrHidden;
+          delete (el as any).__prevDisplay;
+          return;
+        }
+      });
+    };
+    return { restore, headerHeight };
   }
-  // Pause at the bottom for any final lazy loads
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await page.waitForTimeout(1500);
 
-  // Scroll back to top
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(1500);
+  // ── Helper: crop a PNG buffer to a given number of CSS rows ──
+  async function cropStripBuffer(buffer: Buffer, rows: number, vpWidth: number): Promise<Buffer> {
+    const parsed = await new Promise<any>((resolve, reject) => {
+      const img = new PNG();
+      img.parse(buffer, (err: Error | null, data: any) => (err ? reject(err) : resolve(data)));
+    });
+    const pixelScale = parsed.width / vpWidth;
+    const cropHeight = Math.max(1, Math.min(parsed.height, Math.round(rows * pixelScale)));
+    if (cropHeight >= parsed.height) return buffer;
+    const cropped = new PNG({ width: parsed.width, height: cropHeight, bitDepth: 8, colorType: 6 });
+    const bpr = parsed.width * 4;
+    for (let y = 0; y < cropHeight; y++) cropped.data.set(parsed.data.slice(y * bpr, y * bpr + bpr), y * bpr);
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      cropped.pack().on("data", (c: Buffer) => chunks.push(c)).on("end", () => resolve(Buffer.concat(chunks))).on("error", reject);
+    });
+  }
 
-  // Wait for all images to finish loading
-  await page.evaluate(async () => {
-    const imgs = Array.from(document.images);
-    await Promise.race([
-      Promise.all(
-        imgs.map(
-          (img) =>
-            new Promise<void>((resolve) => {
-              if (img.complete) return resolve();
-              img.addEventListener("load", () => resolve(), { once: true });
-              img.addEventListener("error", () => resolve(), { once: true });
-            }),
-        ),
-      ),
-      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-    ]);
-  });
-  await page.waitForTimeout(1000);
+  // ── Helper: compare pixel rows for overlap detection ──
+  function compareRows(imgA: any, rowA: number, imgB: any, rowB: number, tolerance = 15): number {
+    const bpr = imgA.width * 4;
+    let match = 0;
+    for (let i = 0; i < bpr; i += 4) {
+      if (
+        Math.abs(imgA.data[rowA * bpr + i] - imgB.data[rowB * bpr + i]) <= tolerance &&
+        Math.abs(imgA.data[rowA * bpr + i + 1] - imgB.data[rowB * bpr + i + 1]) <= tolerance &&
+        Math.abs(imgA.data[rowA * bpr + i + 2] - imgB.data[rowB * bpr + i + 2]) <= tolerance
+      ) match++;
+    }
+    return match / (bpr / 4);
+  }
 
-  const dims = await page.evaluate(() => ({
-    scrollHeight: Math.max(
-      document.body.scrollHeight,
-      document.documentElement.scrollHeight,
-    ),
-    viewportHeight: window.innerHeight,
-    viewportWidth: window.innerWidth,
+  async function findVisualOverlap(imgA: any, imgB: any): Promise<{ rows: number; similarity: number }> {
+    const maxSearch = Math.min(imgA.height, imgB.height, 300);
+    let bestRows = 0, bestSim = 0;
+    for (let overlap = 20; overlap <= maxSearch; overlap++) {
+      let total = 0;
+      const samples = 24;
+      for (let s = 0; s < samples; s++) {
+        const off = Math.min(overlap - 1, Math.round((s / Math.max(samples - 1, 1)) * (overlap - 1)));
+        total += compareRows(imgA, imgA.height - overlap + off, imgB, off);
+      }
+      const avg = total / samples;
+      if (avg > bestSim) { bestSim = avg; bestRows = overlap; }
+    }
+    return { rows: bestRows, similarity: bestSim };
+  }
+
+  async function removeOverlapFromStrip(buf: Buffer, removeRows: number): Promise<Buffer> {
+    if (removeRows <= 0) return buf;
+    const img = await new Promise<any>((resolve, reject) => {
+      const p = new PNG(); p.parse(buf, (e: Error | null, d: any) => (e ? reject(e) : resolve(d)));
+    });
+    const newH = Math.max(1, img.height - removeRows);
+    const cropped = new PNG({ width: img.width, height: newH, bitDepth: 8, colorType: 6 });
+    const bpr = img.width * 4;
+    for (let y = 0; y < newH; y++) cropped.data.set(img.data.slice((removeRows + y) * bpr, (removeRows + y) * bpr + bpr), y * bpr);
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      cropped.pack().on("data", (c: Buffer) => chunks.push(c)).on("end", () => resolve(Buffer.concat(chunks))).on("error", reject);
+    });
+  }
+
+  // ── Step 1: Settle page height ──
+  info("Settling page height (triggering lazy sections)...");
+  let lastHeight = -1;
+  for (let pass = 0; pass < 6; pass++) {
+    const height: number = await page.evaluate(async () => {
+      const getH = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+      let h = getH();
+      for (let y = 0; y <= h; y += 500) {
+        window.scrollTo({ top: y, left: 0, behavior: "instant" });
+        await new Promise<void>((r) => setTimeout(r, 150));
+        h = getH();
+      }
+      window.scrollTo({ top: h, left: 0, behavior: "instant" });
+      await new Promise<void>((r) => setTimeout(r, 800));
+      const final = getH();
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      await new Promise<void>((r) => setTimeout(r, 200));
+      return final;
+    });
+    if (height === lastHeight) { info(`Height settled at ${height}px after ${pass + 1} pass(es)`); break; }
+    lastHeight = height;
+  }
+  const totalHeight = lastHeight;
+
+  // ── Step 2: Get viewport dimensions ──
+  const { width: vw, height: vh } = await page.evaluate(() => ({
+    width: window.innerWidth, height: window.innerHeight,
   }));
-  info(
-    `Scroll-stitch: ${dims.viewportWidth}x${dims.scrollHeight} (vp ${dims.viewportHeight})`,
-  );
+  info(`Viewport: ${vw}x${vh}px | Page height: ${totalHeight}px`);
 
-  // Capture viewport tiles. Scroll by (viewportHeight - stickyTopHeight) so
-  // consecutive tiles overlap by exactly the header height. During stitching
-  // we crop the sticky header from tiles 1+ to produce a clean full-page image.
-  const step = dims.viewportHeight - stickyTopHeight;
-  const tiles: Buffer[] = [];
-  const scrollPositions: number[] = [];
-  let y = 0;
-  while (y < dims.scrollHeight) {
-    await page.evaluate((scrollY) => window.scrollTo(0, scrollY), y);
-    await page.waitForTimeout(400);
-    const actualY = await page.evaluate(() => window.scrollY);
-    tiles.push(await page.screenshot({ fullPage: false }));
-    scrollPositions.push(actualY);
-    y += step;
-  }
-  info(`Captured ${tiles.length} viewport tiles (step=${step}, stickyH=${stickyTopHeight})`);
+  const headerH = await detectStickyHeaderHeight();
+  info(`Sticky header: ${headerH}px`);
 
-  // Serve tiles via page.route()
-  const STITCH_HOST = "http://stitch-tiles.local";
-  for (let i = 0; i < tiles.length; i++) {
-    const buf = tiles[i];
-    await page.route(`${STITCH_HOST}/tile-${i}.png`, async (route) => {
-      await route.fulfill({ contentType: "image/png", body: buf });
-    });
-  }
-  await page.route(`${STITCH_HOST}/`, async (route) => {
-    await route.fulfill({
-      contentType: "text/html",
-      body: "<html><body></body></html>",
-    });
-  });
-  await page.goto(`${STITCH_HOST}/`, { waitUntil: "load" });
+  await scrollToAndStabilize(0);
 
-  // Stitch on Canvas — crop the sticky header from tiles 1+ so the header
-  // appears only once (from tile 0) and the rest of the content flows cleanly.
-  const stitchedBase64 = await page.evaluate(
-    async ({
-      count,
-      scrollPositionsCSS,
-      totalScrollHeight,
-      vpHeight,
-      stickyH,
-      host,
-    }: {
-      count: number;
-      scrollPositionsCSS: number[];
-      totalScrollHeight: number;
-      vpHeight: number;
-      stickyH: number;
-      host: string;
-    }) => {
-      const imgs: HTMLImageElement[] = [];
-      for (let i = 0; i < count; i++) {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const im = new Image();
-          im.onload = () => resolve(im);
-          im.onerror = () => reject(new Error(`tile ${i} failed`));
-          im.src = `${host}/tile-${i}.png`;
-        });
-        imgs.push(img);
+  // ── Step 3: Capture strips ──
+  interface Strip { buffer: Buffer; rows: number; index: number; scrollTop: number }
+  const strips: Strip[] = [];
+  let scrollTop = 0;
+
+  while (true) {
+    const liveHeight: number = await page.evaluate(() =>
+      Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
+    );
+    const effectiveHeight = Math.max(totalHeight, liveHeight);
+    const actualScrollTop = await page.evaluate(() => window.scrollY);
+    const maxScrollable: number = await page.evaluate(() =>
+      Math.max(document.documentElement.scrollHeight - window.innerHeight, 0),
+    );
+
+    const isLast = actualScrollTop >= maxScrollable - 10;
+    const top = Math.round(scrollTop);
+    const bottom = isLast ? effectiveHeight : Math.min(top + vh, effectiveHeight);
+    const rows = isLast ? Math.max(bottom - actualScrollTop, 1) : bottom - top;
+    const index = strips.length;
+
+    // Wait for content
+    await page.waitForTimeout(SCROLL_SETTLE_MS);
+    await page.evaluate(async (timeout: number) => {
+      const imgs = Array.from(document.images) as HTMLImageElement[];
+      await Promise.race([
+        Promise.all(imgs.map((img) => new Promise<void>((res) => {
+          if (img.complete) { res(); return; }
+          img.addEventListener("load", () => res(), { once: true });
+          img.addEventListener("error", () => res(), { once: true });
+        }))),
+        new Promise<void>((res) => setTimeout(res, timeout)),
+      ]);
+    }, IMAGE_LOAD_TIMEOUT_MS);
+    await page.waitForTimeout(300);
+
+    // Hide sticky for strips 2+
+    let restoreSticky: (() => Promise<void>) | null = null;
+    let restoreHeader: (() => Promise<void>) | null = null;
+    if (index >= 1) {
+      restoreSticky = await hideStickyElements();
+      const hdr = await hidePageHeader();
+      restoreHeader = hdr.restore;
+      if (hdr.headerHeight > 0) {
+        const cur = await page.evaluate(() => window.scrollY);
+        await page.evaluate((t: number) => window.scrollTo({ top: t, left: 0, behavior: "instant" }), Math.max(0, cur - hdr.headerHeight));
+        await page.waitForTimeout(150);
       }
+    }
+    await page.waitForTimeout(100);
 
-      const tilePixelW = imgs[0].naturalWidth;
-      const tilePixelH = imgs[0].naturalHeight;
-      const dpr = tilePixelH / vpHeight;
-      const stickyPixelH = Math.round(stickyH * dpr);
-      const totalPixelH = Math.round(totalScrollHeight * dpr);
+    const rawBuf = await page.screenshot({ fullPage: false });
 
-      const canvas = document.createElement("canvas");
-      canvas.width = tilePixelW;
-      canvas.height = totalPixelH;
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, tilePixelW, totalPixelH);
+    if (restoreHeader) await restoreHeader();
+    if (restoreSticky) await restoreSticky();
+    const buf = await cropStripBuffer(rawBuf, rows, vw);
+    strips.push({ buffer: buf, rows, index, scrollTop: Math.round(actualScrollTop) });
+    info(`  [strip ${index + 1}] scrollY=${Math.round(actualScrollTop)}px rows=${rows}px ${isLast ? "(FINAL)" : ""}`);
 
-      for (let i = 0; i < imgs.length; i++) {
-        if (i === 0) {
-          // First tile: draw the full viewport including the header
-          const drawH = Math.min(tilePixelH, totalPixelH);
-          ctx.drawImage(imgs[i], 0, 0, tilePixelW, drawH, 0, 0, tilePixelW, drawH);
-        } else {
-          // Subsequent tiles: crop off the sticky header area at the top.
-          // The source starts at stickyPixelH (skip the repeated header).
-          // The destination is at scrollPosition + stickyH (where new content starts).
-          const srcY = stickyPixelH;
-          const srcH = tilePixelH - stickyPixelH;
-          const dstY = Math.round((scrollPositionsCSS[i] + stickyH) * dpr);
-          const remaining = totalPixelH - dstY;
-          const drawH = Math.min(srcH, remaining);
-          if (drawH > 0) {
-            ctx.drawImage(
-              imgs[i],
-              0, srcY, tilePixelW, drawH,
-              0, dstY, tilePixelW, drawH,
-            );
-          }
+    if (isLast || bottom >= effectiveHeight || strips.length > 50) break;
+    scrollTop = top + vh;
+    await scrollToAndStabilize(scrollTop);
+  }
+
+  info(`Captured ${strips.length} strips`);
+
+  // ── Step 4: Deduplicate overlaps and stitch ──
+  info("Deduplicating overlaps and stitching...");
+  const dedupedStrips: { buffer: Buffer; scrollTop: number; rows: number; index: number }[] = [];
+  let vpHeight = 0;
+
+  for (let i = 0; i < strips.length; i++) {
+    let stripBuffer = strips[i].buffer;
+    if (i === 0) vpHeight = strips[i].rows;
+
+    if (i > 0) {
+      const prevImg = await new Promise<any>((res, rej) => {
+        const p = new PNG(); p.parse(dedupedStrips[i - 1].buffer, (e: Error | null, d: any) => (e ? rej(e) : res(d)));
+      });
+      const currImg = await new Promise<any>((res, rej) => {
+        const p = new PNG(); p.parse(stripBuffer, (e: Error | null, d: any) => (e ? rej(e) : res(d)));
+      });
+      const pixelScale = prevImg.width / vw;
+      let overlapPx = Math.round(Math.max(0, dedupedStrips[i - 1].scrollTop + dedupedStrips[i - 1].rows - strips[i].scrollTop) * pixelScale);
+
+      if (prevImg.width === currImg.width) {
+        const vis = await findVisualOverlap(prevImg, currImg);
+        if (vis.similarity >= 0.95 && vis.rows > overlapPx) {
+          overlapPx = vis.rows;
+          info(`  Strip ${i + 1}: visual overlap ${vis.rows}px sim=${vis.similarity.toFixed(3)}`);
         }
       }
+      if (overlapPx > 0) {
+        stripBuffer = await removeOverlapFromStrip(stripBuffer, overlapPx);
+        info(`  Strip ${i + 1}: removed ${overlapPx}px overlap`);
+      }
+    }
+    dedupedStrips.push({ buffer: stripBuffer, scrollTop: strips[i].scrollTop, rows: strips[i].rows, index: strips[i].index });
+  }
 
-      return canvas.toDataURL("image/png").split(",")[1];
-    },
-    {
-      count: tiles.length,
-      scrollPositionsCSS: scrollPositions,
-      totalScrollHeight: dims.scrollHeight,
-      vpHeight: dims.viewportHeight,
-      stickyH: stickyTopHeight,
-      host: STITCH_HOST,
-    },
+  // Parse all strips
+  const parsed = await Promise.all(
+    dedupedStrips.map(({ buffer, index }) =>
+      new Promise<{ img: any; index: number }>((res, rej) => {
+        const p = new PNG();
+        p.parse(buffer, (e: Error | null, d: any) => (e ? rej(e) : res({ img: d, index })));
+      }),
+    ),
   );
 
-  info("Canvas stitch complete");
-  return Buffer.from(stitchedBase64, "base64");
+  const width = parsed[0]?.img.width ?? vw;
+  const totalRows = parsed.reduce((sum, { img }) => sum + img.height, 0);
+  info(`Stitching ${parsed.length} strips → ${width}x${totalRows}px`);
+
+  const out = new PNG({ width, height: totalRows, bitDepth: 8, colorType: 6 });
+  if (!out.data || out.data.length !== width * totalRows * 4) out.data = Buffer.alloc(width * totalRows * 4);
+  const BPR = width * 4;
+  let dstRow = 0;
+  for (const { img } of parsed) {
+    const srcBPR = img.width * 4;
+    for (let y = 0; y < img.height; y++) {
+      const src = (img.data as Uint8Array).slice(y * srcBPR, y * srcBPR + Math.min(BPR, srcBPR));
+      out.data.set(src, (dstRow + y) * BPR);
+    }
+    dstRow += img.height;
+  }
+
+  const stitched = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    out.pack().on("data", (c: Buffer) => chunks.push(c)).on("end", () => resolve(Buffer.concat(chunks))).on("error", reject);
+  });
+  info(`Stitch complete: ${stitched.length} bytes`);
+  return stitched;
 }
 
 async function disposeLTSession(session: LTSession | null): Promise<void> {
@@ -637,6 +770,18 @@ test.describe(
       await prepareContextForOverlays(session.context);
 
       await page.goto(TARGET_URL, { waitUntil: "commit", timeout: 60000 });
+
+      // Staging sites (e.g. stg.michaelkors.com) redirect on first visit;
+      // re-navigate in the same session to land on the correct page.
+      try {
+        const targetHost = new URL(TARGET_URL).hostname;
+        const currentHost = new URL(page.url()).hostname;
+        if (targetHost !== currentHost && targetHost.includes("stg.")) {
+          info(`Redirect detected (${targetHost} → ${currentHost}). Re-navigating...`);
+          await page.goto(TARGET_URL, { waitUntil: "commit", timeout: 60000 });
+        }
+      } catch { /* skip */ }
+
       await waitForPageReady(page);
 
       // Active dismissal as defensive fallback (same as BasePage.navigate)

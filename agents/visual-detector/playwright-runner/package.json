@@ -24,13 +24,14 @@
   "author": "Automation Team",
   "license": "MIT",
   "devDependencies": {
-    "@playwright/test": "1.48.0",
+    "@playwright/test": "1.57.0",
     "@types/node": "^20.10.0",
-    "typescript": "^5.3.0",
+    "allure-playwright": "^2.13.0",
     "dotenv": "^16.3.1",
-    "allure-playwright": "^2.13.0"
+    "typescript": "^5.3.0"
   },
   "dependencies": {
-    "axios": "^1.6.2"
+    "axios": "^1.6.2",
+    "pngjs": "^7.0.0"
   }
 }

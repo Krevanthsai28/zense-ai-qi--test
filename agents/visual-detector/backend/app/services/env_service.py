@@ -23,6 +23,7 @@ def build_playwright_env(
     mobile_mode: Optional[str] = None,
     cloud_platform: Optional[str] = None,
     cloud_device_id: Optional[str] = None,
+    cloud_browser: Optional[str] = None,
     lt_username: Optional[str] = None,
     lt_access_key: Optional[str] = None,
     run_id: Optional[str] = None,
@@ -67,6 +68,7 @@ def build_playwright_env(
             env["LT_PLATFORM_NAME"] = cloud_platform
             env["LT_DEVICE_NAME"] = device["deviceName"]
             env["LT_PLATFORM_VERSION"] = device["platformVersion"]
+            env["LT_BROWSER"] = cloud_browser or ("safari" if cloud_platform == "ios" else "chrome")
             # Use a higher diff threshold for real device comparisons
             env["MAX_DIFF_PIXEL_RATIO"] = "0.15"
 

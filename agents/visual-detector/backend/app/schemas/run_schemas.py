@@ -17,6 +17,7 @@ class RunInputRequest(BaseModel):
     mobileMode: Optional[str] = None          # "browser-responsive" | "cloud-device"
     cloudPlatform: Optional[str] = None       # "android" | "ios"
     cloudDeviceId: Optional[str] = None       # device id from catalog
+    cloudBrowser: Optional[str] = None        # "chrome" | "safari"
 
 
 class CreateRunsRequest(BaseModel):

@@ -33,6 +33,12 @@
   ],
   "ios": [
     {
+      "id": "iphone-17",
+      "deviceName": "iPhone 17",
+      "platformVersion": "26",
+      "label": "iPhone 17 (iOS 26)"
+    },
+    {
       "id": "iphone-17-pro",
       "deviceName": "iPhone 17 Pro",
       "platformVersion": "26",

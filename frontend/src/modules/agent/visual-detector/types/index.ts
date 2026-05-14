@@ -9,6 +9,7 @@ export interface VisualDetectorInput {
   mobileMode?: "browser-responsive" | "cloud-device";
   cloudPlatform?: "android" | "ios";
   cloudDeviceId?: string;
+  cloudBrowser?: "chrome" | "safari";
   httpAuth?: { username: string; password: string };
 }
 

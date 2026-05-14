@@ -68,8 +68,14 @@ def _invoke_playwright(env: dict[str, str], log_path: Path) -> int:
 
     if is_cloud:
         platform = env.get("LT_PLATFORM_NAME", "android")
-        spec_file = f"tests/visual-validation-lt-{platform}.spec.ts"
-        cmd = ["npx", "playwright", "test", spec_file, "--config", "playwright.config.ts"]
+        # Android → Playwright test runner with Android spec
+        # iOS → Standalone Node script (Playwright test runner's config injection
+        #        breaks WebKit on LambdaTest real iOS devices)
+        if platform == "ios":
+            cmd = ["node", "tests/run-ios-safari.js"]
+        else:
+            spec_file = "tests/visual-validation-lt-android.spec.ts"
+            cmd = ["npx", "playwright", "test", spec_file, "--config", "playwright.config.ts"]
         timeout = PLAYWRIGHT_CLOUD_TIMEOUT
     else:
         from app.core.settings import settings
