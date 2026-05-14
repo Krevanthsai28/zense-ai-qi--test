@@ -70,6 +70,8 @@ export interface FailureCluster {
   recommended_fix: string;
   percent_of_failures?: number;
   percent_of_total?: number;
+  needs_review?: boolean;
+  is_unclustered?: boolean;
 }
 
 export interface ErrorPattern {
@@ -137,5 +139,16 @@ export interface AnalysisResult {
 }
 
 // ─── UI State ─────────────────────────────────────────────────────────────────
+
+/** Transformed response shape passed to ResultsDashboard (camelCase UI format). */
+export interface AnalyseResponse {
+  success?: boolean;
+  htmlReport?: string;
+  markdownReport: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  analysis: Record<string, any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  __rawResult?: any;
+}
 
 export type AnalysisStatus = "idle" | "running" | "complete" | "error" | "cancelled";

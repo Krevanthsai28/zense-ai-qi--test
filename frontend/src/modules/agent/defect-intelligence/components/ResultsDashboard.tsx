@@ -298,8 +298,10 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const [tcSearch, setTcSearch] = useState<string>("");
   const [tcEditingRow, setTcEditingRow] = useState<string | null>(null);
   const [expandedTcRows, setExpandedTcRows] = useState<Set<string>>(new Set());
-  const [drillView, setDrillView] = useState<"cluster" | "testcase">("cluster");
+  const [drillView, setDrillView] = useState<"cluster" | "testcase">("testcase");
   const [expandedDrillClusters, setExpandedDrillClusters] = useState<Set<string>>(new Set());
+  const [unclusteredSearch, setUnclusteredSearch] = useState<string>("");
+  const [manualAssignments, setManualAssignments] = useState<Record<string, string>>({});  // tcKey -> clusterId
   const reclassifyRef = useRef<HTMLDivElement>(null);
   const tcReclassifyRef = useRef<HTMLDivElement>(null);
   const analysis = result.analysis;
@@ -425,7 +427,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
   const handleAutoIngest = async () => {
     if (kbIngested) return;
     // Build an AnalysisResult-like object from the adapter's data
-    const analysisResult = (result as Record<string, unknown>).__rawResult;
+    const analysisResult = result.__rawResult;
     if (analysisResult) {
       const res = await autoIngestToKB(analysisResult as Parameters<typeof autoIngestToKB>[0]);
       if (res.success) {
@@ -1156,12 +1158,13 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     
                     // Build insights from categories
                     const topCategories = issueCategories.slice(0, 3);
-                    const categoryInsights = topCategories.map(cat => 
+                    const categoryInsights = topCategories.map((cat: any) =>
                       `<li><strong>${cleanCategoryLabel(cat.category)}:</strong> ${cat.count} failures (${(cat.percentage || 0).toFixed(1)}% of failures)</li>`
                     ).join('');
                     
-                    const failureRate = ((1 - (summary.passRate || 0) / 100) * 100).toFixed(1);
-                    const failureRateColor = failureRate > 50 ? '#ef4444' : '#f59e0b';
+                    const failureRateNum = (1 - (summary.passRate || 0) / 100) * 100;
+                    const failureRate = failureRateNum.toFixed(1);
+                    const failureRateColor = failureRateNum > 50 ? '#ef4444' : '#f59e0b';
                     const riskColor = (summary.passRate || 0) > 80 ? '#10b981' : (summary.passRate || 0) > 50 ? '#f59e0b' : '#ef4444';
                     const riskLabel = (summary.passRate || 0) > 80 ? '🟢 Low' : (summary.passRate || 0) > 50 ? '🟡 Medium' : '🔴 Critical';
                     
@@ -1267,10 +1270,88 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         </div>
         ` : ''}
         
-        ${failureClusters.length > 0 ? `
-        <!-- Cluster View — primary failure-drill-down view -->
+        ${(() => {
+          const allTc2 = failureClusters.flatMap((cluster: any) =>
+            (cluster.testCases || []).map((tc: any) => ({ tc, cluster }))
+          );
+          if (allTc2.length === 0) return '';
+          return `
+        <!-- All Failures — Test Case View (primary, shown first) -->
         <div class="card" style="overflow:visible;">
           <details open>
+            <summary style="list-style:none;cursor:pointer;padding:0;">
+              <div class="card-header" style="user-select:none;">
+                <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
+                <h2 style="flex:1;">All Failures — Test Case View (${allTc2.length})</h2>
+                <span class="collapse-chevron" style="font-size:0.85rem;color:var(--gray-500);margin-left:8px;transition:transform 0.2s;">▼</span>
+              </div>
+            </summary>
+            <div class="card-body">
+              <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Every individual failed test case with its root cause and AI-suggested fix.</p>
+            <div class="all-failures-grid">
+              <div class="all-failures-grid-head">
+                <div>Test Case</div>
+                <div>Cluster</div>
+                <div>Defect Type</div>
+                <div>Error / Reason</div>
+              </div>
+                ${allTc2.map(({ tc, cluster }: any) => {
+                  const defectType2 = cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized');
+                  const defectColor2 = getHtmlCategoryColor(defectType2);
+                  return `
+                <div class="all-failures-item">
+                    <details>
+                      <summary class="all-failures-grid-row" style="list-style:none;cursor:pointer;">
+                        <div style="display:flex;align-items:flex-start;gap:6px;">
+                          <span class="row-chevron" style="font-size:0.7rem;color:#9ca3af;margin-top:2px;transition:transform 0.15s;">&#9660;</span>
+                          <div>
+                            <div style="font-size:0.83rem;font-weight:600;color:var(--gray-800);line-height:1.4;">${tc.name || 'Unknown'}</div>
+                            ${tc.scenario && tc.scenario !== tc.name ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}
+                          </div>
+                        </div>
+                        <div style="padding-top:2px;">
+                          <div style="font-size:0.82rem;font-weight:500;color:var(--gray-700);">${cluster.label || 'Cluster'}</div>
+                        </div>
+                        <div style="padding-top:2px;">
+                          <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:0.7rem;font-weight:600;background:${defectColor2.bg};color:${defectColor2.text};border:1px solid ${defectColor2.border};max-width:100%;">
+                            <span style="width:6px;height:6px;border-radius:50%;background:${defectColor2.dot};flex-shrink:0;"></span>
+                            <span style="white-space:normal;line-height:1.3;">${defectType2}</span>
+                          </span>
+                        </div>
+                        <div style="font-size:0.8rem;color:var(--danger);padding-top:2px;word-break:break-word;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</div>
+                      </summary>
+                      <div style="background:#f9fafb;border-top:1px solid var(--gray-200);padding:16px 24px;display:flex;flex-direction:column;gap:12px;">
+                        ${cluster.rootCause ? `
+                        <div>
+                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;">Root Cause</div>
+                          <div style="background:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;border-radius:0 8px 8px 0;font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.rootCause)}</div>
+                        </div>` : ''}
+                        ${cluster.suggestedFix ? `
+                        <div>
+                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;display:flex;align-items:center;gap:4px;"><span>✨</span> AI-Suggested Fix</div>
+                          <div style="background:linear-gradient(to right,#f0fdf4,#ecfdf5);border-left:4px solid #22c55e;padding:12px 16px;border-radius:0 8px 8px 0;">
+                            <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#15803d;margin-bottom:4px;">AI Recommendation</div>
+                            <div style="font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.suggestedFix)}</div>
+                          </div>
+                        </div>` : ''}
+                      </div>
+                    </details>
+                </div>
+                `;
+                }).join('')}
+            </div>
+          </div>
+          </details>
+        </div>
+        <style>details[open] .collapse-chevron{transform:rotate(180deg);}details summary::-webkit-details-marker{display:none;}details[open] .row-chevron{transform:rotate(180deg);}</style>
+        `;
+        })()
+        }
+
+        ${failureClusters.length > 0 ? `
+        <!-- Cluster View -->
+        <div class="card" style="overflow:visible;">
+          <details>
             <summary style="list-style:none;cursor:pointer;padding:0;">
               <div class="card-header" style="user-select:none;">
                 <div class="icon" style="background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 100%);color:white;">🔬</div>
@@ -1338,89 +1419,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
         </div>
         ` : ''}
 
-        ${(() => {
-          const allTc = failureClusters.flatMap((cluster: any) =>
-            (cluster.testCases || []).map((tc: any) => ({ tc, cluster }))
-          );
-          if (allTc.length === 0) return '';
-          return `
-        <!-- All Failures flat table (collapsible) -->
-        <div class="card" style="overflow:visible;">
-          <details>
-            <summary style="list-style:none;cursor:pointer;padding:0;">
-              <div class="card-header" style="user-select:none;">
-                <div class="icon" style="background:linear-gradient(135deg,#f97316 0%,#fb923c 100%);color:white;">📋</div>
-                <h2 style="flex:1;">All Failures — Test Case View (${allTc.length})</h2>
-                <span class="collapse-chevron" style="font-size:0.85rem;color:var(--gray-500);margin-left:8px;transition:transform 0.2s;">▼</span>
-              </div>
-            </summary>
-            <div class="card-body">
-              <p style="color:var(--gray-500);font-size:0.8rem;margin-bottom:16px;">Every individual failed test case with its root cause and AI-suggested fix. Click the header above to collapse.</p>
-            <div class="all-failures-grid">
-              <div class="all-failures-grid-head">
-                <div>Test Case</div>
-                <div>Cluster</div>
-                <div>Defect Type</div>
-                <div>Error / Reason</div>
-              </div>
-                ${allTc.map(({ tc, cluster }: any) => {
-                  const defectType = cleanCategoryLabel(cluster.issueCategory || cluster.category || 'Uncategorized');
-                  const defectColor = getHtmlCategoryColor(defectType);
-                  return `
-                <div class="all-failures-item">
-                    <details>
-                      <summary class="all-failures-grid-row" style="list-style:none;cursor:pointer;">
-                        <!-- test name col -->
-                        <div style="display:flex;align-items:flex-start;gap:6px;">
-                          <span class="row-chevron" style="font-size:0.7rem;color:#9ca3af;margin-top:2px;transition:transform 0.15s;">&#9660;</span>
-                          <div>
-                            <div style="font-size:0.83rem;font-weight:600;color:var(--gray-800);line-height:1.4;">${tc.name || 'Unknown'}</div>
-                            ${tc.scenario && tc.scenario !== tc.name ? `<div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;">${tc.scenario}</div>` : ''}
-                          </div>
-                        </div>
-                        <!-- cluster col -->
-                        <div style="padding-top:2px;">
-                          <div style="font-size:0.82rem;font-weight:500;color:var(--gray-700);">${cluster.label || 'Cluster'}</div>
-                        </div>
-                        <!-- defect type col -->
-                        <div style="padding-top:2px;">
-                          <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:0.7rem;font-weight:600;background:${defectColor.bg};color:${defectColor.text};border:1px solid ${defectColor.border};max-width:100%;">
-                            <span style="width:6px;height:6px;border-radius:50%;background:${defectColor.dot};flex-shrink:0;"></span>
-                            <span style="white-space:normal;line-height:1.3;">${defectType}</span>
-                          </span>
-                        </div>
-                        <!-- error col -->
-                        <div style="font-size:0.8rem;color:var(--danger);padding-top:2px;word-break:break-word;">${tc.error || '<span style="color:var(--gray-400);font-style:italic;">—</span>'}</div>
-                      </summary>
-                      <!-- Expanded detail panel — matches app UI style -->
-                      <div style="background:#f9fafb;border-top:1px solid var(--gray-200);padding:16px 24px;display:flex;flex-direction:column;gap:12px;">
-                        ${cluster.rootCause ? `
-                        <div>
-                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;">Root Cause</div>
-                          <div style="background:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;border-radius:0 8px 8px 0;font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.rootCause)}</div>
-                        </div>` : ''}
-                        ${cluster.suggestedFix ? `
-                        <div>
-                          <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6b7280;margin-bottom:6px;display:flex;align-items:center;gap:4px;"><span>✨</span> AI-Suggested Fix</div>
-                          <div style="background:linear-gradient(to right,#f0fdf4,#ecfdf5);border-left:4px solid #22c55e;padding:12px 16px;border-radius:0 8px 8px 0;">
-                            <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#15803d;margin-bottom:4px;">AI Recommendation</div>
-                            <div style="font-size:0.85rem;color:#374151;line-height:1.6;">${cleanMd(cluster.suggestedFix)}</div>
-                          </div>
-                        </div>` : ''}
-                      </div>
-                    </details>
-                </div>
-                `;
-                }).join('')}
-            </div>
-          </div>
-          </details>
-        </div>
-        <style>details[open] .collapse-chevron{transform:rotate(180deg);}details summary::-webkit-details-marker{display:none;}details[open] .row-chevron{transform:rotate(180deg);}</style>
-        `;
-        })()
-        }
-        
         ${(recommendations.quickWins?.length > 0 || recommendations.sprintFocus?.length > 0 || recommendations.mediumTerm?.length > 0) ? `
         <!-- Recommendations -->
         <div class="card">
@@ -1627,7 +1625,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
 
   // Unique categories for filter
   const clusterCategories = Array.from(
-    new Set((analysis?.failureClusters ?? []).map((c) => getEffectiveCategory(c)))
+    new Set((analysis?.failureClusters ?? []).map((c: any) => getEffectiveCategory(c)))
   );
 
   return (
@@ -1818,7 +1816,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   Top Error Patterns
                 </h3>
                 <div className="space-y-2">
-                  {analysis.errorPatterns.slice(0, 5).map((pattern, i) => (
+                  {analysis.errorPatterns.slice(0, 5).map((pattern: any, i: number) => (
                     <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-muted/50">
                       <span className="flex-shrink-0 w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">
                         {i + 1}
@@ -1841,7 +1839,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   Module Hotspots
                 </h3>
                 <div className="space-y-2">
-                  {analysis.moduleHotspots.slice(0, 5).map((hotspot, i) => (
+                  {analysis.moduleHotspots.slice(0, 5).map((hotspot: any, i: number) => (
                     <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-muted/50">
                       <span className="text-sm font-medium truncate" title={hotspot.module}>{hotspot.module}</span>
                       <div className="flex items-center gap-2">
@@ -1881,21 +1879,6 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="inline-flex p-1 rounded-lg border border-border bg-card text-sm font-medium">
                 <button
-                  onClick={() => setDrillView("cluster")}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors",
-                    drillView === "cluster"
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  Cluster View
-                  <span className="text-[10px] tabular-nums opacity-70">
-                    ({analysis?.failureClusters?.length ?? 0})
-                  </span>
-                </button>
-                <button
                   onClick={() => setDrillView("testcase")}
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors",
@@ -1908,6 +1891,21 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                   Test Case View
                   <span className="text-[10px] tabular-nums opacity-70">
                     ({allTestCases.length})
+                  </span>
+                </button>
+                <button
+                  onClick={() => setDrillView("cluster")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors",
+                    drillView === "cluster"
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Cluster View
+                  <span className="text-[10px] tabular-nums opacity-70">
+                    ({analysis?.failureClusters?.length ?? 0})
                   </span>
                 </button>
               </div>
@@ -2022,8 +2020,143 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                           </div>
                         )}
 
-                        {/* Nested test cases */}
-                        {tcList.length > 0 && (
+                        {/* Enhanced Unclustered Panel */}
+                        {cluster.isUnclustered && tcList.length > 0 && (() => {
+                          const otherClusters = (analysis?.failureClusters ?? []).filter((c: any) => !c.isUnclustered);
+                          const searchLower = unclusteredSearch.toLowerCase();
+                          const filteredTcs = searchLower
+                            ? tcList.filter((tc: any) =>
+                                (tc.name || "").toLowerCase().includes(searchLower) ||
+                                (tc.error || "").toLowerCase().includes(searchLower)
+                              )
+                            : tcList;
+                          const assignedCount = Object.keys(manualAssignments).filter(k => k.startsWith(clusterId)).length;
+
+                          // Simple similarity: find the most similar cluster for each test based on error keyword overlap
+                          const getSimilarCluster = (tc: any) => {
+                            if (!tc.error) return null;
+                            const errorWords = new Set(tc.error.toLowerCase().split(/\s+/).filter((w: string) => w.length > 3));
+                            let best = { name: "", score: 0 };
+                            for (const oc of otherClusters) {
+                              const rcWords = new Set((oc.rootCause || "").toLowerCase().split(/\s+/).filter((w: string) => w.length > 3));
+                              const overlap = [...errorWords].filter(w => rcWords.has(w)).length;
+                              if (overlap > best.score) {
+                                best = { name: oc.label || "Unknown", score: overlap };
+                              }
+                            }
+                            return best.score >= 2 ? best.name : null;
+                          };
+
+                          return (
+                            <div>
+                              <div className="flex items-center gap-3 mb-2">
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase">
+                                  Unclustered Test Cases ({tcList.length})
+                                  {assignedCount > 0 && (
+                                    <span className="ml-2 text-green-600">· {assignedCount} manually assigned</span>
+                                  )}
+                                </p>
+                                <input
+                                  type="text"
+                                  placeholder="Search tests..."
+                                  value={unclusteredSearch}
+                                  onChange={(e) => setUnclusteredSearch(e.target.value)}
+                                  className="ml-auto px-2 py-1 text-xs border border-border rounded-md bg-card w-48 focus:outline-none focus:ring-1 focus:ring-primary"
+                                  onClick={(e) => e.stopPropagation()}
+                                />
+                              </div>
+                              {filteredTcs.length === 0 && searchLower && (
+                                <p className="text-xs text-muted-foreground italic py-2">No tests match &ldquo;{unclusteredSearch}&rdquo;</p>
+                              )}
+                              <div className="rounded-lg border border-border bg-card divide-y divide-border max-h-[400px] overflow-y-auto">
+                                {filteredTcs.map((tc: any, tIdx: number) => {
+                                  const tcKey = `${clusterId}-tc-${tIdx}`;
+                                  const assignedTo = manualAssignments[tcKey];
+                                  const similarCluster = getSimilarCluster(tc);
+                                  return (
+                                    <div key={tcKey} className={cn(
+                                      "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-3 px-3 py-2.5 items-start",
+                                      assignedTo && "bg-green-50/50 dark:bg-green-900/10"
+                                    )}>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-medium break-words" title={tc.name}>{tc.name || "Unknown Test"}</p>
+                                        {similarCluster && !assignedTo && (
+                                          <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                                            💡 Similar to: {similarCluster}
+                                          </p>
+                                        )}
+                                        {assignedTo && (
+                                          <p className="text-[10px] text-green-600 dark:text-green-400 mt-0.5">
+                                            ✓ Assigned to: {assignedTo}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        {tc.error ? (
+                                          <ClampedErrorText
+                                            error={tc.error}
+                                            errorKey={`cluster-tc-${tcKey}`}
+                                            expandedErrors={expandedErrors}
+                                            setExpandedErrors={setExpandedErrors}
+                                          />
+                                        ) : (
+                                          <p className="text-xs text-muted-foreground italic">—</p>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {/* Assign to cluster dropdown */}
+                                        <select
+                                          value={assignedTo || ""}
+                                          onChange={(e) => {
+                                            e.stopPropagation();
+                                            const val = e.target.value;
+                                            setManualAssignments(prev => {
+                                              const next = { ...prev };
+                                              if (val) next[tcKey] = val;
+                                              else delete next[tcKey];
+                                              return next;
+                                            });
+                                          }}
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="text-[10px] px-1.5 py-1 border border-border rounded bg-card max-w-[120px] truncate"
+                                          title="Assign to cluster"
+                                        >
+                                          <option value="">Classify…</option>
+                                          {otherClusters.map((oc: any, ocIdx: number) => (
+                                            <option key={ocIdx} value={oc.label || `Cluster ${ocIdx + 1}`}>
+                                              {(oc.label || `Cluster ${ocIdx + 1}`).slice(0, 40)}
+                                            </option>
+                                          ))}
+                                          <option value="__new__">+ New Cluster</option>
+                                        </select>
+                                        <button
+                                          onClick={(e) => { e.stopPropagation(); handleCopyDefect({ name: tc.name, error: tc.error, status: "Failed" } as unknown as Record<string, unknown>, tcKey); }}
+                                          className={cn(
+                                            "inline-flex items-center justify-center w-6 h-6 rounded-md border transition-colors",
+                                            copiedId === tcKey
+                                              ? "bg-green-100 text-green-700 border-green-200"
+                                              : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                                          )}
+                                          title="Copy"
+                                        >
+                                          <Copy className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              {tcList.length > 10 && !searchLower && (
+                                <p className="text-[10px] text-muted-foreground mt-1">
+                                  Showing all {tcList.length} tests. Use search to filter.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {/* Regular nested test cases (non-unclustered) */}
+                        {!cluster.isUnclustered && tcList.length > 0 && (
                           <div>
                             <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1.5">
                               Affected Test Cases ({tcList.length})
@@ -2035,7 +2168,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                 const isTcPushing = jiraPushing === tcKey;
                                 const tcDefect = buildTestCaseDefect(tc, cluster, effCategory);
                                 return (
-                                  <div key={tcKey} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-3 px-3 py-2.5 items-start">
+                                  <div key={tcKey} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 px-3 py-2.5 items-start">
                                     <div className="min-w-0">
                                       <p className="text-xs font-medium break-words" title={tc.name}>{tc.name || "Unknown Test"}</p>
                                       {tc.scenario && tc.scenario !== tc.name && (
@@ -2054,31 +2187,21 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                                         <p className="text-xs text-muted-foreground italic">—</p>
                                       )}
                                     </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        onClick={() => handleCopyDefect(tcDefect as unknown as Record<string, unknown>, tcKey)}
-                                        className={cn(
-                                          "inline-flex items-center justify-center w-7 h-7 rounded-md border transition-colors",
-                                          isTcCopying
-                                            ? "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800"
-                                            : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
-                                        )}
-                                        title={isTcCopying ? "Copied" : "Copy defect for this test case"}
-                                      >
-                                        <Copy className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        disabled
-                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border bg-muted/50 text-muted-foreground/50 cursor-not-allowed opacity-50"
-                                        title="Jira integration is not available"
-                                      >
-                                        <Ticket className="w-3 h-3" />
-                                      </button>
-                                    </div>
                                   </div>
                                 );
                               })}
                             </div>
+                          </div>
+                        )}
+
+                        {/* Empty unclustered — no test names available */}
+                        {cluster.isUnclustered && tcList.length === 0 && (
+                          <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-900/20 p-4">
+                            <p className="text-xs text-amber-700 dark:text-amber-300">
+                              ⚠️ {cluster.count ?? 0} failed tests could not be identified by name.
+                              This happens when the report format doesn&apos;t include individual test case names in table rows.
+                              Review the raw report or re-upload with a structured format (Excel/CSV with test name column).
+                            </p>
                           </div>
                         )}
                       </div>
@@ -2106,7 +2229,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
             const ftEntries = Array.from(ftMap.entries()).sort((a, b) => b[1] - a[1]);
 
             // Filtered + searched list
-            const filtered = allTestCases.filter((item) => {
+            const filtered = allTestCases.filter((item: any) => {
               const ft = getEffectiveTcFailureType(item.key, item.defaultFailureType);
               const matchesFilter = tcFilter === "all" || ft === tcFilter;
               const q = tcSearch.trim().toLowerCase();
@@ -2208,7 +2331,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     {filtered.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground">No test cases match your search.</div>
                     ) : (
-                      filtered.map((item) => {
+                      filtered.map((item: any) => {
                         const { key, tc, clusterLabel, defaultFailureType, rootCause, suggestedFix, impactLevel } = item;
                         const effFt = getEffectiveTcFailureType(key, defaultFailureType);
                         const cc = getCategoryColor(effFt);
@@ -2412,10 +2535,10 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                     </p>
                     <ul className="list-disc list-inside text-sm space-y-1 text-red-800 dark:text-red-300">
                       {(keyTakeaways.primaryFailureModes || keyTakeaways.primary_failure_modes || [])
-                        .map(mode => hasArtifacts(mode) ? cleanRawText(mode) : mode)
-                        .filter(mode => mode.length > 10 && mode.length < 300)
+                        .map((mode: any) => hasArtifacts(mode) ? cleanRawText(mode) : mode)
+                        .filter((mode: any) => mode.length > 10 && mode.length < 300)
                         .slice(0, 5)
-                        .map((mode, i) => (
+                        .map((mode: any, i: number) => (
                           <li key={i}>{cleanMd(mode)}</li>
                         ))}
                     </ul>
@@ -2477,7 +2600,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Quick Wins
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.quickWins || recommendations.quick_wins || []).map((item, i) => (
+                      {(recommendations.quickWins || recommendations.quick_wins || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-green-800 dark:text-green-300">
                           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2493,7 +2616,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Sprint Focus
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.sprintFocus || recommendations.sprint_focus || []).map((item, i) => (
+                      {(recommendations.sprintFocus || recommendations.sprint_focus || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-orange-800 dark:text-orange-300">
                           <Target className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2509,7 +2632,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       Medium Term
                     </p>
                     <ul className="text-sm space-y-2">
-                      {(recommendations.mediumTerm || recommendations.medium_term || []).map((item, i) => (
+                      {(recommendations.mediumTerm || recommendations.medium_term || []).map((item: any, i: number) => (
                         <li key={i} className="flex items-start gap-2 text-blue-800 dark:text-blue-300">
                           <FileText className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
                           <span>{cleanMd(item)}</span>
@@ -2536,7 +2659,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🔴 Critical ({priorityMatrix.critical.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.critical.map((item, i) => (
+                      {priorityMatrix.critical.map((item: any, i: number) => (
                         <li key={i} className="text-red-800 dark:text-red-300 border-b border-red-200 dark:border-red-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2548,7 +2671,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🟠 High ({priorityMatrix.high.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.high.map((item, i) => (
+                      {priorityMatrix.high.map((item: any, i: number) => (
                         <li key={i} className="text-orange-800 dark:text-orange-300 border-b border-orange-200 dark:border-orange-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2560,7 +2683,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       🟡 Medium ({priorityMatrix.medium.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.medium.map((item, i) => (
+                      {priorityMatrix.medium.map((item: any, i: number) => (
                         <li key={i} className="text-yellow-800 dark:text-yellow-300 border-b border-yellow-200 dark:border-yellow-800 pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>
@@ -2572,7 +2695,7 @@ export function ResultsDashboard({ result, reportName = "report" }: ResultsDashb
                       ⚪ Ongoing ({priorityMatrix.ongoing.length})
                     </p>
                     <ul className="text-xs space-y-2 max-h-32 overflow-y-auto">
-                      {priorityMatrix.ongoing.map((item, i) => (
+                      {priorityMatrix.ongoing.map((item: any, i: number) => (
                         <li key={i} className="text-muted-foreground border-b border-border pb-1 last:border-0">{cleanMd(item)}</li>
                       ))}
                     </ul>

@@ -213,12 +213,76 @@ export interface BrownfieldAnalysisSettings {
   persona_max_k: number;
 }
 
+// ─── Manual persona journey definition ──────────────────────────────────────
+
+export interface JourneyConfig {
+  persona: string;
+  steps: string[];
+  think_time_ms: number;
+}
+
+// ─── Load Profile ─────────────────────────────────────────────────────────────
+
+export interface PersonaAllocation {
+  name: string;
+  traffic_share_pct: number;
+  allocated_vus: number;
+  pacing_sec: number;
+  iteration_rate: number;
+  target_tps: number;
+  recommended_think_ms: number;
+  gaussian_think_ms: number;   // mean + sigma_factor × std  (= recommended_think_ms in auto mode)
+  think_time_mean_ms: number;
+  think_time_std_ms: number;
+  journey_steps: string[];
+  step_count: number;
+}
+
+export interface RampSchedulePoint {
+  time_sec: number;
+  total_vus: number;
+}
+
+export interface LoadProfile {
+  mode: "auto" | "manual";
+  total_vus: number;
+  ramp_up_sec: number;
+  steady_state_sec: number;
+  ramp_down_sec: number;
+  total_duration_sec: number;
+  overall_target_tps: number;
+  observed_tps_used: number;
+  think_sigma_factor: number;       // Gaussian σ factor used (0 = mean only)
+  think_override_min_ms: number | null;  // custom range lower bound (null = use trace data)
+  think_override_max_ms: number | null;  // custom range upper bound
+  allocations: PersonaAllocation[];
+  ramp_schedule: RampSchedulePoint[];
+}
+
+export interface LoadProfileConfig {
+  mode: "auto" | "manual";
+  target_vu?: number;
+  observed_tps: number;
+  ramp_up_min: number;
+  steady_state_min: number;
+  ramp_down_min: number;
+  think_sigma_factor?: number;       // Gaussian σ factor (0 = mean, 1 = 84th pct, 1.645 = 95th pct)
+  think_override_min_ms?: number;    // custom think time lower bound — overrides trace data
+  think_override_max_ms?: number;    // custom think time upper bound
+  persona_model: BrownfieldResult["persona_model"];
+  endpoints: BrownfieldEndpointStat[];
+}
+
+// ─── Brownfield config (includes persona mode) ───────────────────────────────
+
 export interface BrownfieldConfig {
   sourceType: BrownfieldSourceType;
   apmConfig?: BrownfieldApmConfig;
   uploadFile?: File;
   uploadFilePath?: string;
   settings: BrownfieldAnalysisSettings;
+  personaMode?: "auto" | "manual";
+  journeys?: JourneyConfig[];
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
@@ -254,6 +318,7 @@ export interface BrownfieldPersona {
   exit: string;
   avg_steps: number;
   think_times: Record<string, { mean_ms: number; std_ms: number }>;
+  concurrency_vu?: number;
 }
 
 export interface BrownfieldResult {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowLeft, FileUp, Play, Plug, X } from "lucide-react";
+import { ArrowLeft, FileUp, Play, Plug, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,7 @@ import type {
   BrownfieldApmTool,
   BrownfieldConfig,
   BrownfieldSourceType,
+  JourneyConfig,
 } from "../../types";
 
 interface BrownfieldInputPanelProps {
@@ -41,22 +42,38 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
   const [apm, setApm] = useState<BrownfieldApmConfig>({ tool: "elastic" });
   const [settings, setSettings] = useState<BrownfieldAnalysisSettings>(DEFAULT_SETTINGS);
   const [filePathMode, setFilePathMode] = useState(false);
+  const [personaMode, setPersonaMode] = useState<"auto" | "manual">("auto");
+  const [journeys, setJourneys] = useState<JourneyConfig[]>([
+    { persona: "", steps: [], think_time_ms: 3000 },
+  ]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canRun = sourceType === "file" ? (filePathMode ? !!filePath : !!file) : !!apm.tool;
 
   const handleRun = () => {
+    const config: BrownfieldConfig = {
+      sourceType,
+      settings,
+      personaMode,
+      journeys: personaMode === "manual" ? journeys.filter((j) => j.persona.trim()) : undefined,
+    };
     if (sourceType === "file" && filePathMode && filePath) {
-      onRun({ sourceType, uploadFilePath: filePath, settings });
+      config.uploadFilePath = filePath;
     } else {
-      onRun({
-        sourceType,
-        uploadFile: sourceType === "file" ? file : undefined,
-        apmConfig: sourceType === "apm" ? apm : undefined,
-        settings,
-      });
+      config.uploadFile = sourceType === "file" ? file : undefined;
+      config.apmConfig = sourceType === "apm" ? apm : undefined;
     }
+    onRun(config);
   };
+
+  const addJourney = () =>
+    setJourneys((prev) => [...prev, { persona: "", steps: [], think_time_ms: 3000 }]);
+
+  const removeJourney = (idx: number) =>
+    setJourneys((prev) => prev.filter((_, i) => i !== idx));
+
+  const updateJourney = (idx: number, patch: Partial<JourneyConfig>) =>
+    setJourneys((prev) => prev.map((j, i) => (i === idx ? { ...j, ...patch } : j)));
 
   return (
     <div className="space-y-4">
@@ -217,6 +234,113 @@ export function BrownfieldInputPanel({ onBack, onRun }: BrownfieldInputPanelProp
             />
           </div>
         </div>
+      </div>
+
+      {/* Persona detection mode */}
+      <div className="rounded-xl border bg-card p-5 space-y-4">
+        <div>
+          <h3 className="font-semibold text-sm">Persona Detection</h3>
+          <p className="text-xs text-muted-foreground">
+            Choose how user personas are identified from the traffic data.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <SourceCard
+            active={personaMode === "auto"}
+            onClick={() => setPersonaMode("auto")}
+            icon={<span className="text-sm font-bold">K</span>}
+            title="Auto-detect (K-Means)"
+            description="Discover behaviour clusters automatically"
+          />
+          <SourceCard
+            active={personaMode === "manual"}
+            onClick={() => setPersonaMode("manual")}
+            icon={<span className="text-sm font-bold">M</span>}
+            title="Manual (define journeys)"
+            description="Match sessions against named step sequences"
+          />
+        </div>
+
+        {personaMode === "manual" && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Define one or more user journeys. Sessions are assigned to the first matching journey
+              (subsequence match — steps don&apos;t need to be consecutive).
+            </p>
+            <div className="space-y-2">
+              {journeys.map((j, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-[1fr_2fr_6rem_2rem] gap-2 items-start rounded-lg border bg-muted/20 p-3"
+                >
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Persona name
+                    </Label>
+                    <Input
+                      value={j.persona}
+                      placeholder="e.g. Checkout User"
+                      className="h-7 text-xs"
+                      onChange={(e) => updateJourney(idx, { persona: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Steps (comma-separated endpoints)
+                    </Label>
+                    <Input
+                      value={j.steps.join(", ")}
+                      placeholder="/home, /product/{id}, /cart"
+                      className="h-7 text-xs font-mono"
+                      onChange={(e) =>
+                        updateJourney(idx, {
+                          steps: e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Think time (ms)
+                    </Label>
+                    <Input
+                      type="number"
+                      value={j.think_time_ms}
+                      min={0}
+                      max={60000}
+                      className="h-7 text-xs"
+                      onChange={(e) =>
+                        updateJourney(idx, { think_time_ms: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeJourney(idx)}
+                    className="mt-5 text-muted-foreground hover:text-rose-500 transition-colors"
+                    disabled={journeys.length === 1}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addJourney}
+              className="text-xs h-7"
+            >
+              <Plus className="w-3 h-3 mr-1" />
+              Add journey
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-end">

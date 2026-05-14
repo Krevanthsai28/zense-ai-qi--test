@@ -260,15 +260,9 @@ export const MODEL_MAX_TEMPERATURES: Record<string, number> = {
   "command-r":          1.0,
 
   // Azure AI Foundry — OpenAI family
-  "gpt-5.4":            2.0,
   "gpt-5.4-pro":        2.0,
-  "gpt-5.4-mini":       2.0,
-  "gpt-5.4-nano":       2.0,
-  "gpt-4o":             2.0,
-  "gpt-4o-mini":        2.0,
 
   // Azure AI Foundry — Meta Llama
-  "Llama-3.3-70B-Instruct": 2.0,
   "Llama-3.1-70B-Instruct": 2.0,
   "Llama-3.1-8B-Instruct":  2.0,
 
@@ -363,15 +357,9 @@ export const MODEL_DEFAULT_TEMPERATURES: Record<string, number> = {
   "command-r":          0.3,
 
   // Azure AI Foundry — OpenAI family
-  "gpt-5.4":            1.0,
   "gpt-5.4-pro":        1.0,
-  "gpt-5.4-mini":       1.0,
-  "gpt-5.4-nano":       1.0,
-  "gpt-4o":             1.0,
-  "gpt-4o-mini":        1.0,
 
   // Azure AI Foundry — Meta Llama
-  "Llama-3.3-70B-Instruct": 0.6,
   "Llama-3.1-70B-Instruct": 0.6,
   "Llama-3.1-8B-Instruct":  0.6,
 

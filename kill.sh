@@ -23,6 +23,7 @@ kill_port() {
 }
 
 kill_port 3000 "Frontend (Next.js)"
+kill_port 3001 "Common Backend (Node/Express)"
 kill_port 8000 "DeepSpeci"
 kill_port 8001 "CaseGeni"
 kill_port 8002 "Auto-PlayPilot"
@@ -34,15 +35,21 @@ kill_port 8008 "Perf-Xi"
 kill_port 8009 "Knowledge Base"
 kill_port 8010 "RIA Assistant"
 kill_port 8011 "Defect Intelligence"
+kill_port 8012 "Payments Rail QE"
+kill_port 8007 "DataGeni"
 
-# PostgreSQL Docker container is persistent infrastructure — leave it running.
-# Use 'make kill-db' or 'docker stop zenseai-knowledge-db' to stop it manually.
-if command -v docker &> /dev/null; then
-  if docker ps --format '{{.Names}}' | grep -q '^zenseai-knowledge-db$'; then
-    echo "  PostgreSQL (Docker) — left running (persistent)"
-  else
-    echo "  PostgreSQL (Docker) — not running"
-  fi
+# Both PostgreSQL Podman containers are persistent infrastructure — leave
+# them running. Stop manually with `podman stop <container>` if you need to.
+#   - zenseai-backend-db   → Common Backend DB (port 5432)
+#   - zenseai-knowledge-db → Knowledge Base DB (port 5433, pgvector)
+if command -v podman &> /dev/null; then
+  for c in zenseai-backend-db zenseai-knowledge-db; do
+    if podman ps --format '{{.Names}}' | grep -q "^${c}$"; then
+      echo "  PostgreSQL container '${c}' — left running (persistent)"
+    else
+      echo "  PostgreSQL container '${c}' — not running"
+    fi
+  done
 fi
 
 echo ""
@@ -52,6 +59,8 @@ echo "  Cleaning up any leftover dev.sh / uvicorn / node processes..."
 pkill -f "uvicorn" 2>/dev/null && echo "  Killed uvicorn processes" || true
 # Kill any lingering node processes from npm run dev (Next.js / Express)
 pkill -f "next-server" 2>/dev/null && echo "  Killed next-server processes" || true
+# Kill any lingering tsx watcher from the common backend
+pkill -f "tsx watch" 2>/dev/null && echo "  Killed tsx watch processes" || true
 
 echo ""
 if [ "$killed" -gt 0 ]; then

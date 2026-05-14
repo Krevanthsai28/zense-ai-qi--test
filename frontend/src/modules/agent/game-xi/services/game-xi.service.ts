@@ -1,29 +1,13 @@
 /**
- * Game-Xi service — SSE streaming backend integration.
- * Routes through the connected LLM provider (Azure AI Foundry preferred).
+ * Game-Xi service — SSE streaming through the Node backend.
+ * Backend resolves the tenant's LLM credentials server-side and forwards
+ * to the Game-Xi Python service.
  */
-import {
-  getDefaultLLMConfig,
-  getLLMConfigForProvider,
-  getEvaluationLLMConfig,
-  hasLLMConfigured,
-} from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 import type { GameXiInput, GameXiReport, ProgressState, Violation } from "../types";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_GAMEXI_URL ?? "http://localhost:8006";
-
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure-foundry",
-  "gemini": "gemini",
-  "google-gemini": "gemini",
-  "openai": "openai",
-  "claude": "claude",
-  "llama": "llama",
-  "mistral": "mistral",
-  "cohere": "cohere",
-};
 
 /* ── Response sanitization ─────────────────────────────────────── */
 
@@ -52,7 +36,7 @@ function sanitizeViolation(v: Record<string, unknown>, idx: number): Violation {
     raw.priority = "P3";
   }
   if (!raw.title) {
-    issues.push('missing title → using rule_id');
+    issues.push("missing title → using rule_id");
     raw.title = (raw.rule_id as string) ?? `Violation #${idx + 1}`;
   }
   if (!raw.evidence) raw.evidence = "No evidence provided";
@@ -74,12 +58,10 @@ function sanitizeViolation(v: Record<string, unknown>, idx: number): Violation {
 function sanitizeReport(report: GameXiReport): GameXiReport {
   const sanitized = { ...report };
 
-  // Sanitise violations
   sanitized.violations = (report.violations ?? []).map((v, i) =>
     sanitizeViolation(v as unknown as Record<string, unknown>, i),
   );
 
-  // Sanitise test cases — ensure category/priority exist
   sanitized.test_cases = (report.test_cases ?? []).map((tc, i) => {
     const fixed = { ...tc };
     if (!fixed.category) {
@@ -91,7 +73,6 @@ function sanitizeReport(report: GameXiReport): GameXiReport {
     return fixed;
   });
 
-  // Ensure summary object exists
   if (!sanitized.summary) {
     sanitized.summary = {
       total_rules: 0,
@@ -105,7 +86,6 @@ function sanitizeReport(report: GameXiReport): GameXiReport {
     };
   }
 
-  // Fill missing numeric summary fields
   sanitized.overall_score ??= 0;
   sanitized.test_case_count ??= sanitized.test_cases.length;
   sanitized.total_time_seconds ??= 0;
@@ -130,13 +110,8 @@ export interface LLMOverride {
 }
 
 /**
- * Stream a validation run via SSE. Returns an AbortController to cancel.
- *
- * LLM resolution priority:
- *   1. override.model (from UI model selector) + connected provider config
- *   2. getDefaultLLMConfig() (uses Azure AI Foundry first, then Gemini)
- *
- * If no LLM is configured, calls onError immediately.
+ * Stream a validation run via the backend SSE pass-through.
+ * Requires an active pipeline run.
  */
 export function streamValidation(
   input: GameXiInput,
@@ -145,121 +120,53 @@ export function streamValidation(
 ): AbortController {
   const controller = new AbortController();
 
-  if (!hasLLMConfigured()) {
-    setTimeout(() => {
-      callbacks.onError?.(
-        "No LLM provider is connected. Go to Integrations and connect Azure AI Foundry or another provider before running validation."
-      );
-    }, 0);
-    return controller;
-  }
+  const runId = getCurrentPipelineRunId();
 
-  // Resolve LLM config: use override providerId if specified, otherwise default
-  const llm = (override?.providerId ? getLLMConfigForProvider(override.providerId) : null)
-    ?? getDefaultLLMConfig();
-
-  // Map provider ID to backend-expected format
-  const mappedProvider = llm?.providerId ? (PROVIDER_MAP[llm.providerId] ?? llm.providerId) : "";
-
-  const body = {
+  const body: Record<string, unknown> = {
     ...input,
-    llm_model: override?.model ?? llm?.model ?? "",
-    llm_api_key: llm?.apiKey ?? "",
     llm_temperature: override?.temperature ?? 0.3,
-    llm_provider: mappedProvider,
-    llm_endpoint: llm?.endpoint ?? "",
-    llm_deployment_name: llm?.deploymentName ?? "",
-    llm_api_version: llm?.apiVersion ?? "",
     kb_enabled: (override?.kbProjectIds?.length ?? 0) > 0,
     kb_project_ids: override?.kbProjectIds ?? [],
-    // Evaluation model (LLM-as-a-Judge for risk scoring)
-    ...(() => {
-      const evalCfg = getEvaluationLLMConfig();
-      if (!evalCfg) return {};
-      const ep = PROVIDER_MAP[evalCfg.providerId] ?? evalCfg.providerId;
-      return {
-        eval_llm_provider: ep,
-        eval_llm_model: evalCfg.model,
-        eval_llm_api_key: evalCfg.apiKey,
-        eval_llm_endpoint: evalCfg.providerId === "azure-foundry" ? (evalCfg.endpoint ?? "") : "",
-      };
-    })(),
   };
-
-  console.log("[Game-Xi] Validation config:", {
-    llm_provider: body.llm_provider,
-    llm_model: body.llm_model,
-    llm_temperature: body.llm_temperature,
-    hasApiKey: !!body.llm_api_key,
-  });
+  if (override?.model) body.llm_model = override.model;
 
   (async () => {
     try {
-      const response = await fetch(`${BASE_URL}/validate/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+      await streamAgent({
+        agentCode: "game-xi",
+        input: body,
+        runId: runId ?? undefined,
         signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        callbacks.onError?.(`Server error ${response.status}: ${text}`);
-        return;
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) {
-        callbacks.onError?.("No response stream");
-        return;
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const event = JSON.parse(line.slice(6));
-            switch (event.event) {
-              case "started":
-                callbacks.onStarted?.(event.task_id);
-                break;
-              case "progress":
-                callbacks.onProgress?.({
-                  stage: event.stage,
-                  percent: event.percent,
-                  detail: event.detail,
-                });
-                break;
-              case "complete":
-                callbacks.onComplete?.(sanitizeReport(event.result));
-                break;
-              case "error":
-                callbacks.onError?.(event.detail);
-                break;
-              case "cancelled":
-                callbacks.onCancelled?.();
-                break;
-            }
-          } catch {
-            // Ignore malformed SSE lines
+        onEvent: (ev) => {
+          const payload = ev.data as Record<string, unknown> | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          const eventName = payload.event as string;
+          switch (eventName) {
+            case "started":
+              callbacks.onStarted?.(payload.task_id as string);
+              break;
+            case "progress":
+              callbacks.onProgress?.({
+                stage: payload.stage as string,
+                percent: payload.percent as number,
+                detail: payload.detail as string | undefined,
+              });
+              break;
+            case "complete":
+              callbacks.onComplete?.(sanitizeReport(payload.result as GameXiReport));
+              break;
+            case "error":
+              callbacks.onError?.(payload.detail as string);
+              break;
+            case "cancelled":
+              callbacks.onCancelled?.();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
-        callbacks.onError?.(
-          err instanceof Error ? err.message : "Connection failed",
-        );
+        callbacks.onError?.(err instanceof Error ? err.message : "Connection failed");
       }
     }
   })();
@@ -268,7 +175,8 @@ export function streamValidation(
 }
 
 /**
- * Cancel a running validation task.
+ * Cancel a running validation task. Calls the upstream Game-Xi service
+ * directly since cancellation is a side-channel concern.
  */
 export async function cancelValidation(taskId: string): Promise<void> {
   await fetch(
@@ -285,7 +193,7 @@ export async function getHealth(): Promise<Record<string, unknown>> {
   return res.json();
 }
 
-// ─── Knowledge Base ───────────────────────────────────────────────────────────
+// ─── Knowledge Base (untouched — direct upstream calls) ──────────────────
 
 export interface KBProject {
   id: string;
@@ -326,9 +234,6 @@ export interface KBBulkSaveRequest {
   };
 }
 
-/**
- * Fetch available Knowledge Base projects
- */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
     const res = await fetch(`${BASE_URL}/kb/projects`);
@@ -344,44 +249,43 @@ export async function fetchKBProjects(): Promise<KBProject[]> {
   }
 }
 
-/**
- * Create a new Knowledge Base project
- */
-export async function createKBProject(request: KBCreateProjectRequest): Promise<{ success: boolean; project?: KBProject; error?: string }> {
+export async function createKBProject(
+  request: KBCreateProjectRequest,
+): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     });
     const data = await res.json();
-    if (data.error) {
-      return { success: false, error: data.error };
-    }
+    if (data.error) return { success: false, error: data.error };
     return { success: true, project: data.project };
   } catch (err) {
     console.error("[KB] Failed to create project:", err);
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
 
-/**
- * Bulk save validation findings to a Knowledge Base project
- */
-export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
+export async function bulkSaveKBItems(
+  request: KBBulkSaveRequest,
+): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
     const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     });
     const data = await res.json();
-    if (data.error) {
-      return { success: false, error: data.error };
-    }
-    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
+    if (data.error) return { success: false, error: data.error };
+    return {
+      success: true,
+      created: data.items_created ?? data.created,
+      updated: data.items_updated,
+      skipped: data.items_skipped ?? data.skipped,
+    };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }

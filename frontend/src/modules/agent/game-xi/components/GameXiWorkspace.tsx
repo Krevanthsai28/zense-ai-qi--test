@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
 import { useGameXi } from "../hooks/use-game-xi";
 import { InputPanel } from "./InputPanel";
@@ -24,7 +24,7 @@ import { getAgentIcon } from "../../agent-icons";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/game-xi.service";
 import { cn } from "@/lib/utils";
-import type { GameXiInput } from "../types";
+import type { GameXiInput, Violation } from "../types";
 
 export function GameXiWorkspace() {
   const { sectorConfig } = useSector();
@@ -51,12 +51,6 @@ export function GameXiWorkspace() {
         !settingsRef.current.contains(event.target as Node)
       ) {
         setShowSettings(false);
-      }
-      if (
-        knowledgeRef.current &&
-        !knowledgeRef.current.contains(event.target as Node)
-      ) {
-        setShowKnowledgePanel(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -124,24 +118,26 @@ export function GameXiWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment game accessibility validation with domain guidelines.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment game accessibility validation with domain guidelines.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
@@ -225,11 +221,11 @@ export function GameXiWorkspace() {
           {/* Save to KB Panel — above the report, same as DeepSpeci */}
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={(result.violations ?? []).map((v: Record<string, unknown>) => ({
-                title: (v.rule_title as string) || (v.rule_id as string) || "Validation Finding",
+              items={(result.violations ?? []).map((v: Violation) => ({
+                title: v.title || v.rule_id || "Validation Finding",
                 content: JSON.stringify(v, null, 2),
                 content_type: "game_scenario",
-                external_id: v.rule_id as string,
+                external_id: v.rule_id,
               }))}
               agentSource="game-xi"
               providerId={llmPicker.providerId}

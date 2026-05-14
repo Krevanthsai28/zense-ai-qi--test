@@ -122,4 +122,36 @@ AC3: Given a cart that meets the minimum order value, When the customer clicks '
 AC4: Given an order has been placed successfully, When the restaurant accepts the order, Then the customer receives a push notification and the order status updates to 'Preparing' on the tracking screen.
 
 AC5: Given an order is in 'Placed' status and no more than 60 seconds have elapsed since placement, When the customer clicks 'Cancel Order', Then the order is cancelled, a full refund is initiated to the original payment method, and the refund status is shown to the customer.`,
+
+  telecom: `Recharge a Prepaid Mobile Plan
+
+As a prepaid mobile customer, I want to recharge my plan online, So that I can restore my talk time, data, and validity without visiting a store.
+
+ACCEPTANCE CRITERIA
+
+AC1: Given a logged-in prepaid customer on the recharge page, When they enter their mobile number, Then the current plan details including remaining balance, data usage, and validity date are displayed.
+
+AC2: Given the customer selects a recharge plan and proceeds to payment, When the payment is successful, Then the plan benefits are activated within 30 seconds, the new validity and balance are reflected on the dashboard, and a confirmation SMS is sent.
+
+AC3: Given the customer enters an invalid or non-prepaid mobile number, When they click 'Proceed', Then the error 'Please enter a valid prepaid mobile number.' is shown and the recharge flow is not initiated.
+
+AC4: Given a payment failure during recharge, When the gateway returns a failure response, Then the error 'Payment failed. No amount has been deducted.' is displayed, the existing plan remains unchanged, and the customer can retry.
+
+AC5: Given a successful recharge, When the customer views their transaction history, Then the recharge appears with the plan name, amount, date, and transaction reference number.`,
+
+  mcs: `Track a Cargo Shipment
+
+As a logistics coordinator, I want to track the real-time status of a cargo shipment, So that I can provide accurate delivery estimates to customers and handle exceptions proactively.
+
+ACCEPTANCE CRITERIA
+
+AC1: Given a logged-in coordinator on the shipment tracking page, When they enter a valid tracking number or bill of lading, Then the shipment details including origin, destination, current location, carrier, and estimated arrival are displayed.
+
+AC2: Given the shipment is in transit, When a checkpoint update is received from the carrier, Then the tracking timeline updates with the new location, timestamp, and status within 5 minutes of the carrier scan.
+
+AC3: Given the shipment has a customs hold or exception, When the status changes to 'Exception', Then the coordinator receives an email alert with the exception reason, and the shipment is flagged in the dashboard with a red indicator.
+
+AC4: Given the coordinator searches for a tracking number that does not exist, When they click 'Track', Then the error 'No shipment found for the provided tracking number.' is displayed.
+
+AC5: Given a shipment has been delivered, When the proof of delivery is uploaded by the driver, Then the delivery confirmation with recipient name, signature image, and timestamp is visible on the tracking page.`,
 };

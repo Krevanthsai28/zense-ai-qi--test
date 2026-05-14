@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
 import { useSecureXi } from "../hooks/use-secure-xi";
 import { StepperBar } from "./StepperBar";
@@ -19,7 +19,7 @@ import { getAgentIcon } from "../../agent-icons";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/secure-xi.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
-import type { CapabilityId, SecureXiInput, WizardStep } from "../types";
+import type { CapabilityId, SecureXiInput, WizardStep, RemediationItem } from "../types";
 import { resolveAgents } from "../types";
 
 const DEFAULT_INPUT: SecureXiInput = {
@@ -145,7 +145,7 @@ export function SecureXiWorkspace() {
   const handleRun = useCallback(() => {
     const agents = resolveAgents(selectedCapabilities);
     setStep("results");
-    run(form, agents, { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
+    run(form, agents, { model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
   }, [form, selectedCapabilities, run, llmPicker, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(
@@ -212,24 +212,26 @@ export function SecureXiWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-[420px] rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  filterDomains={sectorConfig?.kbDomains}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment security analysis with domain-specific frameworks.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment security analysis with domain-specific frameworks.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings popover */}
@@ -322,11 +324,11 @@ export function SecureXiWorkspace() {
         <>
           {showSaveToKB && (
             <SharedSaveToKBPanel
-              items={(result.remediation_backlog ?? []).map((item: Record<string, unknown>) => ({
-                title: (item.title as string) || "Security Finding",
+              items={(result.remediation_backlog ?? []).map((item: RemediationItem) => ({
+                title: item.title || "Security Finding",
                 content: JSON.stringify(item, null, 2),
                 content_type: "security_finding",
-                external_id: item.finding_id as string,
+                external_id: item.finding_id,
               }))}
               agentSource="secure-xi"
               providerId={llmPicker.providerId}

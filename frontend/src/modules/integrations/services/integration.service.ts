@@ -124,7 +124,7 @@ export async function saveLLMApiKey(
   providerId: string,
   apiKey: string,
   model?: string,
-  extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string },
+  extraConfig?: { endpoint?: string; selectedModels?: string[]; embeddingModel?: string; embeddingEndpoint?: string; evaluationModel?: string },
 ): Promise<{ synced: boolean; error?: string }> {
   if (typeof window === "undefined") return { synced: false, error: "SSR" };
 
@@ -133,7 +133,11 @@ export async function saveLLMApiKey(
     const stored = localStorage.getItem(LLM_KEYS_STORAGE_KEY);
     const keys: Record<string, LLMApiKeyEntry> = stored ? JSON.parse(stored) : {};
 
+    // Preserve previously-stored fields (e.g. evaluationModel, embeddingEndpoint)
+    // that this call may not include, so we don't accidentally wipe them.
+    const previous = keys[normalizedProviderId] ?? keys[providerId] ?? {};
     keys[normalizedProviderId] = {
+      ...previous,
       providerId: normalizedProviderId,
       apiKey,
       model,
@@ -451,8 +455,10 @@ export function getConfiguredLLMProviders(): ConfiguredProvider[] {
 
     let availableModels: string[];
     if (normalizedProviderId === "azure-foundry") {
-      const EMBEDDING_IDS = new Set(["text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002", "cohere-embed-v3-english", "cohere-embed-v3-multilingual"]);
-      availableModels = (extra?.selectedModels ?? []).filter(m => !EMBEDDING_IDS.has(m));
+      const EMBEDDING_PATTERNS = ["text-embedding-", "cohere-embed-", "embedding-ada-"];
+      availableModels = (extra?.selectedModels ?? []).filter(
+        m => !EMBEDDING_PATTERNS.some(p => m.toLowerCase().includes(p)),
+      );
       if (availableModels.length === 0) continue; // skip unconfigured Foundry
     } else {
       availableModels = savedModel ? [savedModel, ...llm.models.filter(m => m !== savedModel)] : llm.models;
@@ -511,28 +517,6 @@ export function getLLMConfigForProvider(providerId: string): {
 }
 
 /**
- * Get the default/primary LLM configuration.
- * @deprecated Use getConfiguredLLMProviders() + getLLMConfigForProvider() for multi-provider support.
- * Kept for backward-compat during migration.
- */
-export function getDefaultLLMConfig(): {
-  providerId: string;
-  apiKey: string;
-  model: string;
-  endpoint?: string;
-} | null {
-  const providers = getConfiguredLLMProviders();
-  if (providers.length === 0) return null;
-  const p = providers[0];
-  return {
-    providerId: p.providerId,
-    apiKey: p.apiKey,
-    model: p.defaultModel,
-    endpoint: p.endpoint,
-  };
-}
-
-/**
  * Get the available models for the first configured LLM provider.
  * For Azure Foundry returns only selectedModels; for others returns provider catalog.
  * @deprecated Use getConfiguredLLMProviders() for multi-provider support.
@@ -549,8 +533,29 @@ export function getAvailableLLMModels(): { providerId: string; providerName: str
 }
 
 /**
- * Check if any LLM is configured
+ * Return the default (globally-selected or first-configured) LLM provider's
+ * metadata.  Returns `null` when no provider is configured.
+ *
+ * Note: `apiKey` is never available browser-side — the backend decrypts keys
+ * in-process.  The field is kept for payload-shape compat but always `undefined`.
  */
+export function getDefaultLLMConfig(): {
+  providerId: string;
+  model: string;
+  endpoint?: string;
+  apiKey?: string;
+} | null {
+  const providers = getConfiguredLLMProviders();
+  if (providers.length === 0) return null;
+  const p = providers[0]; // already sorted by global preference
+  return {
+    providerId: p.providerId,
+    model: p.defaultModel,
+    endpoint: p.endpoint,
+  };
+}
+
+/** Check if any LLM provider is configured (has a stored backend config). */
 export function hasLLMConfigured(): boolean {
   const llms = getConnectedLLMs();
   return llms.length > 0 && llms.some(l => getLLMApiKey(l.id));

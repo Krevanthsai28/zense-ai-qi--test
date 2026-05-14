@@ -14,8 +14,10 @@ import {
   Clock,
   TrendingUp,
   Layers,
+  BarChart2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LoadProfilePanel } from "./LoadProfilePanel";
 import type {
   BrownfieldEndpointStat,
   BrownfieldPersona,
@@ -26,12 +28,13 @@ interface BrownfieldResultsProps {
   result: BrownfieldResult;
 }
 
-type Tab = "overview" | "endpoints" | "personas";
+type Tab = "overview" | "endpoints" | "personas" | "load-profile";
 
 const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
   { id: "overview", label: "Overview", Icon: Activity },
   { id: "endpoints", label: "Endpoints", Icon: Globe },
   { id: "personas", label: "Personas", Icon: Users },
+  { id: "load-profile", label: "Load Profile", Icon: BarChart2 },
 ];
 
 
@@ -86,6 +89,13 @@ export function BrownfieldResults({ result }: BrownfieldResultsProps) {
       {tab === "overview" && <Overview result={result} />}
       {tab === "endpoints" && <EndpointsTable endpoints={tx.endpoints} />}
       {tab === "personas" && <PersonasView result={result} />}
+      {tab === "load-profile" && (
+        <LoadProfilePanel
+          personaModel={result.persona_model}
+          endpoints={tx.endpoints}
+          peakTps={tx.peak_tps_1h}
+        />
+      )}
     </div>
   );
 }
@@ -355,6 +365,11 @@ function PersonaCard({ persona }: { persona: BrownfieldPersona }) {
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
           {persona.avg_steps.toFixed(1)} avg steps
         </span>
+        {persona.concurrency_vu !== undefined && persona.concurrency_vu > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 dark:bg-indigo-900/30 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-400">
+            ~{persona.concurrency_vu} VUs
+          </span>
+        )}
       </div>
 
       {/* Think times — collapsible */}

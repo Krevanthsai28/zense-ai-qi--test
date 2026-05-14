@@ -36,6 +36,7 @@ export interface UseAutoPlayPilotReturn {
     testCaseFiles: File[],
     testDataFiles: File[],
     apiDocFiles: File[],
+    pipelineAgentId?: string,
   ) => Promise<void>;
   reset: () => void;
   cancel: () => void;
@@ -91,7 +92,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
   }, []);
 
   const run = useCallback(
-    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[]) => {
+    async (testCaseFiles: File[], testDataFiles: File[], apiDocFiles: File[], pipelineAgentId?: string) => {
       setError(null);
       setResult(null);
       cancelledRef.current = false;
@@ -116,7 +117,7 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
         // Start progress simulation
         startProgressSimulation();
         
-        const generated = await generateProject(saved.configId);
+        const generated = await generateProject(saved.configId, pipelineAgentId);
 
         if (cancelledRef.current) return;
 

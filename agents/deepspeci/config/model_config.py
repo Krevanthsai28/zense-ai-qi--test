@@ -154,15 +154,20 @@ TASK_TOKEN_LIMITS = {
     "classification":        256,
     "classify_and_detect":   256,
     # Tier 2 — analysis (medium JSON output)
+    # NOTE: bumped from 512 → 4096 because Claude Opus (used as eval model)
+    # returns multi-story analyses ~2000+ chars and was being truncated
+    # mid-string, breaking JSON parsing for ambiguity & testability reports.
     "feature_extraction":    512,
     "capability_extraction": 512,
-    "ambiguity_detection":   512,
-    "conflict_detection":    512,
-    "testability_analysis":  512,
+    "ambiguity_detection":   4096,
+    "conflict_detection":    4096,
+    "testability_analysis":  4096,
     "critique":              768,
     # Tier 3 — generation (large JSON output — multiple stories with full ACs)
-    "story_generation":      8192,
-    "story_refinement":      8192,
+    # NOTE: bumped 8192 -> 16384 to prevent mid-token JSON truncation observed
+    # with refined stories that include 10+ ACs per story.
+    "story_generation":      16384,
+    "story_refinement":      16384,
     "ac_rewrite":            2048,
     "validation":            768,
 }

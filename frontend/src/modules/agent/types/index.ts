@@ -44,6 +44,13 @@ export const agents: Agent[] = [
     personas: ["business-analyst", "test-analyst"],
   },
   {
+    id: "test-reviewer",
+    name: "Test Reviewer",
+    description:
+      "Policy-aware QA gate that validates a generated test suite against built-in policy packs (REST API, BFSI, HIPAA) and surfaces coverage gaps before automation.",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
     id: "auto-playpilot",
     name: "Auto-PlayPilot",
     description:
@@ -56,6 +63,13 @@ export const agents: Agent[] = [
     description:
       "Creates smart, context-aware test data tailored to every scenario and validation need",
     personas: ["test-analyst", "automation-engineer"],
+  },
+  {
+    id: "payments-rail",
+    name: "Payments Rail QE",
+    description:
+      "Rail-aware test scenario generation for ACH, FedNow, SWIFT, EFT/RTC, and ISO 20022 with built-in compliance packs (SARB, FinSurv, OFAC, Reg E)",
+    personas: ["business-analyst", "test-analyst"],
   },
   {
     id: "defect-intelligence",

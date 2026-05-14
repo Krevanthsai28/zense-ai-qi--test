@@ -100,7 +100,14 @@ function fileBlock(label: string, relPath: string, content: string, lang: string
 
 export async function POST(request: NextRequest) {
   const body: BlueprintRequest = await request.json();
-  const { agents, depth, includeUI, includeBackend, includeInfra, includeDataModels } = body;
+  const { agents, depth, includeUI, includeBackend, includeInfra, includeDataModels, exportMode } = body;
+
+  // ━━━ CODE EXPORT MODE ━━━
+  if (exportMode === 'code') {
+    return handleCodeExport(agents, includeUI, includeBackend, includeInfra, includeDataModels);
+  }
+
+  // ━━━ PROMPT MODE (existing behavior) ━━━
   const max = depth === "lite" ? 60 : depth === "standard" ? 200 : 999999;
 
   const files: BlueprintFile[] = [];
@@ -287,7 +294,7 @@ export async function POST(request: NextRequest) {
     const parts: string[] = [`# Infrastructure & DevOps\n`];
     let fc = 0;
     const infraFiles: [string, string, string][] = [
-      ["docker-compose.yml", "yaml", "Docker Compose"],
+      ["podman-compose.yml", "yaml", "Podman Compose"],
       ["Makefile", "makefile", "Makefile"],
       ["dev.sh", "bash", "Dev Script"],
       ["install.sh", "bash", "Install Script"],
@@ -297,8 +304,8 @@ export async function POST(request: NextRequest) {
       const c = await readSafe(path.join(ROOT, file));
       if (c) { parts.push(fileBlock(label, file, c, lang, max)); fc++; }
     }
-    const kbCompose = await readSafe(path.join(ROOT, "agents/knowledge/docker-compose.yml"));
-    if (kbCompose) { parts.push(fileBlock("Knowledge DB Docker", "agents/knowledge/docker-compose.yml", kbCompose, "yaml", max)); fc++; }
+    const kbCompose = await readSafe(path.join(ROOT, "agents/knowledge/podman-compose.yml"));
+    if (kbCompose) { parts.push(fileBlock("Knowledge DB Podman", "agents/knowledge/podman-compose.yml", kbCompose, "yaml", max)); fc++; }
     const envEx = await readSafe(path.join(ROOT, "agents/.env.example"));
     if (envEx) { parts.push(fileBlock("Environment Variables Template", "agents/.env.example", envEx, "bash", 999999)); fc++; }
 
@@ -331,6 +338,391 @@ export async function POST(request: NextRequest) {
         files[i].content = `<!-- LLM polish failed: ${err instanceof Error ? err.message : "unknown"} -->\n\n` + files[i].content;
       }
     }
+  }
+
+  const totalTokens = files.reduce((sum, f) => sum + f.tokenEstimate, 0);
+  return NextResponse.json({ files, totalTokens });
+}
+
+/* ── Code Export Handler ── */
+
+async function handleCodeExport(agents: string[], includeUI: boolean, includeBackend: boolean, includeInfra: boolean, includeDataModels: boolean) {
+  const files: BlueprintFile[] = [];
+  let fileCounter = 0;
+  const idx = () => String(++fileCounter).padStart(2, "0");
+
+  const CODE_EXTS = [".ts", ".tsx", ".js", ".jsx", ".py", ".yaml", ".yml", ".json", ".css", ".html", ".md", ".sh", ".sql", ".env.example"];
+
+  interface SrcFile { path: string; content: string; }
+
+  function codeBlock(relPath: string, content: string): string {
+    const ext = path.extname(relPath).replace(".", "");
+    const langMap: Record<string, string> = { ts: "typescript", tsx: "tsx", js: "javascript", jsx: "jsx", py: "python", yaml: "yaml", yml: "yaml", json: "json", css: "css", html: "html", sh: "bash", sql: "sql", md: "markdown" };
+    const lang = langMap[ext] || ext;
+    return `// FILE: ${relPath}\n\`\`\`${lang}\n${content}\n\`\`\`\n`;
+  }
+
+  // ── Per-Agent: export actual source code ──
+  for (const agentId of agents) {
+    const dirName = AGENT_DIRS[agentId];
+    if (!dirName) continue;
+    const name = AGENT_NAMES[agentId] ?? agentId;
+    const agentRoot = path.join(ROOT, "agents", dirName);
+
+    const parts: string[] = [];
+    const srcs: SrcFile[] = [];
+    let fc = 0;
+    parts.push(`# ${name} — Full Source Code\n`);
+    parts.push(`> Agent: ${agentId} | Directory: agents/${dirName}\n`);
+    parts.push(`> Exported: ${new Date().toISOString().slice(0, 10)}\n`);
+
+    // ── Frontend: module + route pages ──
+    if (includeUI) {
+      // Module files (services, types, components)
+      const moduleDir = path.join(SRC, "modules/agent", agentId);
+      const moduleFiles = await readDir(moduleDir, [".ts", ".tsx"]);
+      if (moduleFiles.length > 0) {
+        parts.push(`\n## Frontend Module (src/modules/agent/${agentId}/)\n`);
+        for (const f of moduleFiles) {
+          const c = stripSectorRefs(f.content);
+          parts.push(codeBlock(f.rel, c));
+          srcs.push({ path: f.rel, content: c });
+          fc++;
+        }
+      }
+
+      // Route pages
+      const routeDir = path.join(SRC, "app/(dashboard)/agents", agentId);
+      const routeFiles = await readDir(routeDir, [".tsx", ".ts"]);
+      if (routeFiles.length > 0) {
+        parts.push(`\n## Frontend Route Pages\n`);
+        for (const f of routeFiles) {
+          const c = stripSectorRefs(f.content);
+          parts.push(codeBlock(f.rel, c));
+          srcs.push({ path: f.rel, content: c });
+          fc++;
+        }
+      }
+
+      // Check for standalone dashboard routes (non-agents/ path)
+      const dashRoutes = [agentId];
+      // Some agents have kebab-case routes
+      for (const slug of dashRoutes) {
+        const altRouteDir = path.join(SRC, "app/(dashboard)", slug);
+        const altFiles = await readDir(altRouteDir, [".tsx", ".ts"]);
+        if (altFiles.length > 0) {
+          parts.push(`\n## Frontend Route (${slug}/)\n`);
+          for (const f of altFiles) {
+            const c = stripSectorRefs(f.content);
+            parts.push(codeBlock(f.rel, c));
+            srcs.push({ path: f.rel, content: c });
+            fc++;
+          }
+        }
+      }
+    }
+
+    // ── Backend: full source code ──
+    if (includeBackend) {
+      const backendDirs = ["backend", "src", "config", "rules", "agents", "graph", "llm", "tools", "schemas", "api", "core", "pipeline", "connectors"];
+      for (const sub of backendDirs) {
+        const subFiles = await readDir(path.join(agentRoot, sub), CODE_EXTS);
+        if (subFiles.length > 0) {
+          parts.push(`\n## Backend: ${sub}/\n`);
+          for (const f of subFiles) {
+            parts.push(codeBlock(f.rel, f.content));
+            srcs.push({ path: f.rel, content: f.content });
+            fc++;
+          }
+        }
+      }
+
+      // Root-level backend files
+      for (const rootFile of ["main.py", "api_server.py", "server.js", "app.py"]) {
+        const c = await readSafe(path.join(agentRoot, rootFile));
+        if (c) {
+          const p = `agents/${dirName}/${rootFile}`;
+          parts.push(codeBlock(p, c));
+          srcs.push({ path: p, content: c });
+          fc++;
+        }
+      }
+    }
+
+    // ── Dependencies & Config ──
+    if (includeDataModels) {
+      const depFiles = ["requirements.txt", "package.json", "tsconfig.json", "Dockerfile", "docker-compose.yml", ".env.example"];
+      for (const df of depFiles) {
+        const c = await readSafe(path.join(agentRoot, df));
+        if (c) {
+          const p = `agents/${dirName}/${df}`;
+          parts.push(codeBlock(p, c));
+          srcs.push({ path: p, content: c });
+          fc++;
+        }
+      }
+    }
+
+    if (fc > 0) {
+      const content = parts.join("\n");
+      files.push({ id: `${idx()}-${agentId}`, title: `${name} (${fc} files)`, content, tokenEstimate: tok(content), fileCount: fc, sourceFiles: srcs });
+    }
+  }
+
+  // ── Shared Frontend (UI components, utils, layout) — if UI is included ──
+  if (includeUI) {
+    const parts: string[] = [];
+    const srcs: SrcFile[] = [];
+    let fc = 0;
+    parts.push(`# Shared Frontend — UI Components & Layout\n`);
+
+    // globals.css
+    const css = await readSafe(path.join(SRC, "app/globals.css"));
+    if (css) { parts.push(codeBlock("frontend/src/app/globals.css", css)); srcs.push({ path: "frontend/src/app/globals.css", content: css }); fc++; }
+
+    // utils
+    const utils = await readSafe(path.join(SRC, "lib/utils.ts"));
+    if (utils) { parts.push(codeBlock("frontend/src/lib/utils.ts", utils)); srcs.push({ path: "frontend/src/lib/utils.ts", content: utils }); fc++; }
+
+    // UI primitives
+    const uiFiles = await readDir(path.join(SRC, "components/ui"), [".tsx", ".ts"]);
+    for (const f of uiFiles) { parts.push(codeBlock(f.rel, f.content)); srcs.push({ path: f.rel, content: f.content }); fc++; }
+
+    // Layout components
+    const layoutFiles = await readDir(path.join(SRC, "components/layout"), [".tsx"]);
+    for (const f of layoutFiles) { const c = stripSectorRefs(f.content); parts.push(codeBlock(f.rel, c)); srcs.push({ path: f.rel, content: c }); fc++; }
+
+    // Navigation, root layout
+    for (const cf of ["constants/navigation.ts", "app/layout.tsx", "app/(dashboard)/layout.tsx"]) {
+      let c = await readSafe(path.join(SRC, cf));
+      if (c) { c = stripSectorRefs(c); const p = `frontend/src/${cf}`; parts.push(codeBlock(p, c)); srcs.push({ path: p, content: c }); fc++; }
+    }
+
+    // Project config
+    for (const pf of ["package.json", "next.config.ts", "tsconfig.json", "postcss.config.mjs"]) {
+      const c = await readSafe(path.join(FRONTEND, pf));
+      if (c) { const p = `frontend/${pf}`; parts.push(codeBlock(p, c)); srcs.push({ path: p, content: c }); fc++; }
+    }
+
+    if (fc > 0) {
+      const content = parts.join("\n");
+      files.push({ id: `${idx()}-shared-frontend`, title: `Shared Frontend (${fc} files)`, content, tokenEstimate: tok(content), fileCount: fc, sourceFiles: srcs });
+    }
+  }
+
+  // ── Shared Modules (integrations, project/pipeline) ──
+  if (includeDataModels) {
+    for (const mod of ["integrations", "project"]) {
+      const mf = await readDir(path.join(SRC, "modules", mod), [".ts", ".tsx"]);
+      if (mf.length > 0) {
+        const parts: string[] = [`# Shared Module: ${mod}\n`];
+        const srcs: SrcFile[] = [];
+        for (const f of mf) { const c = stripSectorRefs(f.content); parts.push(codeBlock(f.rel, c)); srcs.push({ path: f.rel, content: c }); }
+        const content = parts.join("\n");
+        files.push({ id: `${idx()}-module-${mod}`, title: `Module: ${mod} (${mf.length} files)`, content, tokenEstimate: tok(content), fileCount: mf.length, sourceFiles: srcs });
+      }
+    }
+  }
+
+  // ── Infrastructure — generate agent-specific scripts ──
+  if (includeInfra) {
+    const parts: string[] = [`# Infrastructure & DevOps (generated for selected agents)\n`];
+    const srcs: SrcFile[] = [];
+    let fc = 0;
+
+    // Agent metadata for script generation
+    interface AgentMeta { dir: string; name: string; port: number; stack: "python-uvicorn" | "python-direct" | "node-npm" | "node-npm-start"; entry?: string; subdir?: string; needsPodman?: boolean; }
+    const META: Record<string, AgentMeta> = {
+      deepspeci:       { dir: "deepspeci",     name: "DeepSpeci",       port: 8000, stack: "python-direct",  entry: "backend/main.py" },
+      casegeni:        { dir: "casegeni",      name: "CaseGeni",        port: 8001, stack: "python-uvicorn", entry: "backend.main:app" },
+      "auto-playpilot":{ dir: "auto-playpilot", name: "Auto-PlayPilot", port: 8002, stack: "node-npm", subdir: "autopilot-ui" },
+      "secure-xi":     { dir: "secure-xi",     name: "Secure-Xi",       port: 8004, stack: "python-uvicorn", entry: "api_server:app" },
+      "accessibility-intelligence": { dir: "Accessibility", name: "Accessibility", port: 8005, stack: "node-npm-start" },
+      "game-xi":       { dir: "game-xi",       name: "Game-Xi",         port: 8006, stack: "python-uvicorn", entry: "backend.main:app" },
+      "perf-xi":       { dir: "perf-xi",       name: "Perf-Xi",         port: 8008, stack: "python-uvicorn", entry: "api_server:app" },
+      knowledge:       { dir: "knowledge",     name: "Knowledge Base",   port: 8009, stack: "python-uvicorn", entry: "main:app", needsPodman: true },
+      "defect-intelligence":     { dir: "defect-intelligence",     name: "Defect Intelligence",     port: 8011, stack: "python-uvicorn", entry: "backend.main:app" },
+      "predictive-intelligence": { dir: "other-agents",            name: "Other Agents (Predictive/TestOpt/KnowledgeGraph)", port: 8003, stack: "node-npm" },
+      "test-optimization":       { dir: "other-agents",            name: "Other Agents", port: 8003, stack: "node-npm" },
+      "knowledge-graph":         { dir: "other-agents",            name: "Other Agents", port: 8003, stack: "node-npm" },
+    };
+
+    // Deduplicate by dir (other-agents maps to multiple agent IDs)
+    const seen = new Set<string>();
+    const selectedMeta: AgentMeta[] = [];
+    for (const id of agents) {
+      const m = META[id];
+      if (!m || seen.has(m.dir)) continue;
+      seen.add(m.dir);
+      selectedMeta.push(m);
+    }
+
+    // ── Generate install.sh ──
+    const installLines = [
+      '#!/usr/bin/env bash',
+      'set -e',
+      '',
+      'ROOT="$(cd "$(dirname "$0")" && pwd)"',
+      'AGENTS="$ROOT/agents"',
+      '',
+      'if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then',
+      '  SYS_PY="python"; PIP="pip"',
+      'else',
+      '  SYS_PY="$(command -v python3 || command -v python)"; PIP=".venv/bin/pip"',
+      'fi',
+      '',
+      'echo ""',
+      'echo "========================================"',
+      'echo "  ZenseAI.QI — Install Dependencies"',
+      'echo "========================================"',
+      'echo ""',
+      '',
+      '# Frontend',
+      'echo "▶ [frontend] Installing Node dependencies..."',
+      'cd "$ROOT/frontend" && npm install --silent',
+      'echo "  ✓ [frontend] done"',
+      'cd "$ROOT"',
+      '',
+    ];
+    for (const m of selectedMeta) {
+      const agentPath = m.subdir ? `$AGENTS/${m.dir}/${m.subdir}` : `$AGENTS/${m.dir}`;
+      if (m.stack.startsWith("python")) {
+        installLines.push(`# ${m.name} (Python — port ${m.port})`);
+        installLines.push(`echo "▶ [${m.dir}] Installing Python dependencies..."`);
+        installLines.push(`cd "$AGENTS/${m.dir}"`);
+        installLines.push('if [[ "$OSTYPE" != "msys" && "$OSTYPE" != "cygwin" && "$OSTYPE" != "win32" ]]; then');
+        installLines.push('  [ ! -d ".venv" ] && $SYS_PY -m venv .venv && echo "  Created .venv"');
+        installLines.push('  .venv/bin/pip install --quiet --upgrade pip');
+        installLines.push('  .venv/bin/pip install --quiet -r requirements.txt');
+        installLines.push('else');
+        installLines.push('  $PIP install --quiet -r requirements.txt');
+        installLines.push('fi');
+        installLines.push(`echo "  ✓ [${m.dir}] done"`);
+        installLines.push('cd "$ROOT"');
+        installLines.push('');
+      } else {
+        installLines.push(`# ${m.name} (Node — port ${m.port})`);
+        installLines.push(`echo "▶ [${m.dir}] Installing Node dependencies..."`);
+        installLines.push(`cd "${agentPath}" && npm install --silent`);
+        installLines.push(`echo "  ✓ [${m.dir}] done"`);
+        installLines.push('cd "$ROOT"');
+        installLines.push('');
+      }
+    }
+    installLines.push('echo ""');
+    installLines.push('echo "  ✓ All dependencies installed."');
+    const installSh = installLines.join('\n');
+    parts.push(codeBlock("install.sh", installSh));
+    srcs.push({ path: "install.sh", content: installSh });
+    fc++;
+
+    // ── Generate dev.sh ──
+    const devLines = [
+      '#!/usr/bin/env bash',
+      '',
+      'ROOT="$(cd "$(dirname "$0")" && pwd)"',
+      'AGENTS="$ROOT/agents"',
+      '',
+      'if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then',
+      '  PY="python"; UVICORN="uvicorn"',
+      'else',
+      '  PY=".venv/bin/python3"; UVICORN=".venv/bin/uvicorn"',
+      'fi',
+      '',
+      'echo ""',
+      'echo "========================================"',
+      'echo "  ZenseAI.QI — Starting Services"',
+      'echo "========================================"',
+      'echo ""',
+      `echo "  Frontend${' '.repeat(22)}→ http://localhost:3000"`,
+    ];
+    for (const m of selectedMeta) {
+      const pad = ' '.repeat(Math.max(1, 30 - m.name.length));
+      devLines.push(`echo "  ${m.name}${pad}→ http://localhost:${m.port}"`);
+    }
+    devLines.push('echo ""');
+    devLines.push('echo "  Press Ctrl+C to stop all services."');
+    devLines.push('echo "========================================"');
+    devLines.push('echo ""');
+    devLines.push('');
+    devLines.push('cleanup() { echo ""; echo "Stopping all services..."; kill 0; exit 0; }');
+    devLines.push('trap cleanup SIGINT SIGTERM');
+    devLines.push('');
+    devLines.push('# Frontend');
+    devLines.push('cd "$ROOT/frontend"');
+    devLines.push('npm run dev 2>&1 | sed \'s/^/[frontend]      /\' &');
+    devLines.push('');
+
+    for (const m of selectedMeta) {
+      const label = m.dir.padEnd(15);
+      const agentPath = m.subdir ? `$AGENTS/${m.dir}/${m.subdir}` : `$AGENTS/${m.dir}`;
+      devLines.push(`# ${m.name} (port ${m.port})`);
+      devLines.push(`cd "${agentPath}"`);
+      if (m.needsPodman) {
+        devLines.push('if command -v podman &>/dev/null; then');
+        devLines.push(`  bash "$AGENTS/${m.dir}/podman-setup.sh" start 2>&1 | sed 's/^/[${label}]/' || true`);
+        devLines.push(`  $UVICORN ${m.entry} --host 0.0.0.0 --port ${m.port} --reload 2>&1 | sed 's/^/[${label}]/' &`);
+        devLines.push('else');
+        devLines.push(`  echo "[${label}] ⚠ Podman not found — ${m.name} skipped."`);
+        devLines.push('fi');
+      } else if (m.stack === "python-direct") {
+        devLines.push(`$PY ${m.entry} 2>&1 | sed 's/^/[${label}]/' &`);
+      } else if (m.stack === "python-uvicorn") {
+        devLines.push(`$UVICORN ${m.entry} --host 0.0.0.0 --port ${m.port} --reload 2>&1 | sed 's/^/[${label}]/' &`);
+      } else if (m.stack === "node-npm-start") {
+        devLines.push(`npm start 2>&1 | sed 's/^/[${label}]/' &`);
+      } else {
+        if (m.port !== 3000) {
+          devLines.push(`PORT=${m.port} npm run dev 2>&1 | sed 's/^/[${label}]/' &`);
+        } else {
+          devLines.push(`npm run dev 2>&1 | sed 's/^/[${label}]/' &`);
+        }
+      }
+      devLines.push('');
+    }
+    devLines.push('wait');
+    const devSh = devLines.join('\n');
+    parts.push(codeBlock("dev.sh", devSh));
+    srcs.push({ path: "dev.sh", content: devSh });
+    fc++;
+
+    // ── Generate kill.sh ──
+    const killSh = [
+      '#!/usr/bin/env bash',
+      '# Kill all ZenseAI.QI services',
+      'echo "Stopping all ZenseAI.QI services..."',
+      'pkill -f "next dev" 2>/dev/null || true',
+      'pkill -f "uvicorn" 2>/dev/null || true',
+      'pkill -f "node.*server" 2>/dev/null || true',
+      'echo "  ✓ All services stopped."',
+    ].join('\n');
+    parts.push(codeBlock("kill.sh", killSh));
+    srcs.push({ path: "kill.sh", content: killSh });
+    fc++;
+
+    // ── .env.example (copy as-is) ──
+    const envEx = await readSafe(path.join(ROOT, "agents/.env.example"));
+    if (envEx) { parts.push(codeBlock("agents/.env.example", envEx)); srcs.push({ path: "agents/.env.example", content: envEx }); fc++; }
+
+    // ── docker-compose.yml — only if knowledge agent is selected ──
+    if (agents.includes("knowledge")) {
+      const dc = await readSafe(path.join(ROOT, "agents/knowledge/docker-compose.yml"));
+      if (dc) { parts.push(codeBlock("agents/knowledge/docker-compose.yml", dc)); srcs.push({ path: "agents/knowledge/docker-compose.yml", content: dc }); fc++; }
+    }
+
+    // ── Generate manifest.json ──
+    const manifest = JSON.stringify({
+      name: "ZenseAI.QI — Agent Code Pack",
+      exportDate: new Date().toISOString().slice(0, 10),
+      agents: selectedMeta.map(m => ({ id: m.dir, name: m.name, port: m.port, stack: m.stack })),
+      instructions: "Run: chmod +x install.sh dev.sh kill.sh && ./install.sh && ./dev.sh"
+    }, null, 2);
+    parts.push(codeBlock("manifest.json", manifest));
+    srcs.push({ path: "manifest.json", content: manifest });
+    fc++;
+
+    const content = parts.join("\n");
+    files.push({ id: `${idx()}-infrastructure`, title: `Infrastructure (${fc} files)`, content, tokenEstimate: tok(content), fileCount: fc, sourceFiles: srcs });
   }
 
   const totalTokens = files.reduce((sum, f) => sum + f.tokenEstimate, 0);

@@ -1,32 +1,18 @@
 "use client";
 
 import { useEffect } from "react";
-import { loadLLMConfigsFromDB, syncLLMConfigsToDB } from "../services/integration.service";
+import { loadLLMConfigsFromDB } from "../services/integration.service";
 
 /**
- * Invisible component that syncs LLM configurations between
- * localStorage and the Knowledge Base PostgreSQL DB on app startup.
- *
- * Strategy:
- * 1. Try to load from DB → if DB has configs, merge them into localStorage.
- * 2. If DB is empty (or KB was offline when user first configured),
- *    push whatever is in localStorage up to the DB so the KB service
- *    knows which Azure / Google provider to use for embeddings.
+ * Invisible component that hydrates the masked LLM-config display cache
+ * (`zenseai_llm_integrations`) from the Node backend on app startup. The
+ * backend is the single source of truth for tenant LLM configurations.
  */
 export function LLMConfigSync() {
   useEffect(() => {
-    (async () => {
-      try {
-        const dbHadData = await loadLLMConfigsFromDB();
-        if (!dbHadData) {
-          // DB is empty — push localStorage configs up so the KB service
-          // can use the correct embedding provider (e.g. Azure Foundry).
-          await syncLLMConfigsToDB();
-        }
-      } catch {
-        // KB offline — silently fall back to localStorage only
-      }
-    })();
+    loadLLMConfigsFromDB().catch(() => {
+      // Backend offline — UI falls back to whatever's already cached locally.
+    });
   }, []);
 
   return null;

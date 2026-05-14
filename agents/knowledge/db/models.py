@@ -371,3 +371,61 @@ class RAGFeedback(Base):
     # Relationships
     item: Mapped["KnowledgeItem"] = relationship("KnowledgeItem")
     project: Mapped["Project"] = relationship("Project")
+
+
+# ── PromptHub Models ───────────────────────────────────────────────
+
+class PromptRating(Base):
+    """User ratings for prompts (1-5 stars)."""
+    __tablename__ = "prompt_ratings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    prompt_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(255), nullable=False, default="anonymous")
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5
+    comment: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("ix_prompt_ratings_prompt_user", "prompt_id", "user_id", unique=True),
+    )
+
+
+class PromptUsageLog(Base):
+    """Track prompt usage (copy/download events)."""
+    __tablename__ = "prompt_usage_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    prompt_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(50), nullable=False)  # copy, download_md, download_txt, download_json
+    user_id: Mapped[str] = mapped_column(String(255), nullable=False, default="anonymous")
+    variables: Mapped[dict] = mapped_column(JSONB, default=dict)  # variable values used
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+
+
+class CommunityPrompt(Base):
+    """User-contributed custom prompts."""
+    __tablename__ = "community_prompts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(100), nullable=False)
+    tags: Mapped[list] = mapped_column(JSONB, default=list)
+    variables: Mapped[list] = mapped_column(JSONB, default=list)
+    template: Mapped[str] = mapped_column(Text, nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(50), default="intermediate")
+    model_hint: Mapped[Optional[str]] = mapped_column(String(255))
+    author_id: Mapped[str] = mapped_column(String(255), nullable=False, default="anonymous")
+    author_name: Mapped[str] = mapped_column(String(255), nullable=False, default="Anonymous")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")  # pending, approved, rejected
+    avg_rating: Mapped[float] = mapped_column(Float, default=0.0)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)

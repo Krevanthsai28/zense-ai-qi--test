@@ -43,7 +43,12 @@ import { toast } from "sonner";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { resolveAgentRoute } from "../utils/agent-routes";
 import type { Project, PipelineAgent } from "../types";
-import { getProjects, deleteProject, saveProject } from "../services/project.service";
+import {
+  getProjectAsync,
+  updateProjectAsync,
+  deleteProjectAsync,
+  createPipelineRunAsync,
+} from "../services/project.service";
 import {
   getPipelineData,
   clearPipelineData,
@@ -54,6 +59,8 @@ import {
   getAgentRunHistory,
   getAgentRunById,
   deletePipelineRun,
+  hydrateProjectFromBackendAsync,
+  formatDisplayRunId,
   type AgentOutput,
   type PipelineRun,
 } from "../services/pipeline-data.service";
@@ -132,21 +139,39 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   const [pipelineHistoryPage, setPipelineHistoryPage] = useState(1);
   const [activeTab, setActiveTab] = useState<"pipelines" | "traceability">("pipelines");
 
+  // Helper to resolve a human-readable display ID for a pipeline run
+  const displayRunId = (runId: string | null | undefined): string => {
+    if (!runId) return "";
+    const run = pipelineRuns.find(r => r.pipelineRunId === runId);
+    const code = run?.runCode ?? runId;
+    return project?.name ? formatDisplayRunId(project.name, code) : code;
+  };
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
-  const markProjectActive = () => {
-    const projects = getProjects();
-    const found = projects.find((p) => p.id === projectId);
-    if (found && found.status !== "active") {
-      saveProject({ ...found, status: "active", updatedAt: new Date().toISOString() });
-      setProject((prev) => prev ? { ...prev, status: "active" } : prev);
+  const markProjectActive = async () => {
+    if (!project || project.status === "active") return;
+    try {
+      await updateProjectAsync(projectId, { status: "active" });
+      setProject((prev) => (prev ? { ...prev, status: "active" } : prev));
+    } catch {
+      // Silent — non-critical UX
     }
   };
 
-  const loadData = () => {
-    const projects = getProjects();
-    const found = projects.find((p) => p.id === projectId);
-    setProject(found || null);
+  const loadData = async () => {
+    try {
+      const found = await getProjectAsync(projectId);
+      setProject(found);
+    } catch (err) {
+      toast.error("Failed to load project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Pull fresh pipeline runs + agent outputs from the backend so the sync
+    // localStorage reads below see real data.
+    await hydrateProjectFromBackendAsync(projectId);
 
     const pipelineData = getPipelineData(projectId);
     if (pipelineData) {
@@ -161,16 +186,26 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   };
 
   /** Navigate into an agent in "start/rerun" mode — creates pipeline run if needed. */
-  const startAgent = (agentId: string, forceNewPipeline = false) => {
+  const startAgent = async (agentId: string, forceNewPipeline = false) => {
     let pipRunId = currentPipelineRunId;
 
     if (forceNewPipeline || !pipRunId) {
-      pipRunId = createPipelineRun(projectId);
+      try {
+        const beRun = await createPipelineRunAsync(projectId, {});
+        pipRunId = beRun.id;
+      } catch (err) {
+        toast.error("Failed to start pipeline run", {
+          description: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+      // Mirror locally with the backend UUID so legacy reads stay aligned.
+      createPipelineRun(projectId, undefined, pipRunId);
       setCurrentPipelineRunId(pipRunId);
       setPipelineRuns(getPipelineRuns(projectId));
     }
 
-    markProjectActive();
+    void markProjectActive();
     sessionStorage.setItem("pipelineContext", JSON.stringify({
       projectId,
       projectName: project?.name,
@@ -197,25 +232,41 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
 
   // ── lifecycle ──────────────────────────────────────────────────────────────
 
-  useEffect(() => { loadData(); }, [projectId]);
+  useEffect(() => {
+    void loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
 
   useEffect(() => {
-    const onFocus = () => loadData();
+    const onFocus = () => void loadData();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   useEffect(() => {
-    const onVisibility = () => { if (document.visibilityState === "visible") loadData(); };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const handleDeleteProject = () => {
+  const handleDeleteProject = async () => {
     setIsDeleting(true);
-    deleteProject(projectId);
-    toast.success("Project deleted", { description: `"${project?.name}" has been permanently removed.` });
-    router.push("/projects");
+    try {
+      await deleteProjectAsync(projectId);
+      toast.success("Project deleted", {
+        description: `"${project?.name}" has been permanently removed.`,
+      });
+      router.push("/projects");
+    } catch (err) {
+      toast.error("Failed to delete project", {
+        description: err instanceof Error ? err.message : String(err),
+      });
+      setIsDeleting(false);
+    }
   };
 
   if (loading) {
@@ -431,7 +482,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold">{pipeline?.name || "Main Pipeline"}</h3>
                 {currentPipelineRunId && (
-                  <PipelineRunBadge pipelineRunId={currentPipelineRunId} />
+                  <PipelineRunBadge pipelineRunId={displayRunId(currentPipelineRunId)} />
                 )}
               </div>
               <p className="text-sm text-muted-foreground">
@@ -441,33 +492,45 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Human in Loop toggle */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  const updated = { ...project, humanInLoop: !project.humanInLoop, updatedAt: new Date().toISOString() };
-                  saveProject(updated);
-                  setProject(updated);
-                }}
-                className={cn(
-                  "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
-                  project.humanInLoop ? "bg-primary" : "bg-muted"
-                )}
-              >
-                <span className={cn(
-                  "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-                  project.humanInLoop ? "translate-x-6" : "translate-x-1"
-                )} />
-              </button>
-              <div className="flex items-center gap-1.5 text-sm">
-                <UserCheck className={cn("w-4 h-4", project.humanInLoop ? "text-primary" : "text-muted-foreground")} />
-                <span className={cn(project.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>
-                  Human in Loop
-                </span>
-              </div>
-            </div>
+            {/* Human in Loop toggle — only meaningful with 2+ agents (handoff between them) */}
+            {pipelineAgents.length > 1 && (
+              <>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      const next = !project.humanInLoop;
+                      setProject({ ...project, humanInLoop: next });
+                      try {
+                        await updateProjectAsync(projectId, { humanInLoop: next });
+                      } catch (err) {
+                        // Revert on failure
+                        setProject({ ...project, humanInLoop: !next });
+                        toast.error("Failed to update", {
+                          description: err instanceof Error ? err.message : String(err),
+                        });
+                      }
+                    }}
+                    className={cn(
+                      "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
+                      project.humanInLoop ? "bg-primary" : "bg-muted"
+                    )}
+                  >
+                    <span className={cn(
+                      "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+                      project.humanInLoop ? "translate-x-6" : "translate-x-1"
+                    )} />
+                  </button>
+                  <div className="flex items-center gap-1.5 text-sm">
+                    <UserCheck className={cn("w-4 h-4", project.humanInLoop ? "text-primary" : "text-muted-foreground")} />
+                    <span className={cn(project.humanInLoop ? "text-primary font-medium" : "text-muted-foreground")}>
+                      Human in Loop
+                    </span>
+                  </div>
+                </div>
 
-            <div className="h-6 w-px bg-border" />
+                <div className="h-6 w-px bg-border" />
+              </>
+            )}
 
             <Button variant="outline" size="sm" onClick={() => router.push(`/projects/${projectId}/pipeline`)}>
               <Settings className="w-4 h-4 mr-2" />
@@ -680,7 +743,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
 
               const handleDeletePipelineRun = (e: React.MouseEvent) => {
                 e.stopPropagation();
-                if (confirm(`Delete pipeline run ${pipRun.pipelineRunId} and all its associated capability runs?`)) {
+                if (confirm(`Delete pipeline run ${displayRunId(pipRun.pipelineRunId)} and all its associated capability runs?`)) {
                   const deleted = deletePipelineRun(projectId, pipRun.pipelineRunId);
                   if (deleted) {
                     setPipelineRuns(getPipelineRuns(projectId));
@@ -689,7 +752,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                     if (pipelineData) {
                       setAgentOutputs(pipelineData.outputs);
                     }
-                    toast.success("Pipeline run deleted", { description: `Run ${pipRun.pipelineRunId} removed.` });
+                    toast.success("Pipeline run deleted", { description: `Run ${displayRunId(pipRun.pipelineRunId)} removed.` });
                   }
                 }
               };
@@ -703,7 +766,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                       className="flex-1 flex items-center justify-between p-4 hover:bg-muted/30 transition-colors text-left"
                     >
                       <div className="flex items-center gap-3">
-                        <PipelineRunBadge pipelineRunId={pipRun.pipelineRunId} />
+                        <PipelineRunBadge pipelineRunId={displayRunId(pipRun.pipelineRunId)} />
                         <div>
                           <div className="flex items-center gap-2">
                             <span className={cn(
@@ -735,7 +798,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                     <button
                       onClick={handleDeletePipelineRun}
                       className="p-2 mr-2 rounded-md opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive transition-all"
-                      title={`Delete ${pipRun.pipelineRunId}`}
+                      title={`Delete ${displayRunId(pipRun.pipelineRunId)}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -950,7 +1013,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium text-sm">{agent.name}</p>
-                          {pipRunId && <PipelineRunBadge pipelineRunId={pipRunId} />}
+                          {pipRunId && <PipelineRunBadge pipelineRunId={displayRunId(pipRunId)} />}
                           {isLatest && (
                             <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">Latest</span>
                           )}
