@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Menu, User, Settings, LogOut } from "lucide-react";
+import { Bell, Menu, User, Settings, LogOut, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -80,11 +80,16 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
 
       <div className="flex items-center gap-2">
         {/* ─────────────────────────────────────────────────────────────
-            ZenRia launcher — masquerades as a chat-input pill so users
-            immediately read it as "type a question / open chatbot".
-            Pattern is inspired by Linear / Raycast / Notion-AI command
-            bars and is widely recognised as a conversational entry point.
-            Replaces the legacy bottom-right floating FAB.
+            ZenRia launcher — modern AI-signature design.
+
+            Visual ingredients (2026 "AI assistant" pattern):
+             • Animated conic-gradient ring (rotating, the AI signature)
+             • Glassmorphism background (frosted, semi-transparent)
+             • Breathing gradient halo behind the avatar (AI alive cue)
+             • Shimmer sweep across "Ask anything…" placeholder
+             • Sparkle icon on the right
+             • ⌘K keyboard hint on lg+
+            Resembles the launchers in Vercel v0 / ChatGPT / Notion AI.
            ───────────────────────────────────────────────────────────── */}
         {sectorCfg && !riaOpen && (
           <button
@@ -92,21 +97,31 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
             onClick={() => setRiaOpen(true)}
             title="Ask ZenRia (⌘⇧K)"
             className={cn(
-              "group relative hidden md:flex items-center gap-2 h-9 pl-1 pr-2 rounded-full",
-              "bg-background border shadow-sm",
-              "hover:shadow-md hover:border-foreground/20 transition-all duration-200",
+              "ria-ai-ring group relative hidden md:flex items-center gap-2.5 h-10 pl-1.5 pr-3 rounded-full",
+              "bg-background/70 backdrop-blur-md border border-transparent",
+              "shadow-[0_2px_12px_-2px_rgba(99,102,241,0.25)]",
+              "hover:shadow-[0_4px_20px_-2px_rgba(139,92,246,0.4)]",
+              "transition-shadow duration-300",
             )}
           >
-            {/* Brand avatar — animated, signals "AI assistant" */}
-            <span
-              className={cn(
-                "relative flex items-center justify-center w-7 h-7 rounded-full bg-gradient-to-br shadow-sm",
-                sectorCfg.gradient,
-              )}
-            >
-              <RiaIcon size={16} />
-              {/* "alive" green presence dot */}
-              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-background" />
+            {/* Brand avatar with breathing halo */}
+            <span className="relative flex items-center justify-center w-8 h-8">
+              {/* Pulsing color halo */}
+              <span
+                className={cn(
+                  "absolute inset-0 rounded-full bg-gradient-to-br blur-md ria-breathe",
+                  sectorCfg.gradient,
+                )}
+              />
+              {/* Solid avatar */}
+              <span
+                className={cn(
+                  "relative flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-br shadow-sm ring-1 ring-white/30",
+                  sectorCfg.gradient,
+                )}
+              >
+                <RiaIcon size={18} />
+              </span>
               {hasSuggestion && (
                 <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center">
                   <span className="absolute w-3 h-3 bg-amber-400 rounded-full animate-ping opacity-70" />
@@ -115,16 +130,23 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
               )}
             </span>
 
-            {/* Placeholder text — reads exactly like a chat input */}
-            <span className="text-sm text-muted-foreground group-hover:text-foreground transition-colors">
-              Ask <span className="font-semibold text-foreground">ZenRia</span>
-              <span className="hidden lg:inline text-muted-foreground/70"> anything…</span>
+            {/* Placeholder text with shimmer */}
+            <span className="flex flex-col items-start leading-none">
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium">
+                AI Assistant
+              </span>
+              <span className="ria-shimmer-text text-sm font-medium">
+                Ask ZenRia<span className="hidden lg:inline"> anything…</span>
+              </span>
             </span>
 
-            {/* Keyboard hint chip */}
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 ml-1 px-1.5 py-0.5 rounded border bg-muted/60 text-[10px] font-medium text-muted-foreground">
-              <span className="text-sm leading-none">⌘</span>K
-            </kbd>
+            {/* Sparkle + kbd hint */}
+            <span className="flex items-center gap-1.5 ml-1">
+              <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+              <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border bg-background/80 text-[10px] font-mono text-muted-foreground">
+                <span className="text-sm leading-none">⌘</span>K
+              </kbd>
+            </span>
           </button>
         )}
 
@@ -134,13 +156,22 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
             type="button"
             onClick={() => setRiaOpen(true)}
             title="Ask ZenRia"
-            className={cn(
-              "md:hidden relative w-9 h-9 rounded-full flex items-center justify-center",
-              "bg-gradient-to-br shadow-sm hover:shadow-md hover:brightness-110 transition-all",
-              sectorCfg.gradient,
-            )}
+            className="ria-ai-ring md:hidden relative w-10 h-10 rounded-full flex items-center justify-center bg-background"
           >
-            <RiaIcon size={18} />
+            <span
+              className={cn(
+                "absolute inset-1 rounded-full bg-gradient-to-br blur-sm ria-breathe",
+                sectorCfg.gradient,
+              )}
+            />
+            <span
+              className={cn(
+                "relative w-8 h-8 rounded-full bg-gradient-to-br flex items-center justify-center ring-1 ring-white/30",
+                sectorCfg.gradient,
+              )}
+            >
+              <RiaIcon size={18} />
+            </span>
             {hasSuggestion && (
               <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center">
                 <span className="absolute w-3 h-3 bg-amber-400 rounded-full animate-ping opacity-70" />
@@ -150,18 +181,20 @@ export function TopNav({ onMobileMenuToggle }: TopNavProps) {
           </button>
         )}
 
-        {/* When open, show a subtle "active" pill so users know where to click to close */}
+        {/* Active state — minimal "ZenRia is open" indicator */}
         {sectorCfg && riaOpen && (
           <button
             type="button"
             onClick={() => setRiaOpen(false)}
             title="Close ZenRia"
-            className="flex items-center gap-1.5 h-9 px-2.5 rounded-full bg-muted hover:bg-muted/80 transition-colors"
+            className="flex items-center gap-2 h-10 px-3 rounded-full bg-gradient-to-r from-violet-500/10 to-fuchsia-500/10 border border-violet-500/20 hover:from-violet-500/20 hover:to-fuchsia-500/20 transition-colors"
           >
-            <span className={cn("w-6 h-6 rounded-full bg-gradient-to-br flex items-center justify-center", sectorCfg.gradient)}>
+            <span className={cn("relative w-6 h-6 rounded-full bg-gradient-to-br flex items-center justify-center ring-1 ring-white/30", sectorCfg.gradient)}>
               <RiaIcon size={14} />
             </span>
-            <span className="text-xs font-medium text-foreground">ZenRia active</span>
+            <span className="text-xs font-semibold bg-gradient-to-r from-violet-600 to-fuchsia-600 bg-clip-text text-transparent">
+              ZenRia active
+            </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
           </button>
         )}
