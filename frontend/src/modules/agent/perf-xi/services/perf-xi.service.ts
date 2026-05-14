@@ -54,13 +54,26 @@ function getOptionalRunId(): string | undefined {
 // ─── Greenfield ──────────────────────────────────────────────────────────────
 
 export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
-  if (!config.brdFile) {
-    throw new Error("BRD file is required for the Greenfield flow");
+  if (!config.brdFile && !config.brdFilePath) {
+    throw new Error("BRD file or file path is required for the Greenfield flow");
   }
 
   const form = new FormData();
-  form.append("brd", config.brdFile);
+  if (config.brdFile) {
+    form.append("brd", config.brdFile);
+  } else if (config.brdFilePath) {
+    form.append("brd_path", config.brdFilePath);
+  }
   form.append("reset_vector_store", String(config.resetVectorStore));
+
+  // Optional supplementary documents
+  if (config.frdFile) form.append("frd", config.frdFile);
+  if (config.apiSpecsFile) form.append("api_specs", config.apiSpecsFile);
+  if (config.architectureFile) form.append("architecture", config.architectureFile);
+  if (config.userStoriesFile) form.append("user_stories", config.userStoriesFile);
+  if (config.screenFlowsFile) form.append("screen_flows", config.screenFlowsFile);
+  if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
+  if (config.additionalContext) form.append("additional_context", config.additionalContext);
 
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
@@ -142,8 +155,7 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(body || `Load profile generation failed: ${res.status}`);
+    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
   }
 
   return res.json() as Promise<LoadProfile>;

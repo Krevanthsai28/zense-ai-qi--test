@@ -8,6 +8,13 @@ export type WorkloadFlow = "greenfield" | "brownfield";
 export interface GreenfieldConfig {
   brdFile?: File;
   brdFilePath?: string;
+  frdFile?: File;
+  apiSpecsFile?: File;
+  architectureFile?: File;
+  userStoriesFile?: File;
+  screenFlowsFile?: File;
+  nfrStrategyFile?: File;
+  additionalContext?: string;
   resetVectorStore: boolean;
   llmProviderId?: string;
   llmModel?: string;
@@ -118,6 +125,30 @@ export interface GreenfieldExplainability {
     generated_at?: string;
     llm_model_used?: string;
   };
+  journey_funnel?: Array<{
+    journey: string;
+    share_pct: number;
+    cu: number;
+    sess_min: number;
+    tps_peak: number;
+    sla: string;
+    source: string;
+  }>;
+}
+
+export interface GreenfieldFlaggedAssumption {
+  assumption_id: string;
+  category: string;
+  name: string;
+  value: string;
+  original_value: string;
+  provenance: string;
+  source: string;
+  rationale: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+  requires_review: boolean;
+  override_value: string | null;
+  override_applied: boolean;
 }
 
 export interface GreenfieldResult {
@@ -149,6 +180,7 @@ export interface GreenfieldResult {
     total_assumptions: number;
     flagged_for_review: number;
   };
+  flagged_assumptions?: GreenfieldFlaggedAssumption[];
 }
 
 // ─── Brownfield (Real Traffic → Workload Model) ─────────────────────────────

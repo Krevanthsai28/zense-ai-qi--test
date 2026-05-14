@@ -39,13 +39,11 @@ _SCENARIO_BLUEPRINTS: List[Dict[str, Any]] = [
     # These blueprints define ONLY structural metadata (type, load basis, concurrency basis).
     # All scenario text, criteria, and workload numbers are generated dynamically
     # from the BRD-extracted data at runtime by TestStrategyGenerator.
-    {"scenario_id": "SCN-001", "type": "baseline",          "load_basis": "avg",      "concurrency_basis": "mid",          "base_duration_minutes": 60,  "criticality": 5, "ramp_up_override": 15},
-    {"scenario_id": "SCN-002", "type": "peak",               "load_basis": "peak",     "concurrency_basis": "high",         "base_duration_minutes": 60,  "criticality": 5},
-    {"scenario_id": "SCN-003", "type": "stress",             "load_basis": "peak",     "concurrency_basis": "high",         "base_duration_minutes": 60,  "criticality": 4, "stress_multiplier": 1.25},
-    {"scenario_id": "SCN-004", "type": "endurance",          "load_basis": "avg",      "concurrency_basis": "mid",          "base_duration_minutes": 240, "criticality": 3},
-    {"scenario_id": "SCN-005", "type": "spike",              "load_basis": "campaign", "concurrency_basis": "campaign_high","base_duration_minutes": 30,  "criticality": 4, "requires_campaign": True},
-    {"scenario_id": "SCN-006", "type": "critical_path",     "load_basis": "peak",     "concurrency_basis": "high",         "base_duration_minutes": 45,  "criticality": 5},
-    {"scenario_id": "SCN-007", "type": "dependency_stress", "load_basis": "avg",      "concurrency_basis": "mid",          "base_duration_minutes": 60,  "criticality": 4},
+    {"scenario_id": "SCN-001", "type": "baseline",  "load_basis": "avg",      "concurrency_basis": "mid",          "base_duration_minutes": 60,  "criticality": 5, "ramp_up_override": 15},
+    {"scenario_id": "SCN-002", "type": "peak",      "load_basis": "peak",     "concurrency_basis": "high",         "base_duration_minutes": 60,  "criticality": 5},
+    {"scenario_id": "SCN-003", "type": "stress",    "load_basis": "peak",     "concurrency_basis": "high",         "base_duration_minutes": 60,  "criticality": 4, "stress_multiplier": 1.25},
+    {"scenario_id": "SCN-004", "type": "endurance", "load_basis": "avg",      "concurrency_basis": "mid",          "base_duration_minutes": 240, "criticality": 3},
+    {"scenario_id": "SCN-005", "type": "spike",     "load_basis": "campaign", "concurrency_basis": "campaign_high","base_duration_minutes": 30,  "criticality": 4, "requires_campaign": True},
 ]
 
 
@@ -234,61 +232,6 @@ def _scenario_text(
                 + (["Auto-scaling responds within 2 minutes of spike onset"] if has_campaign else [])
                 + ["Recovery to baseline latency within 15 minutes"]
             ),
-        }
-
-    if scenario_type == "critical_path":
-        top_tx_str = ", ".join(critical_txns[:3]) if critical_txns else "primary business transaction"
-        return {
-            "name": "Critical Path Test",
-            "objective": (
-                f"Isolate and stress-test the highest-criticality journeys in {app_name} "
-                f"({top_tx_str}) at peak concurrency ({conc_target:,} users, {tps_target:.2f} TPS). "
-                f"Confirm the critical path meets latency and reliability targets."
-            ),
-            "rationale": (
-                f"The critical path transactions carry the highest business risk. "
-                + (f"Read/write profile: {read_write}. " if read_write else "")
-                + f"Testing these in isolation identifies bottlenecks that are "
-                f"masked in mixed-workload tests."
-            ),
-            "entry_criteria": [
-                "Full critical journey scripted end-to-end",
-            ] + (
-                [f"External dependency mocked with SLA-compliant responses: {', '.join(dep_names[:3])}"]
-                if dep_names else ["All external dependencies mocked"]
-            ) + ["Database write throughput benchmarked"],
-            "exit_criteria": (
-                ["Critical transaction p95 latency within NFR target", "Zero data loss under concurrent load"]
-                + (sla_bullets[:2] if sla_bullets else [])
-            ),
-        }
-
-    if scenario_type == "dependency_stress":
-        dep_label = ", ".join(dep_names[:3]) if dep_names else "external dependencies"
-        return {
-            "name": "Dependency Degradation Test",
-            "objective": (
-                f"Inject latency and partial failure into {dep_label} "
-                f"and confirm {app_name} degrades gracefully "
-                f"with appropriate fallback behaviour."
-            ),
-            "rationale": (
-                f"The BRD identifies {len(dep_names)} external integration(s). "
-                f"These are outside the team's control and must not cause "
-                f"cascading failure. Timeout settings, circuit breakers, and "
-                f"fallback messages must be validated under load."
-            ),
-            "entry_criteria": [
-                "Fault injection framework available (e.g. Toxiproxy)",
-                "Circuit breaker thresholds configured per BRD",
-                "Fallback behaviour defined for each dependency",
-            ],
-            "exit_criteria": [
-                "Application remains available when any single dependency degrades",
-                "Circuit breaker triggers correctly at configured threshold",
-                "User-facing error messages displayed (not raw exceptions)",
-                "Recovery confirmed when dependency returns to health",
-            ],
         }
 
     # Generic fallback
