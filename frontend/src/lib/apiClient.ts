@@ -61,7 +61,7 @@ function getBaseUrl(): string {
  * Returns null when neither is set — the request goes out without an
  * Authorization header (works against backend `BYPASS_AUTH=true`).
  */
-function getAuthToken(): string | null {
+export function getAuthToken(): string | null {
   if (typeof window !== "undefined") {
     try {
       const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);

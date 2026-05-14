@@ -833,7 +833,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     outcomes: [
       "Refined requirements with quality gates",
       "Prioritised test cases + automation scripts",
-      "Post-execution triage and suite optimisation",
+      "Post-execution defect triage",
     ],
     agents: [
       { agentId: "deepspeci" },
@@ -858,7 +858,6 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       { agentId: "defect-intelligence" },
-      { agentId: "test-optimization" },
     ],
   },
   {

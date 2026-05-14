@@ -48,15 +48,17 @@ class A7Optimization(AgentBase):
             if not tc.get("execution_tags"):
                 tc["execution_tags"] = []
 
-        optimized_ids = {tc["test_case_id"] for tc in optimized}
+        # Identify removed test cases BEFORE re-sequencing IDs, while the
+        # original IDs from A5 are still intact on all dict objects.
+        deduped_ids = {tc["test_case_id"] for tc in deduped}
+        kept_original_ids = {tc["test_case_id"] for tc in optimized}
 
         # Build per-AC removed TC list for downstream traceability enrichment
         removed_by_ac: dict[str, list] = defaultdict(list)
         for tc in test_cases:
-            if tc["test_case_id"] not in optimized_ids:
+            if tc["test_case_id"] not in kept_original_ids:
                 ac_key = str(tc.get("ac_id", ""))
-                # Determine removal reason
-                if tc["test_case_id"] not in {t["test_case_id"] for t in deduped}:
+                if tc["test_case_id"] not in deduped_ids:
                     reason = "Duplicate — identical scenario/layer/outcome already represented by a retained test"
                 else:
                     reason = "Priority cap — lower-priority variant within this AC; higher-coverage tests were retained"
@@ -68,6 +70,12 @@ class A7Optimization(AgentBase):
                     "scenario": tc.get("scenario_type", ""),
                     "reason": reason,
                 })
+
+        # Re-sequence IDs so the final list is always TC00001 … TC000N with no gaps.
+        # A5 assigned IDs before optimization; after removals the numbers would
+        # otherwise have gaps (e.g. TC00001, TC00003, TC00007 …).
+        for new_idx, tc in enumerate(optimized, start=1):
+            tc["test_case_id"] = f"TC{new_idx:05d}"
 
         dedup_removed = before - len(deduped)
         rank_removed = len(deduped) - len(optimized)
