@@ -19,13 +19,14 @@ import traceback
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, cast
 
 # Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
+import io
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    cast(io.TextIOWrapper, sys.stdout).reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    cast(io.TextIOWrapper, sys.stderr).reconfigure(encoding="utf-8", errors="replace")
 
 logging.basicConfig(
     level=logging.DEBUG,
@@ -86,12 +87,25 @@ async def greenfield_run(
     llm_endpoint: Optional[str] = Form(None),
     kb_enabled: str = Form("true"),
     kb_project_ids: str = Form("global"),
+    # Optional supplementary input documents
+    frd: Optional[UploadFile] = File(None),
+    api_specs: Optional[UploadFile] = File(None),
+    architecture: Optional[UploadFile] = File(None),
+    user_stories: Optional[UploadFile] = File(None),
+    screen_flows: Optional[UploadFile] = File(None),
+    nfr_strategy: Optional[UploadFile] = File(None),
+    additional_context: Optional[str] = Form(None),
+    assumption_overrides: Optional[str] = Form(None),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
 
     # Log received config similar to DeepSpeci
-    print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd.filename}")
+    _supp_names = ", ".join(
+        f.filename for f in [frd, api_specs, architecture, user_stories, screen_flows, nfr_strategy]
+        if f is not None and f.filename
+    )
+    print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd.filename}, supplementary: [{_supp_names}]")
 
     # ── KB Retrieval (RAG) ──
     kb_context = ""
@@ -134,12 +148,45 @@ async def greenfield_run(
 
         reset = reset_vector_store.lower() in ("true", "1", "yes")
 
+        # Read optional supplementary files into memory
+        supp_files: list[tuple[str, bytes]] = []
+        for upload, label in [
+            (frd, "frd"),
+            (api_specs, "api_specs"),
+            (architecture, "architecture"),
+            (user_stories, "user_stories"),
+            (screen_flows, "screen_flows"),
+            (nfr_strategy, "nfr_strategy"),
+        ]:
+            if upload is not None and upload.filename:
+                try:
+                    data = await upload.read()
+                    if data:
+                        supp_files.append((upload.filename, data))
+                        print(f"[Perf-Xi] Supplementary doc loaded: {upload.filename} ({len(data)} bytes)")
+                except Exception as _e:
+                    print(f"[Perf-Xi] Could not read supplementary file '{label}': {_e}")
+
         # Change working directory for greenfield imports
         prev_cwd = os.getcwd()
         os.chdir(str(GREENFIELD_DIR))
 
+        # Parse assumption overrides JSON if provided
+        parsed_overrides: Dict[str, str] = {}
+        if assumption_overrides:
+            try:
+                parsed_overrides = json.loads(assumption_overrides)
+            except (json.JSONDecodeError, ValueError):
+                pass
+
         try:
-            result = _run_greenfield_pipeline(tmp_path, reset, llm_cfg, kb_context=kb_context)
+            result = _run_greenfield_pipeline(
+                tmp_path, reset, llm_cfg,
+                kb_context=kb_context,
+                supplementary_files=supp_files,
+                additional_context=additional_context or "",
+                architect_overrides=parsed_overrides,
+            )
         finally:
             os.chdir(prev_cwd)
 
@@ -157,7 +204,15 @@ async def greenfield_run(
             pass
 
 
-def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_context: str = "") -> dict:
+def _run_greenfield_pipeline(
+    filepath: str,
+    reset: bool,
+    llm_cfg: dict,
+    kb_context: str = "",
+    supplementary_files: Optional[List[Any]] = None,
+    additional_context: str = "",
+    architect_overrides: Optional[Dict[str, str]] = None,
+) -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
     # Store KB context for layer access
     if kb_context:
@@ -167,7 +222,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     # These imports only work after _setup_greenfield_imports() and chdir
     from layer1.document_reader import read_document  # type: ignore[import]
     from layer1.chunker import chunk_sections  # type: ignore[import]
-    from layer1.rag_store import RAGStore, detect_domain_from_sections, detect_domain  # type: ignore[import]
+    from layer1.rag_store import RAGStore, detect_domain_from_sections, detect_domain, classify_document_type, DOC_TYPE_LABELS  # type: ignore[import]
     from layer2.llm_client import LLMClient  # type: ignore[import]
     from layer2.extractor import ExtractionEngine  # type: ignore[import]
     from layer2.gap_analyzer import analyze_gaps, save_gap_report  # type: ignore[import]
@@ -208,9 +263,38 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
 
     # ── Layer 1: Ingest + RAG ───────────────────────────────────────────────
     sections = read_document(filepath)
+
+    # Merge supplementary document sections (FRD, API specs, architecture, etc.)
+    for supp_filename, supp_bytes in (supplementary_files or []):
+        try:
+            supp_sections = read_document(supp_filename, file_bytes=supp_bytes)
+            print(f"[Perf-Xi] Merged {len(supp_sections)} sections from '{supp_filename}'")
+            sections.extend(supp_sections)
+        except Exception as _e:
+            print(f"[Perf-Xi] Could not parse supplementary doc '{supp_filename}' (non-fatal): {_e}")
+
+    # Inject additional_context as a synthetic section so it is indexed and extracted
+    if additional_context and additional_context.strip():
+        from layer1.document_reader import DocumentSection  # type: ignore[import]
+        sections.append(DocumentSection(
+            heading="Additional Context & Notes",
+            content=additional_context.strip(),
+            page_number=1,
+            section_number=len(sections) + 1,
+            document_id="additional_context",
+            document_name="additional_context.txt",
+        ))
+        print(f"[Perf-Xi] Injected additional_context ({len(additional_context)} chars) as synthetic section")
+
     # Detect domain from full document text before chunking
     active_domain = detect_domain_from_sections(sections)
     print(f"[Perf-Xi] Layer 1 domain detection: '{active_domain}'")
+
+    # Classify document TYPE (BRD vs NFR Strategy vs Architecture etc.)
+    doc_type = classify_document_type(sections)
+    doc_type_label = DOC_TYPE_LABELS.get(doc_type, "General Document")
+    print(f"[Perf-Xi] Document type classified as: '{doc_type}' ({doc_type_label})")
+
     chunks = chunk_sections(sections, domain=active_domain)
     rag = RAGStore(reset=reset, domain=active_domain)
     indexed = rag.index_chunks(chunks)
@@ -256,7 +340,9 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     mapper.save_report(pattern_report)
 
     # Enrich pattern_report with domain and application name for explainability
-    pattern_report["domain"] = active_domain
+    pattern_report["domain"]         = active_domain
+    pattern_report["doc_type"]       = doc_type
+    pattern_report["doc_type_label"] = doc_type_label
     # Extract application name: prefer headings that look like a document title
     # (no leading section numbers like "1.", "2.1", etc.)
     import re as _re
@@ -278,7 +364,12 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
         break
     pattern_report["application_name"] = _app_name
 
-    assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
+    assumption_engine = AssumptionEngine(
+        results, gap_report,
+        architect_overrides=architect_overrides or {},
+        output_dir=run_output_dir,
+        domain=active_domain,
+    )
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
 
@@ -321,6 +412,79 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
     summary = gap_report.get("summary", {})
     flagged = assumption_engine.get_flagged_for_review() if hasattr(assumption_engine, "get_flagged_for_review") else []
 
+    # Serialize flagged assumptions for frontend (strip large internal fields)
+    flagged_assumptions_serialized = [
+        {
+            "assumption_id": a.get("assumption_id", ""),
+            "name": a.get("name", ""),
+            "value": a.get("value", ""),
+            "original_value": a.get("original_value", a.get("value", "")),
+            "category": a.get("category", ""),
+            "provenance": a.get("provenance", ""),
+            "source": a.get("source", ""),
+            "rationale": a.get("rationale", ""),
+            "confidence": a.get("confidence", "LOW"),
+            "requires_review": a.get("requires_review", True),
+            "override_value": a.get("override_value"),
+            "override_applied": a.get("override_applied", False),
+        }
+        for a in flagged
+    ]
+
+    # ── Journey funnel (always exposed, regardless of doc_type) ─────────────
+    _journeys   = (results.get("journeys",     {}).get("data") or [])
+    _tx_mix     = workload_model.get("transaction_mix", {}).get("transactions", {})
+    _sys_tps    = workload_model.get("tps_bands", {}).get("system_tps", {})
+    _sess       = workload_model.get("concurrency_model", {}).get("concurrent_sessions", {})
+    _conc_m     = workload_model.get("concurrency_model", {})
+    _def_sess   = _conc_m.get("session_duration_minutes", 0)
+    _total_cu   = int(_sess.get("high", 0)) or 1
+    _P1 = {"payment","checkout","submit","auth","login","critical","order","purchase",
+           "transfer","clinical","prescription","lab","registration","kyc","otp"}
+    _P2 = {"booking","appointment","billing","invoice","profile","search","catalogue",
+           "inventory","upload","document","notification","confirmation","pharmacy","insurance"}
+    def _sla(n):
+        nl = n.lower()
+        if any(k in nl for k in _P1): return "P1"
+        if any(k in nl for k in _P2): return "P2"
+        return "P3"
+    _funnel: list = []
+    _src_list = _journeys if _journeys else list(_tx_mix.items())
+    if _journeys:
+        n_j = len(_journeys) or 1
+        for _j in _journeys[:20]:
+            _nm   = _j.get("name", "")
+            _best = next((td for tn, td in _tx_mix.items()
+                          if any(w.lower() in tn.lower() for w in _nm.split()[:3] if len(w) > 3)), None)
+            _sh   = _best.get("share_pct", round(100.0 / n_j, 1)) if _best else round(100.0 / n_j, 1)
+            _funnel.append({
+                "journey":  _nm,
+                "share_pct": _sh,
+                "cu":       int(round(_total_cu * _sh / 100)),
+                "sess_min": _j.get("session_duration_minutes") or _j.get("avg_session_min") or _def_sess,
+                "tps_peak": round(_sys_tps.get("peak", 0) * _sh / 100, 3),
+                "sla":      _j.get("sla_tier") or _sla(_nm),
+                "source":   "BRD" if _j.get("source") in ("BRD","EXTRACTED","RAG_EXTRACTED") else "DERIVED",
+            })
+    elif _tx_mix:
+        for _nm, _td in sorted(_tx_mix.items(), key=lambda x: x[1].get("share_pct", 0), reverse=True)[:15]:
+            _sh = _td.get("share_pct", 0)
+            _funnel.append({
+                "journey":  _nm, "share_pct": _sh,
+                "cu":       int(round(_total_cu * _sh / 100)),
+                "sess_min": _def_sess,
+                "tps_peak": _td.get("tps_peak", round(_sys_tps.get("peak", 0) * _sh / 100, 3)),
+                "sla":      _sla(_nm), "source": "DERIVED",
+            })
+    if _funnel:
+        _total_sh = sum(r["share_pct"] for r in _funnel)
+        if _total_sh > 0 and abs(_total_sh - 100.0) > 0.5:
+            for _r in _funnel:
+                _ns = round(_r["share_pct"] / _total_sh * 100, 1)
+                _r["share_pct"] = _ns
+                _r["cu"]       = int(round(_total_cu * _ns / 100))
+                _r["tps_peak"] = round(_sys_tps.get("peak", 0) * _ns / 100, 3)
+
     return {
         "application_type": pattern_report.get("application_type"),
         "primary_pattern": pattern_report.get("summary", {}).get("primary_pattern_name"),
@@ -340,6 +504,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
             "benchmark_rationale": expl_report.get("benchmark_rationale"),
             "confidence_scores": expl_report.get("confidence_scores"),
             "model_metadata": expl_report.get("model_metadata"),
+            "journey_funnel": _funnel,
         },
         "pipeline_summary": {
             "sections_read": len(sections),
@@ -347,6 +512,7 @@ def _run_greenfield_pipeline(filepath: str, reset: bool, llm_cfg: dict, kb_conte
             "extraction_categories": len(EXTRACTION_CATEGORIES),
             "total_assumptions": assumption_register.get("summary", {}).get("total_assumptions", 0),
             "flagged_for_review": len(flagged),
+            "flagged_assumptions": flagged_assumptions_serialized,
             "output_folder": run_output_dir,
         },
     }

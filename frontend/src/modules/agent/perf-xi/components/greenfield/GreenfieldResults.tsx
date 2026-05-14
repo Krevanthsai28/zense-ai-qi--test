@@ -1,18 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  BarChart2,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   FileText,
   Gauge,
   ListChecks,
+  PlusCircle,
+  RotateCcw,
   Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { GreenfieldLoadProfilePanel } from "./GreenfieldLoadProfilePanel";
 import type {
+  FlaggedAssumption,
   GreenfieldGapEntry,
   GreenfieldResult,
   GreenfieldTestScenario,
@@ -20,24 +27,25 @@ import type {
 
 interface GreenfieldResultsProps {
   result: GreenfieldResult;
+  onRerun?: (overrides: Record<string, string>, additionalContext?: string) => void;
 }
 
-type Tab = "summary" | "workload" | "scenarios" | "gaps" | "explainability";
+type Tab = "summary" | "scenarios" | "gaps" | "load-profile" | "explainability";
 
 const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
-  { id: "summary", label: "Executive Summary", Icon: Sparkles },
-  { id: "workload", label: "Workload Model", Icon: Activity },
-  { id: "scenarios", label: "Test Strategy", Icon: ListChecks },
-  { id: "gaps", label: "Gap Analysis", Icon: AlertTriangle },
-  { id: "explainability", label: "Explainability", Icon: FileText },
+  { id: "summary",         label: "Executive Summary", Icon: Sparkles },
+  { id: "scenarios",       label: "Test Strategy",     Icon: ListChecks },
+  { id: "gaps",            label: "Gap Analysis",      Icon: AlertTriangle },
+  { id: "load-profile",    label: "Load Profile",      Icon: BarChart2 },
+  { id: "explainability",  label: "Explainability",    Icon: FileText },
 ];
 
-export function GreenfieldResults({ result }: GreenfieldResultsProps) {
+export function GreenfieldResults({ result, onRerun }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
 
   return (
     <div className="space-y-4">
-      {/* Header card with key facts */}
+      {/* Header */}
       <div className="rounded-xl border bg-card p-5">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
@@ -52,37 +60,22 @@ export function GreenfieldResults({ result }: GreenfieldResultsProps) {
             </h2>
             {result.primary_pattern && (
               <p className="text-sm text-muted-foreground">
-                Primary pattern: <span className="font-medium">{result.primary_pattern}</span>
+                Primary pattern:{" "}
+                <span className="font-medium">{result.primary_pattern}</span>
               </p>
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <StatChip
-              label="Sections read"
-              value={result.pipeline_summary.sections_read}
-            />
-            <StatChip
-              label="Chunks indexed"
-              value={result.pipeline_summary.chunks_indexed}
-            />
-            <StatChip
-              label="Categories"
-              value={result.pipeline_summary.extraction_categories}
-            />
-            <StatChip
-              label="Assumptions"
-              value={result.pipeline_summary.total_assumptions}
-            />
-            <StatChip
-              label="Flagged"
-              value={result.pipeline_summary.flagged_for_review}
-              tone="warn"
-            />
+            <StatChip label="Sections read"   value={result.pipeline_summary.sections_read} />
+            <StatChip label="Chunks indexed"  value={result.pipeline_summary.chunks_indexed} />
+            <StatChip label="Categories"      value={result.pipeline_summary.extraction_categories} />
+            <StatChip label="Assumptions"     value={result.pipeline_summary.total_assumptions} />
+            <StatChip label="Flagged"         value={result.pipeline_summary.flagged_for_review} tone="warn" />
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Tab bar */}
       <div className="flex flex-wrap gap-1 border-b">
         {TABS.map(({ id, label, Icon }) => (
           <button
@@ -101,108 +94,889 @@ export function GreenfieldResults({ result }: GreenfieldResultsProps) {
         ))}
       </div>
 
-      {tab === "summary" && <ExecutiveSummary result={result} />}
-      {tab === "workload" && <WorkloadModelView result={result} />}
-      {tab === "scenarios" && <TestStrategyView result={result} />}
-      {tab === "gaps" && <GapAnalysisView result={result} />}
-      {tab === "explainability" && <ExplainabilityView result={result} />}
+      {tab === "summary"        && <ExecutiveSummary    result={result} />}
+      {tab === "scenarios"      && <TestStrategyView    result={result} />}
+      {tab === "gaps"           && <GapAnalysisView     result={result} onRerun={onRerun} />}
+      {tab === "load-profile"   && <GreenfieldLoadProfilePanel result={result} />}
+      {tab === "explainability" && <ExplainabilityView  result={result} />}
     </div>
   );
 }
 
-// ─── Executive Summary ───────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Confidence Bar
+// ---------------------------------------------------------------------------
 
-function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
-  const conf = result.explainability.confidence_scores?.overall;
-  const summary = result.gap_analysis.summary;
+function ConfidenceBar({ score, label }: { score: number; label: "HIGH" | "MEDIUM" | "LOW" }) {
+  const pct = Math.round(score * 100);
 
+  // Colour per zone
+  const barColor =
+    pct >= 75 ? "from-emerald-500 to-emerald-400"
+    : pct >= 50 ? "from-amber-500 to-amber-400"
+    : "from-rose-600 to-rose-400";
+
+  const badgeStyle =
+    pct >= 75 ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-700"
+    : pct >= 50 ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-700"
+    : "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-700";
+
+  // Segment markers at 25 / 50 / 75
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div className="md:col-span-2 rounded-xl border bg-card p-5 space-y-4">
+    <div className="space-y-3">
+      {/* Score + label row */}
+      <div className="flex items-end justify-between">
         <div>
-          <h3 className="font-semibold text-sm mb-2 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-pink-500" />
-            Executive Summary
-          </h3>
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-            {result.explainability.executive_summary ??
-              "No executive summary available."}
-          </p>
+          <span className="text-4xl font-extrabold leading-none tracking-tight">
+            {pct}
+          </span>
+          <span className="text-lg font-semibold text-muted-foreground">%</span>
         </div>
-
-        {result.test_strategy_summary && (
-          <div className="grid grid-cols-3 gap-3 pt-3 border-t">
-            <KeyFact
-              label="Test Scenarios"
-              value={String(result.test_strategy_summary.total_scenarios)}
-            />
-            <KeyFact
-              label="Total Duration"
-              value={`${result.test_strategy_summary.estimated_total_duration_hours.toFixed(1)} h`}
-            />
-            <KeyFact
-              label="Pattern"
-              value={result.test_strategy_summary.primary_pattern_basis ?? "—"}
-            />
-          </div>
-        )}
+        <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${badgeStyle}`}>
+          {label}
+        </span>
       </div>
 
-      <div className="rounded-xl border bg-card p-5 space-y-4">
-        <div>
-          <h3 className="font-semibold text-sm mb-3">Confidence</h3>
-          {conf ? (
-            <div className="space-y-3">
-              <div className="text-center">
-                <div className="text-3xl font-bold text-pink-600 dark:text-pink-400">
-                  {(conf.score * 100).toFixed(0)}%
+      {/* Bar track */}
+      <div className="relative h-4 rounded-full bg-muted/50 overflow-hidden">
+        {/* Coloured fill */}
+        <div
+          className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r ${barColor} transition-all duration-700`}
+          style={{ width: `${pct}%` }}
+        />
+        {/* Segment dividers */}
+        {[25, 50, 75].map((tick) => (
+          <div
+            key={tick}
+            className="absolute inset-y-0 w-px bg-background/60"
+            style={{ left: `${tick}%` }}
+          />
+        ))}
+      </div>
+
+      {/* Tick labels */}
+      <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+        <span>0</span>
+        <span>25</span>
+        <span>50</span>
+        <span>75</span>
+        <span>100</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Simple linear progress bar (for coverage / completeness)
+// ---------------------------------------------------------------------------
+
+function ProgressBar({
+  value,
+  color = "bg-pink-500",
+}: {
+  value: number;
+  color?: string;
+}) {
+  return (
+    <div className="h-2 rounded-full bg-muted/50 overflow-hidden">
+      <div
+        className={`h-full rounded-full ${color} transition-all duration-500`}
+        style={{ width: `${Math.min(value, 100)}%` }}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ASCII Report Parser + Block Renderer
+// ---------------------------------------------------------------------------
+
+interface RSection { title: string; lines: string[] }
+type RBlock =
+  | { k: "kv"; pairs: Array<{ key: string; value: string }> }
+  | { k: "table"; headers: string[]; rows: string[][] }
+  | { k: "numbered"; items: string[] }
+  | { k: "priority"; groups: Array<{ level: string; items: string[] }> }
+  | { k: "integration"; items: Array<{ name: string; sla: string }> }
+  | { k: "validation"; items: string[] }
+  | { k: "sub-header"; text: string }
+  | { k: "text"; lines: string[] };
+
+function parseRSections(raw: string): RSection[] {
+  const lines = raw.split("\n");
+  const out: RSection[] = [];
+  let title = "";
+  let acc: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    // Only strip standalone separator lines that have NO leading whitespace.
+    // Indented separators (e.g. "  ----...") are inner table delimiters — keep them
+    // so that parseRBlocks can use them for table detection.
+    if (/^[-=]{10,}$/.test(t) && !lines[i].startsWith(" ")) continue;
+    const rawNt = lines[i + 1] ?? "";
+    const nt = rawNt.trim();
+    if (/^[-=]{10,}$/.test(nt) && t && !t.includes(":") && t.length < 100) {
+      const isIndentedSep = rawNt.startsWith(" ");
+      // For indented separators (e.g. _ruler() output), only promote to section title when
+      // the line is a SINGLE token — a multi-token line (e.g. "Metric   Value") is a table
+      // column header, not a section heading.
+      const tokens = isIndentedSep ? t.split(/\s{2,}/).filter((s) => s.trim() !== "") : [];
+      if (!isIndentedSep || tokens.length < 2) {
+        if (title || acc.some((l) => l.trim())) out.push({ title, lines: acc });
+        title = t; acc = []; i++;
+        continue;
+      }
+    }
+    acc.push(lines[i]);
+  }
+  if (title || acc.some((l) => l.trim())) out.push({ title, lines: acc });
+  return out
+    .filter((s) => !["EXECUTIVE SUMMARY", "CONFIDENCE SCORE", "AUDIT STATEMENT"].includes(s.title))
+    .filter((s) => s.title || s.lines.some((l) => l.trim()));
+}
+
+function fmtSTitle(t: string): string {
+  return t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function parseRBlocks(lines: string[]): RBlock[] {
+  const out: RBlock[] = [];
+  let kvBuf: Array<{ key: string; value: string }> = [];
+  let numBuf: string[] = [];
+  let txtBuf: string[] = [];
+  const flush = () => {
+    if (kvBuf.length) { out.push({ k: "kv", pairs: [...kvBuf] }); kvBuf = []; }
+    if (numBuf.length) { out.push({ k: "numbered", items: [...numBuf] }); numBuf = []; }
+    if (txtBuf.length) { out.push({ k: "text", lines: [...txtBuf] }); txtBuf = []; }
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i];
+    const t = raw.trim();
+    if (!t) { flush(); i++; continue; }
+    if (/^[-=]{10,}$/.test(t)) { i++; continue; }
+
+    // Table: next line is a dash separator
+    const isTableSep = (l: string) => l.trim().length > 5 && /^[-\s]+$/.test(l) && l.includes("--");
+    if (i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flush();
+      const headerLine = raw;
+      const sepLine = lines[i + 1];
+      const cols: number[] = [];
+      let inRun = false;
+      for (let ci = 0; ci < sepLine.length; ci++) {
+        if (sepLine[ci] === "-" && !inRun) { cols.push(ci); inRun = true; }
+        else if (sepLine[ci] === " " && inRun) inRun = false;
+      }
+      // Helper: split a fixed-width line by 2+ consecutive spaces
+      const splitByDoubleSpace = (line: string): string[] =>
+        line.split(/\s{2,}/).map((c) => c.trim()).filter((c, idx, arr) =>
+          // drop leading empty token that comes from leading indentation
+          !(idx === 0 && c === "") || arr.length === 1
+        ).filter((c) => c !== "" || false);
+
+      if (cols.length >= 2) {
+        const headers = cols.map((c, ci) => headerLine.slice(c, cols[ci + 1] ?? headerLine.length).trim());
+        const rows: string[][] = [];
+        let j = i + 2;
+        while (j < lines.length && lines[j].trim() && !/^[-=]{10,}$/.test(lines[j].trim())) {
+          const rl = lines[j];
+          rows.push(cols.map((c, ci) => (rl.slice(c, cols[ci + 1] ?? rl.length) ?? "").trim()));
+          j++;
+        }
+        // Normalize "Share %" column so rows always sum to 100%
+        const shareColIdx = headers.findIndex((h) => /share/i.test(h));
+        if (shareColIdx >= 0 && rows.length > 0) {
+          const rawVals = rows.map((r) => parseFloat((r[shareColIdx] ?? "0").replace("%", "")) || 0);
+          const total = rawVals.reduce((a, b) => a + b, 0);
+          if (total > 0 && Math.abs(total - 100) > 0.5) {
+            rows.forEach((row, ri) => {
+              row[shareColIdx] = (rawVals[ri] / total * 100).toFixed(1) + "%";
+            });
+          }
+        }
+        if (rows.length) out.push({ k: "table", headers, rows });
+        i = j; continue;
+      }
+
+      // Fallback: separator is one continuous run (e.g. "  ----...----").
+      // Use 2+ consecutive whitespace as column boundaries on the header line.
+      {
+        const headers = splitByDoubleSpace(headerLine);
+        if (headers.length >= 2) {
+          const rows: string[][] = [];
+          let j = i + 2;
+          while (j < lines.length && lines[j].trim() && !/^[-=]{10,}$/.test(lines[j].trim())) {
+            const cells = splitByDoubleSpace(lines[j]);
+            // Pad short rows to header length
+            while (cells.length < headers.length) cells.push("");
+            rows.push(cells);
+            j++;
+          }
+          if (rows.length) out.push({ k: "table", headers, rows });
+          i = j; continue;
+        }
+        // Neither table path fired: the "separator" is really a section/sub-section divider.
+        // Treat the header line as a sub-header and skip past the separator.
+        out.push({ k: "sub-header", text: headerLine.trim() });
+        i += 2;
+        continue;
+      }
+    }
+
+    // Numbered item
+    const nm = t.match(/^\d+\.\s+(.+)$/);
+    if (nm) {
+      if (kvBuf.length) { out.push({ k: "kv", pairs: [...kvBuf] }); kvBuf = []; }
+      if (txtBuf.length) { out.push({ k: "text", lines: [...txtBuf] }); txtBuf = []; }
+      numBuf.push(nm[1]); i++; continue;
+    }
+
+    // Priority P1/P2/P3
+    if (/^P[123]\s+(Must|Should|Nice)/.test(t)) {
+      flush();
+      const groups: Array<{ level: string; items: string[] }> = [];
+      while (i < lines.length) {
+        const pl = lines[i].trim();
+        const pm = pl.match(/^(P[123])\s+[\w\s]+:\s*(.+)$/);
+        if (!pm) break;
+        groups.push({ level: pm[1], items: pm[2].split(",").map((s) => s.trim()).filter(Boolean) });
+        i++;
+      }
+      out.push({ k: "priority", groups }); continue;
+    }
+
+    // Integration items
+    if (t.includes("[external system dependency]")) {
+      flush();
+      const items: Array<{ name: string; sla: string }> = [];
+      while (i < lines.length) {
+        const il = lines[i].trim();
+        if (!il || !il.includes("[external system dependency]")) break;
+        const m = il.match(/^(.+?)\s*\[external system dependency\]\s*(?:--\s*SLA:\s*(.+))?$/);
+        if (m) items.push({ name: m[1].trim(), sla: m[2]?.trim() ?? "" });
+        i++;
+      }
+      out.push({ k: "integration", items }); continue;
+    }
+
+    // Validation [VOL-xxx]
+    if (/^\[VOL-\d+\]/.test(t)) {
+      flush();
+      const items: string[] = [];
+      while (i < lines.length && /^\[VOL-\d+\]/.test(lines[i].trim())) { items.push(lines[i].trim()); i++; }
+      out.push({ k: "validation", items }); continue;
+    }
+
+    // KV pair
+    const kvm = t.match(/^(.{1,50}?)\s*:\s+(.+)$/);
+    if (kvm && !t.startsWith("[")) {
+      if (txtBuf.length) { out.push({ k: "text", lines: [...txtBuf] }); txtBuf = []; }
+      if (numBuf.length) { out.push({ k: "numbered", items: [...numBuf] }); numBuf = []; }
+      kvBuf.push({ key: kvm[1].trim(), value: kvm[2].trim() }); i++; continue;
+    }
+
+    // Sub-header: short text ending with ":"
+    if (t.endsWith(":") && t.length < 60 && !t.includes(" : ")) {
+      flush(); out.push({ k: "sub-header", text: t.slice(0, -1) }); i++; continue;
+    }
+
+    // Default text
+    if (kvBuf.length) { out.push({ k: "kv", pairs: [...kvBuf] }); kvBuf = []; }
+    if (numBuf.length) { out.push({ k: "numbered", items: [...numBuf] }); numBuf = []; }
+    txtBuf.push(t); i++;
+  }
+  flush();
+  return out;
+}
+
+function RSectionCard({ title, lines }: RSection) {
+  const blocks = parseRBlocks(lines);
+  if (!blocks.length) return null;
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      {title && (
+        <div className="px-5 py-3 border-b bg-pink-500/5">
+          <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">{fmtSTitle(title)}</h3>
+        </div>
+      )}
+      <div className="p-5 space-y-4">
+        {blocks.map((b, idx) => <RBlockView key={idx} block={b} />)}
+      </div>
+    </div>
+  );
+}
+
+function RBlockView({ block }: { block: RBlock }) {
+  if (block.k === "kv") {
+    return (
+      <div className="divide-y">
+        {block.pairs.map((p, i) => (
+          <div key={i} className="flex items-baseline justify-between gap-6 py-1.5">
+            <span className="text-xs text-muted-foreground shrink-0">{p.key}</span>
+            <span className="text-sm font-medium text-right">{p.value}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (block.k === "table") {
+    return (
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="bg-pink-500/5 border-b">
+              {block.headers.map((h, i) => (
+                <th key={i} className={`px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300 ${i === 0 ? "text-left" : "text-right"}`}>{h || "-"}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row, ri) => (
+              <tr key={ri} className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
+                {row.map((cell, ci) => (
+                  <td key={ci} className={`px-4 py-2 ${ci === 0 ? "font-medium" : "text-right font-mono text-muted-foreground"}`}>{cell || "-"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (block.k === "numbered") {
+    return (
+      <ol className="space-y-2.5">
+        {block.items.map((item, i) => (
+          <li key={i} className="flex items-start gap-3">
+            <span className="flex-shrink-0 w-5 h-5 rounded-full bg-pink-100 dark:bg-pink-900/40 text-pink-700 dark:text-pink-300 text-[10px] font-bold flex items-center justify-center mt-0.5">{i + 1}</span>
+            <span className="text-sm text-muted-foreground leading-relaxed">{item}</span>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  if (block.k === "priority") {
+    const pStyles: Record<string, string> = {
+      P1: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800",
+      P2: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800",
+      P3: "bg-muted/50 text-muted-foreground border-border",
+    };
+    const pLabels: Record<string, string> = { P1: "Must Test", P2: "Should Test", P3: "Nice to Have" };
+    return (
+      <div className="space-y-3">
+        {block.groups.map((g) => (
+          <div key={g.level}>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className={`px-2 py-0.5 text-[10px] font-bold rounded border ${pStyles[g.level] ?? ""}`}>{g.level}</span>
+              <span className="text-xs text-muted-foreground">{pLabels[g.level]}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pl-7">
+              {g.items.map((item, i) => (
+                <span key={i} className="px-2.5 py-0.5 text-xs bg-muted/30 rounded border border-border font-mono">{item}</span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (block.k === "integration") {
+    return (
+      <div className="space-y-2">
+        {block.items.map((item, i) => (
+          <div key={i} className="rounded-lg border bg-muted/20 px-4 py-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-semibold">{item.name}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border text-muted-foreground">external</span>
+            </div>
+            {item.sla && <p className="text-xs text-muted-foreground mt-1">SLA: {item.sla}</p>}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (block.k === "validation") {
+    return (
+      <div className="space-y-2">
+        {block.items.map((item, i) => {
+          const m = item.match(/^\[([^\]]+)\]\s+(.+?)(?:\s+\(provenance:\s*([^)]+)\))?$/);
+          return (
+            <div key={i} className="flex items-start gap-3 text-xs rounded-lg bg-muted/20 px-3 py-2">
+              <span className="font-mono font-bold text-pink-600 dark:text-pink-400 shrink-0">{m?.[1]}</span>
+              <span className="text-muted-foreground flex-1">{m?.[2] ?? item}</span>
+              {m?.[3] && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 shrink-0">{m[3]}</span>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  if (block.k === "sub-header") {
+    return <h4 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest pt-3 border-t">{block.text}</h4>;
+  }
+  return (
+    <div className="space-y-1">
+      {block.lines.filter((l) => l.trim()).map((l, i) => (
+        <p key={i} className="text-sm text-muted-foreground leading-relaxed">{l}</p>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Confidence section line filter
+// Strips ASCII gauge block and Parameter Breakdown table from raw text lines
+// ---------------------------------------------------------------------------
+
+function filterConfidenceLines(lines: string[]): string[] {
+  const out: string[] = [];
+  let skipParamBlock = false;
+  for (const line of lines) {
+    const t = line.trim();
+    // Skip ASCII gauge block lines
+    if (
+      t.startsWith("Gauge ") ||
+      t.startsWith("|--") ||
+      /^\[[-#]+\]$/.test(t) ||
+      /\^\s*\d+%/.test(t)
+    ) continue;
+    // Enter skip mode at Parameter Breakdown header
+    if (t.startsWith("Parameter Breakdown")) { skipParamBlock = true; continue; }
+    // Exit skip mode at Validation Priority (keep that line)
+    if (skipParamBlock) {
+      if (t.startsWith("Validation Priority")) { skipParamBlock = false; }
+      else continue;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Journey Funnel Table  (expandable rows with per-journey justification)
+// ---------------------------------------------------------------------------
+
+type JourneyFunnelRow = NonNullable<GreenfieldResult["explainability"]["journey_funnel"]>[number];
+
+function buildJourneyJustification(row: JourneyFunnelRow): string {
+  const slaLabel =
+    row.sla === "P1" ? "P1 \u2014 Critical" : row.sla === "P2" ? "P2 \u2014 Important" : "P3 \u2014 Standard";
+  const sourceNote =
+    row.source === "BRD" || row.source === "EXTRACTED"
+      ? "This journey was explicitly specified in the source document."
+      : "This journey was derived from the transaction mix analysis \u2014 no explicit journey definition was found in the document, so it was inferred from the transaction share data.";
+  const slaPriorityNote =
+    row.sla === "P1"
+      ? "P1 journeys include authentication, payment, and critical transaction flows. They must be included in all load test scenarios (peak, soak, and stress)."
+      : row.sla === "P2"
+      ? "P2 journeys include booking, search, and profile flows. They should be included in steady-state and soak tests."
+      : "P3 journeys are informational or low-impact flows. They can be included in comprehensive soak and baseline tests.";
+  const sessText =
+    typeof row.sess_min === "number" ? `${row.sess_min.toFixed(1)} min` : `${row.sess_min} min`;
+
+  return [
+    `Classified as ${slaLabel} priority based on journey name keywords. ${sourceNote}`,
+    `Traffic share: ${row.share_pct.toFixed(1)}% of total user sessions.`,
+    `Peak load: ${row.cu.toLocaleString()} concurrent users \u2022 TPS peak = ${row.tps_peak.toFixed(
+      3,
+    )} \u2022 session duration = ${sessText}.`,
+    slaPriorityNote,
+  ].join(" ");
+}
+
+function JourneyFunnelTable({
+  jf,
+}: {
+  jf: NonNullable<GreenfieldResult["explainability"]["journey_funnel"]>;
+}) {
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="px-5 py-3 border-b bg-pink-500/5">
+        <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Journey Funnel</h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b bg-pink-500/5">
+              <th className="text-left px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">User Journey</th>
+              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Share %</th>
+              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Conc. Users</th>
+              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Sess (min)</th>
+              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">TPS Peak</th>
+              <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">SLA</th>
+              <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Source</th>
+              <th className="text-center px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jf.map((row, ri) => {
+              const slaBadge =
+                row.sla === "P1"
+                  ? "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
+                  : row.sla === "P2"
+                  ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                  : "bg-muted/50 text-muted-foreground";
+              const isExpanded = expandedIdx === ri;
+              return (
+                <Fragment key={ri}>
+                  <tr className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
+                    <td className="px-5 py-2 font-medium">{row.journey}</td>
+                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
+                      {row.share_pct.toFixed(1)}%
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
+                      {row.cu.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
+                      {typeof row.sess_min === "number" ? row.sess_min.toFixed(1) : row.sess_min}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
+                      {row.tps_peak.toFixed(3)}
+                    </td>
+                    <td className="px-4 py-2 text-center">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${slaBadge}`}
+                      >
+                        {row.sla}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 text-center text-muted-foreground">{row.source}</td>
+                    <td className="px-5 py-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedIdx(isExpanded ? null : ri)}
+                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-pink-600 hover:text-pink-700 dark:text-pink-400 dark:hover:text-pink-300 transition-colors"
+                        title="View justification"
+                      >
+                        {isExpanded ? "Hide" : "Why"}
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                    </td>
+                  </tr>
+                  {isExpanded && (
+                    <tr className={ri % 2 !== 0 ? "bg-muted/20" : ""}>
+                      <td colSpan={8} className="px-5 py-3">
+                        <div className="rounded-lg bg-pink-500/5 border border-pink-500/20 px-4 py-3">
+                          <p className="text-[10px] font-semibold text-pink-700 dark:text-pink-400 uppercase tracking-wide mb-1.5">
+                            Justification
+                          </p>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {buildJourneyJustification(row)}
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Executive Summary Tab
+// ---------------------------------------------------------------------------
+
+function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
+  const conf         = result.explainability.confidence_scores?.overall;
+  const confSections = result.explainability.confidence_scores?.sections;
+  const summary      = result.gap_analysis.summary;
+  const meta         = result.explainability.model_metadata;
+  const wl           = result.workload_model;
+  const parsedSecs   = parseRSections(result.explainability.executive_summary ?? "");
+
+  return (
+    <div className="space-y-4">
+
+      {/* Confidence + Completeness row */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="md:col-span-2 rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-pink-500" />
+            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Model Confidence</h3>
+          </div>
+          <div className="px-5 py-5">
+            {conf ? (
+              <div className="space-y-5">
+                <ConfidenceBar score={conf.score} label={conf.label} />
+                <div className="grid grid-cols-2 gap-4 border-t pt-4 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>BRD coverage</span>
+                      <span className="font-semibold text-foreground">{conf.brd_coverage_pct.toFixed(0)}%</span>
+                    </div>
+                    <ProgressBar value={conf.brd_coverage_pct} color="bg-pink-400" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Benchmark defaults</span>
+                      <span className="font-semibold text-foreground">{conf.benchmark_defaults_pct.toFixed(0)}%</span>
+                    </div>
+                    <ProgressBar value={conf.benchmark_defaults_pct} color="bg-slate-400/60" />
+                  </div>
                 </div>
-                <Badge
-                  variant="outline"
-                  className={`mt-1 ${labelTone(conf.label)}`}
-                >
-                  {conf.label}
-                </Badge>
-              </div>
-              <div className="space-y-1.5 text-xs">
-                <Row label="BRD coverage" value={`${conf.brd_coverage_pct.toFixed(0)}%`} />
-                <Row
-                  label="Benchmark defaults"
-                  value={`${conf.benchmark_defaults_pct.toFixed(0)}%`}
-                />
                 {conf.critical_gap_present && (
-                  <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 pt-1">
+                  <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 text-xs">
                     <AlertTriangle className="w-3 h-3" />
                     Critical gap present
                   </div>
                 )}
               </div>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">No confidence data.</p>
-          )}
+            ) : (
+              <p className="text-xs text-muted-foreground">No confidence data.</p>
+            )}
+          </div>
         </div>
 
-        <div className="pt-3 border-t">
-          <h3 className="font-semibold text-sm mb-2">BRD Completeness</h3>
-          <div className="text-2xl font-bold mb-1">
-            {summary.completeness_score.toFixed(0)}%
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center gap-2">
+            <Gauge className="w-4 h-4 text-pink-500" />
+            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">BRD Completeness</h3>
           </div>
-          <p className="text-xs text-muted-foreground capitalize">
-            {summary.overall_completeness}
-          </p>
-          <div className="flex gap-2 mt-2 text-xs">
-            <span className="text-emerald-600">{summary.green} green</span>
-            <span className="text-amber-600">{summary.amber} amber</span>
-            <span className="text-rose-600">{summary.red} red</span>
+          <div className="px-5 py-5 space-y-4">
+            <div>
+              <div className="text-4xl font-extrabold leading-none mb-1">
+                {summary.completeness_score.toFixed(0)}
+                <span className="text-xl font-semibold text-muted-foreground">%</span>
+              </div>
+              <p className="text-xs text-muted-foreground capitalize">{summary.overall_completeness}</p>
+            </div>
+            <ProgressBar value={summary.completeness_score} />
+            <div className="grid grid-cols-3 gap-2 text-xs border-t pt-3">
+              <div className="text-center">
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{summary.green}</div>
+                <div className="text-[10px] text-muted-foreground">Green</div>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">{summary.amber}</div>
+                <div className="text-[10px] text-muted-foreground">Amber</div>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">{summary.red}</div>
+                <div className="text-[10px] text-muted-foreground">Red</div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Key workload metrics strip */}
+      {(wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution) && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5">
+            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Key Workload Metrics</h3>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-x divide-y lg:divide-y-0">
+            {wl.tps_bands?.system_tps && (
+              <>
+                <div className="px-5 py-3">
+                  <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">TPS Avg</div>
+                  <div className="text-xl font-bold">{fmt(wl.tps_bands.system_tps.avg)}</div>
+                </div>
+                <div className="px-5 py-3">
+                  <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">TPS Peak</div>
+                  <div className="text-xl font-bold text-pink-600 dark:text-pink-400">{fmt(wl.tps_bands.system_tps.peak)}</div>
+                </div>
+              </>
+            )}
+            {wl.concurrency_model?.concurrent_sessions && (
+              <div className="px-5 py-3">
+                <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Concurrent</div>
+                <div className="text-xl font-bold">{fmt(wl.concurrency_model.concurrent_sessions.mid)}</div>
+                <div className="text-[10px] text-muted-foreground">peak {fmt(wl.concurrency_model.concurrent_sessions.high)}</div>
+              </div>
+            )}
+            {wl.traffic_distribution?.monthly_visitors && (
+              <div className="px-5 py-3">
+                <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Monthly Visitors</div>
+                <div className="text-lg font-bold">{fmt(wl.traffic_distribution.monthly_visitors.low)}<span className="text-xs font-normal text-muted-foreground"> - {fmt(wl.traffic_distribution.monthly_visitors.high)}</span></div>
+              </div>
+            )}
+            {wl.traffic_distribution?.peak_hour_users && (
+              <div className="px-5 py-3">
+                <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Peak Hour Users</div>
+                <div className="text-lg font-bold">{fmt(wl.traffic_distribution.peak_hour_users.low)}<span className="text-xs font-normal text-muted-foreground"> - {fmt(wl.traffic_distribution.peak_hour_users.high)}</span></div>
+              </div>
+            )}
+            {wl.hourly_distribution?.peak_hour !== undefined && (
+              <div className="px-5 py-3">
+                <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Peak Hour</div>
+                <div className="text-xl font-bold font-mono">{wl.hourly_distribution.peak_hour}:00</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Parsed report sections (METADATA, CRITICAL NOTICES, STEP 1-3, SCRIPTING, AUDIT) */}
+      {/* Journey Funnel is injected after STEP 2 inside the map below */}
+      {parsedSecs.map((s, i) => {
+        if (s.title.includes("CONFIDENCE SCORE")) {
+          const filteredLines = filterConfidenceLines(s.lines);
+          const blocks = parseRBlocks(filteredLines);
+          const pct = conf ? Math.round(conf.score * 100) : 0;
+          const barColor =
+            pct >= 76 ? "from-emerald-500 to-emerald-400"
+            : pct >= 51 ? "from-amber-500 to-amber-400"
+            : "from-rose-600 to-rose-400";
+          const zoneLabel = pct >= 76 ? "HIGH" : pct >= 51 ? "MODERATE" : "LOW";
+          const badgeStyle =
+            pct >= 76 ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-700"
+            : pct >= 51 ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-700"
+            : "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-700";
+          return (
+            <div key={i} className="rounded-xl border bg-card overflow-hidden">
+              <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-pink-500" />
+                <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">
+                  {fmtSTitle(s.title)}
+                </h3>
+              </div>
+              <div className="px-5 py-5 space-y-5">
+                {conf && (
+                  <div className="space-y-3">
+                    {/* Score + label row */}
+                    <div className="flex items-end justify-between">
+                      <div>
+                        <span className="text-4xl font-extrabold leading-none tracking-tight">{pct}</span>
+                        <span className="text-lg font-semibold text-muted-foreground">%</span>
+                      </div>
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${badgeStyle}`}>
+                        {zoneLabel}
+                      </span>
+                    </div>
+                    {/* Confidence bar */}
+                    <div className="relative h-4 rounded-full bg-muted/50 overflow-hidden">
+                      <div
+                        className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r ${barColor} transition-all duration-700`}
+                        style={{ width: `${pct}%` }}
+                      />
+                      {/* Zone dividers at 50% and 75% */}
+                      <div className="absolute inset-y-0 w-px bg-background/60" style={{ left: "50%" }} />
+                      <div className="absolute inset-y-0 w-px bg-background/60" style={{ left: "76%" }} />
+                    </div>
+                    {/* Zone labels */}
+                    <div className="flex text-[10px] text-muted-foreground">
+                      <span className="w-1/2">Low (0–0.50)</span>
+                      <span className="w-[26%] text-center">Moderate (0.51–0.75)</span>
+                      <span className="flex-1 text-right">High (0.76–1.00)</span>
+                    </div>
+                  </div>
+                )}
+                {blocks.length > 0 && (
+                  <div className="space-y-4 border-t pt-4">
+                    {blocks.map((b, bi) => <RBlockView key={bi} block={b} />)}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        }
+        // Journey Funnel goes under Step 2 — user journeys are end-to-end flows, not transactions
+        const isStep2 = s.title.includes("STEP 2");
+        const jf = result.explainability.journey_funnel;
+        if (isStep2 && jf && jf.length > 0) {
+          return (
+            <Fragment key={i}>
+              <RSectionCard title={s.title} lines={s.lines} />
+              <JourneyFunnelTable jf={jf} />
+            </Fragment>
+          );
+        }
+        return <RSectionCard key={i} title={s.title} lines={s.lines} />;
+      })}
+
+      {/* Section-level confidence table */}
+      {confSections && Object.keys(confSections).length > 0 && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5">
+            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Section-Level Confidence</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b bg-pink-500/5">
+                  <th className="text-left px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Section</th>
+                  <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Rating</th>
+                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Score</th>
+                  <th className="px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300 w-36">Bar</th>
+                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Items</th>
+                  <th className="text-right px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Weight</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(confSections).map(([key, sec], ri) => {
+                  const pct = Math.round(sec.score * 100);
+                  const barColor = pct >= 75 ? "bg-emerald-500" : pct >= 50 ? "bg-amber-500" : "bg-rose-500";
+                  const lStyle = sec.label === "HIGH"
+                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+                    : sec.label === "MEDIUM"
+                    ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
+                    : "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400";
+                  return (
+                    <tr key={key} className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
+                      <td className="px-5 py-2.5 font-medium capitalize">{key.replace(/_/g, " ")}</td>
+                      <td className="px-4 py-2.5 text-center">
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${lStyle}`}>{sec.label}</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-semibold">{pct}%</td>
+                      <td className="px-4 py-2.5">
+                        <div className="h-2 rounded-full bg-muted/50 overflow-hidden">
+                          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono">{sec.items_extracted}</td>
+                      <td className="px-5 py-2.5 text-right font-mono text-muted-foreground">{(sec.weight * 100).toFixed(0)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Test strategy strip */}
+      {result.test_strategy_summary && (
+        <div className="rounded-xl border bg-card grid grid-cols-3 divide-x">
+          <div className="px-5 py-3">
+            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Test Scenarios</div>
+            <div className="text-2xl font-bold">{result.test_strategy_summary.total_scenarios}</div>
+          </div>
+          <div className="px-5 py-3">
+            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Est. Duration</div>
+            <div className="text-2xl font-bold">{result.test_strategy_summary.estimated_total_duration_hours.toFixed(1)}<span className="text-sm font-normal text-muted-foreground ml-1">h</span></div>
+          </div>
+          <div className="px-5 py-3">
+            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Primary Pattern</div>
+            <div className="text-sm font-semibold">{result.test_strategy_summary.primary_pattern_basis ?? "-"}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Metadata footer */}
+      {meta && (
+        <div className="rounded-xl border bg-muted/20 px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-muted-foreground">
+          {meta.application_type && <span><span className="font-medium text-foreground">Application:</span> {meta.application_type}</span>}
+          {meta.primary_pattern  && <span><span className="font-medium text-foreground">Pattern:</span> {meta.primary_pattern}</span>}
+          {meta.llm_model_used   && <span><span className="font-medium text-foreground">Model:</span> {meta.llm_model_used}</span>}
+          {meta.generated_at     && <span><span className="font-medium text-foreground">Generated:</span> {new Date(meta.generated_at).toLocaleString()}</span>}
+        </div>
+      )}
     </div>
   );
 }
-
-// ─── Workload Model ──────────────────────────────────────────────────────────
+// Workload Model Tab
+// ---------------------------------------------------------------------------
 
 function WorkloadModelView({ result }: { result: GreenfieldResult }) {
   const w = result.workload_model;
@@ -212,8 +986,8 @@ function WorkloadModelView({ result }: { result: GreenfieldResult }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {w.tps_bands?.system_tps && (
           <MetricCard title="System TPS" Icon={Gauge}>
-            <Row label="Min" value={fmt(w.tps_bands.system_tps.min)} />
-            <Row label="Avg" value={fmt(w.tps_bands.system_tps.avg)} />
+            <Row label="Min"  value={fmt(w.tps_bands.system_tps.min)} />
+            <Row label="Avg"  value={fmt(w.tps_bands.system_tps.avg)} />
             <Row label="Peak" value={fmt(w.tps_bands.system_tps.peak)} />
           </MetricCard>
         )}
@@ -221,28 +995,19 @@ function WorkloadModelView({ result }: { result: GreenfieldResult }) {
         {w.concurrency_model && (
           <MetricCard title="Concurrency" Icon={Activity}>
             {w.concurrency_model.concurrent_sessions && (
-              <Row
-                label="Concurrent sessions"
-                value={`${fmt(w.concurrency_model.concurrent_sessions.mid)} – ${fmt(w.concurrency_model.concurrent_sessions.high)}`}
-              />
+              <Row label="Concurrent sessions"
+                   value={`${fmt(w.concurrency_model.concurrent_sessions.mid)} - ${fmt(w.concurrency_model.concurrent_sessions.high)}`} />
             )}
             {w.concurrency_model.active_connections && (
-              <Row
-                label="Connections"
-                value={`${fmt(w.concurrency_model.active_connections.low)} – ${fmt(w.concurrency_model.active_connections.high)}`}
-              />
+              <Row label="Connections"
+                   value={`${fmt(w.concurrency_model.active_connections.low)} - ${fmt(w.concurrency_model.active_connections.high)}`} />
             )}
             {w.concurrency_model.arrival_rate_per_sec && (
-              <Row
-                label="Arrival rate/sec"
-                value={`${fmt(w.concurrency_model.arrival_rate_per_sec.mid)} – ${fmt(w.concurrency_model.arrival_rate_per_sec.high)}`}
-              />
+              <Row label="Arrival rate/sec"
+                   value={`${fmt(w.concurrency_model.arrival_rate_per_sec.mid)} - ${fmt(w.concurrency_model.arrival_rate_per_sec.high)}`} />
             )}
             {w.concurrency_model.session_duration_seconds !== undefined && (
-              <Row
-                label="Session duration"
-                value={`${w.concurrency_model.session_duration_seconds}s`}
-              />
+              <Row label="Session duration" value={`${w.concurrency_model.session_duration_seconds}s`} />
             )}
           </MetricCard>
         )}
@@ -250,49 +1015,52 @@ function WorkloadModelView({ result }: { result: GreenfieldResult }) {
         {w.traffic_distribution && (
           <MetricCard title="Traffic Distribution" Icon={Activity}>
             {w.traffic_distribution.monthly_visitors && (
-              <Row
-                label="Monthly visitors"
-                value={`${fmt(w.traffic_distribution.monthly_visitors.low)} – ${fmt(w.traffic_distribution.monthly_visitors.high)}`}
-              />
+              <Row label="Monthly visitors"
+                   value={`${fmt(w.traffic_distribution.monthly_visitors.low)} - ${fmt(w.traffic_distribution.monthly_visitors.high)}`} />
             )}
             {w.traffic_distribution.daily_visitors && (
-              <Row
-                label="Daily visitors"
-                value={`${fmt(w.traffic_distribution.daily_visitors.low)} – ${fmt(w.traffic_distribution.daily_visitors.high)}`}
-              />
+              <Row label="Daily visitors"
+                   value={`${fmt(w.traffic_distribution.daily_visitors.low)} - ${fmt(w.traffic_distribution.daily_visitors.high)}`} />
             )}
             {w.traffic_distribution.peak_hour_users && (
-              <Row
-                label="Peak hour users"
-                value={`${fmt(w.traffic_distribution.peak_hour_users.low)} – ${fmt(w.traffic_distribution.peak_hour_users.high)}`}
-              />
+              <Row label="Peak hour users"
+                   value={`${fmt(w.traffic_distribution.peak_hour_users.low)} - ${fmt(w.traffic_distribution.peak_hour_users.high)}`} />
             )}
           </MetricCard>
         )}
       </div>
 
+      {/* Transaction Mix table */}
       {w.transaction_mix?.transactions && (
-        <div className="rounded-xl border bg-card p-5">
-          <h3 className="font-semibold text-sm mb-3">Transaction Mix</h3>
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5">
+            <h3 className="font-semibold text-sm">Transaction Mix</h3>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-left text-muted-foreground border-b">
-                  <th className="py-2 pr-4">Transaction</th>
-                  <th className="py-2 pr-4">Type</th>
-                  <th className="py-2 pr-4 text-right">Share %</th>
-                  <th className="py-2 pr-4 text-right">TPS Mid</th>
-                  <th className="py-2 text-right">TPS Peak</th>
+                <tr className="border-b bg-pink-500/5">
+                  <th className="text-left px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Transaction</th>
+                  <th className="text-left px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Type</th>
+                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Share %</th>
+                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">TPS Mid</th>
+                  <th className="text-right px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">TPS Peak</th>
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(w.transaction_mix.transactions).map(([name, tx]) => (
-                  <tr key={name} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-mono">{name}</td>
-                    <td className="py-2 pr-4 text-muted-foreground">{tx.type ?? "—"}</td>
-                    <td className="py-2 pr-4 text-right">{tx.share_pct.toFixed(1)}%</td>
-                    <td className="py-2 pr-4 text-right">{fmt(tx.tps_mid)}</td>
-                    <td className="py-2 text-right">{fmt(tx.tps_peak)}</td>
+                {Object.entries(w.transaction_mix.transactions).map(([name, tx], i) => (
+                  <tr key={name} className={`border-b last:border-0 ${i % 2 === 0 ? "" : "bg-muted/20"}`}>
+                    <td className="px-5 py-2.5 font-mono font-medium">{name}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{tx.type ?? "-"}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="inline-block h-1.5 rounded-full bg-pink-400"
+                              style={{ width: `${Math.max(tx.share_pct, 2)}px` }} />
+                        {tx.share_pct.toFixed(1)}%
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono">{fmt(tx.tps_mid)}</td>
+                    <td className="px-5 py-2.5 text-right font-mono">{fmt(tx.tps_peak)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -301,58 +1069,55 @@ function WorkloadModelView({ result }: { result: GreenfieldResult }) {
         </div>
       )}
 
+      {/* Hourly TPS Profile */}
       {w.hourly_distribution?.hourly_breakdown && (
-        <div className="rounded-xl border bg-card p-5">
-          <h3 className="font-semibold text-sm mb-3">Hourly TPS Profile</h3>
-          {w.hourly_distribution.peak_hour !== undefined && (
-            <p className="text-xs text-muted-foreground mb-3">
-              Peak hour: <span className="font-mono">{w.hourly_distribution.peak_hour}:00</span>
-              {" · "}Idle hour:{" "}
-              <span className="font-mono">{w.hourly_distribution.idle_hour}:00</span>
-            </p>
-          )}
-          <HourlyBar
-            data={Object.entries(w.hourly_distribution.hourly_breakdown).map(
-              ([hour, val]) => ({
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center justify-between">
+            <h3 className="font-semibold text-sm">Hourly TPS Profile</h3>
+            {w.hourly_distribution.peak_hour !== undefined && (
+              <p className="text-xs text-muted-foreground">
+                Peak <span className="font-mono font-medium text-foreground">{w.hourly_distribution.peak_hour}:00</span>
+                {" / "}Idle <span className="font-mono font-medium text-foreground">{w.hourly_distribution.idle_hour}:00</span>
+              </p>
+            )}
+          </div>
+          <div className="p-5">
+            <HourlyBar
+              data={Object.entries(w.hourly_distribution.hourly_breakdown).map(([hour, val]) => ({
                 hour,
                 tps: val.tps ?? 0,
-              }),
-            )}
-          />
+              }))}
+            />
+          </div>
         </div>
       )}
 
+      {/* Campaign Scenario */}
       {w.campaign_scenario && (
-        <div className="rounded-xl border bg-card p-5">
-          <h3 className="font-semibold text-sm mb-3">Campaign Scenario</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5">
+            <h3 className="font-semibold text-sm">Campaign Scenario</h3>
+          </div>
+          <div className="p-5 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
             {w.campaign_scenario.uplift_multiplier && (
-              <KeyFact
-                label="Uplift"
-                value={`${w.campaign_scenario.uplift_multiplier.low}× – ${w.campaign_scenario.uplift_multiplier.high}×`}
-              />
+              <KeyFact label="Uplift"
+                       value={`${w.campaign_scenario.uplift_multiplier.low}x - ${w.campaign_scenario.uplift_multiplier.high}x`} />
             )}
             {w.campaign_scenario.campaign_peak_users && (
-              <KeyFact
-                label="Peak users"
-                value={`${fmt(w.campaign_scenario.campaign_peak_users.mid)} – ${fmt(w.campaign_scenario.campaign_peak_users.high)}`}
-              />
+              <KeyFact label="Peak users"
+                       value={`${fmt(w.campaign_scenario.campaign_peak_users.mid)} - ${fmt(w.campaign_scenario.campaign_peak_users.high)}`} />
             )}
             {w.campaign_scenario.campaign_concurrent_sessions && (
-              <KeyFact
-                label="Concurrent"
-                value={`${fmt(w.campaign_scenario.campaign_concurrent_sessions.mid)} – ${fmt(w.campaign_scenario.campaign_concurrent_sessions.high)}`}
-              />
+              <KeyFact label="Concurrent"
+                       value={`${fmt(w.campaign_scenario.campaign_concurrent_sessions.mid)} - ${fmt(w.campaign_scenario.campaign_concurrent_sessions.high)}`} />
             )}
             {w.campaign_scenario.campaign_tps && (
-              <KeyFact
-                label="TPS"
-                value={`${fmt(w.campaign_scenario.campaign_tps.mid)} – ${fmt(w.campaign_scenario.campaign_tps.high)}`}
-              />
+              <KeyFact label="TPS"
+                       value={`${fmt(w.campaign_scenario.campaign_tps.mid)} - ${fmt(w.campaign_scenario.campaign_tps.high)}`} />
             )}
           </div>
           {w.campaign_scenario.note && (
-            <p className="text-xs text-muted-foreground mt-3">{w.campaign_scenario.note}</p>
+            <p className="text-xs text-muted-foreground px-5 pb-4">{w.campaign_scenario.note}</p>
           )}
         </div>
       )}
@@ -363,13 +1128,13 @@ function WorkloadModelView({ result }: { result: GreenfieldResult }) {
 function HourlyBar({ data }: { data: Array<{ hour: string; tps: number }> }) {
   const max = Math.max(...data.map((d) => d.tps), 1);
   return (
-    <div className="flex items-end gap-1 h-32">
+    <div className="flex items-end gap-1 h-28">
       {data.map((d) => (
         <div key={d.hour} className="flex-1 flex flex-col items-center gap-1">
           <div
-            className="w-full bg-gradient-to-t from-pink-600 to-pink-400 rounded-t"
+            className="w-full bg-gradient-to-t from-pink-600 to-pink-300 rounded-t"
             style={{ height: `${(d.tps / max) * 100}%`, minHeight: 2 }}
-            title={`${d.hour}: ${d.tps.toFixed(2)} TPS`}
+            title={`${d.hour}:00 - ${d.tps.toFixed(2)} TPS`}
           />
           <span className="text-[9px] text-muted-foreground font-mono">{d.hour}</span>
         </div>
@@ -378,7 +1143,9 @@ function HourlyBar({ data }: { data: Array<{ hour: string; tps: number }> }) {
   );
 }
 
-// ─── Test Strategy ───────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Test Strategy Tab
+// ---------------------------------------------------------------------------
 
 function TestStrategyView({ result }: { result: GreenfieldResult }) {
   if (!result.test_scenarios.length) {
@@ -400,6 +1167,12 @@ function TestStrategyView({ result }: { result: GreenfieldResult }) {
 
 function ScenarioCard({ scenario }: { scenario: GreenfieldTestScenario }) {
   const [expanded, setExpanded] = useState(false);
+
+  const critColor =
+    scenario.criticality === 1 ? "bg-rose-500"
+    : scenario.criticality === 2 ? "bg-amber-500"
+    : "bg-emerald-500";
+
   return (
     <div className="rounded-xl border bg-card overflow-hidden">
       <button
@@ -407,151 +1180,414 @@ function ScenarioCard({ scenario }: { scenario: GreenfieldTestScenario }) {
         onClick={() => setExpanded(!expanded)}
         className="w-full text-left px-5 py-4 hover:bg-muted/30 flex items-center justify-between gap-4"
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="font-mono text-[10px] text-muted-foreground">
-              {scenario.scenario_id}
-            </span>
-            <Badge variant="outline" className="text-[10px]">
-              {scenario.type}
-            </Badge>
-            <Badge variant="secondary" className="text-[10px]">
-              criticality {scenario.criticality}
-            </Badge>
+        <div className="min-w-0 flex items-start gap-3">
+          <div className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${critColor}`} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+              <span className="font-mono text-[10px] text-muted-foreground">{scenario.scenario_id}</span>
+              <Badge variant="outline" className="text-[10px]">{scenario.type}</Badge>
+              <span className="text-[10px] text-muted-foreground">criticality {scenario.criticality}</span>
+            </div>
+            <p className="font-medium text-sm truncate">{scenario.name}</p>
+            <p className="text-xs text-muted-foreground line-clamp-1">{scenario.objective}</p>
           </div>
-          <p className="font-medium text-sm truncate">{scenario.name}</p>
-          <p className="text-xs text-muted-foreground line-clamp-1">{scenario.objective}</p>
         </div>
-        <ChevronRight
-          className={`w-4 h-4 text-muted-foreground transition-transform ${
-            expanded ? "rotate-90" : ""
-          }`}
-        />
+        <ChevronRight className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} />
       </button>
+
       {expanded && (
-        <div className="border-t px-5 py-4 space-y-3 text-xs">
-          <div>
-            <p className="font-medium mb-1">Rationale</p>
-            <p className="text-muted-foreground">{scenario.rationale}</p>
-          </div>
-          {scenario.workload_profile && (
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-              {scenario.workload_profile.target_tps !== undefined && (
-                <KeyFact label="Target TPS" value={fmt(scenario.workload_profile.target_tps)} />
-              )}
-              {scenario.workload_profile.target_concurrent_users !== undefined && (
-                <KeyFact
-                  label="Concurrent"
-                  value={fmt(scenario.workload_profile.target_concurrent_users)}
-                />
-              )}
-              {scenario.workload_profile.sustain_minutes !== undefined && (
-                <KeyFact
-                  label="Sustain"
-                  value={`${scenario.workload_profile.sustain_minutes}m`}
-                />
-              )}
-              {scenario.workload_profile.ramp_up_minutes !== undefined && (
-                <KeyFact
-                  label="Ramp up"
-                  value={`${scenario.workload_profile.ramp_up_minutes}m`}
-                />
-              )}
-              {scenario.workload_profile.ramp_down_minutes !== undefined && (
-                <KeyFact
-                  label="Ramp down"
-                  value={`${scenario.workload_profile.ramp_down_minutes}m`}
-                />
-              )}
+        <div className="border-t px-5 py-4 space-y-4 text-xs">
+          {scenario.rationale && (
+            <div>
+              <p className="font-semibold mb-1 text-pink-600 dark:text-pink-400">Rationale</p>
+              <p className="text-muted-foreground leading-relaxed">{scenario.rationale}</p>
             </div>
           )}
-          {scenario.entry_criteria?.length ? (
-            <div>
-              <p className="font-medium mb-1">Entry criteria</p>
-              <ul className="list-disc list-inside text-muted-foreground space-y-0.5">
-                {scenario.entry_criteria.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
+
+          {scenario.workload_profile && (
+            <div className="rounded-lg border overflow-hidden">
+              <div className="px-4 py-2 bg-pink-500/5 border-b">
+                <span className="font-semibold text-pink-700 dark:text-pink-300">Workload Profile</span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-5 divide-x divide-y md:divide-y-0">
+                {scenario.workload_profile.target_tps !== undefined && (
+                  <div className="px-4 py-3"><KeyFact label="Target TPS" value={fmt(scenario.workload_profile.target_tps)} /></div>
+                )}
+                {scenario.workload_profile.target_concurrent_users !== undefined && (
+                  <div className="px-4 py-3"><KeyFact label="Concurrent" value={fmt(scenario.workload_profile.target_concurrent_users)} /></div>
+                )}
+                {scenario.workload_profile.sustain_minutes !== undefined && (
+                  <div className="px-4 py-3"><KeyFact label="Sustain" value={`${scenario.workload_profile.sustain_minutes}m`} /></div>
+                )}
+                {scenario.workload_profile.ramp_up_minutes !== undefined && (
+                  <div className="px-4 py-3"><KeyFact label="Ramp up" value={`${scenario.workload_profile.ramp_up_minutes}m`} /></div>
+                )}
+                {scenario.workload_profile.ramp_down_minutes !== undefined && (
+                  <div className="px-4 py-3"><KeyFact label="Ramp down" value={`${scenario.workload_profile.ramp_down_minutes}m`} /></div>
+                )}
+              </div>
             </div>
-          ) : null}
-          {scenario.exit_criteria?.length ? (
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!!scenario.entry_criteria?.length && (
+              <div>
+                <p className="font-semibold mb-2 text-pink-600 dark:text-pink-400">Entry Criteria</p>
+                <ul className="space-y-1">
+                  {scenario.entry_criteria.map((c, i) => (
+                    <li key={i} className="flex items-start gap-2 text-muted-foreground">
+                      <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      {c}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {!!scenario.exit_criteria?.length && (
+              <div>
+                <p className="font-semibold mb-2 text-pink-600 dark:text-pink-400">Exit Criteria</p>
+                <ul className="space-y-1">
+                  {scenario.exit_criteria.map((c, i) => (
+                    <li key={i} className="flex items-start gap-2 text-muted-foreground">
+                      <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                      {c}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {!!scenario.critical_transactions?.length && (
             <div>
-              <p className="font-medium mb-1">Exit criteria</p>
-              <ul className="list-disc list-inside text-muted-foreground space-y-0.5">
-                {scenario.exit_criteria.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {scenario.critical_transactions?.length ? (
-            <div>
-              <p className="font-medium mb-1">Critical transactions</p>
+              <p className="font-semibold mb-2 text-pink-600 dark:text-pink-400">Critical Transactions</p>
               <div className="flex flex-wrap gap-1">
                 {scenario.critical_transactions.map((t) => (
-                  <Badge key={t} variant="outline" className="text-[10px] font-mono">
+                  <Badge key={t} variant="outline" className="text-[10px] font-mono border-pink-300 dark:border-pink-700">
                     {t}
                   </Badge>
                 ))}
               </div>
             </div>
-          ) : null}
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// ─── Gap Analysis ────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Gap Analysis Tab
+// ---------------------------------------------------------------------------
 
-function GapAnalysisView({ result }: { result: GreenfieldResult }) {
+function GapAnalysisView({
+  result,
+  onRerun,
+}: {
+  result: GreenfieldResult;
+  onRerun?: (overrides: Record<string, string>, additionalContext?: string) => void;
+}) {
   const cats = Object.entries(result.gap_analysis.categories);
-  return (
-    <div className="space-y-3">
-      {cats.map(([key, gap]) => (
-        <GapRow key={key} categoryKey={key} gap={gap} />
-      ))}
-    </div>
-  );
-}
+  const flagged = result.pipeline_summary.flagged_assumptions ?? [];
 
-function GapRow({ categoryKey, gap }: { categoryKey: string; gap: GreenfieldGapEntry }) {
+  // Initialise override state from any previously applied overrides
+  const [overrides, setOverrides] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const a of flagged) {
+      if (a.override_value) initial[a.assumption_id] = a.override_value;
+    }
+    return initial;
+  });
+  const [additionalAssumptions, setAdditionalAssumptions] = useState("");
+  const [rerunTriggered, setRerunTriggered] = useState(false);
+
+  const handleSaveAndRerun = () => {
+    if (!onRerun) return;
+    // Only send overrides that have non-empty values
+    const cleaned: Record<string, string> = {};
+    for (const [id, val] of Object.entries(overrides)) {
+      if (val.trim()) cleaned[id] = val.trim();
+    }
+    setRerunTriggered(true);
+    onRerun(cleaned, additionalAssumptions.trim() || undefined);
+  };
+
+  const confidenceStyle = (conf: string) =>
+    conf === "HIGH"
+      ? "bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-400 dark:border-emerald-700"
+      : conf === "MEDIUM"
+      ? "bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/40 dark:text-amber-400 dark:border-amber-700"
+      : "bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-900/40 dark:text-rose-400 dark:border-rose-700";
+
+  const provenanceLabel = (p: string) =>
+    p === "BENCHMARK_DEFAULT" ? "Benchmark Default"
+    : p === "RAG_EXTRACTED" ? "RAG Extracted"
+    : p === "BUSINESS_INPUT" ? "BRD Input"
+    : p === "ARCHITECT_OVERRIDE" ? "Override Applied"
+    : p;
+
   return (
-    <div className="rounded-xl border bg-card p-4 flex items-center gap-4">
-      <div
-        className={`w-3 h-3 rounded-full shrink-0 ${
-          gap.quality === "GREEN"
-            ? "bg-emerald-500"
-            : gap.quality === "AMBER"
-              ? "bg-amber-500"
-              : "bg-rose-500"
-        }`}
-      />
-      <div className="flex-1 min-w-0">
-        <p className="font-medium text-sm capitalize">{categoryKey.replace(/_/g, " ")}</p>
-        <p className="text-xs text-muted-foreground">{gap.action}</p>
-      </div>
-      <div className="text-right text-xs text-muted-foreground space-y-0.5 shrink-0">
-        <div>
-          {gap.items_extracted} / {gap.minimum_expected}
+    <div className="space-y-5">
+      {/* ── Category gap table ─────────────────────────────────────────────── */}
+      <div className="rounded-xl border bg-card overflow-hidden">
+        <div className="px-5 py-3 border-b bg-pink-500/5">
+          <h3 className="font-semibold text-sm">Gap Analysis by Category</h3>
         </div>
-        <div>relevance {gap.avg_relevance.toFixed(2)}</div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b bg-pink-500/5">
+                <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Category</th>
+                <th className="text-center px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Status</th>
+                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Extracted</th>
+                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Minimum</th>
+                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Relevance</th>
+                <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cats.map(([key, gap], i) => {
+                const dot =
+                  gap.quality === "GREEN"
+                    ? "bg-emerald-500"
+                    : gap.quality === "AMBER"
+                    ? "bg-amber-500"
+                    : "bg-rose-500";
+                const rowBg =
+                  gap.quality === "RED"
+                    ? "bg-rose-50/40 dark:bg-rose-950/20"
+                    : gap.quality === "AMBER"
+                    ? "bg-amber-50/40 dark:bg-amber-950/20"
+                    : i % 2 !== 0 ? "bg-muted/20" : "";
+                return (
+                  <tr key={key} className={`border-b last:border-0 ${rowBg}`}>
+                    <td className="px-5 py-3 font-medium capitalize">{key.replace(/_/g, " ")}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold
+                        ${gap.quality === "GREEN" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+                          : gap.quality === "AMBER" ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
+                          : "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+                        {gap.quality}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono">{gap.items_extracted}</td>
+                    <td className="px-4 py-3 text-right font-mono text-muted-foreground">{gap.minimum_expected}</td>
+                    <td className="px-4 py-3 text-right">
+                      <span className="font-mono">{gap.avg_relevance.toFixed(2)}</span>
+                      <div className="mt-0.5 h-1 w-16 ml-auto rounded-full bg-muted/50 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-pink-400"
+                          style={{ width: `${Math.min(gap.avg_relevance * 100, 100)}%` }}
+                        />
+                      </div>
+                    </td>
+                    <td className="px-5 py-3 text-muted-foreground max-w-xs">{gap.action}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ── Flagged Assumptions — Human Review ─────────────────────────────── */}
+      {flagged.length > 0 && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-amber-500/5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+              <h3 className="font-semibold text-sm">
+                Flagged Assumptions — Human Review Required
+              </h3>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-300 dark:bg-amber-900/40 dark:text-amber-400 dark:border-amber-700">
+                {flagged.length} flagged
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground hidden sm:block">
+              Review each assumption below. Provide override values where the benchmark default is not appropriate.
+            </p>
+          </div>
+
+          <div className="divide-y">
+            {flagged.map((assumption, idx) => (
+              <FlaggedAssumptionRow
+                key={assumption.assumption_id}
+                assumption={assumption}
+                index={idx}
+                overrideValue={overrides[assumption.assumption_id] ?? ""}
+                onOverrideChange={(val) =>
+                  setOverrides((prev) => ({ ...prev, [assumption.assumption_id]: val }))
+                }
+                confidenceStyle={confidenceStyle}
+                provenanceLabel={provenanceLabel}
+              />
+            ))}
+          </div>
+
+          {/* Save & Re-run button removed — now lives in the Additional Assumptions section below */}
+        </div>
+      )}
+
+      {/* ── Additional Assumptions & Re-run ───────────────────────────────────────── */}
+      {onRerun && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-violet-500/5 flex items-center gap-2">
+            <PlusCircle className="w-4 h-4 text-violet-500" />
+            <h3 className="font-semibold text-sm">Additional Assumptions</h3>
+            <span className="text-xs text-muted-foreground ml-1">— add anything not covered above</span>
+          </div>
+          <div className="px-5 py-4 space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Enter any assumptions, constraints, or context not listed in the flagged items above.
+              These will be appended to the pipeline&apos;s input context alongside any override values.
+            </p>
+            <textarea
+              value={additionalAssumptions}
+              onChange={(e) => setAdditionalAssumptions(e.target.value)}
+              rows={4}
+              placeholder="e.g. The application handles 500 concurrent users at peak. Session timeout is 30 minutes. Mobile accounts for 70% of traffic. Peak season is Nov–Jan with 3× normal load..."
+              className="w-full rounded-lg border bg-background px-3 py-2.5 text-xs resize-y
+                placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-violet-500/30
+                focus:border-violet-400 transition-colors"
+            />
+          </div>
+          <div className="px-5 py-4 border-t bg-muted/10 flex items-center justify-between gap-4 flex-wrap">
+            <p className="text-xs text-muted-foreground max-w-md">
+              {flagged.length > 0
+                ? "Override values and additional assumptions will be applied together — all other extracted data and settings remain unchanged."
+                : "Additional assumptions will be incorporated and the pipeline will re-run — all other extracted data remains unchanged."}
+            </p>
+            <button
+              type="button"
+              disabled={rerunTriggered}
+              onClick={handleSaveAndRerun}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold
+                bg-pink-600 hover:bg-pink-700 text-white transition-colors
+                disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Save Overrides &amp; Re-run
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Flagged Assumption Row
+// ---------------------------------------------------------------------------
+
+function FlaggedAssumptionRow({
+  assumption,
+  index,
+  overrideValue,
+  onOverrideChange,
+  confidenceStyle,
+  provenanceLabel,
+}: {
+  assumption: FlaggedAssumption;
+  index: number;
+  overrideValue: string;
+  onOverrideChange: (val: string) => void;
+  confidenceStyle: (conf: string) => string;
+  provenanceLabel: (p: string) => string;
+}) {
+  return (
+    <div className="px-5 py-4 space-y-3">
+      {/* Header row */}
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[10px] font-bold text-muted-foreground w-6 shrink-0">
+            #{index + 1}
+          </span>
+          <span className="text-xs font-semibold">{assumption.name}</span>
+          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">
+            {assumption.category.replace(/_/g, " ")}
+          </span>
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${confidenceStyle(assumption.confidence)}`}>
+            {assumption.confidence} confidence
+          </span>
+          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted/50 text-muted-foreground">
+            {provenanceLabel(assumption.provenance)}
+          </span>
+          {assumption.override_applied && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 border border-violet-300 dark:bg-violet-900/40 dark:text-violet-400 dark:border-violet-700">
+              Override Applied
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Justification / rationale */}
+      <div className="rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/30 px-4 py-3 space-y-1">
+        <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide">
+          Justification
+        </p>
+        <p className="text-xs text-muted-foreground leading-relaxed">{assumption.rationale}</p>
+        <p className="text-[10px] text-muted-foreground/70 mt-1">
+          Source: {assumption.source}
+        </p>
+      </div>
+
+      {/* Current value + override input */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Current / default value */}
+        <div className="space-y-1">
+          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+            Current Value
+          </p>
+          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs font-mono text-foreground/80 break-words">
+            {assumption.value}
+          </div>
+        </div>
+
+        {/* Override field */}
+        <div className="space-y-1">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+            Override Value
+            <span className="ml-1 font-normal text-muted-foreground normal-case">(human in loop)</span>
+          </p>
+          <input
+            type="text"
+            value={overrideValue}
+            onChange={(e) => onOverrideChange(e.target.value)}
+            placeholder="Enter your value to override the default…"
+            className="w-full rounded-lg border border-violet-300 dark:border-violet-700 bg-background px-3 py-2 text-xs
+              placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40
+              focus:border-violet-400 transition"
+          />
+        </div>
       </div>
     </div>
   );
 }
 
-// ─── Explainability ──────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Explainability Tab
+// ---------------------------------------------------------------------------
 
 function ExplainabilityView({ result }: { result: GreenfieldResult }) {
   const e = result.explainability;
-  const sections: Array<{ title: string; body?: string }> = [
-    { title: "Justification Narrative", body: e.justification_narrative },
-    { title: "LLM Narrative", body: e.llm_narrative },
-    { title: "LLM Assumptions Review", body: e.llm_assumptions_review },
-    { title: "Confidence Section", body: e.confidence_section },
-    { title: "Benchmark Rationale", body: e.benchmark_rationale },
+
+  // When LLM is available the backend replaces justification/confidence/benchmark
+  // with clean prose. Show LLM Narrative / LLM Assumptions Review only when they
+  // contain real content (not the "not configured" placeholder).
+  const isLlmContent = (s?: string) =>
+    !!s && !s.startsWith("LLM not configured");
+
+  const sections: Array<{ title: string; body?: string; accent?: boolean }> = [
+    { title: "Workload Model Justification",  body: e.justification_narrative,  accent: true },
+    ...(isLlmContent(e.llm_narrative)
+      ? [{ title: "LLM Narrative",           body: e.llm_narrative }]
+      : []),
+    ...(isLlmContent(e.llm_assumptions_review)
+      ? [{ title: "LLM Assumptions Review",  body: e.llm_assumptions_review }]
+      : []),
+    { title: "Confidence Explanation",        body: e.confidence_section,       accent: true },
+    { title: "Benchmark Defaults Review",     body: e.benchmark_rationale },
   ];
 
   return (
@@ -559,18 +1595,118 @@ function ExplainabilityView({ result }: { result: GreenfieldResult }) {
       {sections
         .filter((s) => !!s.body)
         .map((s) => (
-          <div key={s.title} className="rounded-xl border bg-card p-5">
-            <h3 className="font-semibold text-sm mb-2">{s.title}</h3>
-            <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-              {s.body}
-            </p>
-          </div>
+          <ExplainSection key={s.title} title={s.title} body={s.body!} accent={s.accent} />
         ))}
     </div>
   );
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+function ExplainSection({ title, body, accent }: { title: string; body: string; accent?: boolean }) {
+  // Clean up any ASCII-formatted fallback text:
+  // • Strip pure ruler lines (===..., ---...)
+  // • Strip lines that are only spaces / dots
+  // • Treat short ALL-CAPS lines as sub-headings
+  // • Treat indented key: value lines as KV pairs
+  // • Everything else is a paragraph or bullet
+  const parts = body
+    .split(/\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => {
+      const t = l.trim();
+      if (!t) return false;
+      if (/^[=\-]{5,}$/.test(t)) return false;   // ruler lines
+      if (/^[.\s]{5,}$/.test(t)) return false;    // dot/space filler
+      return true;
+    });
+
+  type Part =
+    | { kind: "heading"; text: string }
+    | { kind: "kv"; key: string; value: string }
+    | { kind: "bullet"; text: string }
+    | { kind: "para"; text: string };
+
+  const parsed: Part[] = parts.map((l) => {
+    const t = l.trim();
+    // ALL-CAPS heading (short, no colon after trimmed text)
+    if (/^[A-Z][A-Z\s\-\/()0-9]{3,}$/.test(t) && t.length < 70 && !t.endsWith(":")) {
+      return { kind: "heading", text: t };
+    }
+    // Key : Value pair
+    const kvm = t.match(/^([A-Za-z][A-Za-z\s\-/()[\]]{1,40}?)\s*:\s+(.+)$/);
+    if (kvm) return { kind: "kv", key: kvm[1].trim(), value: kvm[2].trim() };
+    // Bullet
+    if (/^[-*\u2022]/.test(t)) return { kind: "bullet", text: t.replace(/^[-*\u2022]\s*/, "") };
+    return { kind: "para", text: t };
+  });
+
+  // Merge consecutive KV pairs for compact display
+  type MergedBlock =
+    | { type: "heading"; text: string }
+    | { type: "kvGroup"; pairs: Array<{ key: string; value: string }> }
+    | { type: "bullet"; text: string }
+    | { type: "para"; text: string };
+
+  const blocks: MergedBlock[] = [];
+  for (const p of parsed) {
+    if (p.kind === "kv") {
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "kvGroup") { last.pairs.push({ key: p.key, value: p.value }); }
+      else { blocks.push({ type: "kvGroup", pairs: [{ key: p.key, value: p.value }] }); }
+    } else if (p.kind === "heading") {
+      blocks.push({ type: "heading", text: p.text });
+    } else if (p.kind === "bullet") {
+      blocks.push({ type: "bullet", text: p.text });
+    } else {
+      blocks.push({ type: "para", text: p.text });
+    }
+  }
+
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className={`px-5 py-3 border-b ${accent ? "bg-pink-500/5" : "bg-muted/20"}`}>
+        <h3 className={`font-semibold text-sm ${accent ? "text-pink-700 dark:text-pink-300" : ""}`}>
+          {title}
+        </h3>
+      </div>
+      <div className="px-5 py-4 space-y-3">
+        {blocks.map((b, i) => {
+          if (b.type === "heading") {
+            return (
+              <h4 key={i} className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest pt-2 border-t first:border-t-0 first:pt-0">
+                {b.text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
+              </h4>
+            );
+          }
+          if (b.type === "kvGroup") {
+            return (
+              <div key={i} className="divide-y rounded-lg border overflow-hidden">
+                {b.pairs.map((p, pi) => (
+                  <div key={pi} className="flex items-baseline justify-between gap-6 px-4 py-2 text-xs">
+                    <span className="text-muted-foreground shrink-0">{p.key}</span>
+                    <span className="font-medium text-right">{p.value}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          }
+          if (b.type === "bullet") {
+            return (
+              <div key={i} className="flex items-start gap-2 text-sm text-muted-foreground leading-relaxed">
+                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-pink-400 shrink-0" />
+                {b.text}
+              </div>
+            );
+          }
+          return <p key={i} className="text-sm text-muted-foreground leading-relaxed">{b.text}</p>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
 
 function StatChip({
   label,
@@ -584,7 +1720,9 @@ function StatChip({
   return (
     <div
       className={`rounded-lg border px-3 py-1.5 ${
-        tone === "warn" ? "border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20" : ""
+        tone === "warn"
+          ? "border-amber-400/40 bg-amber-50/50 dark:bg-amber-950/20"
+          : "border-border"
       }`}
     >
       <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{label}</div>
@@ -603,12 +1741,12 @@ function MetricCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-5">
-      <h3 className="font-semibold text-sm flex items-center gap-1.5 mb-3">
-        <Icon className="w-4 h-4 text-pink-500" />
-        {title}
-      </h3>
-      <div className="space-y-1.5 text-xs">{children}</div>
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center gap-1.5">
+        <Icon className="w-3.5 h-3.5 text-pink-500" />
+        <h3 className="font-semibold text-sm">{title}</h3>
+      </div>
+      <div className="p-5 space-y-2 text-xs">{children}</div>
     </div>
   );
 }
@@ -625,7 +1763,7 @@ function Row({ label, value }: { label: string; value: string }) {
 function KeyFact({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{label}</div>
+      <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">{label}</div>
       <div className="font-semibold text-sm">{value}</div>
     </div>
   );
@@ -633,12 +1771,6 @@ function KeyFact({ label, value }: { label: string; value: string }) {
 
 function fmt(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000)     return `${(n / 1_000).toFixed(1)}k`;
   return n.toFixed(n < 10 ? 1 : 0);
-}
-
-function labelTone(label: "HIGH" | "MEDIUM" | "LOW"): string {
-  if (label === "HIGH") return "text-emerald-600 border-emerald-500/30";
-  if (label === "MEDIUM") return "text-amber-600 border-amber-500/30";
-  return "text-rose-600 border-rose-500/30";
 }

@@ -10,7 +10,9 @@ import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
 import { getAgentIcon } from "../../agent-icons";
 import { usePerfXi } from "../hooks/use-perf-xi";
-import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/perf-xi.service";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems, runGreenfield } from "../services/perf-xi.service";
+import type { GreenfieldResult } from "../types";
+import type { GreenfieldRunItem } from "./greenfield/GreenfieldInputPanel";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
 import type { PerfXiMode, ScriptLogicJSON, ScriptTool, WorkloadFlow } from "../types";
@@ -49,6 +51,15 @@ export function PerfXiWorkspace() {
   const [workloadFlow, setWorkloadFlow]   = useState<WorkloadFlow | null>(null);
   const [selectedTool, setSelectedTool]   = useState<ScriptTool>("jmeter");
   const [activeJourneyId, setActiveJourneyId] = useState<string>("");
+
+  // ── Multi-greenfield state (multiple doc types selected) ───────────────────
+  const [multiGfResults, setMultiGfResults] = useState<Array<{ label: string; result: GreenfieldResult }> | null>(null);
+  const [multiGfStatus, setMultiGfStatus]   = useState<"idle" | "running" | "complete" | "error">("idle");
+  const [multiGfProgress, setMultiGfProgress] = useState<{ current: number; total: number; label: string }>({ current: 0, total: 0, label: "" });
+  const [multiGfActiveTab, setMultiGfActiveTab] = useState(0);
+
+  // ── Last greenfield config (for override re-run) ───────────────────────────
+  const [lastGfConfig, setLastGfConfig] = useState<Parameters<typeof runGreenfieldFlow>[0] | null>(null);
 
   // ── LLM settings (shared across all input stages) ─────────────────────────
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
@@ -104,6 +115,10 @@ export function PerfXiWorkspace() {
     setWorkloadFlow(null);
     setSelectedTool("jmeter");
     setActiveJourneyId("");
+    setMultiGfResults(null);
+    setMultiGfStatus("idle");
+    setMultiGfProgress({ current: 0, total: 0, label: "" });
+    setMultiGfActiveTab(0);
   }, [reset]);
 
   // ── Mode picker ────────────────────────────────────────────────────────────
@@ -138,16 +153,57 @@ export function PerfXiWorkspace() {
   };
 
   // ── Run handlers ───────────────────────────────────────────────────────────
-  const handleRunGreenfield = (cfg: Parameters<typeof runGreenfieldFlow>[0]) => {
-    setStep("results");
-    runGreenfieldFlow({
-      ...cfg,
-      llmProviderId: llmPicker.providerId,
-      llmModel: llmPicker.model,
-      llmTemperature: llmPicker.temperature,
-      kbProjectIds: selectedKBIds,
-    });
-  };
+  const handleRunGreenfield = useCallback(
+    async (items: GreenfieldRunItem[], additionalContext: string, resetVectorStore: boolean) => {
+      setStep("results");
+      setMultiGfResults(null);
+      setMultiGfActiveTab(0);
+
+      if (items.length === 1) {
+        // Single doc → use hook (shows existing ProgressDisplay)
+        const cfg = {
+          brdFile: items[0].file,
+          additionalContext: additionalContext || undefined,
+          resetVectorStore,
+          llmProviderId: llmPicker.providerId,
+          llmModel: llmPicker.model,
+          llmTemperature: llmPicker.temperature,
+          kbProjectIds: selectedKBIds,
+        };
+        setLastGfConfig(cfg);
+        runGreenfieldFlow(cfg);
+      } else {
+        // Multiple docs → run sequentially, collect separate results
+        setMultiGfStatus("running");
+        const collected: Array<{ label: string; result: GreenfieldResult }> = [];
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          setMultiGfProgress({ current: i + 1, total: items.length, label: item.label });
+          try {
+            const result = await runGreenfield({
+              brdFile: item.file,
+              additionalContext: additionalContext || undefined,
+              // only reset the vector store before the first run
+              resetVectorStore: i === 0 ? resetVectorStore : false,
+              llmProviderId: llmPicker.providerId,
+              llmModel: llmPicker.model,
+              llmTemperature: llmPicker.temperature,
+              kbProjectIds: selectedKBIds,
+            });
+            collected.push({ label: item.label, result });
+          } catch (err) {
+            setMultiGfStatus("error");
+            setMultiGfResults(collected.length > 0 ? collected : null);
+            return;
+          }
+        }
+        setMultiGfResults(collected);
+        setMultiGfStatus("complete");
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [llmPicker, selectedKBIds, runGreenfieldFlow],
+  );
 
   const handleRunBrownfield = (cfg: Parameters<typeof runBrownfieldFlow>[0]) => {
     setStep("results");
@@ -230,7 +286,11 @@ export function PerfXiWorkspace() {
       if (mode === "workload" && workloadFlow === "greenfield") {
         return (
           <GreenfieldInputPanel
-            onBack={() => setStep("subflow")}
+            onBack={() => {
+              setMultiGfResults(null);
+              setMultiGfStatus("idle");
+              setStep("subflow");
+            }}
             onRun={handleRunGreenfield}
           />
         );
@@ -307,8 +367,65 @@ export function PerfXiWorkspace() {
         );
       }
 
-      if (mode === "workload" && workloadFlow === "greenfield" && greenfieldResult) {
-        return <GreenfieldResults result={greenfieldResult} />;
+      if (mode === "workload" && workloadFlow === "greenfield") {
+        // Multi-run: show progress while running
+        if (multiGfStatus === "running") {
+          return (
+            <div className="rounded-xl border bg-card p-8 space-y-4 text-center">
+              <div className="flex flex-col items-center gap-3">
+                <div className="w-10 h-10 rounded-full border-2 border-pink-500 border-t-transparent animate-spin" />
+                <p className="text-sm font-medium">
+                  Running report {multiGfProgress.current} of {multiGfProgress.total}
+                </p>
+                <p className="text-xs text-muted-foreground max-w-xs">{multiGfProgress.label}</p>
+              </div>
+            </div>
+          );
+        }
+        // Multi-run: show tabbed results
+        if (multiGfResults && multiGfResults.length > 1) {
+          const activeResult = multiGfResults[multiGfActiveTab];
+          return (
+            <div className="space-y-4">
+              {/* Tab bar */}
+              <div className="flex flex-wrap gap-1 border-b">
+                {multiGfResults.map((r, idx) => (
+                  <button
+                    key={r.label}
+                    type="button"
+                    onClick={() => setMultiGfActiveTab(idx)}
+                    className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
+                      multiGfActiveTab === idx
+                        ? "border-pink-500 text-pink-600 dark:text-pink-400"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {r.label.split(" - ")[0]}
+                  </button>
+                ))}
+              </div>
+              {activeResult && <GreenfieldResults result={activeResult.result} />}
+            </div>
+          );
+        }
+        // Single-run result (from hook) or single completed multi-run item
+        if (greenfieldResult) {
+          return <GreenfieldResults result={greenfieldResult} onRerun={lastGfConfig ? (overrides, additionalContext) => {
+            const base = lastGfConfig.additionalContext ?? "";
+            const combined = [base, additionalContext].filter(Boolean).join("\n\n");
+            const rerunCfg = {
+              ...lastGfConfig,
+              assumptionOverrides: overrides,
+              resetVectorStore: false,
+              ...(combined ? { additionalContext: combined } : {}),
+            };
+            setLastGfConfig(rerunCfg);
+            runGreenfieldFlow(rerunCfg);
+          } : undefined} />;
+        }
+        if (multiGfResults && multiGfResults.length === 1) {
+          return <GreenfieldResults result={multiGfResults[0].result} />;
+        }
       }
 
       if (mode === "workload" && workloadFlow === "brownfield" && brownfieldResult) {

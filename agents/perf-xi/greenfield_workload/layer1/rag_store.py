@@ -64,6 +64,83 @@ def detect_domain_from_sections(sections: list) -> str:
     return detect_domain(sample)
 
 
+# ── Document Type Classification ──────────────────────────────────────────────
+
+# Maps document type → characteristic signals (lower-case phrases)
+DOC_TYPE_SIGNALS: Dict[str, List[str]] = {
+    "nfr_strategy": [
+        "non-functional requirement", "nfr", "performance requirement",
+        "availability requirement", "sla", "service level agreement",
+        "response time target", "throughput target", "latency budget",
+        "performance budget", "capacity requirement", "nfr strategy",
+        "quality attribute", "reliability requirement", "performance specification",
+        "load requirement", "scalability requirement", "recovery time objective",
+        "rto", "rpo", "mttr", "mtbf", "performance nfr", "non functional",
+    ],
+    "architecture": [
+        "architecture decision", "component diagram", "deployment diagram",
+        "high level design", "low level design", "hld", "lld",
+        "technical architecture", "solution architecture", "infrastructure design",
+        "microservice", "api gateway", "load balancer", "database design",
+        "technology stack", "system design document", "adr",
+        "architecture document", "system architecture",
+    ],
+    "frd": [
+        "functional requirement document", "functional specification",
+        "functional design document", "frd", "feature specification",
+        "functional requirement", "functional scope",
+    ],
+    "user_stories": [
+        "user story", "as a user i want", "given when then",
+        "gherkin", "acceptance criteria", "sprint backlog",
+        "epic", "story points", "as an", "so that i can",
+    ],
+    "api_spec": [
+        "openapi", "swagger", "api specification", "rest api",
+        "graphql schema", "request body", "response schema",
+        "api contract", "http method", "status code", "api reference",
+        "endpoint definition", "api documentation",
+    ],
+    "brd": [
+        "business requirement document", "brd",
+        "business rules", "business objective", "stakeholder requirement",
+        "business case", "business process", "functional scope",
+        "user journey", "business requirement",
+    ],
+}
+
+DOC_TYPE_LABELS: Dict[str, str] = {
+    "brd":           "Business Requirements Document (BRD)",
+    "nfr_strategy":  "NFR / Performance Strategy Document",
+    "architecture":  "Architecture / Design Document",
+    "frd":           "Functional Requirements Document (FRD)",
+    "user_stories":  "User Stories / Agile Backlog",
+    "api_spec":      "API Specification",
+    "generic":       "General Document",
+}
+
+
+def classify_document_type(sections: list) -> str:
+    """Classify what KIND of document was uploaded (independent of domain).
+
+    Returns one of: brd | nfr_strategy | architecture | frd | user_stories | api_spec | generic
+    """
+    sample = " ".join(
+        (getattr(s, "heading", "") + " " + getattr(s, "content", ""))
+        for s in sections
+    )[:40000].lower()
+
+    scores: Dict[str, int] = {}
+    for dt, signals in DOC_TYPE_SIGNALS.items():
+        scores[dt] = sum(1 for sig in signals if sig in sample)
+
+    best = max(scores, key=lambda d: scores[d]) if scores else "generic"
+    best_score = scores.get(best, 0)
+    result = best if best_score > 0 else "generic"
+    print(f"[DOC TYPE] scores={scores} -> detected_type='{result}' ({DOC_TYPE_LABELS.get(result, result)})")
+    return result
+
+
 class RAGStore:
     """Local vector store using ChromaDB + built-in ONNX MiniLM embeddings.
 

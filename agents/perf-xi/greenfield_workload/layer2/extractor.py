@@ -33,8 +33,16 @@ _LLM_SYSTEM = {
     ),
     "journeys": (
         "You are a performance engineering analyst. Given BRD text chunks, "
-        "extract all user journeys. Return ONLY a JSON array. Each object: "
-        "{name, steps (array of plain strings), entry_point, exit_point, "
+        "extract USER JOURNEYS — end-to-end flows that span multiple application phases. "
+        "A journey MUST have at least 3 distinct steps and represent a complete user goal "
+        "(e.g. Browse → Add to Cart → Checkout → Payment Confirmation). "
+        "DO NOT extract single-action features or individual transactions as journeys. "
+        "Examples that are NOT journeys: 'Product Search', 'Click and Collect', 'Login', "
+        "'Checkout and Payment' (single step), 'Password Reset'. "
+        "Examples that ARE journeys: 'Online Purchase Journey', 'New Customer Registration Flow', "
+        "'Click and Collect Fulfilment Journey' (if it has 3+ steps like Browse→Reserve→Collect→Confirm). "
+        "Return ONLY a JSON array. Each object: "
+        "{name, steps (array of ≥3 plain strings), entry_point, exit_point, "
         "conversion_rate, avg_duration, drop_off_points}. "
         "Steps must be plain ASCII, no special chars. No markdown."
     ),
@@ -230,6 +238,14 @@ _BRD_SEED_JOURNEYS: list[dict] = [
     },
 ]
 
+_TRANSACTION_ONLY_NAMES = re.compile(
+    r"^(?:login|logout|search|payment|checkout|register|upload|download|verify|submit|reset"
+    r"|click\s+and\s+collect|product\s+search|password\s+reset|otp|sms|email\s+notification"
+    r"|add\s+to\s+cart|remove\s+from\s+cart|view\s+product|view\s+order)"
+    r"(?:\s+(?:journey|flow|process|workflow|feature|function|page|screen))?$",
+    re.IGNORECASE,
+)
+
 _JOURNEY_WORKFLOW_HEADERS = re.compile(
     r"(?:workflow|process\s+flow|application\s+flow|end.to.end|journey|"
     r"3\.3|new\s+application|existing\s+customer|pre.approved)",
@@ -283,10 +299,14 @@ def _extract_journeys(chunks: list[dict], domain: str = "unknown") -> list[dict]
                 ):
                     steps.append(step)
 
-        if not steps:
+        # Require at least 2 steps — single-step items are transactions, not journeys
+        if len(steps) < 2:
             continue
 
         name = heading if heading else (lines[0][:60] if lines else "Unknown Workflow")
+        # Reject headings that are clearly single-operation transaction names
+        if _TRANSACTION_ONLY_NAMES.match(name.strip()):
+            continue
         if name in seen:
             continue
         seen.add(name)
@@ -761,6 +781,16 @@ class ExtractionEngine:
                 # Primary = LLM-normalized (if non-empty), else raw rule-based
                 primary_items = llm_normalized if llm_normalized else rule_list
                 final_data    = primary_items + llm_supplement
+
+                # For journeys: drop any LLM-returned items with fewer than 2 steps
+                # (these are transactions masquerading as journeys)
+                if category == "journeys":
+                    final_data = [
+                        j for j in final_data
+                        if isinstance(j, dict) and len(j.get("steps") or []) >= 2
+                        and not _TRANSACTION_ONLY_NAMES.match((j.get("name") or "").strip())
+                    ]
+
                 if not final_data:
                     final_data = rule_list
                 llm_enriched = True

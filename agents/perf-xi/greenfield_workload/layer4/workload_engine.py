@@ -36,7 +36,7 @@ def _parse_range(value: str) -> Tuple[float, float]:
     Handles:  '100,000 – 500,000'  /  '2% – 8%'  /  '3x – 5x'  /  '< 3 seconds'
     Returns (mid, mid) for single values.
     """
-    value = value.replace(",", "").replace("%", "").replace("x", "")
+    value = str(value).replace(",", "").replace("%", "").replace("x", "")
     value = value.replace("–", "-").replace("—", "-")
 
     # Remove units like 'seconds', 'visitors/month' etc.

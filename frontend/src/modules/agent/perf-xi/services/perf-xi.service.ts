@@ -141,10 +141,26 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   form.append("reset_vector_store", String(config.resetVectorStore));
   appendLLMFields(form, config.llmProviderId, config.llmModel, config.llmTemperature);
 
+  // Optional supplementary documents
+  if (config.frdFile) form.append("frd", config.frdFile);
+  if (config.apiSpecsFile) form.append("api_specs", config.apiSpecsFile);
+  if (config.architectureFile) form.append("architecture", config.architectureFile);
+  if (config.userStoriesFile) form.append("user_stories", config.userStoriesFile);
+  if (config.screenFlowsFile) form.append("screen_flows", config.screenFlowsFile);
+  if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
+  if (config.additionalContext) form.append("additional_context", config.additionalContext);
+
   // KB retrieval fields
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
+
+  if (config.llmModel) form.append("llm_model", config.llmModel);
+  if (config.llmTemperature !== undefined)
+    form.append("llm_temperature", String(config.llmTemperature));
+
+  if (config.assumptionOverrides && Object.keys(config.assumptionOverrides).length > 0)
+    form.append("assumption_overrides", JSON.stringify(config.assumptionOverrides));
 
   const res = await fetch(`${BASE_URL}/greenfield/run`, {
     method: "POST",
