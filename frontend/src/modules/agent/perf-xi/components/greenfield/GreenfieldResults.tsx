@@ -11,15 +11,16 @@ import {
   FileText,
   Gauge,
   ListChecks,
-  PlusCircle,
-  RotateCcw,
+  RefreshCw,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { GreenfieldLoadProfilePanel } from "./GreenfieldLoadProfilePanel";
 import type {
-  FlaggedAssumption,
+  GreenfieldFlaggedAssumption,
   GreenfieldGapEntry,
   GreenfieldResult,
   GreenfieldTestScenario,
@@ -27,21 +28,25 @@ import type {
 
 interface GreenfieldResultsProps {
   result: GreenfieldResult;
-  onRerun?: (overrides: Record<string, string>, additionalContext?: string) => void;
+  onReRun?: (additionalContext: string) => void;
 }
 
-type Tab = "summary" | "scenarios" | "gaps" | "load-profile" | "explainability";
+type Tab = "summary" | "scenarios" | "gaps" | "load_profile" | "explainability";
 
-const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
-  { id: "summary",         label: "Executive Summary", Icon: Sparkles },
-  { id: "scenarios",       label: "Test Strategy",     Icon: ListChecks },
-  { id: "gaps",            label: "Gap Analysis",      Icon: AlertTriangle },
-  { id: "load-profile",    label: "Load Profile",      Icon: BarChart2 },
-  { id: "explainability",  label: "Explainability",    Icon: FileText },
-];
-
-export function GreenfieldResults({ result, onRerun }: GreenfieldResultsProps) {
+export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
+  const hasJourneyFunnel =
+    (result.explainability.journey_funnel?.length ?? 0) > 0;
+
+  const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
+    { id: "summary",        label: "Executive Summary", Icon: Sparkles },
+    { id: "scenarios",      label: "Test Strategy",     Icon: ListChecks },
+    { id: "gaps",           label: "Gap Analysis",      Icon: AlertTriangle },
+    ...(hasJourneyFunnel
+      ? [{ id: "load_profile" as Tab, label: "Load Profile", Icon: BarChart2 }]
+      : []),
+    { id: "explainability", label: "Explainability",    Icon: FileText },
+  ];
 
   return (
     <div className="space-y-4">
@@ -96,8 +101,13 @@ export function GreenfieldResults({ result, onRerun }: GreenfieldResultsProps) {
 
       {tab === "summary"        && <ExecutiveSummary    result={result} />}
       {tab === "scenarios"      && <TestStrategyView    result={result} />}
-      {tab === "gaps"           && <GapAnalysisView     result={result} onRerun={onRerun} />}
-      {tab === "load-profile"   && <GreenfieldLoadProfilePanel result={result} />}
+      {tab === "gaps"           && <GapAnalysisView     result={result} onReRun={onReRun} />}
+      {tab === "load_profile"   && hasJourneyFunnel && (
+        <GreenfieldLoadProfilePanel
+          journeyFunnel={result.explainability.journey_funnel!}
+          systemPeakTps={result.workload_model.tps_bands?.system_tps?.peak}
+        />
+      )}
       {tab === "explainability" && <ExplainabilityView  result={result} />}
     </div>
   );
@@ -554,129 +564,194 @@ function filterConfidenceLines(lines: string[]): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Journey Funnel Table  (expandable rows with per-journey justification)
+// ---------------------------------------------------------------------------
+// Journey Funnel Accordion
 // ---------------------------------------------------------------------------
 
-type JourneyFunnelRow = NonNullable<GreenfieldResult["explainability"]["journey_funnel"]>[number];
+type JourneyFunnelEntry = NonNullable<GreenfieldResult["explainability"]["journey_funnel"]>[number];
 
-function buildJourneyJustification(row: JourneyFunnelRow): string {
-  const slaLabel =
-    row.sla === "P1" ? "P1 \u2014 Critical" : row.sla === "P2" ? "P2 \u2014 Important" : "P3 \u2014 Standard";
-  const sourceNote =
-    row.source === "BRD" || row.source === "EXTRACTED"
-      ? "This journey was explicitly specified in the source document."
-      : "This journey was derived from the transaction mix analysis \u2014 no explicit journey definition was found in the document, so it was inferred from the transaction share data.";
-  const slaPriorityNote =
-    row.sla === "P1"
-      ? "P1 journeys include authentication, payment, and critical transaction flows. They must be included in all load test scenarios (peak, soak, and stress)."
-      : row.sla === "P2"
-      ? "P2 journeys include booking, search, and profile flows. They should be included in steady-state and soak tests."
-      : "P3 journeys are informational or low-impact flows. They can be included in comprehensive soak and baseline tests.";
-  const sessText =
-    typeof row.sess_min === "number" ? `${row.sess_min.toFixed(1)} min` : `${row.sess_min} min`;
+const SLA_META: Record<string, { label: string; target: string; color: string; dot: string; ring: string }> = {
+  P1: {
+    label: "Critical",
+    target: "≤ 200 ms p95 response time",
+    color: "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400",
+    dot: "bg-rose-500",
+    ring: "ring-rose-200 dark:ring-rose-800",
+  },
+  P2: {
+    label: "High Priority",
+    target: "≤ 500 ms p95 response time",
+    color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+    dot: "bg-amber-500",
+    ring: "ring-amber-200 dark:ring-amber-800",
+  },
+  P3: {
+    label: "Standard",
+    target: "≤ 1 s p95 response time",
+    color: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400",
+    dot: "bg-sky-500",
+    ring: "ring-sky-200 dark:ring-sky-800",
+  },
+};
 
-  return [
-    `Classified as ${slaLabel} priority based on journey name keywords. ${sourceNote}`,
-    `Traffic share: ${row.share_pct.toFixed(1)}% of total user sessions.`,
-    `Peak load: ${row.cu.toLocaleString()} concurrent users \u2022 TPS peak = ${row.tps_peak.toFixed(
-      3,
-    )} \u2022 session duration = ${sessText}.`,
-    slaPriorityNote,
-  ].join(" ");
+function buildJustification(j: JourneyFunnelEntry, totalJourneys: number): string[] {
+  const lines: string[] = [];
+  const slaInfo = SLA_META[j.sla] ?? { label: j.sla, target: "See SLA documentation" };
+  const sessStr = typeof j.sess_min === "number" ? `${j.sess_min.toFixed(1)} min` : `${j.sess_min} min`;
+  const impact = j.share_pct >= 30 ? "dominant" : j.share_pct >= 15 ? "significant" : "supporting";
+
+  lines.push(
+    `${j.journey} is a ${impact} user journey representing ${j.share_pct.toFixed(1)}% of total system traffic ` +
+    `(${totalJourneys} journeys modelled). During peak load it sustains ${j.cu.toLocaleString()} concurrent users ` +
+    `over a ${sessStr} average session, generating ${j.tps_peak.toFixed(3)} TPS at the system boundary.`,
+  );
+  lines.push(
+    `SLA classification ${j.sla} (${slaInfo.label}) requires ${slaInfo.target}. ` +
+    `This tier was assigned based on the journey's business criticality as derived from the BRD.`,
+  );
+  lines.push(
+    `Workload evidence was sourced from "${j.source}". ` +
+    (j.share_pct >= 20
+      ? "Given its high traffic share, this journey must be represented in all load test scenarios including soak and spike runs."
+      : "This journey should be represented in baseline and peak load scenarios proportional to its traffic share."),
+  );
+  return lines;
 }
 
-function JourneyFunnelTable({
-  jf,
+function JourneyFunnelAccordion({
+  journeys,
 }: {
-  jf: NonNullable<GreenfieldResult["explainability"]["journey_funnel"]>;
+  journeys: JourneyFunnelEntry[];
 }) {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [openIdx, setOpenIdx] = useState<number | null>(null);
 
   return (
     <div className="rounded-xl border bg-card overflow-hidden">
-      <div className="px-5 py-3 border-b bg-pink-500/5">
-        <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Journey Funnel</h3>
+      {/* Header */}
+      <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center justify-between">
+        <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">
+          Journey Funnel
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {journeys.length} user journey{journeys.length !== 1 ? "s" : ""} — click to expand justification
+          </span>
+        </h3>
+        <div className="flex gap-1.5 text-[10px] text-muted-foreground">
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />P1</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />P2</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500 inline-block" />P3+</span>
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b bg-pink-500/5">
-              <th className="text-left px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">User Journey</th>
-              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Share %</th>
-              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Conc. Users</th>
-              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Sess (min)</th>
-              <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">TPS Peak</th>
-              <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">SLA</th>
-              <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Source</th>
-              <th className="text-center px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Why</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jf.map((row, ri) => {
-              const slaBadge =
-                row.sla === "P1"
-                  ? "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
-                  : row.sla === "P2"
-                  ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                  : "bg-muted/50 text-muted-foreground";
-              const isExpanded = expandedIdx === ri;
-              return (
-                <Fragment key={ri}>
-                  <tr className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
-                    <td className="px-5 py-2 font-medium">{row.journey}</td>
-                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
-                      {row.share_pct.toFixed(1)}%
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
-                      {row.cu.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
-                      {typeof row.sess_min === "number" ? row.sess_min.toFixed(1) : row.sess_min}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-muted-foreground">
-                      {row.tps_peak.toFixed(3)}
-                    </td>
-                    <td className="px-4 py-2 text-center">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${slaBadge}`}
-                      >
-                        {row.sla}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-center text-muted-foreground">{row.source}</td>
-                    <td className="px-5 py-2 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedIdx(isExpanded ? null : ri)}
-                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-pink-600 hover:text-pink-700 dark:text-pink-400 dark:hover:text-pink-300 transition-colors"
-                        title="View justification"
-                      >
-                        {isExpanded ? "Hide" : "Why"}
-                        <ChevronDown
-                          className={`w-3 h-3 transition-transform ${isExpanded ? "rotate-180" : ""}`}
-                        />
-                      </button>
-                    </td>
-                  </tr>
-                  {isExpanded && (
-                    <tr className={ri % 2 !== 0 ? "bg-muted/20" : ""}>
-                      <td colSpan={8} className="px-5 py-3">
-                        <div className="rounded-lg bg-pink-500/5 border border-pink-500/20 px-4 py-3">
-                          <p className="text-[10px] font-semibold text-pink-700 dark:text-pink-400 uppercase tracking-wide mb-1.5">
-                            Justification
-                          </p>
-                          <p className="text-xs text-muted-foreground leading-relaxed">
-                            {buildJourneyJustification(row)}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+
+      {/* Accordion rows */}
+      <div className="divide-y">
+        {journeys.map((row, idx) => {
+          const isOpen = openIdx === idx;
+          const sla = SLA_META[row.sla] ?? SLA_META["P3"];
+          const justification = buildJustification(row, journeys.length);
+          const barWidth = Math.min(100, row.share_pct);
+
+          return (
+            <div key={idx}>
+              {/* Collapsed header */}
+              <button
+                type="button"
+                onClick={() => setOpenIdx(isOpen ? null : idx)}
+                className="w-full text-left px-5 py-3 hover:bg-muted/20 transition-colors flex items-center gap-4"
+              >
+                {/* Index + dot */}
+                <span className="text-[10px] font-mono text-muted-foreground w-6 shrink-0 text-right">
+                  {idx + 1}
+                </span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${sla.dot}`} />
+
+                {/* Journey name + share bar */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-medium text-sm truncate">{row.journey}</span>
+                    <span className="text-xs font-mono text-muted-foreground shrink-0">{row.share_pct.toFixed(1)}%</span>
+                  </div>
+                  <div className="mt-1 h-1 rounded-full bg-muted/40 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-pink-400/70"
+                      style={{ width: `${barWidth}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Quick stats */}
+                <div className="hidden sm:flex items-center gap-4 text-xs text-muted-foreground shrink-0">
+                  <div className="text-center">
+                    <div className="font-mono font-semibold text-foreground">{row.cu.toLocaleString()}</div>
+                    <div className="text-[9px] uppercase tracking-wide">CU</div>
+                  </div>
+                  <div className="text-center">
+                    <div className="font-mono font-semibold text-foreground">{row.tps_peak.toFixed(3)}</div>
+                    <div className="text-[9px] uppercase tracking-wide">TPS</div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sla.color}`}>
+                    {row.sla}
+                  </span>
+                </div>
+
+                <ChevronDown
+                  className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {/* Expanded justification */}
+              {isOpen && (
+                <div className="border-t bg-muted/10 px-5 py-5 space-y-4">
+                  {/* Metrics row */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: "Traffic Share", value: `${row.share_pct.toFixed(1)}%` },
+                      { label: "Concurrent Users", value: row.cu.toLocaleString() },
+                      { label: "Avg Session", value: typeof row.sess_min === "number" ? `${row.sess_min.toFixed(1)} min` : `${row.sess_min} min` },
+                      { label: "Peak TPS", value: row.tps_peak.toFixed(3) },
+                    ].map((m) => (
+                      <div key={m.label} className="rounded-lg border bg-card px-4 py-3 space-y-0.5">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{m.label}</div>
+                        <div className="text-base font-semibold font-mono">{m.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* SLA badge + target */}
+                  <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 ring-1 ${sla.ring} bg-card`}>
+                    <span className={`mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${sla.color}`}>
+                      {row.sla} — {sla.label}
+                    </span>
+                    <div className="text-xs text-muted-foreground leading-relaxed">
+                      <span className="font-semibold text-foreground">SLA target: </span>
+                      {sla.target}. This tier governs test pass/fail thresholds, alerting rules, and the required concurrency coverage in your load test plan.
+                    </div>
+                  </div>
+
+                  {/* Structured justification paragraphs */}
+                  <div className="rounded-lg border bg-card px-5 py-4 space-y-3">
+                    <div className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
+                      Justification
+                    </div>
+                    {justification.map((para, pi) => (
+                      <p key={pi} className="text-xs text-muted-foreground leading-relaxed">
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+
+                  {/* Source traceability */}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Workload evidence sourced from:{" "}
+                      <span className="font-medium text-foreground">{row.source}</span>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -888,7 +963,7 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
           return (
             <Fragment key={i}>
               <RSectionCard title={s.title} lines={s.lines} />
-              <JourneyFunnelTable jf={jf} />
+              <JourneyFunnelAccordion journeys={jf} />
             </Fragment>
           );
         }
@@ -1282,285 +1357,323 @@ function ScenarioCard({ scenario }: { scenario: GreenfieldTestScenario }) {
 
 function GapAnalysisView({
   result,
-  onRerun,
+  onReRun,
 }: {
   result: GreenfieldResult;
-  onRerun?: (overrides: Record<string, string>, additionalContext?: string) => void;
+  onReRun?: (additionalContext: string) => void;
 }) {
+  type GapTab = "categories" | "assumptions";
+  const [gapTab, setGapTab] = useState<GapTab>("categories");
   const cats = Object.entries(result.gap_analysis.categories);
-  const flagged = result.pipeline_summary.flagged_assumptions ?? [];
-
-  // Initialise override state from any previously applied overrides
-  const [overrides, setOverrides] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    for (const a of flagged) {
-      if (a.override_value) initial[a.assumption_id] = a.override_value;
-    }
-    return initial;
-  });
-  const [additionalAssumptions, setAdditionalAssumptions] = useState("");
-  const [rerunTriggered, setRerunTriggered] = useState(false);
-
-  const handleSaveAndRerun = () => {
-    if (!onRerun) return;
-    // Only send overrides that have non-empty values
-    const cleaned: Record<string, string> = {};
-    for (const [id, val] of Object.entries(overrides)) {
-      if (val.trim()) cleaned[id] = val.trim();
-    }
-    setRerunTriggered(true);
-    onRerun(cleaned, additionalAssumptions.trim() || undefined);
-  };
-
-  const confidenceStyle = (conf: string) =>
-    conf === "HIGH"
-      ? "bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-400 dark:border-emerald-700"
-      : conf === "MEDIUM"
-      ? "bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/40 dark:text-amber-400 dark:border-amber-700"
-      : "bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-900/40 dark:text-rose-400 dark:border-rose-700";
-
-  const provenanceLabel = (p: string) =>
-    p === "BENCHMARK_DEFAULT" ? "Benchmark Default"
-    : p === "RAG_EXTRACTED" ? "RAG Extracted"
-    : p === "BUSINESS_INPUT" ? "BRD Input"
-    : p === "ARCHITECT_OVERRIDE" ? "Override Applied"
-    : p;
+  const flaggedAssumptions = result.flagged_assumptions ?? [];
 
   return (
-    <div className="space-y-5">
-      {/* ── Category gap table ─────────────────────────────────────────────── */}
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <div className="px-5 py-3 border-b bg-pink-500/5">
-          <h3 className="font-semibold text-sm">Gap Analysis by Category</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b bg-pink-500/5">
-                <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Category</th>
-                <th className="text-center px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Status</th>
-                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Extracted</th>
-                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Minimum</th>
-                <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Relevance</th>
-                <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cats.map(([key, gap], i) => {
-                const dot =
-                  gap.quality === "GREEN"
-                    ? "bg-emerald-500"
-                    : gap.quality === "AMBER"
-                    ? "bg-amber-500"
-                    : "bg-rose-500";
-                const rowBg =
-                  gap.quality === "RED"
-                    ? "bg-rose-50/40 dark:bg-rose-950/20"
-                    : gap.quality === "AMBER"
-                    ? "bg-amber-50/40 dark:bg-amber-950/20"
-                    : i % 2 !== 0 ? "bg-muted/20" : "";
-                return (
-                  <tr key={key} className={`border-b last:border-0 ${rowBg}`}>
-                    <td className="px-5 py-3 font-medium capitalize">{key.replace(/_/g, " ")}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold
-                        ${gap.quality === "GREEN" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
-                          : gap.quality === "AMBER" ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
-                          : "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
-                        {gap.quality}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono">{gap.items_extracted}</td>
-                    <td className="px-4 py-3 text-right font-mono text-muted-foreground">{gap.minimum_expected}</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="font-mono">{gap.avg_relevance.toFixed(2)}</span>
-                      <div className="mt-0.5 h-1 w-16 ml-auto rounded-full bg-muted/50 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-pink-400"
-                          style={{ width: `${Math.min(gap.avg_relevance * 100, 100)}%` }}
-                        />
-                      </div>
-                    </td>
-                    <td className="px-5 py-3 text-muted-foreground max-w-xs">{gap.action}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+    <div className="space-y-4">
+      {/* Sub-tabs */}
+      <div className="flex gap-1 border-b">
+        {([
+          { id: "categories" as GapTab, label: "Gap Table" },
+          { id: "assumptions" as GapTab, label: `Assumptions & Override${flaggedAssumptions.length ? ` (${flaggedAssumptions.length} flagged)` : ""}` },
+        ]).map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setGapTab(id)}
+            className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
+              gapTab === id
+                ? "border-pink-500 text-pink-600 dark:text-pink-400"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* ── Flagged Assumptions — Human Review ─────────────────────────────── */}
-      {flagged.length > 0 && (
-        <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="px-5 py-3 border-b bg-amber-500/5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-500" />
-              <h3 className="font-semibold text-sm">
-                Flagged Assumptions — Human Review Required
-              </h3>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-300 dark:bg-amber-900/40 dark:text-amber-400 dark:border-amber-700">
-                {flagged.length} flagged
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground hidden sm:block">
-              Review each assumption below. Provide override values where the benchmark default is not appropriate.
-            </p>
-          </div>
-
-          <div className="divide-y">
-            {flagged.map((assumption, idx) => (
-              <FlaggedAssumptionRow
-                key={assumption.assumption_id}
-                assumption={assumption}
-                index={idx}
-                overrideValue={overrides[assumption.assumption_id] ?? ""}
-                onOverrideChange={(val) =>
-                  setOverrides((prev) => ({ ...prev, [assumption.assumption_id]: val }))
-                }
-                confidenceStyle={confidenceStyle}
-                provenanceLabel={provenanceLabel}
-              />
-            ))}
-          </div>
-
-          {/* Save & Re-run button removed — now lives in the Additional Assumptions section below */}
-        </div>
-      )}
-
-      {/* ── Additional Assumptions & Re-run ───────────────────────────────────────── */}
-      {onRerun && (
-        <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="px-5 py-3 border-b bg-violet-500/5 flex items-center gap-2">
-            <PlusCircle className="w-4 h-4 text-violet-500" />
-            <h3 className="font-semibold text-sm">Additional Assumptions</h3>
-            <span className="text-xs text-muted-foreground ml-1">— add anything not covered above</span>
-          </div>
-          <div className="px-5 py-4 space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Enter any assumptions, constraints, or context not listed in the flagged items above.
-              These will be appended to the pipeline&apos;s input context alongside any override values.
-            </p>
-            <textarea
-              value={additionalAssumptions}
-              onChange={(e) => setAdditionalAssumptions(e.target.value)}
-              rows={4}
-              placeholder="e.g. The application handles 500 concurrent users at peak. Session timeout is 30 minutes. Mobile accounts for 70% of traffic. Peak season is Nov–Jan with 3× normal load..."
-              className="w-full rounded-lg border bg-background px-3 py-2.5 text-xs resize-y
-                placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-violet-500/30
-                focus:border-violet-400 transition-colors"
-            />
-          </div>
-          <div className="px-5 py-4 border-t bg-muted/10 flex items-center justify-between gap-4 flex-wrap">
-            <p className="text-xs text-muted-foreground max-w-md">
-              {flagged.length > 0
-                ? "Override values and additional assumptions will be applied together — all other extracted data and settings remain unchanged."
-                : "Additional assumptions will be incorporated and the pipeline will re-run — all other extracted data remains unchanged."}
-            </p>
-            <button
-              type="button"
-              disabled={rerunTriggered}
-              onClick={handleSaveAndRerun}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold
-                bg-pink-600 hover:bg-pink-700 text-white transition-colors
-                disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Save Overrides &amp; Re-run
-            </button>
-          </div>
-        </div>
+      {gapTab === "categories" && <GapCategoriesTable cats={cats} />}
+      {gapTab === "assumptions" && (
+        <AssumptionsOverrideView result={result} flaggedAssumptions={flaggedAssumptions} onReRun={onReRun} />
       )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Flagged Assumption Row
-// ---------------------------------------------------------------------------
-
-function FlaggedAssumptionRow({
-  assumption,
-  index,
-  overrideValue,
-  onOverrideChange,
-  confidenceStyle,
-  provenanceLabel,
+function GapCategoriesTable({
+  cats,
 }: {
-  assumption: FlaggedAssumption;
-  index: number;
-  overrideValue: string;
-  onOverrideChange: (val: string) => void;
-  confidenceStyle: (conf: string) => string;
-  provenanceLabel: (p: string) => string;
+  cats: [string, GreenfieldGapEntry][];
 }) {
   return (
-    <div className="px-5 py-4 space-y-3">
-      {/* Header row */}
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] font-bold text-muted-foreground w-6 shrink-0">
-            #{index + 1}
-          </span>
-          <span className="text-xs font-semibold">{assumption.name}</span>
-          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">
-            {assumption.category.replace(/_/g, " ")}
-          </span>
-          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${confidenceStyle(assumption.confidence)}`}>
-            {assumption.confidence} confidence
-          </span>
-          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted/50 text-muted-foreground">
-            {provenanceLabel(assumption.provenance)}
-          </span>
-          {assumption.override_applied && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 border border-violet-300 dark:bg-violet-900/40 dark:text-violet-400 dark:border-violet-700">
-              Override Applied
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="px-5 py-3 border-b bg-pink-500/5">
+        <h3 className="font-semibold text-sm">Gap Analysis by Category</h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b bg-pink-500/5">
+              <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Category</th>
+              <th className="text-center px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Status</th>
+              <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Extracted</th>
+              <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Minimum</th>
+              <th className="text-right px-4 py-3 font-semibold text-pink-700 dark:text-pink-300">Relevance</th>
+              <th className="text-left px-5 py-3 font-semibold text-pink-700 dark:text-pink-300">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cats.map(([key, gap], i) => {
+              const dot =
+                gap.quality === "GREEN"
+                  ? "bg-emerald-500"
+                  : gap.quality === "AMBER"
+                  ? "bg-amber-500"
+                  : "bg-rose-500";
+              const rowBg =
+                gap.quality === "RED"
+                  ? "bg-rose-50/40 dark:bg-rose-950/20"
+                  : gap.quality === "AMBER"
+                  ? "bg-amber-50/40 dark:bg-amber-950/20"
+                  : i % 2 !== 0 ? "bg-muted/20" : "";
+              return (
+                <tr key={key} className={`border-b last:border-0 ${rowBg}`}>
+                  <td className="px-5 py-3 font-medium capitalize">{key.replace(/_/g, " ")}</td>
+                  <td className="px-4 py-3 text-center">
+                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold
+                      ${gap.quality === "GREEN" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+                        : gap.quality === "AMBER" ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
+                        : "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+                      {gap.quality}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono">{gap.items_extracted}</td>
+                  <td className="px-4 py-3 text-right font-mono text-muted-foreground">{gap.minimum_expected}</td>
+                  <td className="px-4 py-3 text-right">
+                    <span className="font-mono">{gap.avg_relevance.toFixed(2)}</span>
+                    <div className="mt-0.5 h-1 w-16 ml-auto rounded-full bg-muted/50 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-pink-400"
+                        style={{ width: `${Math.min(gap.avg_relevance * 100, 100)}%` }}
+                      />
+                    </div>
+                  </td>
+                  <td className="px-5 py-3 text-muted-foreground max-w-xs">{gap.action}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Assumptions & Override View
+// ---------------------------------------------------------------------------
+
+function AssumptionsOverrideView({
+  result: _result,
+  flaggedAssumptions,
+  onReRun,
+}: {
+  result: GreenfieldResult;
+  flaggedAssumptions: GreenfieldFlaggedAssumption[];
+  onReRun?: (additionalContext: string) => void;
+}) {
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [additionalAssumptions, setAdditionalAssumptions] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(
+    flaggedAssumptions[0]?.assumption_id ?? null,
+  );
+
+  const handleReRun = () => {
+    if (!onReRun) return;
+    const parts: string[] = [];
+    const overrideEntries = Object.entries(overrides).filter(([, v]) => v.trim());
+    if (overrideEntries.length) {
+      parts.push(
+        "--- Assumption Overrides (architect-supplied) ---\n" +
+          overrideEntries
+            .map(([id, val]) => {
+              const a = flaggedAssumptions.find((x) => x.assumption_id === id);
+              return `${a?.name ?? id}: ${val.trim()}`;
+            })
+            .join("\n"),
+      );
+    }
+    if (additionalAssumptions.trim()) {
+      parts.push("--- Additional Assumptions ---\n" + additionalAssumptions.trim());
+    }
+    onReRun(parts.join("\n\n"));
+  };
+
+  const confidenceDot: Record<string, string> = {
+    HIGH:   "bg-emerald-500",
+    MEDIUM: "bg-amber-500",
+    LOW:    "bg-rose-500",
+  };
+  const confidenceBadge: Record<string, string> = {
+    HIGH:   "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400",
+    MEDIUM: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400",
+    LOW:    "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400",
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Flagged assumptions — one by one */}
+      {flaggedAssumptions.length > 0 ? (
+        <div className="space-y-2.5">
+          <h3 className="text-sm font-semibold">
+            Flagged Reviews
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              {flaggedAssumptions.length} assumption{flaggedAssumptions.length === 1 ? "" : "s"} flagged for architect review
             </span>
-          )}
+          </h3>
+
+          {flaggedAssumptions.map((a, idx) => {
+            const isOpen = expandedId === a.assumption_id;
+            const hasOverride = !!overrides[a.assumption_id]?.trim();
+
+            return (
+              <div
+                key={a.assumption_id}
+                className="rounded-xl border overflow-hidden"
+              >
+                {/* Header row */}
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(isOpen ? null : a.assumption_id)}
+                  className="w-full flex items-center justify-between px-5 py-3 text-left hover:bg-muted/30 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                      {idx + 1}/{flaggedAssumptions.length}
+                    </span>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${confidenceDot[a.confidence] ?? "bg-muted"}`} />
+                    <span className="font-medium text-sm truncate">{a.name}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${confidenceBadge[a.confidence] ?? ""}`}>
+                      {a.confidence}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground shrink-0 capitalize hidden sm:inline">
+                      {a.category.replace(/_/g, " ")}
+                    </span>
+                    {hasOverride && (
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
+                        ✓ overridden
+                      </span>
+                    )}
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-muted-foreground shrink-0 ml-2 transition-transform ${
+                      isOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {isOpen && (
+                  <div className="border-t px-5 py-4 space-y-4">
+                    {/* Current value row */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-lg border bg-muted/20 px-4 py-3 space-y-1">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                          Current value (benchmark default)
+                        </div>
+                        <div className="font-semibold text-sm">{a.value}</div>
+                      </div>
+                      <div className="rounded-lg border bg-muted/20 px-4 py-3 space-y-1">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                          Provenance
+                        </div>
+                        <div className="font-mono text-sm">{a.provenance.replace(/_/g, " ")}</div>
+                      </div>
+                    </div>
+
+                    {/* Rationale */}
+                    <div className="rounded-lg border bg-amber-50/40 dark:bg-amber-950/10 border-amber-200/60 dark:border-amber-800/30 px-4 py-2.5 text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">Rationale: </span>
+                      {a.rationale}
+                    </div>
+
+                    {a.source && (
+                      <p className="text-[10px] text-muted-foreground">
+                        Source: <span className="font-medium">{a.source}</span>
+                      </p>
+                    )}
+
+                    {/* Override input */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium">
+                        Override value
+                        <span className="ml-1 text-muted-foreground font-normal">
+                          (leave blank to keep current)
+                        </span>
+                      </label>
+                      <Textarea
+                        rows={2}
+                        placeholder={`e.g. "${a.value}" → enter your known value`}
+                        value={overrides[a.assumption_id] ?? ""}
+                        onChange={(e) =>
+                          setOverrides((prev) => ({
+                            ...prev,
+                            [a.assumption_id]: e.target.value,
+                          }))
+                        }
+                        className="resize-none text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      </div>
+      ) : (
+        <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
+          No assumptions flagged for review — pipeline confidence is sufficient.
+        </div>
+      )}
 
-      {/* Justification / rationale */}
-      <div className="rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/30 px-4 py-3 space-y-1">
-        <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide">
-          Justification
-        </p>
-        <p className="text-xs text-muted-foreground leading-relaxed">{assumption.rationale}</p>
-        <p className="text-[10px] text-muted-foreground/70 mt-1">
-          Source: {assumption.source}
-        </p>
-      </div>
-
-      {/* Current value + override input */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {/* Current / default value */}
-        <div className="space-y-1">
-          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-            Current Value
+      {/* Additional assumptions */}
+      <div className="rounded-xl border bg-card p-5 space-y-3">
+        <div>
+          <h3 className="font-semibold text-sm">Additional Assumptions</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Any constraints, known values, or business context not in the original documents.
           </p>
-          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs font-mono text-foreground/80 break-words">
-            {assumption.value}
+        </div>
+        <Textarea
+          rows={4}
+          placeholder="e.g. Peak season is Nov–Jan with 3× normal traffic. System targets 99.9% uptime. Primary region is APAC..."
+          value={additionalAssumptions}
+          onChange={(e) => setAdditionalAssumptions(e.target.value)}
+          className="resize-y text-sm"
+        />
+      </div>
+
+      {/* Save override & re-run */}
+      {onReRun && (
+        <div className="flex items-center justify-between rounded-xl border bg-card px-5 py-4">
+          <div>
+            <p className="text-sm font-medium">Save Override &amp; Re-run</p>
+            <p className="text-xs text-muted-foreground">
+              Re-runs the pipeline with all override values and additional assumptions merged into
+              the context.
+            </p>
           </div>
+          <Button
+            onClick={handleReRun}
+            disabled={
+              !Object.values(overrides).some((v) => v.trim()) &&
+              !additionalAssumptions.trim()
+            }
+            className="bg-pink-600 hover:bg-pink-700 text-white shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Re-run Pipeline
+          </Button>
         </div>
-
-        {/* Override field */}
-        <div className="space-y-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
-            Override Value
-            <span className="ml-1 font-normal text-muted-foreground normal-case">(human in loop)</span>
-          </p>
-          <input
-            type="text"
-            value={overrideValue}
-            onChange={(e) => onOverrideChange(e.target.value)}
-            placeholder="Enter your value to override the default…"
-            className="w-full rounded-lg border border-violet-300 dark:border-violet-700 bg-background px-3 py-2 text-xs
-              placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40
-              focus:border-violet-400 transition"
-          />
-        </div>
-      </div>
+      )}
     </div>
   );
 }

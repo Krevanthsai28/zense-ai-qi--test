@@ -95,7 +95,6 @@ async def greenfield_run(
     screen_flows: Optional[UploadFile] = File(None),
     nfr_strategy: Optional[UploadFile] = File(None),
     additional_context: Optional[str] = Form(None),
-    assumption_overrides: Optional[str] = Form(None),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
@@ -171,21 +170,12 @@ async def greenfield_run(
         prev_cwd = os.getcwd()
         os.chdir(str(GREENFIELD_DIR))
 
-        # Parse assumption overrides JSON if provided
-        parsed_overrides: Dict[str, str] = {}
-        if assumption_overrides:
-            try:
-                parsed_overrides = json.loads(assumption_overrides)
-            except (json.JSONDecodeError, ValueError):
-                pass
-
         try:
             result = _run_greenfield_pipeline(
                 tmp_path, reset, llm_cfg,
                 kb_context=kb_context,
                 supplementary_files=supp_files,
                 additional_context=additional_context or "",
-                architect_overrides=parsed_overrides,
             )
         finally:
             os.chdir(prev_cwd)
@@ -211,7 +201,6 @@ def _run_greenfield_pipeline(
     kb_context: str = "",
     supplementary_files: Optional[List[Any]] = None,
     additional_context: str = "",
-    architect_overrides: Optional[Dict[str, str]] = None,
 ) -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
     # Store KB context for layer access
@@ -364,12 +353,7 @@ def _run_greenfield_pipeline(
         break
     pattern_report["application_name"] = _app_name
 
-    assumption_engine = AssumptionEngine(
-        results, gap_report,
-        architect_overrides=architect_overrides or {},
-        output_dir=run_output_dir,
-        domain=active_domain,
-    )
+    assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
 
@@ -411,25 +395,6 @@ def _run_greenfield_pipeline(
     # ── Build frontend-compatible response ──────────────────────────────────
     summary = gap_report.get("summary", {})
     flagged = assumption_engine.get_flagged_for_review() if hasattr(assumption_engine, "get_flagged_for_review") else []
-
-    # Serialize flagged assumptions for frontend (strip large internal fields)
-    flagged_assumptions_serialized = [
-        {
-            "assumption_id": a.get("assumption_id", ""),
-            "name": a.get("name", ""),
-            "value": a.get("value", ""),
-            "original_value": a.get("original_value", a.get("value", "")),
-            "category": a.get("category", ""),
-            "provenance": a.get("provenance", ""),
-            "source": a.get("source", ""),
-            "rationale": a.get("rationale", ""),
-            "confidence": a.get("confidence", "LOW"),
-            "requires_review": a.get("requires_review", True),
-            "override_value": a.get("override_value"),
-            "override_applied": a.get("override_applied", False),
-        }
-        for a in flagged
-    ]
 
     # ── Journey funnel (always exposed, regardless of doc_type) ─────────────
     _journeys   = (results.get("journeys",     {}).get("data") or [])
@@ -512,9 +477,9 @@ def _run_greenfield_pipeline(
             "extraction_categories": len(EXTRACTION_CATEGORIES),
             "total_assumptions": assumption_register.get("summary", {}).get("total_assumptions", 0),
             "flagged_for_review": len(flagged),
-            "flagged_assumptions": flagged_assumptions_serialized,
             "output_folder": run_output_dir,
         },
+        "flagged_assumptions": flagged,
     }
 
 

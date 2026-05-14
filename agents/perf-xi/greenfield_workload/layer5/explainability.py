@@ -751,20 +751,18 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
 
     if doc_type == "nfr_strategy":
         # ── NFR INVENTORY ────────────────────────────────────────────────
-        # Exclude security-category NFRs — not relevant for performance modelling
-        display_nfrs = [n for n in nfrs if "security" not in str(n.get("category", "")).lower()]
         out += [_ruler("-"), "  NFR INVENTORY", _ruler("-")]
         out += [
             _line("Source :",      f"{doc_type_label}"),
             _line("Domain :",      domain_display),
-            _line("Total NFRs :",  str(len(display_nfrs))),
+            _line("Total NFRs :",  str(len(nfrs))),
             "",
         ]
-        if display_nfrs:
+        if nfrs:
             col_n, col_c, col_t, col_u = 38, 16, 16, 10
             out.append(f"  {'NFR Name':<{col_n}} {'Category':<{col_c}} {'Target':<{col_t}} {'Unit':<{col_u}}")
             out.append(f"  {'-'*col_n} {'-'*col_c} {'-'*col_t} {'-'*col_u}")
-            for nfr in display_nfrs[:20]:
+            for nfr in nfrs[:20]:
                 out.append(
                     f"  {str(nfr.get('name',''))[:col_n-1]:<{col_n}} "
                     f"{str(nfr.get('category',''))[:col_c-1]:<{col_c}} "

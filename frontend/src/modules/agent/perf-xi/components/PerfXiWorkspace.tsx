@@ -58,8 +58,9 @@ export function PerfXiWorkspace() {
   const [multiGfProgress, setMultiGfProgress] = useState<{ current: number; total: number; label: string }>({ current: 0, total: 0, label: "" });
   const [multiGfActiveTab, setMultiGfActiveTab] = useState(0);
 
-  // ── Last greenfield config (for override re-run) ───────────────────────────
-  const [lastGfConfig, setLastGfConfig] = useState<Parameters<typeof runGreenfieldFlow>[0] | null>(null);
+  // ── Last greenfield run config (for re-run from Assumptions Override) ──────
+  const [lastGfItems, setLastGfItems] = useState<GreenfieldRunItem[] | null>(null);
+  const [lastGfContext, setLastGfContext] = useState<string>("");
 
   // ── LLM settings (shared across all input stages) ─────────────────────────
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
@@ -154,24 +155,25 @@ export function PerfXiWorkspace() {
 
   // ── Run handlers ───────────────────────────────────────────────────────────
   const handleRunGreenfield = useCallback(
-    async (items: GreenfieldRunItem[], additionalContext: string, resetVectorStore: boolean) => {
+    async (items: GreenfieldRunItem[], additionalContext: string) => {
+      setLastGfItems(items);
+      setLastGfContext(additionalContext);
       setStep("results");
       setMultiGfResults(null);
       setMultiGfActiveTab(0);
 
       if (items.length === 1) {
         // Single doc → use hook (shows existing ProgressDisplay)
-        const cfg = {
+        runGreenfieldFlow({
           brdFile: items[0].file,
+          brdFilePath: items[0].filePath,
           additionalContext: additionalContext || undefined,
-          resetVectorStore,
+          resetVectorStore: false,
           llmProviderId: llmPicker.providerId,
           llmModel: llmPicker.model,
           llmTemperature: llmPicker.temperature,
           kbProjectIds: selectedKBIds,
-        };
-        setLastGfConfig(cfg);
-        runGreenfieldFlow(cfg);
+        });
       } else {
         // Multiple docs → run sequentially, collect separate results
         setMultiGfStatus("running");
@@ -182,9 +184,9 @@ export function PerfXiWorkspace() {
           try {
             const result = await runGreenfield({
               brdFile: item.file,
+              brdFilePath: item.filePath,
               additionalContext: additionalContext || undefined,
-              // only reset the vector store before the first run
-              resetVectorStore: i === 0 ? resetVectorStore : false,
+              resetVectorStore: false,
               llmProviderId: llmPicker.providerId,
               llmModel: llmPicker.model,
               llmTemperature: llmPicker.temperature,
@@ -203,6 +205,16 @@ export function PerfXiWorkspace() {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [llmPicker, selectedKBIds, runGreenfieldFlow],
+  );
+
+  const handleReRunGreenfield = useCallback(
+    async (overrideContext: string) => {
+      if (!lastGfItems) return;
+      // Merge original context with overrides
+      const merged = [lastGfContext, overrideContext].filter(Boolean).join("\n\n");
+      await handleRunGreenfield(lastGfItems, merged);
+    },
+    [lastGfItems, lastGfContext, handleRunGreenfield],
   );
 
   const handleRunBrownfield = (cfg: Parameters<typeof runBrownfieldFlow>[0]) => {
@@ -319,7 +331,7 @@ export function PerfXiWorkspace() {
     // Review step — Agent 2 running OR awaiting-approval (script automation only)
     if (stepperStep === "review" && mode === "script-automation") {
       if (status === "running") {
-        return <ProgressDisplay progress={progress} mode={mode ?? undefined} />;
+        return <ProgressDisplay progress={progress} mode={mode} />;
       }
       if (status === "awaiting-approval" && scriptLogic) {
         return (
@@ -404,27 +416,16 @@ export function PerfXiWorkspace() {
                   </button>
                 ))}
               </div>
-              {activeResult && <GreenfieldResults result={activeResult.result} />}
+              {activeResult && <GreenfieldResults result={activeResult.result} onReRun={handleReRunGreenfield} />}
             </div>
           );
         }
         // Single-run result (from hook) or single completed multi-run item
         if (greenfieldResult) {
-          return <GreenfieldResults result={greenfieldResult} onRerun={lastGfConfig ? (overrides, additionalContext) => {
-            const base = lastGfConfig.additionalContext ?? "";
-            const combined = [base, additionalContext].filter(Boolean).join("\n\n");
-            const rerunCfg = {
-              ...lastGfConfig,
-              assumptionOverrides: overrides,
-              resetVectorStore: false,
-              ...(combined ? { additionalContext: combined } : {}),
-            };
-            setLastGfConfig(rerunCfg);
-            runGreenfieldFlow(rerunCfg);
-          } : undefined} />;
+          return <GreenfieldResults result={greenfieldResult} onReRun={handleReRunGreenfield} />;
         }
         if (multiGfResults && multiGfResults.length === 1) {
-          return <GreenfieldResults result={multiGfResults[0].result} />;
+          return <GreenfieldResults result={multiGfResults[0].result} onReRun={handleReRunGreenfield} />;
         }
       }
 

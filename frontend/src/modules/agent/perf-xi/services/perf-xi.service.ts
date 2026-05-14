@@ -54,12 +54,16 @@ function getOptionalRunId(): string | undefined {
 // ─── Greenfield ──────────────────────────────────────────────────────────────
 
 export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
-  if (!config.brdFile) {
-    throw new Error("BRD file is required for the Greenfield flow");
+  if (!config.brdFile && !config.brdFilePath) {
+    throw new Error("BRD file or file path is required for the Greenfield flow");
   }
 
   const form = new FormData();
-  form.append("brd", config.brdFile);
+  if (config.brdFile) {
+    form.append("brd", config.brdFile);
+  } else if (config.brdFilePath) {
+    form.append("brd_path", config.brdFilePath);
+  }
   form.append("reset_vector_store", String(config.resetVectorStore));
 
   // Optional supplementary documents
@@ -71,7 +75,6 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
   if (config.additionalContext) form.append("additional_context", config.additionalContext);
 
-  // KB retrieval fields
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
@@ -79,14 +82,6 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   if (config.llmModel) form.append("llm_model", config.llmModel);
   if (config.llmTemperature !== undefined)
     form.append("llm_temperature", String(config.llmTemperature));
-
-  if (config.assumptionOverrides && Object.keys(config.assumptionOverrides).length > 0)
-    form.append("assumption_overrides", JSON.stringify(config.assumptionOverrides));
-
-  const res = await fetch(`${BASE_URL}/greenfield/run`, {
-    method: "POST",
-    body: form,
-  });
 
   const result = await executeAgentMultipart<GreenfieldResult>({
     agentCode: "perf-xi",
@@ -160,8 +155,7 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(body || `Load profile generation failed: ${res.status}`);
+    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
   }
 
   return res.json() as Promise<LoadProfile>;

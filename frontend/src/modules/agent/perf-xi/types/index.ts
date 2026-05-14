@@ -20,7 +20,6 @@ export interface GreenfieldConfig {
   llmModel?: string;
   llmTemperature?: number;
   kbProjectIds?: string[];
-  assumptionOverrides?: Record<string, string>;
 }
 
 export interface GreenfieldGapEntry {
@@ -30,21 +29,6 @@ export interface GreenfieldGapEntry {
   minimum_expected: number;
   avg_relevance: number;
   action: string;
-}
-
-export interface FlaggedAssumption {
-  assumption_id: string;
-  name: string;
-  value: string;
-  original_value?: string;
-  category: string;
-  provenance: string;
-  source: string;
-  rationale: string;
-  confidence: string;
-  requires_review: boolean;
-  override_value?: string | null;
-  override_applied?: boolean;
 }
 
 export interface GreenfieldWorkloadModel {
@@ -152,6 +136,21 @@ export interface GreenfieldExplainability {
   }>;
 }
 
+export interface GreenfieldFlaggedAssumption {
+  assumption_id: string;
+  category: string;
+  name: string;
+  value: string;
+  original_value: string;
+  provenance: string;
+  source: string;
+  rationale: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+  requires_review: boolean;
+  override_value: string | null;
+  override_applied: boolean;
+}
+
 export interface GreenfieldResult {
   application_type?: string;
   primary_pattern?: string;
@@ -180,8 +179,8 @@ export interface GreenfieldResult {
     extraction_categories: number;
     total_assumptions: number;
     flagged_for_review: number;
-    flagged_assumptions?: FlaggedAssumption[];
   };
+  flagged_assumptions?: GreenfieldFlaggedAssumption[];
 }
 
 // ─── Brownfield (Real Traffic → Workload Model) ─────────────────────────────
