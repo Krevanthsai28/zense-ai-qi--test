@@ -1886,6 +1886,77 @@ def _test_section(test_strategy) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# PARAMETER CONFIDENCE EXTRACTOR
+# Surfaces the 7-parameter ROC/AUC model computed by Layer 4 WorkloadEngine.
+# Both scoring models are kept: this (per-parameter provenance) and the
+# existing gap-quality model (_compute_confidence_scores) above.
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _extract_parameter_confidence(workload_model: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Reads the pre-computed parameter_confidence block from the workload model
+    (populated by Layer 4 _compute_parameter_confidence) and returns a
+    normalised dict safe for JSON serialisation.
+
+    Falls back to an empty structure when the workload model uses the old schema
+    (PATH B backward-compatible runs without step1_parameter_block).
+
+    Returned keys:
+      score               float   composite weighted score  0.0–1.0
+      label               str     HIGH / MEDIUM / LOW
+      operating_zone      str     HIGH / MODERATE-HIGH / MODERATE / LOW
+      roc_point           dict    {tpr, fpr}
+      parameter_breakdown list    [{parameter, weight, provenance, score}, …]
+      validation_priority list    parameters requiring BRD confirmation
+    """
+    # Step 1: try new schema (step1_parameter_block from PATH A / dual-path)
+    step1 = workload_model.get("step1_parameter_block") or {}
+    pc = step1.get("confidence_score") or {}
+
+    # Step 2: try top-level parameter_confidence (some older runs surface it here)
+    if not pc:
+        pc = workload_model.get("parameter_confidence") or {}
+
+    if not pc:
+        return {
+            "score": None,
+            "label": "N/A",
+            "operating_zone": "N/A",
+            "roc_point": {},
+            "parameter_breakdown": [],
+            "validation_priority": [],
+            "source": "not_available",
+        }
+
+    # Normalise — Layer 4 may return score as a bare float or nested dict
+    if isinstance(pc, (int, float)):
+        score = round(float(pc), 3)
+        label = "HIGH" if score >= 0.75 else "MEDIUM" if score >= 0.50 else "LOW"
+        zone = "HIGH" if score >= 0.80 else "MODERATE-HIGH" if score >= 0.70 else "MODERATE" if score >= 0.50 else "LOW"
+        tpr = round(min(score + 0.14, 1.0), 2)
+        fpr = round(max(1.0 - score, 0.0), 2)
+        return {
+            "score": score,
+            "label": label,
+            "operating_zone": zone,
+            "roc_point": {"tpr": tpr, "fpr": fpr},
+            "parameter_breakdown": [],
+            "validation_priority": [],
+            "source": "layer4_scalar",
+        }
+
+    return {
+        "score":               pc.get("score"),
+        "label":               pc.get("label", "N/A"),
+        "operating_zone":      pc.get("operating_zone", "N/A"),
+        "roc_point":           pc.get("roc_point", {}),
+        "parameter_breakdown": pc.get("parameter_breakdown", []),
+        "validation_priority": pc.get("validation_priority", []),
+        "source":              "layer4_parameter_model",
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # ENGINE CLASS
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -2382,6 +2453,7 @@ class ExplainabilityEngine:
             "llm_assumptions_review":  _strip_md(llm_assum_review),
             "explainability_json":     explainability_json,
             "confidence_scores":       self.confidence_scores,
+            "parameter_confidence":    _extract_parameter_confidence(self.workload_model),
             "assumptions_register_ref": {
                 "total":              self.assumption_register.get("summary", {}).get("total_assumptions", 0),
                 "flagged_for_review": self.assumption_register.get("summary", {}).get("flagged_for_review", 0),

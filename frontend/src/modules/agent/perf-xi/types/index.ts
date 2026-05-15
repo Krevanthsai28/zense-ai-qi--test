@@ -31,6 +31,23 @@ export interface GreenfieldGapEntry {
   action: string;
 }
 
+// ─── CPM Confidence Score (7-parameter ROC/AUC model from Layer 4) ───────────
+
+export interface CpmConfidenceScore {
+  score: number;
+  operating_zone: "HIGH" | "MODERATE" | "LOW";
+  roc_point: { tpr: number; fpr: number };
+  parameter_breakdown: Array<{
+    parameter: string;
+    source: "BRD" | "DERIVED" | "DEFAULT";
+    source_weight: number;
+    importance: number;
+    contribution: number;
+  }>;
+  validation_priority: string[];
+  interpretation?: string;
+}
+
 export interface GreenfieldWorkloadModel {
   traffic_distribution?: {
     monthly_visitors?: { low: number; high: number };
@@ -70,6 +87,88 @@ export interface GreenfieldWorkloadModel {
     >;
   };
   model_metadata?: { peak_window?: string };
+  // ── CPM dual-path fields (new — populated by Layer 4 WorkloadEngine) ──────
+  metadata?: {
+    domain?: string;
+    portal_type?: string;
+    geography?: string;
+    model_date?: string;
+  };
+  step0_domain_classification?: {
+    portal_type: string;
+    domain: string;
+    geography: string;
+    geography_tz?: string;
+    peak_concentration: number;
+    operational_users?: Array<{ role: string; concurrent: number; provenance?: string }>;
+    india_api_ceiling: boolean;
+    routing_path: string;
+  };
+  step1_parameter_block?: Record<string, unknown> & {
+    confidence_score?: CpmConfidenceScore;
+  };
+  step2_steady_state?: {
+    total_system_cu: number;
+    total_applicant_cu?: number;
+    operational_cu?: number;
+    backend_tps: number;
+    journey_workload: Array<{
+      journey: string;
+      split_pct: number;
+      concurrent_users: number;
+      tps: number;
+      sla_tier: string;
+    }>;
+    algorithm?: string;
+  };
+  step3_burst_workload?: {
+    model?: string;
+    burst_multiplier: number;
+    burst_multiplier_source?: string;
+    mau?: number;
+    festive_loggedin?: number;
+    active_burst_cu?: number;
+    total_burst_system_cu?: number;
+    burst_applicant_cu?: number;
+    steady_cu: number;
+    burst_tps: number;
+    steady_tps: number;
+    burst_amplification_cu?: number;
+    burst_amplification_tps?: number;
+    journey_burst_breakdown?: Array<{
+      journey: string;
+      split_pct: number;
+      burst_cu: number;
+      steady_cu?: number;
+      burst_tps: number;
+      steady_tps?: number;
+      sla_tier?: string;
+      burst_flags?: string[];
+    }>;
+    burst_flags?: string[];
+    india_api_ceiling_check?: { triggered: boolean; message: string } | null;
+    formula?: string;
+    burst_trigger?: string;
+  };
+  step4_master_workload_table?: Array<{
+    journey: string;
+    steady_cu: number;
+    steady_tps: number;
+    burst_cu: number;
+    burst_tps: number;
+    sla_tier: string;
+    burst_flags: string[];
+  }>;
+  performance_test_targets?: Array<{
+    test_type: string;
+    concurrent_users: number;
+    tps_target: number;
+    duration_min: number;
+    acceptance_gate: string;
+    formula?: string;
+  }>;
+  confidence_score?: CpmConfidenceScore;
+  model_notes?: string;
 }
 
 export interface GreenfieldTestScenario {
@@ -134,6 +233,15 @@ export interface GreenfieldExplainability {
     sla: string;
     source: string;
   }>;
+  parameter_confidence?: {
+    score: number | null;
+    label: string;
+    operating_zone: string;
+    roc_point?: { tpr: number; fpr: number };
+    parameter_breakdown?: CpmConfidenceScore["parameter_breakdown"];
+    validation_priority?: string[];
+    source?: string;
+  };
 }
 
 export interface GreenfieldFlaggedAssumption {

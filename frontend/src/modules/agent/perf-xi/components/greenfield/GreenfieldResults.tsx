@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import React, { Fragment, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -10,16 +10,19 @@ import {
   ChevronRight,
   FileText,
   Gauge,
+  Layers,
   ListChecks,
   RefreshCw,
   Sparkles,
   TrendingUp,
+  Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { GreenfieldLoadProfilePanel } from "./GreenfieldLoadProfilePanel";
 import type {
+  CpmConfidenceScore,
   GreenfieldFlaggedAssumption,
   GreenfieldGapEntry,
   GreenfieldResult,
@@ -31,21 +34,21 @@ interface GreenfieldResultsProps {
   onReRun?: (additionalContext: string) => void;
 }
 
-type Tab = "summary" | "scenarios" | "gaps" | "load_profile" | "explainability";
+type Tab = "summary" | "scenarios" | "gaps" | "load_profile";
 
 export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
   const hasJourneyFunnel =
     (result.explainability.journey_funnel?.length ?? 0) > 0;
+  const hasStructuredModel = !!result.workload_model.step0_domain_classification;
 
   const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
-    { id: "summary",        label: "Executive Summary", Icon: Sparkles },
-    { id: "scenarios",      label: "Test Strategy",     Icon: ListChecks },
-    { id: "gaps",           label: "Gap Analysis",      Icon: AlertTriangle },
+    { id: "summary",   label: "Executive Summary", Icon: Sparkles },
+    { id: "scenarios", label: "Test Strategy",     Icon: ListChecks },
+    { id: "gaps",      label: "Gap Analysis",      Icon: AlertTriangle },
     ...(hasJourneyFunnel
       ? [{ id: "load_profile" as Tab, label: "Load Profile", Icon: BarChart2 }]
       : []),
-    { id: "explainability", label: "Explainability",    Icon: FileText },
   ];
 
   return (
@@ -99,16 +102,15 @@ export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
         ))}
       </div>
 
-      {tab === "summary"        && <ExecutiveSummary    result={result} />}
-      {tab === "scenarios"      && <TestStrategyView    result={result} />}
-      {tab === "gaps"           && <GapAnalysisView     result={result} onReRun={onReRun} />}
-      {tab === "load_profile"   && hasJourneyFunnel && (
+      {tab === "summary"   && <ExecutiveSummary result={result} />}
+      {tab === "scenarios" && <TestStrategyView  result={result} />}
+      {tab === "gaps"      && <GapAnalysisView   result={result} onReRun={onReRun} />}
+      {tab === "load_profile" && hasJourneyFunnel && (
         <GreenfieldLoadProfilePanel
           journeyFunnel={result.explainability.journey_funnel!}
           systemPeakTps={result.workload_model.tps_bands?.system_tps?.peak}
         />
       )}
-      {tab === "explainability" && <ExplainabilityView  result={result} />}
     </div>
   );
 }
@@ -758,6 +760,756 @@ function JourneyFunnelAccordion({
 }
 
 // ---------------------------------------------------------------------------
+// Source badge helper (BRD / DERIVED / DEFAULT)
+// ---------------------------------------------------------------------------
+
+function SourceBadge({ src }: { src: string }) {
+  const s = src?.toUpperCase() ?? "DEFAULT";
+  const cls =
+    s === "BRD"     ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-700"
+    : s === "DERIVED" ? "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-700"
+    : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-700";
+  return (
+    <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold border ${cls}`}>{s}</span>
+  );
+}
+
+function SlaBadge({ tier }: { tier: string }) {
+  const cls =
+    tier === "P1" ? "bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-900/30 dark:text-rose-400"
+    : tier === "P2" ? "bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/30 dark:text-amber-400"
+    : "bg-sky-100 text-sky-700 border-sky-300 dark:bg-sky-900/30 dark:text-sky-400";
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${cls}`}>{tier}</span>;
+}
+
+function FlagBadge({ flag }: { flag: string }) {
+  const isExtreme = flag.includes("EXTREME");
+  return (
+    <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold mr-1
+      ${isExtreme ? "bg-rose-900 text-white dark:bg-rose-700" : "bg-amber-700 text-white dark:bg-amber-600"}`}>
+      ⚠ {flag}
+    </span>
+  );
+}
+
+function CpmSectionCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="px-5 py-3 border-b bg-pink-500/5 border-l-4 border-l-pink-500">
+        <h3 className="font-semibold text-sm text-foreground">{title}</h3>
+      </div>
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+function CpmTable({
+  headers, rows, totalRow,
+}: {
+  headers: string[];
+  rows: (string | React.ReactNode)[][];
+  totalRow?: (string | React.ReactNode)[];
+}) {
+  return (
+    <div className="overflow-x-auto rounded-lg border">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="bg-[#0d1b4b] text-white">
+            {headers.map((h, i) => (
+              <th key={i} className={`px-3 py-2.5 font-semibold uppercase tracking-wide text-[10px] ${i === 0 ? "text-left" : "text-center"}`}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, ri) => (
+            <tr key={ri} className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
+              {row.map((cell, ci) => (
+                <td key={ci} className={`px-3 py-2 ${ci === 0 ? "font-medium text-left" : "text-center font-mono"}`}>{cell ?? "—"}</td>
+              ))}
+            </tr>
+          ))}
+          {totalRow && (
+            <tr className="bg-[#0d1b4b] text-white font-bold">
+              {totalRow.map((cell, ci) => (
+                <td key={ci} className={`px-3 py-2.5 ${ci === 0 ? "text-left" : "text-center font-mono"}`}>{cell ?? "—"}</td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// KPI card for the KPI strip
+// ---------------------------------------------------------------------------
+
+function KpiCard({ label, value, burst }: { label: string; value: string; burst?: boolean }) {
+  return (
+    <div className={`rounded-xl p-4 text-center shadow-sm border-t-4 bg-card
+      ${burst ? "border-t-rose-500" : "border-t-[#0d1b4b] dark:border-t-indigo-400"}`}>
+      <div className={`text-2xl font-extrabold leading-none ${burst ? "text-rose-500" : "text-foreground"}`}>{value}</div>
+      <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">{label}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Parameter Confidence Card
+// ---------------------------------------------------------------------------
+
+function ParameterConfidenceCard({ confScore }: { confScore: CpmConfidenceScore }) {
+  const pct = Math.round((confScore.score ?? 0) * 100);
+  const zone = confScore.operating_zone ?? "LOW";
+  const barColor = zone === "HIGH" ? "bg-emerald-500" : zone === "MODERATE" ? "bg-amber-500" : "bg-rose-500";
+  const zoneBadge = zone === "HIGH"
+    ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400"
+    : zone === "MODERATE"
+    ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400"
+    : "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-400";
+
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="px-5 py-3 border-b bg-pink-500/5 border-l-4 border-l-pink-500 flex items-center gap-2">
+        <TrendingUp className="w-4 h-4 text-pink-500" />
+        <h3 className="font-semibold text-sm">Model Reliability — CPM Confidence Score (ROC/AUC)</h3>
+      </div>
+      <div className="p-5 space-y-4">
+        {/* Gauge */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+            <span>0.30 (LOW)</span><span>0.50</span><span>0.80</span><span>1.00 (HIGH)</span>
+          </div>
+          <div className="relative h-5 rounded-full bg-muted/40 overflow-hidden">
+            <div className={`absolute inset-y-0 left-0 rounded-full ${barColor} flex items-center justify-end pr-2`}
+              style={{ width: `${Math.max(pct, 4)}%` }}>
+              <span className="text-[10px] font-bold text-white">{(confScore.score ?? 0).toFixed(3)}</span>
+            </div>
+            {[50, 80].map((t) => (
+              <div key={t} className="absolute inset-y-0 w-px bg-background/60" style={{ left: `${t}%` }} />
+            ))}
+          </div>
+        </div>
+        {/* Zone badge + ROC row */}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${zoneBadge}`}>
+            {zone} CONFIDENCE — {(confScore.score ?? 0).toFixed(3)} / 1.00
+          </span>
+          {confScore.roc_point && (
+            <span className="text-xs text-muted-foreground">
+              <strong className="text-foreground">ROC Point:</strong> TPR ≈ {confScore.roc_point.tpr} | FPR ≈ {confScore.roc_point.fpr}
+            </span>
+          )}
+        </div>
+
+        {/* Parameter breakdown table */}
+        {confScore.parameter_breakdown && confScore.parameter_breakdown.length > 0 && (
+          <CpmTable
+            headers={["Parameter", "Source", "Source Weight", "Importance", "Contribution"]}
+            rows={confScore.parameter_breakdown.map((p) => [
+              p.parameter,
+              <SourceBadge key={p.parameter} src={p.source} />,
+              p.source_weight.toFixed(1),
+              p.importance.toFixed(2),
+              <strong key="c">{p.contribution.toFixed(4)}</strong>,
+            ])}
+            totalRow={["TOTAL", "", "", "1.00", <strong key="t">{(confScore.score ?? 0).toFixed(3)}</strong>]}
+          />
+        )}
+
+        {/* Validation priority */}
+        {confScore.validation_priority && confScore.validation_priority.length > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 p-4">
+            <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
+              Validation Priority (upgrade these to improve confidence):
+            </p>
+            <ol className="space-y-1">
+              {confScore.validation_priority.map((p, i) => (
+                <li key={i} className="text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-bold mr-1">{i + 1}.</span>
+                  <strong>{p}</strong> — validate with business team and update BRD.
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {confScore.interpretation && (
+          <p className="text-xs text-muted-foreground italic">{confScore.interpretation}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// WorkloadOutputDropdown — collapsible calculation log inside Executive Summary
+// ---------------------------------------------------------------------------
+
+function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
+  const [open, setOpen] = useState(false);
+
+  const wl    = result.workload_model;
+  const step0 = wl.step0_domain_classification;
+  const step1 = wl.step1_parameter_block as Record<string, unknown> | undefined;
+  const step2 = wl.step2_steady_state;
+  const step3 = wl.step3_burst_workload;
+
+  if (!step1 || !step2) return null;
+
+  const isPathB    = !(step0?.routing_path?.includes("A") ?? false);
+  const peakConc   = step0?.peak_concentration ?? 0.3;
+  const peakPct    = Math.round(peakConc * 100);
+  const mauRaw     = step1.mau as { low?: number; mid?: number; high?: number } | number | undefined;
+  const mau        = typeof mauRaw === "object" && mauRaw !== null ? (mauRaw.mid ?? 0) : (typeof mauRaw === "number" ? mauRaw : 0);
+  const dau        = Math.round(mau / 30);
+  const sessionMin = (step1.session_min as number | undefined) ?? 8;
+  const sessionSec = sessionMin * 60;
+  const peakUsers  = Math.round(dau * peakConc);
+  const arrRate    = peakUsers / 3600;
+  const cu         = Math.round(arrRate * sessionSec);
+  const beCalls    = (step1.backend_calls as number | undefined) ?? 5;
+  const totalTps   = step2.backend_tps;
+  const journeys   = step2.journey_workload ?? [];
+  const burstMult  = step3?.burst_multiplier ?? 3;
+  const steadyCU   = step3?.steady_cu ?? step2.total_system_cu;
+  const burstCU    = step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult);
+  const steadyTPS  = step3?.steady_tps ?? totalTps;
+  const burstTPS   = step3?.burst_tps ?? 0;
+  const burstModel = step3?.model ?? "FOMO Concurrency";
+  const burstTrig  = step3?.burst_trigger ?? "FESTIVE / CAMPAIGN";
+  const burstAmpCU = step3?.burst_amplification_cu ?? burstMult;
+  const burstAmpTPS= step3?.burst_amplification_tps ?? (steadyTPS > 0 ? +(burstTPS / steadyTPS).toFixed(2) : burstMult);
+  const pathLabel  = isPathB ? "B — Catalogue / Little's Law" : "A — Transactional (3A/3B/3C)";
+  const domainLine = (step0?.domain ?? "retail").toUpperCase().padEnd(20);
+  const geoLine    = (step0?.geography ?? "generic").padEnd(20);
+  const dateLine   = wl.metadata?.model_date ?? new Date().toISOString().slice(0, 10);
+
+  const jTable = journeys.map(j =>
+    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct * 100).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${j.tps.toFixed(3).padStart(7)}  │`
+  ).join("\n");
+
+  const calcLog = [
+    `┌─────────────────────────────────────────────────────────────────────────────┐`,
+    `│  WORKLOAD MODEL — CALCULATION LOG                                           │`,
+    `│  Domain   : ${domainLine}  Path : ${pathLabel.padEnd(30)}  │`,
+    `│  Geography: ${geoLine}  Date : ${dateLine}                    │`,
+    `└─────────────────────────────────────────────────────────────────────────────┘`,
+    ``,
+    `━━━  STEP 1 — INCOMING TRAFFIC  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Source        : Monthly Active Users (MAU)`,
+    `  MAU           = ${fmt(mau).padStart(10)}  (BRD / industry default)`,
+    `  DAU           = MAU ÷ 30  =  ${fmt(mau)} ÷ 30  =  ${fmt(dau).padStart(10)}  users/day`,
+    ``,
+    `━━━  STEP 2 — PEAK HOUR CONVERSION  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Peak Hour %   = ${peakPct.toString().padStart(10)}%  (industry default / BRD)`,
+    `  Peak Users    = DAU × Peak Hour %  =  ${fmt(dau)} × ${peakConc.toFixed(2)}  =  ${fmt(peakUsers).padStart(10)}  users/peak-hour`,
+    ``,
+    `━━━  STEP 3 — CONCURRENT USERS  (Little's Law: N = λ × W)  ━━━━━━━━━━━━━━━━━`,
+    `  Arrival Rate  = ${fmt(peakUsers)} ÷ 3600  =  ${arrRate.toFixed(4).padStart(10)}  users/sec`,
+    `  Session Dur.  = ${sessionMin.toString().padStart(10)}  min  =  ${sessionSec} sec`,
+    `  N (CU)        = ${arrRate.toFixed(4)} × ${sessionSec}  =  ${fmt(cu).padStart(10)}  Concurrent Users`,
+    ``,
+    `━━━  STEP 4 — JOURNEY DISTRIBUTION  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Total CU = ${fmt(step2.total_system_cu)}  |  Funnel Split = DEFAULT % (industry benchmark)`,
+    ``,
+    `  ┌──────────────────────────────────┬──────────┬──────────────┬───────────┐`,
+    `  │ Journey                          │ Funnel % │  Conc. Users │   TPS     │`,
+    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    jTable,
+    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(step2.total_system_cu).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
+    `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
+    ``,
+    `━━━  STEP 5 — BACKEND TPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Backend Calls / Txn  = ${beCalls}  (industry default)`,
+    `  Total TPS             = ${arrRate.toFixed(4)} × ${beCalls}  =  ${totalTps.toFixed(3)}  TPS`,
+    ``,
+    `━━━  BURST / FESTIVE WORKLOAD  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Model   : ${burstModel}  |  Trigger : ${burstTrig}  |  Factor : ${burstMult}×`,
+    `  Steady CU  = ${fmt(steadyCU).padStart(10)}  →  Burst CU  = ${fmt(burstCU).padStart(10)}  (×${burstAmpCU})`,
+    `  Steady TPS = ${steadyTPS.toFixed(3).padStart(10)}  →  Burst TPS = ${burstTPS.toFixed(3).padStart(10)}  (×${burstAmpTPS})`,
+  ].join("\n");
+
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      {/* Accordion header */}
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-2 px-5 py-3.5 bg-pink-500/5 hover:bg-pink-500/10 transition-colors text-left"
+      >
+        <Layers className="w-4 h-4 text-pink-500 flex-shrink-0" />
+        <span className="font-semibold text-sm text-pink-700 dark:text-pink-300">
+          Workload Calculation Detail
+        </span>
+        <span className="ml-2 text-[10px] font-mono text-muted-foreground uppercase tracking-wide hidden sm:inline">
+          {pathLabel}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-muted-foreground ml-auto transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="space-y-5 p-5">
+
+          {/* Input Variables strip */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              { label: "DAU",         value: fmt(dau),           sub: `MAU (${fmt(mau)}) ÷ 30` },
+              { label: "Peak Hour %", value: `${peakPct}%`,      sub: `${fmt(peakUsers)} peak-hour users` },
+              { label: "Avg Session", value: `${sessionMin} min`, sub: `${sessionSec} sec` },
+              { label: "Funnel Split",value: `${journeys.length} Journeys`, sub: "DEFAULT %" },
+            ].map(({ label, value, sub }) => (
+              <div key={label} className="rounded-lg border bg-muted/30 px-4 py-3">
+                <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">{label}</div>
+                <div className="text-base font-bold font-mono">{value}</div>
+                <div className="text-[10px] text-muted-foreground">{sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Section 1 — Calculation Log */}
+          <div>
+            <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-2 font-semibold">
+              Section 1 — Detailed Calculation Log
+            </div>
+            <pre className="bg-[#0d1117] text-[#c9d1d9] text-[11px] font-mono rounded-lg p-4 overflow-x-auto leading-relaxed whitespace-pre">
+              {calcLog}
+            </pre>
+          </div>
+
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Performance Test Targets — Interactive Accordion Panel
+// ---------------------------------------------------------------------------
+
+interface PerfTestConfig {
+  test_type:      string;
+  vu:             number;
+  tps:            number;
+  rampUp:         number;
+  steady:         number;
+  rampDown:       number;
+  acceptanceGate: string;
+}
+
+function getTestTypeStyle(testType: string) {
+  const t = testType.toLowerCase();
+  if (t.includes("baseline")) return { bg: "bg-emerald-50 dark:bg-emerald-950/20", badge: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400", accentBorder: "border-l-emerald-500", stroke: "#10b981" };
+  if (t.includes("soak"))     return { bg: "bg-blue-50 dark:bg-blue-950/20",     badge: "bg-blue-100 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400",         accentBorder: "border-l-blue-500",    stroke: "#3b82f6" };
+  if (t.includes("stress"))   return { bg: "bg-amber-50 dark:bg-amber-950/20",   badge: "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400",     accentBorder: "border-l-amber-500",   stroke: "#f59e0b" };
+  if (t.includes("spike"))    return { bg: "bg-purple-50 dark:bg-purple-950/20", badge: "bg-purple-100 text-purple-800 dark:bg-purple-950/40 dark:text-purple-400", accentBorder: "border-l-purple-500",  stroke: "#a855f7" };
+  return                               { bg: "bg-rose-50 dark:bg-rose-950/20",    badge: "bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-400",         accentBorder: "border-l-rose-500",    stroke: "#f43f5e" };
+}
+
+function deriveRampSplit(testType: string, durationMin: number) {
+  const t = testType.toLowerCase();
+  if (t.includes("spike"))  { const r = Math.max(2, Math.round(durationMin * 0.1)); const d = Math.max(2, Math.round(durationMin * 0.1)); return { rampUp: r, steady: Math.max(durationMin - r - d, 5), rampDown: d }; }
+  if (t.includes("soak"))   return { rampUp: 10, steady: Math.max(durationMin - 15, 30), rampDown: 5 };
+  if (t.includes("stress")) { const r = Math.round(durationMin * 0.25); const d = Math.round(durationMin * 0.15); return { rampUp: r, steady: Math.max(durationMin - r - d, 10), rampDown: d }; }
+  if (t.includes("peak") || t.includes("burst")) return { rampUp: 5, steady: Math.max(durationMin - 10, 10), rampDown: 5 };
+  return { rampUp: 10, steady: Math.max(durationMin - 15, 15), rampDown: 5 };
+}
+
+function RampGraph({ rampUp, steady, rampDown, vu, testType }: {
+  rampUp: number; steady: number; rampDown: number; vu: number; testType: string;
+}) {
+  const total = rampUp + steady + rampDown;
+  if (total === 0) return null;
+  const W = 280; const H = 90;
+  const pl = 44; const pr = 10; const pt = 12; const pb = 22;
+  const gw = W - pl - pr; const gh = H - pt - pb;
+  const yBase = pt + gh; const yPeak = pt;
+  const xOf = (v: number) => pl + (v / total) * gw;
+  const x0 = xOf(0); const x1 = xOf(rampUp); const x2 = xOf(rampUp + steady); const x3 = xOf(total);
+  const { stroke } = getTestTypeStyle(testType);
+  const gradId = `rg-${testType.replace(/\W+/g, "-").toLowerCase()}`;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 90 }}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"   stopColor={stroke} stopOpacity="0.30" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0.03" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75, 1].map(f => (
+        <line key={f} x1={pl} y1={pt + gh * (1 - f)} x2={x3} y2={pt + gh * (1 - f)} stroke="currentColor" strokeOpacity="0.07" strokeDasharray="3 4" />
+      ))}
+      <path d={`M${x0},${yBase} L${x1},${yPeak} L${x2},${yPeak} L${x3},${yBase} Z`} fill={`url(#${gradId})`} />
+      <path d={`M${x0},${yBase} L${x1},${yPeak} L${x2},${yPeak} L${x3},${yBase}`}   fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <text x={pl - 4} y={yPeak + 4} textAnchor="end" fontSize="8" fill="currentColor" opacity="0.5">{fmt(vu)}</text>
+      <text x={pl - 4} y={yBase}     textAnchor="end" fontSize="8" fill="currentColor" opacity="0.5">0</text>
+      {[{ x: x0, l: "0" }, { x: x1, l: `${rampUp}m` }, { x: x2, l: `${rampUp + steady}m` }, { x: x3, l: `${total}m` }].map(({ x, l }) => (
+        <g key={l}>
+          <line x1={x} y1={yBase} x2={x} y2={yBase + 3} stroke="currentColor" strokeOpacity="0.3" />
+          <text x={x} y={H - 2} textAnchor="middle" fontSize="8" fill="currentColor" opacity="0.5">{l}</text>
+        </g>
+      ))}
+      {rampUp > 0   && <text x={(x0 + x1) / 2} y={yPeak + 14} textAnchor="middle" fontSize="7" fill={stroke} opacity="0.9">↑ Ramp</text>}
+      {steady > 0   && <text x={(x1 + x2) / 2} y={yPeak + 14} textAnchor="middle" fontSize="7" fill={stroke} opacity="0.9">Plateau</text>}
+      {rampDown > 0 && <text x={(x2 + x3) / 2} y={yPeak + 14} textAnchor="middle" fontSize="7" fill={stroke} opacity="0.9">↓ Ramp</text>}
+    </svg>
+  );
+}
+
+function FieldInput({ label, value, onChange, step = 1, unit }: {
+  label: string; value: number; onChange: (v: number) => void; step?: number; unit?: string;
+}) {
+  return (
+    <div className="rounded-lg border bg-background px-3 py-2">
+      <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">{label}</div>
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          value={value}
+          step={step}
+          min={0}
+          onChange={e => onChange(parseFloat(e.target.value) || 0)}
+          className="w-full bg-transparent font-mono font-semibold text-sm outline-none border-b border-transparent focus:border-pink-400 transition-colors"
+        />
+        {unit && <span className="text-[10px] text-muted-foreground flex-shrink-0">{unit}</span>}
+      </div>
+    </div>
+  );
+}
+
+function TestConfigPanel({ cfg, onChangeDraft, onApply, onReset }: {
+  cfg: PerfTestConfig;
+  onChangeDraft: (field: keyof PerfTestConfig, value: number) => void;
+  onApply: () => void;
+  onReset: () => void;
+}) {
+  const totalDuration = cfg.rampUp + cfg.steady + cfg.rampDown;
+  const st = getTestTypeStyle(cfg.test_type);
+  return (
+    <div className={`border-t px-5 py-5 ${st.bg}`}>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Left — editable fields */}
+        <div className="space-y-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Configuration — {cfg.test_type}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <FieldInput label="Target VUs"   value={cfg.vu}       step={1}    unit="users" onChange={v => onChangeDraft("vu", v)} />
+            <FieldInput label="Target TPS"   value={cfg.tps}      step={0.01} unit="req/s" onChange={v => onChangeDraft("tps", v)} />
+            <FieldInput label="Ramp-up"      value={cfg.rampUp}   step={1}    unit="min"   onChange={v => onChangeDraft("rampUp", v)} />
+            <FieldInput label="Steady State" value={cfg.steady}   step={1}    unit="min"   onChange={v => onChangeDraft("steady", v)} />
+            <FieldInput label="Ramp-down"    value={cfg.rampDown} step={1}    unit="min"   onChange={v => onChangeDraft("rampDown", v)} />
+            <div className="rounded-lg border bg-background px-3 py-2 flex flex-col justify-center">
+              <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Total Duration</div>
+              <div className="font-bold font-mono text-sm">{totalDuration} min</div>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={onApply}
+              className="px-4 py-1.5 rounded-md bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold transition-colors">
+              Apply Changes
+            </button>
+            <button type="button" onClick={onReset}
+              className="px-4 py-1.5 rounded-md border border-muted-foreground/30 text-muted-foreground hover:bg-muted/50 text-xs font-medium transition-colors">
+              Reset to Default
+            </button>
+          </div>
+          <p className="text-[10px] text-muted-foreground border-t pt-3">
+            <span className="font-semibold text-foreground">Pass Gate:</span> {cfg.acceptanceGate}
+          </p>
+        </div>
+        {/* Right — load shape graph */}
+        <div className="space-y-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Load Shape</div>
+          <div className="rounded-lg border bg-background p-3">
+            <RampGraph rampUp={cfg.rampUp} steady={cfg.steady} rampDown={cfg.rampDown} vu={cfg.vu} testType={cfg.test_type} />
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div><div className="text-[10px] text-muted-foreground">Ramp-up</div><div className="font-mono font-semibold">{cfg.rampUp} min</div></div>
+            <div><div className="text-[10px] text-muted-foreground">Plateau</div><div className="font-mono font-semibold">{cfg.steady} min</div></div>
+            <div><div className="text-[10px] text-muted-foreground">Ramp-down</div><div className="font-mono font-semibold">{cfg.rampDown} min</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PerformanceTestTargetsPanel({
+  targets,
+}: {
+  targets: NonNullable<GreenfieldResult["workload_model"]["performance_test_targets"]>;
+}) {
+  const makeConfigs = (): PerfTestConfig[] =>
+    targets.map(t => {
+      const s = deriveRampSplit(t.test_type, t.duration_min);
+      return { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, ...s, acceptanceGate: t.acceptance_gate };
+    });
+
+  const [committed, setCommitted] = useState<PerfTestConfig[]>(makeConfigs);
+  const [drafts,    setDrafts]    = useState<PerfTestConfig[]>(makeConfigs);
+  const [expanded,  setExpanded]  = useState<number | null>(null);
+
+  const toggle = (i: number) => {
+    setExpanded(prev => {
+      if (prev === i) return null;
+      setDrafts(d => { const n = [...d]; n[i] = { ...committed[i] }; return n; });
+      return i;
+    });
+  };
+
+  const apply = (i: number) => setCommitted(c => { const n = [...c]; n[i] = { ...drafts[i] }; return n; });
+
+  const reset = (i: number) => {
+    const t = targets[i];
+    const s = deriveRampSplit(t.test_type, t.duration_min);
+    const def: PerfTestConfig = { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, ...s, acceptanceGate: t.acceptance_gate };
+    setDrafts(d => { const n = [...d]; n[i] = def; return n; });
+    setCommitted(c => { const n = [...c]; n[i] = def; return n; });
+  };
+
+  const updateDraft = (i: number, field: keyof PerfTestConfig, value: number) => {
+    setDrafts(d => { const n = [...d]; n[i] = { ...n[i], [field]: value }; return n; });
+  };
+
+  return (
+    <CpmSectionCard title="Performance Test Targets">
+      <div className="rounded-lg border overflow-hidden">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="bg-[#0d1b4b] text-white">
+              <th className="px-4 py-3 text-left   font-semibold uppercase tracking-wide text-[10px] border-r border-white/10">Test Type</th>
+              <th className="px-4 py-3 text-center font-semibold uppercase tracking-wide text-[10px] border-r border-white/10">Concurrent Users</th>
+              <th className="px-4 py-3 text-center font-semibold uppercase tracking-wide text-[10px] border-r border-white/10">Target TPS</th>
+              <th className="px-4 py-3 text-center font-semibold uppercase tracking-wide text-[10px] border-r border-white/10">Duration</th>
+              <th className="px-4 py-3 text-left   font-semibold uppercase tracking-wide text-[10px] border-r border-white/10">Pass Gate</th>
+              <th className="px-4 py-3 w-8"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {committed.map((cfg, i) => {
+              const st   = getTestTypeStyle(cfg.test_type);
+              const isOpen   = expanded === i;
+              const totalDur = cfg.rampUp + cfg.steady + cfg.rampDown;
+              return (
+                <Fragment key={i}>
+                  <tr
+                    className={`border-b cursor-pointer select-none transition-colors ${
+                      isOpen
+                        ? st.bg
+                        : `hover:bg-muted/30${i % 2 !== 0 ? " bg-muted/10" : ""}`
+                    }`}
+                    onClick={() => toggle(i)}
+                  >
+                    <td className={`px-4 py-3 border-l-2 ${st.accentBorder}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${st.badge}`}>{cfg.test_type}</span>
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono font-semibold">{fmt(cfg.vu)}</td>
+                    <td className="px-4 py-3 text-center font-mono">{cfg.tps.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-center font-mono">{totalDur} min</td>
+                    <td className="px-4 py-3 text-muted-foreground text-[10px] max-w-[200px] truncate">{cfg.acceptanceGate}</td>
+                    <td className="px-4 py-3 text-center">
+                      <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr>
+                      <td colSpan={6} className="p-0">
+                        <TestConfigPanel
+                          cfg={drafts[i]}
+                          onChangeDraft={(f, v) => updateDraft(i, f, v)}
+                          onApply={() => apply(i)}
+                          onReset={() => reset(i)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[10px] text-muted-foreground mt-2">
+        Click any row to configure parameters. "Apply Changes" updates the table above.
+      </p>
+    </CpmSectionCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// WorkloadModelReport — HTML-style structured CPM report for Executive Summary
+// ---------------------------------------------------------------------------
+
+function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
+  const wl = result.workload_model;
+  const step0 = wl.step0_domain_classification;
+  const step1 = wl.step1_parameter_block as Record<string, unknown> & { confidence_score?: CpmConfidenceScore };
+  const step2 = wl.step2_steady_state;
+  const step3 = wl.step3_burst_workload;
+  const step4 = wl.step4_master_workload_table;
+  const targets = wl.performance_test_targets;
+  const confScore: CpmConfidenceScore | undefined =
+    step1?.confidence_score ?? (wl.confidence_score as CpmConfidenceScore | undefined);
+
+  if (!step0) return null;
+
+  const ssCU    = step2?.total_system_cu ?? 0;
+  const ssTPS   = step2?.backend_tps    ?? 0;
+  const burstCU  = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
+  const burstTPS = step3?.burst_tps       ?? 0;
+  const burstFactor = step3?.burst_amplification_cu ?? (ssCU > 0 ? +(burstCU / ssCU).toFixed(2) : 0);
+  const notices  = confScore?.validation_priority ?? [];
+
+  return (
+    <div className="space-y-4">
+
+      {/* ── Critical Notices ── */}
+      {(notices.length > 0 || (confScore && confScore.score < 0.70)) && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 overflow-hidden">
+          <div className="px-4 py-3 border-b border-amber-200 dark:border-amber-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <h3 className="font-semibold text-sm text-amber-800 dark:text-amber-300">Critical Notices — Validate Before Procurement</h3>
+          </div>
+          <div className="p-4 space-y-1.5">
+            {notices.map((n: string, i: number) => (
+              <div key={i} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <span className="font-bold mt-0.5 shrink-0">⚠</span>
+                <span><strong>{n}</strong> — parameter sourced from defaults/derived estimate. Validate with business team before infrastructure sizing.</span>
+              </div>
+            ))}
+            {confScore && confScore.score < 0.70 && (
+              <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <span className="font-bold mt-0.5 shrink-0">⚠</span>
+                <span><strong>Confidence Score = {confScore.operating_zone} ({confScore.score.toFixed(3)}/1.00)</strong> — not recommended for infrastructure procurement without validating flagged parameters.</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── KPI Strip ── */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <KpiCard label="SS Concurrent Users"  value={fmt(ssCU)}    />
+        <KpiCard label="SS Backend TPS"        value={ssTPS.toFixed(2)} />
+        <KpiCard label="Peak Hour Conc."
+          value={`${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`} />
+        <KpiCard label="Burst Conc. Users"    value={fmt(burstCU)}   burst />
+        <KpiCard label="Burst Backend TPS"    value={burstTPS.toFixed(2)} burst />
+        <KpiCard label="CU Burst Factor"      value={`${burstFactor}×`}   burst />
+      </div>
+
+      {/* ── Step 0 — Domain & Location Classification ── */}
+      <CpmSectionCard title="Step 0 — Domain & Location Classification">
+        <CpmTable
+          headers={["Dimension", "Classification", "Routing / Notes"]}
+          rows={[
+            ["Portal Application Type", <strong key="pt">{step0.portal_type?.replace(/_/g, " ") ?? "—"}</strong>, `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A — Transactional (3A/3B/3C)" : "PATH B — Catalogue / Little's Law"}`],
+            ["Domain", <strong key="d">{step0.domain?.replace(/_/g, " ") ?? "—"}</strong>, "Detected from BRD text"],
+            ["Geography / Timezone", <strong key="g">{step0.geography ?? "—"}</strong>, step0.geography_tz ?? "UTC"],
+            ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Fraction of daily traffic during peak hour"],
+            ["India API Ceiling", step0.india_api_ceiling ? "YES — UIDAI eKYC rate limit applies" : "Not Applicable",
+              step0.india_api_ceiling ? "Max 100 eKYC calls/min (UIDAI rate limit)" : "No Aadhaar / eKYC in critical path"],
+            ["Operational Users",
+              (step0.operational_users?.length ?? 0) > 0
+                ? step0.operational_users!.map((u) => `${u.role}: ${u.concurrent} CU`).join(", ")
+                : "None detected",
+              "Background agent/admin tier (Algorithm 3B)"],
+          ]}
+        />
+      </CpmSectionCard>
+
+      {/* ── Workload Calculation Detail — collapsible dropdown ── */}
+      <WorkloadOutputDropdown result={result} />
+
+      {/* ── Step 2 — Steady-State Workload ── */}
+      {step2 && (step2.journey_workload?.length ?? 0) > 0 && (
+        <CpmSectionCard title={`Step 2 — Steady-State Workload (${step0.routing_path ?? ""})`}>
+          <div className="space-y-3">
+            {step2.algorithm && (
+              <p className="text-xs text-muted-foreground font-mono bg-muted/20 rounded px-3 py-1.5">{step2.algorithm}</p>
+            )}
+            <CpmTable
+              headers={["Journey", "Funnel %", "Concurrent Users", "Backend TPS", "SLA"]}
+              rows={step2.journey_workload.map((j) => [
+                j.journey,
+                `${j.split_pct}%`,
+                fmt(j.concurrent_users),
+                j.tps.toFixed(2),
+                <SlaBadge key={j.journey} tier={j.sla_tier} />,
+              ])}
+              totalRow={["TOTAL", "100%", fmt(ssCU), ssTPS.toFixed(2), "—"]}
+            />
+          </div>
+        </CpmSectionCard>
+      )}
+
+      {/* ── Step 3 — Burst / Festive Workload ── */}
+      {step3 && (
+        <CpmSectionCard title={`Step 3 — ${step3.burst_trigger ?? "Burst / Festive"} Workload`}>
+          <div className="space-y-3">
+            {step3.model && (
+              <div className="rounded-lg bg-[#1a1a2e] text-amber-400 text-xs font-semibold px-4 py-2.5">
+                ⚡ {step3.model}
+              </div>
+            )}
+            {/* Burst amplification cards */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-lg border bg-card p-4 text-center">
+                <div className="text-2xl font-extrabold text-rose-500">{burstFactor}×</div>
+                <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">
+                  CU Burst Amplification<br />({fmt(ssCU)} → {fmt(burstCU)})
+                </div>
+              </div>
+              <div className="rounded-lg border bg-card p-4 text-center">
+                <div className="text-2xl font-extrabold text-rose-500">
+                  {step3.burst_amplification_tps?.toFixed(2) ?? (ssTPS > 0 ? (burstTPS / ssTPS).toFixed(2) : "—")}×
+                </div>
+                <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">
+                  TPS Burst Ratio<br />({ssTPS.toFixed(2)} → {burstTPS.toFixed(2)} TPS)
+                </div>
+              </div>
+            </div>
+
+            {/* UIDAI ceiling notice */}
+            {step3.india_api_ceiling_check?.triggered && (
+              <div className="rounded-lg border border-rose-400 bg-rose-50 dark:bg-rose-950/20 p-3 text-xs text-rose-800 dark:text-rose-300 font-semibold">
+                🚨 India API Ceiling Triggered — {step3.india_api_ceiling_check.message}
+              </div>
+            )}
+
+            {/* Burst journey table */}
+            {(step3.journey_burst_breakdown?.length ?? 0) > 0 && (
+              <CpmTable
+                headers={["Journey", "Burst Funnel %", "Burst CU", "Burst TPS", "SLA", "Flags"]}
+                rows={step3.journey_burst_breakdown!.map((j) => [
+                  j.journey,
+                  `${j.split_pct}%`,
+                  fmt(j.burst_cu),
+                  j.burst_tps.toFixed(2),
+                  <SlaBadge key={j.journey} tier={j.sla_tier ?? "P2"} />,
+                  <span key={j.journey + "f"}>
+                    {(j.burst_flags ?? []).map((f, fi) => <FlagBadge key={fi} flag={f} />)}
+                  </span>,
+                ])}
+                totalRow={["TOTAL", "100%", fmt(burstCU), burstTPS.toFixed(2), "—", ""]}
+              />
+            )}
+          </div>
+        </CpmSectionCard>
+      )}
+
+      {/* ── Performance Test Targets ── */}
+      {(targets?.length ?? 0) > 0 && (
+        <PerformanceTestTargetsPanel targets={targets!} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Executive Summary Tab
 // ---------------------------------------------------------------------------
 
@@ -768,6 +1520,8 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
   const meta         = result.explainability.model_metadata;
   const wl           = result.workload_model;
   const parsedSecs   = parseRSections(result.explainability.executive_summary ?? "");
+  // Use structured CPM report when Layer 4 dual-path data is available
+  const hasStructuredModel = !!wl.step0_domain_classification;
 
   return (
     <div className="space-y-4">
@@ -844,8 +1598,11 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
         </div>
       </div>
 
-      {/* Key workload metrics strip */}
-      {(wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution) && (
+      {/* ── Structured CPM report (new dual-path workload model) ── */}
+      {hasStructuredModel && <WorkloadModelReport result={result} />}
+
+      {/* ── Legacy sections — only shown when new structured data is absent ── */}
+      {!hasStructuredModel && (wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution) && (
         <div className="rounded-xl border bg-card overflow-hidden">
           <div className="px-5 py-3 border-b bg-pink-500/5">
             <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Key Workload Metrics</h3>
@@ -892,9 +1649,8 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
         </div>
       )}
 
-      {/* Parsed report sections (METADATA, CRITICAL NOTICES, STEP 1-3, SCRIPTING, AUDIT) */}
-      {/* Journey Funnel is injected after STEP 2 inside the map below */}
-      {parsedSecs.map((s, i) => {
+      {/* Parsed report sections — legacy ASCII rendering */}
+      {!hasStructuredModel && parsedSecs.map((s, i) => {
         if (s.title.includes("CONFIDENCE SCORE")) {
           const filteredLines = filterConfidenceLines(s.lines);
           const blocks = parseRBlocks(filteredLines);
@@ -919,7 +1675,6 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
               <div className="px-5 py-5 space-y-5">
                 {conf && (
                   <div className="space-y-3">
-                    {/* Score + label row */}
                     <div className="flex items-end justify-between">
                       <div>
                         <span className="text-4xl font-extrabold leading-none tracking-tight">{pct}</span>
@@ -929,17 +1684,14 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
                         {zoneLabel}
                       </span>
                     </div>
-                    {/* Confidence bar */}
                     <div className="relative h-4 rounded-full bg-muted/50 overflow-hidden">
                       <div
                         className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r ${barColor} transition-all duration-700`}
                         style={{ width: `${pct}%` }}
                       />
-                      {/* Zone dividers at 50% and 75% */}
                       <div className="absolute inset-y-0 w-px bg-background/60" style={{ left: "50%" }} />
                       <div className="absolute inset-y-0 w-px bg-background/60" style={{ left: "76%" }} />
                     </div>
-                    {/* Zone labels */}
                     <div className="flex text-[10px] text-muted-foreground">
                       <span className="w-1/2">Low (0–0.50)</span>
                       <span className="w-[26%] text-center">Moderate (0.51–0.75)</span>
@@ -956,69 +1708,8 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
             </div>
           );
         }
-        // Journey Funnel goes under Step 2 — user journeys are end-to-end flows, not transactions
-        const isStep2 = s.title.includes("STEP 2");
-        const jf = result.explainability.journey_funnel;
-        if (isStep2 && jf && jf.length > 0) {
-          return (
-            <Fragment key={i}>
-              <RSectionCard title={s.title} lines={s.lines} />
-              <JourneyFunnelAccordion journeys={jf} />
-            </Fragment>
-          );
-        }
         return <RSectionCard key={i} title={s.title} lines={s.lines} />;
       })}
-
-      {/* Section-level confidence table */}
-      {confSections && Object.keys(confSections).length > 0 && (
-        <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="px-5 py-3 border-b bg-pink-500/5">
-            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Section-Level Confidence</h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b bg-pink-500/5">
-                  <th className="text-left px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Section</th>
-                  <th className="text-center px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Rating</th>
-                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Score</th>
-                  <th className="px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300 w-36">Bar</th>
-                  <th className="text-right px-4 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Items</th>
-                  <th className="text-right px-5 py-2.5 font-semibold text-pink-700 dark:text-pink-300">Weight</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(confSections).map(([key, sec], ri) => {
-                  const pct = Math.round(sec.score * 100);
-                  const barColor = pct >= 75 ? "bg-emerald-500" : pct >= 50 ? "bg-amber-500" : "bg-rose-500";
-                  const lStyle = sec.label === "HIGH"
-                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
-                    : sec.label === "MEDIUM"
-                    ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
-                    : "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400";
-                  return (
-                    <tr key={key} className={`border-b last:border-0 ${ri % 2 !== 0 ? "bg-muted/20" : ""}`}>
-                      <td className="px-5 py-2.5 font-medium capitalize">{key.replace(/_/g, " ")}</td>
-                      <td className="px-4 py-2.5 text-center">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${lStyle}`}>{sec.label}</span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-semibold">{pct}%</td>
-                      <td className="px-4 py-2.5">
-                        <div className="h-2 rounded-full bg-muted/50 overflow-hidden">
-                          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono">{sec.items_extracted}</td>
-                      <td className="px-5 py-2.5 text-right font-mono text-muted-foreground">{(sec.weight * 100).toFixed(0)}%</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       {/* Test strategy strip */}
       {result.test_strategy_summary && (
