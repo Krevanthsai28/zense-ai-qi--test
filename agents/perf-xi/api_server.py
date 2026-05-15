@@ -288,6 +288,17 @@ def _run_greenfield_pipeline(
     rag = RAGStore(reset=reset, domain=active_domain)
     indexed = rag.index_chunks(chunks)
 
+    # ── Layer 0: BRD Pre-flight Domain & Geography Classifier ───────────────
+    domain_classification: dict = {}
+    try:
+        from layer0.domain_classifier import classify_brd  # type: ignore[import]
+        domain_classification = classify_brd(sections, llm_client=llm_client, domain=active_domain)
+        print(f"[Perf-Xi] Layer 0: portal_type={domain_classification.get('portal_type')}, "
+              f"geography={domain_classification.get('geography')}, "
+              f"india_api_ceiling={domain_classification.get('india_api_ceiling')}")
+    except Exception as _l0e:
+        print(f"[Perf-Xi] Layer 0 classification failed (non-fatal): {_l0e}")
+
     # ── Layer 2: Extraction + Gap Analysis ──────────────────────────────────
     engine = ExtractionEngine(rag, llm_client=llm_client, output_dir=run_output_dir)
     results: dict = {}
@@ -363,6 +374,11 @@ def _run_greenfield_pipeline(
         output_dir=run_output_dir,
         extraction_results=results,
         domain=active_domain,
+        portal_type=domain_classification.get("portal_type", "generic"),
+        geography=domain_classification.get("geography", "generic"),
+        operational_users=domain_classification.get("operational_users", []),
+        india_api_ceiling=domain_classification.get("india_api_ceiling", False),
+        domain_classification=domain_classification,
     )
     workload_model = wl_engine.run()
     wl_engine.save_model(workload_model)
@@ -468,6 +484,7 @@ def _run_greenfield_pipeline(
             "confidence_section": expl_report.get("confidence_section"),
             "benchmark_rationale": expl_report.get("benchmark_rationale"),
             "confidence_scores": expl_report.get("confidence_scores"),
+            "parameter_confidence": expl_report.get("parameter_confidence"),
             "model_metadata": expl_report.get("model_metadata"),
             "journey_funnel": _funnel,
         },
