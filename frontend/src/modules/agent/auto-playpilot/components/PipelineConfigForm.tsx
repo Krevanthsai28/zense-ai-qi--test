@@ -25,8 +25,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
+import { ExistingFrameworkSubOptions } from "./ExistingFrameworkSubOptions";
 import type {
   Framework,
+  FrameworkSource,
   Language,
   ProjectConfig,
   ReportType,
@@ -228,8 +230,16 @@ export function PipelineConfigForm({
   // Set the correct pipeline mode on mount so the hook's config state is correct before any submission
   useEffect(() => {
     const targetMode = mode === "framework" ? "framework" : "test-script";
-    if (config.mode !== targetMode) {
-      onConfigChange({ ...config, mode: targetMode });
+    const patch: Partial<ProjectConfig> = {};
+    if (config.mode !== targetMode) patch.mode = targetMode;
+    // In pipeline test-script mode we ALWAYS use an existing framework — the
+    // "Generate New" toggle is hidden — so seed frameworkSource accordingly
+    // so the backend receives the right form field on submit.
+    if (mode === "test-script" && config.frameworkSource !== "github" && !config.frameworkSource) {
+      patch.frameworkSource = "github";
+    }
+    if (Object.keys(patch).length > 0) {
+      onConfigChange({ ...config, ...patch });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -264,7 +274,9 @@ export function PipelineConfigForm({
   const [testDataEnabled, setTestDataEnabled] = useState(false);
   const [testDataPaths, setTestDataPaths] = useState<string[]>([]);
   const [filePathMode, setFilePathMode] = useState(false);
-  const [frameworkSource, setFrameworkSource] = useState<"generate" | "existing">("generate");
+  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>(
+    mode === "test-script" ? "github" : "generate",
+  );
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [pipelineEnabled, setPipelineEnabled] = useState(false);
   const [bddEnabled, setBddEnabled] = useState(false);
@@ -789,15 +801,18 @@ export function PipelineConfigForm({
         )}
       </div>
 
-      {/* Framework Source Selection — hidden when mode is 'framework' (Auto-PlayPilot Framework & Scripts always generates new) */}
+      {/* Framework Source Selection — hidden when mode is 'framework' (Auto-PlayPilot Framework & Scripts always generates new).
+          In test-script mode the agent always uses an existing framework, so we skip the Generate-New/Use-Existing
+          toggle and render the existing-framework sub-options directly. */}
       {mode !== "framework" && <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-            Framework
+            {mode === "test-script" ? "Existing Framework" : "Framework"}
           </h3>
         </div>
 
-        {/* Two main options: Generate New vs Use Existing */}
+        {/* Two main options: Generate New vs Use Existing — only shown outside test-script mode */}
+        {mode !== "test-script" && (
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
@@ -831,33 +846,65 @@ export function PipelineConfigForm({
 
           <button
             type="button"
-            disabled={true}
+            disabled={disabled}
+            onClick={() => {
+              const next: FrameworkSource =
+                frameworkSource === "generate" ? "github" : frameworkSource;
+              setFrameworkSource(next);
+            }}
             className={cn(
               "flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left",
-              "border-border bg-background opacity-50 cursor-not-allowed",
+              frameworkSource !== "generate"
+                ? "border-primary bg-primary/5"
+                : "border-border bg-background hover:border-primary/40",
             )}
           >
-            <div className="p-2 rounded-lg bg-muted text-muted-foreground">
+            <div
+              className={cn(
+                "p-2 rounded-lg",
+                frameworkSource !== "generate"
+                  ? "bg-primary/10 text-primary"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
               <FolderArchive className="w-4 h-4" />
             </div>
             <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium text-foreground">
-                  Use Existing
-                </p>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
-                  Soon
-                </span>
-              </div>
+              <p
+                className={cn(
+                  "text-sm font-medium",
+                  frameworkSource !== "generate"
+                    ? "text-primary"
+                    : "text-foreground",
+                )}
+              >
+                Use Existing
+              </p>
               <p className="text-[10px] text-muted-foreground">
                 Upload or connect repo
               </p>
             </div>
           </button>
         </div>
+        )}
+
+        {/* Existing Framework Sub-options (Upload ZIP / GitHub / Azure DevOps + detection) */}
+        {frameworkSource !== "generate" && (
+          <ExistingFrameworkSubOptions
+            frameworkSource={frameworkSource}
+            setFrameworkSource={setFrameworkSource}
+            disabled={disabled}
+            config={config}
+            onPatchConfig={set}
+          />
+        )}
       </div>}
 
-      {/* Framework Configuration */}
+      {/* Framework Configuration — only shown when generating a new framework.
+          When using an existing framework, framework/language/BDD are detected
+          from the repo (shown in the "Framework detected" card above) so manual
+          selection is unnecessary and would be ignored on the backend. */}
+      {frameworkSource === "generate" && (
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
           Framework &amp; Language
@@ -981,6 +1028,7 @@ export function PipelineConfigForm({
           )}
         </div>
       </div>
+      )}
 
       {/* Test Type */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">

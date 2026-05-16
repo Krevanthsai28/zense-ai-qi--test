@@ -7,18 +7,30 @@
 const fs   = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
-const { execSync } = require('child_process');
+const { execSync, spawnSync } = require('child_process');
 const llm = require('./llm');
+const dslManager = require('./dsl-manager');
+const mcpClient = require('./mcp-client');
 const { retrieveKnowledgeContext } = require('./knowledge_client');
+const { analyseRepository, extractAutomatedTestTitles, normalizeTitle, enhanceProfileWithLlm, safeRead } = require('./framework-analyzer');
 
 /**
- * Read and parse test case files to extract test case content
+ * Read and parse test case files to extract test case content.
+ *
  * Supports: .txt, .xlsx, .xls, .csv, .json
- * @param {Array} testCaseFiles - Array of file metadata objects with 'path' and 'originalName'
- * @returns {string} Combined test case content
+ *
+ * For tabular files (xlsx/xls/csv) the columns are matched by HEADER NAME
+ * (case-insensitive, ignores spaces/underscores) so we don't lose data when
+ * the column order differs. The full step list is preserved verbatim — pipe
+ * (`|`) and newline separators are normalised so each atomic step lands on
+ * its own line, which makes it trivial for the LLM/DSL parser to emit one
+ * DSL step per source step.
+ *
+ * @param {Array} testCaseFiles  Array of { path, originalName }
+ * @returns {string}             Combined, structured test case content
  */
 function readTestCaseFiles(testCaseFiles = []) {
-  let combined = [];
+  const blocks = [];
   console.log(`[readTestCaseFiles] Processing ${testCaseFiles.length} file(s)`);
 
   for (const file of testCaseFiles) {
@@ -31,72 +43,295 @@ function readTestCaseFiles(testCaseFiles = []) {
 
     try {
       if (ext === '.xlsx' || ext === '.xls') {
-        // Parse Excel file
         const workbook = XLSX.readFile(file.path);
         for (const sheetName of workbook.SheetNames) {
           const sheet = workbook.Sheets[sheetName];
-          const data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-          
-          // Skip header row if it looks like a header
-          const startRow = (data[0] && typeof data[0][0] === 'string' && 
-            data[0][0].toLowerCase().includes('test') || 
-            data[0][0]?.toLowerCase().includes('title') ||
-            data[0][0]?.toLowerCase().includes('id')) ? 1 : 0;
-
-          for (let i = startRow; i < data.length; i++) {
-            const row = data[i];
-            if (!row || row.length === 0) continue;
-            
-            // Try to extract meaningful test case info from columns
-            // Common patterns: ID | Title | Steps | Expected Result
-            const tcId = (row[0] && String(row[0]).match(/^TC/i)) ? String(row[0]).trim() : '';
-            const title = row[1] || row[0] || '';
-            const steps = row[2] || row[3] || '';
-            const expected = row[4] || row[5] || '';
-
-            if (title) {
-              const idPrefix = tcId ? `[ID:${tcId}] ` : '';
-              let testCase = `${idPrefix}TC${i}: ${title}`;
-              if (steps) testCase += ` | Steps: ${steps}`;
-              if (expected) testCase += ` | Expected: ${expected}`;
-              combined.push(testCase);
-            }
-          }
+          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+          blocks.push(...extractTabularTestCases(rows, sheetName));
         }
       } else if (ext === '.csv') {
-        // Parse CSV as text
         const content = fs.readFileSync(file.path, 'utf8');
-        const lines = content.split('\n').filter(l => l.trim());
-        combined.push(...lines.slice(1)); // Skip header
+        const rows = parseSimpleCsv(content);
+        blocks.push(...extractTabularTestCases(rows, file.originalName || 'csv'));
       } else if (ext === '.json') {
-        // Parse JSON
         const json = JSON.parse(fs.readFileSync(file.path, 'utf8'));
         if (Array.isArray(json)) {
-          json.forEach((tc, i) => {
-            const title = tc.title || tc.name || tc.test_case_id || `Test ${i + 1}`;
-            const steps = Array.isArray(tc.steps) ? tc.steps.join('; ') : (tc.steps || '');
-            const desc = tc.description ? ` | Description: ${tc.description}` : '';
-            const precond = Array.isArray(tc.preconditions) && tc.preconditions.length
-              ? ` | Preconditions: ${tc.preconditions.join('; ')}` : '';
-            const expected = tc.expected_result ? ` | Expected: ${tc.expected_result}` : '';
-            const layer = tc.layer ? ` | Layer: ${tc.layer}` : '';
-            const tcId = tc.test_case_id || tc.tc_id || tc.id || '';
-            const idPrefix = tcId ? `[ID:${tcId}] ` : '';
-            combined.push(`${idPrefix}TC${i + 1}: ${title}${desc}${layer}${precond}${steps ? ' | Steps: ' + steps : ''}${expected}`);
-          });
+          json.forEach((tc, i) => blocks.push(formatJsonTestCase(tc, i + 1)));
         }
       } else {
-        // Plain text files (.txt, .pdf - read as text, .doc/.docx need special handling)
         const content = fs.readFileSync(file.path, 'utf8');
-        combined.push(content);
+        blocks.push(content);
       }
     } catch (err) {
       console.warn(`[readTestCaseFiles] Failed to parse ${file.originalName}:`, err.message);
     }
   }
 
-  console.log(`[readTestCaseFiles] Extracted ${combined.length} test case entries (${combined.join('\n').length} chars)`);
-  return combined.join('\n');
+  const combined = blocks.filter(Boolean).join('\n\n---\n\n');
+  console.log(`[readTestCaseFiles] Extracted ${blocks.length} test case block(s) (${combined.length} chars)`);
+  return combined;
+}
+
+/**
+ * Locate the header row in a sheet (the first row that contains a known
+ * column name). Returns -1 if no recognisable header is found.
+ */
+function findHeaderRow(rows) {
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+    const normalised = row.map((c) => normalizeHeader(c));
+    const score = normalised.reduce((acc, h) => acc + (HEADER_HINTS_FLAT.includes(h) ? 1 : 0), 0);
+    if (score >= 2) return i;
+  }
+  return -1;
+}
+
+const HEADER_ALIASES = {
+  testCaseId: ['testcaseid', 'tcid', 'tc', 'id', 'testid', 'caseid', 'testcasenumber', 'tcnumber', 'tcno'],
+  title:      ['title', 'testcasename', 'name', 'scenario', 'summary', 'description', 'testcasetitle'],
+  steps:      ['steps', 'teststeps', 'step', 'action', 'actions', 'procedure', 'testprocedure'],
+  expected:   ['expectedresult', 'expected', 'expectedresults', 'expectedoutcome', 'result'],
+  precond:    ['preconditions', 'precondition', 'prerequisites', 'prerequisite', 'setup'],
+};
+
+const HEADER_HINTS_FLAT = Object.values(HEADER_ALIASES).flat();
+
+function normalizeHeader(cell) {
+  return String(cell || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Build a column index map from a header row using the alias table.
+ */
+function mapColumns(headerRow) {
+  const map = {};
+  headerRow.forEach((cell, idx) => {
+    const norm = normalizeHeader(cell);
+    if (!norm) return;
+    for (const [field, aliases] of Object.entries(HEADER_ALIASES)) {
+      if (map[field] === undefined && aliases.includes(norm)) {
+        map[field] = idx;
+        break;
+      }
+    }
+  });
+  return map;
+}
+
+/**
+ * Convert a tabular sheet into a list of formatted test case blocks. Steps
+ * are split on `|` and newline so each atomic step appears on its own line.
+ *
+ * If no recognisable header row is found, falls back to positional columns
+ * (id, title, steps, expected) so legacy templates still parse.
+ */
+function extractTabularTestCases(rows, sheetLabel) {
+  const blocks = [];
+  if (!Array.isArray(rows) || rows.length === 0) return blocks;
+
+  const headerIdx = findHeaderRow(rows);
+  let columns = {};
+  let dataStart = 0;
+
+  if (headerIdx >= 0) {
+    columns = mapColumns(rows[headerIdx]);
+    dataStart = headerIdx + 1;
+    console.log(`[readTestCaseFiles] '${sheetLabel}' header at row ${headerIdx} → columns:`, columns);
+  } else {
+    columns = { testCaseId: 0, title: 1, steps: 2, expected: 3 };
+    dataStart = (rows[0] && typeof rows[0][0] === 'string' && /test|title|id/i.test(rows[0][0])) ? 1 : 0;
+    console.warn(`[readTestCaseFiles] '${sheetLabel}' no header detected — using positional columns`);
+  }
+
+  for (let i = dataStart; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || row.every((c) => c === '' || c === null || c === undefined)) continue;
+
+    const tcId = pickCell(row, columns.testCaseId);
+    const title = pickCell(row, columns.title);
+    const stepsRaw = pickCell(row, columns.steps);
+    const expected = pickCell(row, columns.expected);
+    const precond = pickCell(row, columns.precond);
+
+    if (!title && !stepsRaw && !tcId) continue;
+
+    const steps = splitSteps(stepsRaw);
+    const safeId = tcId || `TC${String(i).padStart(3, '0')}`;
+    const safeTitle = title || `Test Case ${i}`;
+
+    let block = `[ID:${safeId}] ${safeTitle}`;
+    if (precond) block += `\nPreconditions: ${precond}`;
+    if (steps.length > 0) {
+      block += `\nSteps:\n` + steps.map((s, idx) => `  ${idx + 1}. ${s}`).join('\n');
+    }
+    if (expected) block += `\nExpected: ${expected}`;
+    blocks.push(block);
+  }
+
+  return blocks;
+}
+
+function pickCell(row, idx) {
+  if (idx === undefined || idx === null) return '';
+  const v = row[idx];
+  if (v === null || v === undefined) return '';
+  return String(v).trim();
+}
+
+/**
+ * Split a steps cell into atomic steps. Authors commonly use `|`, newlines,
+ * or numbered prefixes ("1.", "Step 1:") to separate steps. We honour all of
+ * them, then strip leading numbering so each step starts with the action.
+ */
+function splitSteps(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(/\r?\n|\s*\|\s*/)
+    .map((s) => s.replace(/^\s*(?:step\s*)?\d+[\.\)\:\-]\s*/i, '').trim())
+    .filter((s) => s.length > 0);
+}
+
+/**
+ * Minimal CSV splitter that handles quoted cells with commas/newlines.
+ * Avoids pulling in a heavyweight CSV dependency just for this one path.
+ */
+function parseSimpleCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+      else if (c === '"') { inQuotes = false; }
+      else { cell += c; }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ',') {
+      row.push(cell); cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (cell !== '' || row.length > 0) { row.push(cell); rows.push(row); }
+      row = []; cell = '';
+      if (c === '\r' && text[i + 1] === '\n') i += 1;
+    } else {
+      cell += c;
+    }
+  }
+  if (cell !== '' || row.length > 0) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+function formatJsonTestCase(tc, ordinal) {
+  const tcId = tc.test_case_id || tc.tc_id || tc.testCaseId || tc.id || `TC${String(ordinal).padStart(3, '0')}`;
+  const title = tc.title || tc.name || tc.testCaseName || `Test Case ${ordinal}`;
+  const steps = Array.isArray(tc.steps)
+    ? tc.steps
+    : splitSteps(tc.steps || '');
+  const precond = Array.isArray(tc.preconditions) ? tc.preconditions.join(' | ') : (tc.preconditions || '');
+  const expected = tc.expected_result || tc.expectedResult || tc.expected || '';
+
+  let block = `[ID:${tcId}] ${title}`;
+  if (precond) block += `\nPreconditions: ${precond}`;
+  if (steps.length > 0) block += `\nSteps:\n` + steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n');
+  if (expected) block += `\nExpected: ${expected}`;
+  return block;
+}
+
+/**
+ * Parse uploaded test-case files into a structured list of { id, title, steps,
+ * expected, description } items. Used by the existing-framework overlay path
+ * which needs per-test metadata for dedup + LLM generation. Independent of
+ * `readTestCaseFiles` (which returns a concatenated string for the scaffold
+ * generators).
+ */
+function parseTestCaseItems(testCaseFiles = []) {
+  const items = [];
+  // Normalize whatever steps shape we find into a string[] so downstream
+  // consumers (llm.generateTestScript) can iterate safely.
+  const toStepsArray = (raw) => {
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.map((s) => String(s).trim()).filter(Boolean);
+    return String(raw)
+      .split(/\r?\n|;|\u2022|\u2192/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  };
+  for (const file of testCaseFiles) {
+    if (!file.path || !fs.existsSync(file.path)) continue;
+    const ext = path.extname(file.originalName || file.path).toLowerCase();
+    try {
+      if (ext === '.xlsx' || ext === '.xls') {
+        const workbook = XLSX.readFile(file.path);
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          const data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+          const firstCell = (data[0] && typeof data[0][0] === 'string') ? data[0][0].toLowerCase() : '';
+          const startRow = (firstCell.includes('test') || firstCell.includes('title') || firstCell.includes('id')) ? 1 : 0;
+          for (let i = startRow; i < data.length; i++) {
+            const row = data[i] || [];
+            if (row.length === 0) continue;
+            const tcId = (row[0] && String(row[0]).match(/^TC/i)) ? String(row[0]).trim() : '';
+            const title = String(row[1] || row[0] || '').trim();
+            if (!title) continue;
+            items.push({
+              id: tcId || null,
+              title,
+              steps: toStepsArray(row[2] || row[3] || ''),
+              expected: row[4] || row[5] || '',
+            });
+          }
+        }
+      } else if (ext === '.json') {
+        const json = JSON.parse(fs.readFileSync(file.path, 'utf8'));
+        const arr = Array.isArray(json) ? json : [];
+        arr.forEach((tc, i) => {
+          const title = tc.title || tc.name || tc.test_case_id || `Test ${i + 1}`;
+          items.push({
+            id: tc.test_case_id || tc.tc_id || tc.id || null,
+            title: String(title).trim(),
+            description: tc.description || '',
+            preconditions: tc.preconditions || [],
+            steps: toStepsArray(tc.steps),
+            expected: tc.expected_result || '',
+            layer: tc.layer || '',
+          });
+        });
+      } else if (ext === '.csv') {
+        const content = fs.readFileSync(file.path, 'utf8');
+        const lines = content.split('\n').map((l) => l.trim()).filter(Boolean);
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+          const title = cols[1] || cols[0];
+          if (!title) continue;
+          items.push({
+            id: (cols[0] && /^TC/i.test(cols[0])) ? cols[0] : null,
+            title,
+            steps: toStepsArray(cols[2] || ''),
+            expected: cols[3] || '',
+          });
+        }
+      } else {
+        const content = fs.readFileSync(file.path, 'utf8');
+        const blocks = content.split(/\n(?=TC\d+|Test Case|\[ID:)/i).map((b) => b.trim()).filter(Boolean);
+        blocks.forEach((block, idx) => {
+          const firstLine = block.split('\n')[0].trim();
+          const idMatch = firstLine.match(/\bTC[-_]?\d+\b/i) || firstLine.match(/\[ID:([^\]]+)\]/i);
+          items.push({
+            id: idMatch ? (idMatch[1] || idMatch[0]) : null,
+            title: firstLine.replace(/^\[ID:[^\]]+\]\s*/i, '').replace(/^TC\d+:\s*/i, '') || `Test ${idx + 1}`,
+            steps: toStepsArray(block.split('\n').slice(1).join('\n')),
+            expected: '',
+          });
+        });
+      }
+    } catch (err) {
+      console.warn(`[parseTestCaseItems] Failed to parse ${file.originalName}:`, err.message);
+    }
+  }
+  console.log(`[parseTestCaseItems] Structured ${items.length} test case item(s)`);
+  return items;
 }
 
 /**
@@ -137,6 +372,13 @@ async function saveProjectConfig(opts) {
     repoBranch: opts.repoBranch || 'main',
     repoToken: opts.repoToken || null,
     bddEnabled: opts.bddEnabled || false,
+    // Existing-framework integration (test-script mode against an existing repo)
+    frameworkSource: opts.frameworkSource || 'generate',
+    githubRepoUrl: opts.githubRepoUrl || null,
+    githubBranch: opts.githubBranch || null,
+    githubToken: opts.githubToken || null,
+    detectedProfile: opts.detectedProfile || null,
+    detectedLlmInsights: opts.detectedLlmInsights || null,
     // LLM Configuration
     llmProvider: opts.llmProvider || null,
     llmApiKey: opts.llmApiKey || null,
@@ -228,6 +470,17 @@ async function generateProject(opts) {
   // Read and parse test case files to extract content
   const testCases = readTestCaseFiles(testCaseFiles || []);
 
+  // ── Existing-framework branch ───────────────────────────────
+  // When the user picked an existing GitHub framework, we don't scaffold
+  // from scratch. We clone the repo, re-analyse it, dedupe incoming test
+  // cases against already-automated tests, and generate only NEW spec files
+  // that follow the detected conventions/style guide.
+  const usingExistingFramework =
+    opts.frameworkSource && opts.frameworkSource !== 'generate' && opts.githubRepoUrl;
+  if (usingExistingFramework) {
+    return await generateAgainstExistingFramework({ ...opts, testCases });
+  }
+
   // Fetch Knowledge Base context if configured
   let kbContext = '';
   const kbProjectIds = opts.kb_project_ids || [];
@@ -315,6 +568,8 @@ async function generateProject(opts) {
       testTypes: opts.testTypes || [],
       reports: opts.reports || [],
       pipeline: opts.pipeline || null,
+      bddEnabled: !!opts.bddEnabled,
+      projectPath,
     });
     
     const timeoutPromise = new Promise((_, reject) =>
@@ -343,13 +598,599 @@ async function generateProject(opts) {
   return { projectPath, filesCreated, config, repoPushResult, validation };
 }
 
+// ─────────────────────────────────────────────────────────────
+// Existing-framework generation (overlay mode)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Inject provider-specific auth into a clone URL.
+ * Mirrors injectTokenIntoUrl() in server.js for the existing-framework flow.
+ */
+function buildAuthedCloneUrl(url, token) {
+  if (!token) return url;
+  const cleaned = url.replace(/^https:\/\/[^@/]+@/, 'https://');
+  if (/dev\.azure\.com|visualstudio\.com/i.test(url)) {
+    return cleaned.replace('https://', `https://anything:${encodeURIComponent(token)}@`);
+  }
+  if (/gitlab\./i.test(url)) {
+    return cleaned.replace('https://', `https://oauth2:${encodeURIComponent(token)}@`);
+  }
+  if (/bitbucket\./i.test(url)) {
+    return cleaned.replace('https://', `https://x-token-auth:${encodeURIComponent(token)}@`);
+  }
+  // default → github
+  return cleaned.replace('https://', `https://x-access-token:${encodeURIComponent(token)}@`);
+}
+
+function runGitClone(args) {
+  const result = spawnSync('git', args, { encoding: 'utf-8' });
+  if (result.status !== 0) {
+    const stderr = (result.stderr || '').replace(/https:\/\/[^@/]+@/g, 'https://<redacted>@');
+    throw new Error(`git ${args[0]} failed: ${stderr.trim() || 'unknown error'}`);
+  }
+  return (result.stdout || '').trim();
+}
+
+function rmrf(target) {
+  if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
+}
+
+/**
+ * Decide the file name and target directory for a new spec inside the
+ * existing repo, honoring detected conventions where possible.
+ */
+function planNewSpecPath(profile, testCase, slug) {
+  const lang = (profile.language || 'typescript').toLowerCase();
+  const testsDir = (profile.structure && profile.structure.tests) || 'tests';
+
+  let ext;
+  if (lang === 'typescript') ext = 'ts';
+  else if (lang === 'javascript') ext = 'js';
+  else if (lang === 'python') return path.join(testsDir, `test_${slug.replace(/-/g, '_')}.py`);
+  else if (lang === 'java') {
+    const pascal = slug.split(/[-_]/).map(s => s.charAt(0).toUpperCase() + s.slice(1)).join('');
+    return path.join(testsDir, `${pascal}Test.java`);
+  } else if (lang === 'csharp' || lang === 'c#') {
+    const pascal = slug.split(/[-_]/).map(s => s.charAt(0).toUpperCase() + s.slice(1)).join('');
+    return path.join(testsDir, `${pascal}Tests.cs`);
+  } else {
+    ext = 'js';
+  }
+
+  const specStyle = (profile.conventions && profile.conventions.specFile) || '<feature>.spec.ts';
+  const isTestExt = /\.test\.(ts|js)$/.test(specStyle);
+  const isPascal = (profile.conventions && profile.conventions.fileNameCase) === 'pascal';
+  const name = isPascal
+    ? slug.split(/[-_]/).map(s => s.charAt(0).toUpperCase() + s.slice(1)).join('')
+    : slug;
+  return path.join(testsDir, `${name}.${isTestExt ? 'test' : 'spec'}.${ext}`);
+}
+
+/**
+ * Check whether an incoming test case is already automated in the existing
+ * repo by comparing normalized titles. Returns the matching spec file path
+ * or null.
+ */
+function findAutomatedMatch(testCase, automatedTitles) {
+  const tcNorm = normalizeTitle(testCase.title || '');
+  if (!tcNorm) return null;
+  // Strong match: full equality
+  for (const t of automatedTitles) {
+    if (normalizeTitle(t.title) === tcNorm) return t.file;
+  }
+  // Fuzzy match: incoming title contained in existing title or vice versa,
+  // when both are at least 4 tokens long (avoids false positives on short titles).
+  const tcTokens = tcNorm.split(' ');
+  if (tcTokens.length >= 4) {
+    for (const t of automatedTitles) {
+      const ex = normalizeTitle(t.title);
+      if (!ex) continue;
+      if (ex.includes(tcNorm) || tcNorm.includes(ex)) return t.file;
+    }
+  }
+  return null;
+}
+
+function slugifyTitle(s) {
+  return (s || 'test')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'test';
+}
+
+/**
+ * Generate against an existing framework: clone the repo, dedupe test cases,
+ * and append only NEW spec files following the detected conventions.
+ */
+async function generateAgainstExistingFramework(opts) {
+  const {
+    appName, projectName, outputFolder, githubRepoUrl, githubBranch,
+    githubToken, testCaseFiles, appUrl, locatorAppUrl, locatorUsername,
+    locatorPassword, detectedProfile,
+  } = opts;
+  // `detectedLlmInsights` is mutated below when we run a fresh LLM analysis
+  // against the cloned repo, so we keep it as a `let`.
+  let detectedLlmInsights = opts.detectedLlmInsights;
+
+  // Build a structured list of test cases from the uploaded files. The legacy
+  // `testCases` field on opts is a concatenated string used by scaffold mode;
+  // we cannot iterate it for dedup/LLM, so we re-parse here.
+  const testCaseItems = parseTestCaseItems(testCaseFiles || []);
+
+  const projectPath = path.resolve(outputFolder, projectName);
+
+  // Always start from a clean working copy so the user gets a fresh repo
+  // alongside their generated additions.
+  rmrf(projectPath);
+  ensureDir(path.dirname(projectPath));
+
+  const authedUrl = buildAuthedCloneUrl(githubRepoUrl, githubToken);
+  const branch = (githubBranch && githubBranch.trim()) || 'main';
+
+  console.log(`[existing-framework] Cloning ${githubRepoUrl} (branch=${branch}) → ${projectPath}`);
+  try {
+    runGitClone(['clone', '--depth', '1', '--branch', branch, '--single-branch', authedUrl, projectPath]);
+  } catch (e) {
+    // Fallback: clone default branch when the requested branch doesn't exist
+    console.warn(`[existing-framework] Branch clone failed (${e.message}); falling back to default branch`);
+    rmrf(projectPath);
+    runGitClone(['clone', '--depth', '1', authedUrl, projectPath]);
+  }
+
+  // Re-analyse the cloned repo for an up-to-date profile (the cached profile
+  // from the detect step may be stale).
+  let profile;
+  try {
+    profile = analyseRepository(projectPath);
+  } catch (e) {
+    console.warn('[existing-framework] Repo analysis failed:', e.message);
+    profile = detectedProfile || { framework: opts.framework, language: opts.language };
+  }
+
+  // Ask the LLM to inspect the actual directory tree and refine the profile.
+  // This is where `profile.structure.features`, `profile.structure.stepDefinitions`,
+  // etc. get the real paths used by the repo (instead of falling back to a
+  // hardcoded candidate list). Silently no-ops if LLM is not configured.
+  try {
+    const { llmInsights, llmError } = await enhanceProfileWithLlm(projectPath, profile, llm);
+    if (llmInsights) {
+      console.log('[existing-framework] LLM-enhanced structure:', JSON.stringify(profile.structure));
+      // Refresh insights so the downstream styleGuide/architecturePatterns
+      // reflect the freshest analysis when the caller didn't pass any.
+      if (!detectedLlmInsights) detectedLlmInsights = llmInsights;
+    } else if (llmError) {
+      console.warn('[existing-framework] LLM structure enhancement skipped:', llmError);
+    }
+  } catch (err) {
+    console.warn('[existing-framework] LLM structure enhancement failed:', err.message);
+  }
+
+  // Build the LLM "existing framework" context once and reuse it per test.
+  const styleGuide = (detectedLlmInsights && detectedLlmInsights.newCodeStyleGuide) || null;
+  const architecturePatterns = (detectedLlmInsights && detectedLlmInsights.architecturePatterns) || null;
+  let sampleSpec = '';
+  if (profile.inventory && profile.inventory.sampleSpecs && profile.inventory.sampleSpecs.length) {
+    sampleSpec = safeRead(path.join(projectPath, profile.inventory.sampleSpecs[0]));
+  }
+  const existingContext = {
+    conventions: profile.conventions,
+    locatorStrategy: profile.locatorStrategy,
+    importStyle: profile.importStyle,
+    pathAliases: profile.pathAliases,
+    styleGuide,
+    architecturePatterns,
+    sampleSpec,
+  };
+
+  // Collect titles of tests already automated in the repo (test()/it()/Scenario()
+  // calls in spec files). For BDD repos, also collect Scenario: titles from .feature
+  // files so we don't re-generate features that already exist.
+  const automatedTitles = extractAutomatedTestTitles(projectPath, profile);
+  const featureFiles = (profile.inventory && profile.inventory.allFeatures) || [];
+  if (featureFiles.length > 0) {
+    for (const rel of featureFiles) {
+      const content = safeRead(path.join(projectPath, rel));
+      if (!content) continue;
+      const re = /^\s*Scenario(?:\s+Outline)?\s*:\s*(.+)$/gm;
+      let m;
+      while ((m = re.exec(content)) !== null) {
+        const t = (m[1] || '').trim();
+        if (t) automatedTitles.push({ title: t, file: rel });
+      }
+    }
+  }
+  console.log(`[existing-framework] Found ${automatedTitles.length} already-automated test title(s) across ${(profile.inventory && profile.inventory.specCount) || 0} spec file(s) and ${featureFiles.length} feature file(s)`);
+
+  // BDD detection — repo has Cucumber-style features OR the user opted into BDD.
+  const bddMode = Boolean(
+    (profile.bdd && profile.bdd.enabled) ||
+    opts.bddEnabled ||
+    featureFiles.length > 0,
+  );
+
+  // Dedup + generate.
+  const fw = (profile.framework || opts.framework || 'playwright').toLowerCase();
+  const llmConfig = {
+    framework: fw,
+    language: profile.language || opts.language || 'typescript',
+    appUrl: locatorAppUrl || appUrl || '',
+    credentials: (locatorUsername || locatorPassword)
+      ? { username: locatorUsername, password: locatorPassword }
+      : undefined,
+    temperature: opts.llmTemperature,
+    existingContext,
+  };
+
+  const filesCreated = [];
+  const updatedFiles = [];   // files that already existed and were rewritten (POMs)
+  const reusedFiles = [];    // existing files we decided to keep AS-IS and import from new steps
+  const newTests = [];
+  const skippedTestCases = [];
+  const featureGroups = []; // [{ featureName, slug, featureFile, stepsFile, scenarios:[{id,title}] }]
+  const pomValidations = []; // [{ pomFile, totalLocators, staleCount, findings: [...] }]
+  let frameworkReview = null; // populated below when there's something to review
+  const usedNames = new Set();
+
+  // Resolve target directories for BDD artifacts (honor what the repo already uses).
+  const featuresDir = (profile.structure && profile.structure.features) || 'features';
+  const stepsDir = (profile.structure && profile.structure.stepDefinitions) || path.posix.join(featuresDir, 'step-definitions');
+  const pagesDir = (profile.structure && profile.structure.pages) || 'pages';
+  const stepExt = (profile.language || 'typescript').toLowerCase() === 'javascript' ? 'js' : 'ts';
+
+  if (bddMode) {
+    console.log(`[existing-framework] BDD mode → writing .feature into ${featuresDir}/ and step defs into ${stepsDir}/`);
+  }
+
+  // ── DSL → MCP → Page Object pipeline (BDD mode only) ──────────
+  // Captures real locators, then asks the LLM to decide for each captured
+  // page whether to REUSE an existing Page Object or CREATE a new one.
+  // Reused POMs are imported by step-defs without being rewritten — only
+  // brand-new pages are written into the repo's detected pages/ directory.
+  let pageObjectIndex = null;
+  let bddDslArray = null;
+  const useLLM = llm.isConfigured();
+
+  // ── Framework Health review (runs for ANY existing-framework run) ──
+  // BDD-agnostic, MCP-agnostic, generation-agnostic. Only requires an LLM
+  // and some files worth reviewing (POMs OR specs OR step-defs).
+  if (useLLM) {
+    const existingPagesInfo = collectExistingPageObjects(projectPath, pagesDir);
+    const sampled = sampleFilesForReview(projectPath, profile, existingPagesInfo);
+    if (sampled.length === 0) {
+      console.log('[existing-framework] First-run framework (no reviewable files) — skipping Framework Health review');
+    } else {
+      try {
+        console.log('[existing-framework] Framework Health review — sampling ' + sampled.length + ' file(s)');
+        frameworkReview = await llm.reviewExistingFramework({ profile, sampledFiles: sampled });
+        if (frameworkReview) {
+          const fc = (frameworkReview.findings || []).length;
+          console.log('[existing-framework] Framework Health: grade ' +
+            (frameworkReview.scorecard && frameworkReview.scorecard.grade) + ', ' + fc + ' finding(s)');
+        } else {
+          console.warn('[existing-framework] Framework Health review returned null');
+        }
+      } catch (err) {
+        console.warn('[existing-framework] Framework Health review failed:', err.message);
+      }
+    }
+  } else {
+    console.log('[existing-framework] LLM not configured — skipping Framework Health review');
+  }
+
+  // ── DSL → MCP → Page Object pipeline (BDD mode only) ──────────
+  // Captures real locators, then asks the LLM to decide for each captured
+  // page whether to REUSE an existing Page Object or CREATE a new one.
+  // Reused POMs are imported by step-defs without being rewritten — only
+  // brand-new pages are written into the repo's detected pages/ directory.
+  const useDSL = bddMode && useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com' && opts.configId;
+  if (bddMode && !useDSL) {
+    console.log('[existing-framework][BDD] DSL pipeline disabled — step-defs will not have Page Object backing. Reasons: ' +
+      'useLLM=' + Boolean(useLLM) +
+      ', appUrl=' + (llmConfig.appUrl || '(missing)') +
+      ', configId=' + (opts.configId || '(missing)'));
+  }
+  if (useDSL) {
+    try {
+      const rawTestCaseText = readTestCaseFiles(testCaseFiles || []);
+      console.log('[existing-framework][BDD] DSL pipeline starting for config:', opts.configId);
+      bddDslArray = await dslManager.parseUploadsToDSL(rawTestCaseText, opts.configId, llmConfig.appUrl, llm);
+      if (!Array.isArray(bddDslArray) || bddDslArray.length === 0) {
+        console.warn('[existing-framework][BDD] parseUploadsToDSL returned 0 test cases — NO Page Objects will be generated.');
+      } else {
+        const urls = collectUniqueUrls(bddDslArray, llmConfig.appUrl);
+        console.log('[existing-framework][BDD] URLs to capture via MCP:', urls);
+        const credentials = llmConfig.credentials || null;
+        const pageDataMap = await extractLocatorsForUrls(urls, credentials);
+        const captured = Array.from(pageDataMap.values()).filter((r) => r && r.success).length;
+        if (captured === 0) {
+          console.warn('[existing-framework][BDD] MCP locator capture failed for ALL ' + urls.length + ' URL(s) — NO Page Objects will be generated.');
+        }
+        const enrichSummary = dslManager.enrichDSLWithLocators(opts.configId, pageDataMap);
+        console.log('[existing-framework][BDD] DSL locator coverage:', enrichSummary.resolved + '/' + enrichSummary.total);
+
+        // Re-scan existing POMs here (review used its own scan) so reuse
+        // decisions and locator validation share fresh data.
+        const existingPagesInfo = collectExistingPageObjects(projectPath, pagesDir);
+
+        const capturedSummaries = Array.from(pageDataMap.entries())
+          .filter(([, r]) => r && r.success && r.data)
+          .map(([url, r]) => ({
+            url,
+            suggestedClassName: derivePageClassName(r.data, 1),
+            elementSummary: summarizeElementsForLLM(r.data),
+          }));
+        let reuseDecisions = null;
+        if (capturedSummaries.length > 0 && existingPagesInfo.length > 0) {
+          try {
+            reuseDecisions = await llm.matchPagesToExistingPOMs(capturedSummaries, existingPagesInfo);
+            if (reuseDecisions) {
+              const reuseCount = reuseDecisions.filter((d) => d.decision === 'reuse').length;
+              console.log('[existing-framework][BDD] POM reuse decisions:', reuseCount + '/' + reuseDecisions.length + ' reused');
+            }
+          } catch (err) {
+            console.warn('[existing-framework][BDD] matchPagesToExistingPOMs failed:', err.message);
+          }
+        }
+
+        // Build pageObjectIndex honoring reuse decisions.
+        const isTs = stepExt === 'ts';
+        pageObjectIndex = await buildPageObjectIndexWithReuse({
+          projectPath, ext: stepExt, isTs, language: profile.language || opts.language,
+          pageDataMap, pagesDir, reuseDecisions, existingPagesInfo,
+          filesCreated, updatedFiles, reusedFiles, pomValidations,
+        });
+        console.log('[existing-framework][BDD] Page Objects: ' +
+          (pageObjectIndex || []).length + ' total (' +
+          reusedFiles.length + ' reused, ' + updatedFiles.length + ' updated, ' +
+          (pageObjectIndex.length - reusedFiles.length - updatedFiles.length) + ' new)');
+      }
+    } catch (err) {
+      console.warn('[existing-framework][BDD] DSL pipeline failed:', err.message);
+    } finally {
+      try {
+        const removed = dslManager.clearDSLForConfig(opts.configId);
+        if (removed > 0) console.log('[existing-framework][BDD] DSL cleanup — removed ' + removed + ' file(s)');
+      } catch {}
+    }
+  }
+
+  // ── Dedup: split test cases into already-automated vs to-generate ──
+  const tcsToGenerate = [];
+  for (const tc of testCaseItems) {
+    if (!tc || !tc.title) continue;
+    const matchedFile = findAutomatedMatch(tc, automatedTitles);
+    if (matchedFile) {
+      skippedTestCases.push({
+        id: tc.id || null,
+        title: tc.title,
+        reason: 'already-automated',
+        matchedFile,
+      });
+      continue;
+    }
+    tcsToGenerate.push(tc);
+  }
+
+  // ── BDD path: group scenarios by feature, write ONE .feature per group ──
+  if (bddMode && tcsToGenerate.length > 0) {
+    // Ask the LLM how to group the to-generate test cases by functional area.
+    let groups = null;
+    if (useLLM) {
+      try {
+        groups = await llm.groupTestCasesByFeature(tcsToGenerate);
+      } catch (err) {
+        console.warn('[existing-framework][BDD] groupTestCasesByFeature failed:', err.message);
+      }
+    }
+    // Fallback: single group per test case (legacy behavior).
+    if (!Array.isArray(groups) || groups.length === 0) {
+      console.log('[existing-framework][BDD] Falling back to one feature per test case');
+      groups = tcsToGenerate.map((tc) => ({
+        featureName: tc.title,
+        slug: slugifyTitle(tc.title),
+        description: tc.title,
+        testCaseIds: [tc.id || tc.title],
+      }));
+    } else {
+      console.log('[existing-framework][BDD] Grouped ' + tcsToGenerate.length + ' test case(s) into ' + groups.length + ' feature(s):',
+        groups.map((g) => g.featureName + ' (' + (g.testCaseIds || []).length + ')').join(', '));
+    }
+
+    // Index tcs by ID and by title for lookup.
+    const tcById = new Map();
+    for (const tc of tcsToGenerate) {
+      if (tc.id) tcById.set(String(tc.id).toLowerCase(), tc);
+      if (tc.title) tcById.set(slugifyTitle(tc.title), tc);
+    }
+
+    for (const group of groups) {
+      const slug = (group.slug && slugifyTitle(group.slug)) || slugifyTitle(group.featureName || 'feature');
+      const memberIds = Array.isArray(group.testCaseIds) ? group.testCaseIds : [];
+      const members = memberIds
+        .map((id) => tcById.get(String(id).toLowerCase()) || tcById.get(slugifyTitle(String(id))))
+        .filter(Boolean);
+      if (members.length === 0) continue;
+
+      let featureRel = path.posix.join(featuresDir, `${slug}.feature`);
+      let stepsRel = path.posix.join(stepsDir, `${slug}.steps.${stepExt}`);
+      let suffix = 1;
+      while (
+        usedNames.has(featureRel) ||
+        fs.existsSync(path.join(projectPath, featureRel)) ||
+        fs.existsSync(path.join(projectPath, stepsRel))
+      ) {
+        const s = `${slug}-${suffix++}`;
+        featureRel = path.posix.join(featuresDir, `${s}.feature`);
+        stepsRel = path.posix.join(stepsDir, `${s}.steps.${stepExt}`);
+      }
+      usedNames.add(featureRel);
+      usedNames.add(stepsRel);
+
+      // Generate ONE feature file containing all scenarios in the group.
+      let featureContent;
+      try {
+        if (members.length > 1) {
+          featureContent = await llm.generateFeatureFileMulti(group.featureName, group.description, members, llmConfig);
+        } else {
+          featureContent = await llm.generateFeatureFile(members[0], llmConfig);
+        }
+      } catch (err) {
+        console.warn(`[existing-framework][BDD] feature generation failed for "${group.featureName}":`, err.message);
+        for (const tc of members) {
+          skippedTestCases.push({ id: tc.id || null, title: tc.title, reason: 'llm-error', error: err.message });
+        }
+        continue;
+      }
+
+      const absFeature = path.join(projectPath, featureRel);
+      ensureDir(path.dirname(absFeature));
+      fs.writeFileSync(absFeature, featureContent, 'utf-8');
+      filesCreated.push(featureRel);
+
+      // Generate step defs for the consolidated feature file.
+      let stepCode;
+      try {
+        // Try to attach the matching DSL test case (best effort, first member).
+        const dslMatch = Array.isArray(bddDslArray)
+          ? bddDslArray.find((d) => {
+              const t = slugifyTitle(d.testCaseName || d.testCaseId || '');
+              return members.some((m) => slugifyTitle(m.title) === t);
+            }) || null
+          : null;
+        stepCode = await llm.generateStepDefinitions(featureContent, llmConfig, {
+          pageObjects: pageObjectIndex,
+          dslTestCase: dslMatch,
+        });
+      } catch (err) {
+        console.warn(`[existing-framework][BDD] step-def generation failed for "${group.featureName}":`, err.message);
+        for (const tc of members) {
+          newTests.push({ id: tc.id || null, title: tc.title, file: featureRel });
+        }
+        featureGroups.push({
+          featureName: group.featureName,
+          featureFile: featureRel,
+          stepsFile: null,
+          scenarios: members.map((tc) => ({ id: tc.id || null, title: tc.title })),
+        });
+        continue;
+      }
+
+      const absSteps = path.join(projectPath, stepsRel);
+      ensureDir(path.dirname(absSteps));
+      fs.writeFileSync(absSteps, stepCode, 'utf-8');
+      filesCreated.push(stepsRel);
+
+      for (const tc of members) {
+        newTests.push({ id: tc.id || null, title: tc.title, file: featureRel });
+      }
+      featureGroups.push({
+        featureName: group.featureName,
+        featureFile: featureRel,
+        stepsFile: stepsRel,
+        scenarios: members.map((tc) => ({ id: tc.id || null, title: tc.title })),
+      });
+    }
+  }
+
+  // ── Default (non-BDD) path: one regular spec file per test case ──
+  if (!bddMode) {
+   for (const tc of tcsToGenerate) {
+    const slug = slugifyTitle(tc.title);
+
+    let target = planNewSpecPath(profile, tc, slug);
+    let unique = target;
+    let suffix = 1;
+    while (usedNames.has(unique) || fs.existsSync(path.join(projectPath, unique))) {
+      unique = planNewSpecPath(profile, tc, `${slug}-${suffix++}`);
+    }
+    usedNames.add(unique);
+
+    let code;
+    try {
+      code = await llm.generateTestScript(tc, llmConfig);
+    } catch (err) {
+      console.warn(`[existing-framework] LLM generation failed for "${tc.title}": ${err.message}`);
+      skippedTestCases.push({
+        id: tc.id || null,
+        title: tc.title,
+        reason: 'llm-error',
+        error: err.message,
+      });
+      continue;
+    }
+
+    const absTarget = path.join(projectPath, unique);
+    ensureDir(path.dirname(absTarget));
+    fs.writeFileSync(absTarget, code, 'utf-8');
+    filesCreated.push(unique);
+    newTests.push({ id: tc.id || null, title: tc.title, file: unique });
+   }
+  }
+
+  console.log(`[existing-framework] Generated ${newTests.length} new ${bddMode ? 'scenario' : 'spec'}(s); skipped ${skippedTestCases.length}; reused ${reusedFiles.length} existing POM(s); updated ${updatedFiles.length} POM file(s)`);
+
+  // Push to remote if user supplied a different push target (rare in this
+  // mode — usually the cloned repo IS the target, handled via Push to Repo).
+  let repoPushResult = null;
+  if (opts.repoUrl && opts.repoToken) {
+    try {
+      repoPushResult = await pushToRepository(projectPath, opts);
+    } catch (err) {
+      console.warn('[existing-framework] Push to repository failed:', err.message);
+    }
+  }
+
+  const config = {
+    configId: opts.configId || null,
+    app: appName,
+    project: projectName,
+    url: appUrl,
+    framework: profile.framework || opts.framework,
+    language: profile.language || opts.language,
+    mode: 'existing-framework',
+    frameworkSource: opts.frameworkSource,
+    outputDir: projectPath,
+    generatedAt: new Date().toISOString(),
+  };
+
+  return {
+    projectPath,
+    filesCreated,
+    config,
+    repoPushResult,
+    validation: null,
+    existingFrameworkMode: true,
+    bddMode,
+    detectedProfile: profile,
+    newTests,
+    skippedTestCases,
+    totalRequested: testCaseItems.length,
+    automatedTitlesFound: automatedTitles.length,
+    updatedFiles,
+    reusedFiles,
+    featureGroups,
+    frameworkReview,
+    pomValidations,
+  };
+}
+
 // ── Playwright ───────────────────────────────────────────────
 async function scaffoldPlaywright(root, opts) {
   const { language, reports, testCases, appUrl, testType, locatorAppUrl, locatorUsername, locatorPassword } = opts;
   const isTs = language.toLowerCase() === 'typescript';
   const ext  = isTs ? 'ts' : 'js';
   const files = [];
-  
+
+  // Wipe src/dsl/ before every run. DSL files are intermediate artefacts;
+  // any leftovers from a previous (potentially crashed) run must not leak
+  // into this one.
+  try {
+    dslManager.clearAllDSL();
+  } catch (err) {
+    console.warn('[scaffoldPlaywright] clearAllDSL failed at run start:', err.message);
+  }
+
   // LLM configuration for test generation - use locatorAppUrl if available, fallback to appUrl
   const llmConfig = { 
     framework: 'playwright', 
@@ -440,40 +1281,117 @@ async function scaffoldPlaywright(root, opts) {
   if (!opts.bddEnabled) {
     // For Framework mode (no test cases), create sample test files instead
     if (testCases && testCases.trim()) {
-      const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
-      
-      // Check if we should use MCP (valid app URL provided)
-      const useMCP = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com';
-      if (useMCP) {
-        console.log('[scaffoldPlaywright] MCP mode enabled - will extract real locators from:', llmConfig.appUrl);
+      // ── DSL-first pipeline ─────────────────────────────────
+      // 1) Parse uploads → DSL files under src/dsl/ (deletes prior files)
+      // 2) MCP captures real locators → enrich the same DSL files
+      // 3) Generate Page Objects per page + spec files driven by the DSL
+      const useDSL = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com' && opts.configId;
+      let dslFilesWritten = [];
+
+      if (!useDSL) {
+        console.log('[scaffoldPlaywright] DSL pipeline disabled — falling back to legacy regex parser. Reasons: ' +
+          'useLLM=' + Boolean(useLLM) +
+          ', appUrl=' + (llmConfig.appUrl || '(missing)') +
+          ', configId=' + (opts.configId || '(missing)'));
       }
-      
-      for (let i = 0; i < tcs.length; i++) {
-        const tc = tcs[i];
-        const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
-        const filename = `tests/${slugify(tcId)}.spec.${ext}`;
-        
-        let testCode;
-        if (useLLM) {
-          console.log(`[scaffoldPlaywright] Generating test script for: ${tc.title}`);
+
+      if (useDSL) {
+        try {
+          console.log('[scaffoldPlaywright] DSL pipeline starting for config:', opts.configId);
+          const dslArray = await dslManager.parseUploadsToDSL(testCases, opts.configId, llmConfig.appUrl, llm);
+          if (Array.isArray(dslArray) && dslArray.length > 0) {
+            // ── Locator extraction with MCP ─────────────────
+            const urls = collectUniqueUrls(dslArray, llmConfig.appUrl);
+            const credentials = llmConfig.credentials || null;
+            const pageDataMap = await extractLocatorsForUrls(urls, credentials);
+
+            // ── Enrich DSL files in place with real locators ─
+            const enrichSummary = dslManager.enrichDSLWithLocators(opts.configId, pageDataMap);
+            console.log('[scaffoldPlaywright] DSL locator coverage:', enrichSummary.resolved + '/' + enrichSummary.total);
+
+            // ── Generate Page Objects per URL ───────────────
+            const pageObjectIndex = await generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap);
+            for (const po of pageObjectIndex) files.push(po.relPath);
+
+            // ── Generate one spec per DSL test case (parallel) ──
+            // Each spec is independent — running them in parallel cuts the
+            // total wall-clock time roughly N× and avoids hitting the upstream
+            // request timeout on long input batches.
+            const dslFiles = dslManager.listDSLForConfig(opts.configId);
+            dslFilesWritten = dslFiles;
+
+            const specResults = await Promise.all(dslFiles.map(async (dslFilename) => {
+              const dsl = dslManager.readDSLFile(dslFilename);
+              if (!dsl) return null;
+              const actionable = dslManager.actionableSteps(dsl);
+              if (actionable.length === 0) {
+                console.warn('[scaffoldPlaywright] Skipping ' + dsl.testCaseId + ': no actionable steps with locators');
+                return null;
+              }
+              const specName = `tests/${slugify(dsl.testCaseId)}.spec.${ext}`;
+              try {
+                const specCode = await generateSpecForDSL(dsl, dslFilename, language, llmConfig.appUrl, pageObjectIndex);
+                writeFile(root, specName, specCode);
+                console.log('[scaffoldPlaywright] Generated spec: ' + specName);
+                return specName;
+              } catch (err) {
+                console.warn('[scaffoldPlaywright] Spec generation failed for ' + dsl.testCaseId + ':', err.message);
+                // Fall back to deterministic spec so the run never breaks.
+                const fallback = buildSpecFallback(annotateDSLWithPageObjects(dsl, pageObjectIndex), isTs, pageObjectIndex);
+                writeFile(root, specName, fallback);
+                return specName;
+              }
+            }));
+            const writtenSpecs = specResults.filter(Boolean);
+            for (const s of writtenSpecs) files.push(s);
+          } else {
+            console.warn('[scaffoldPlaywright] DSL pipeline produced no test cases — falling back to legacy generation');
+          }
+        } catch (err) {
+          console.warn('[scaffoldPlaywright] DSL pipeline failed, falling back:', err.message);
+        } finally {
+          // DSL files are intermediate artefacts — ALWAYS clean them up,
+          // whether the pipeline finished successfully, fell back, or threw.
+          // Leaving them on disk causes nodemon to restart the dev server
+          // on the next write and pollutes future runs with stale state.
           try {
-            // Use MCP-enhanced generation for Playwright when valid URL exists
-            if (useMCP) {
-              console.log(`[scaffoldPlaywright] Using MCP for locator extraction...`);
-              testCode = await llm.generateTestScriptWithMCP(tc, llmConfig);
-            } else {
-              testCode = await llm.generateTestScript(tc, llmConfig);
+            const removed = dslManager.clearDSLForConfig(opts.configId);
+            if (removed > 0) {
+              console.log('[scaffoldPlaywright] DSL cleanup — removed ' + removed + ' file(s)');
             }
-          } catch (err) {
-            console.warn(`[scaffoldPlaywright] Generation failed for ${tc.title}, using template:`, err.message);
+          } catch (cleanupErr) {
+            console.warn('[scaffoldPlaywright] DSL cleanup failed:', cleanupErr.message);
+          }
+        }
+      }
+
+      // Legacy fallback: only run when DSL pipeline produced nothing
+      if (dslFilesWritten.length === 0) {
+        const tcs = useLLM ? await llm.parseTestCases(testCases) : parseTestCases(testCases);
+        const useMCP = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com';
+        if (useMCP) {
+          console.log('[scaffoldPlaywright] (legacy) MCP mode enabled - will extract real locators from:', llmConfig.appUrl);
+        }
+        for (let i = 0; i < tcs.length; i++) {
+          const tc = tcs[i];
+          const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
+          const filename = `tests/${slugify(tcId)}.spec.${ext}`;
+          let testCode;
+          if (useLLM) {
+            try {
+              testCode = useMCP
+                ? await llm.generateTestScriptWithMCP(tc, llmConfig)
+                : await llm.generateTestScript(tc, llmConfig);
+            } catch (err) {
+              console.warn(`[scaffoldPlaywright] Generation failed for ${tc.title}, using template:`, err.message);
+              testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+            }
+          } else {
             testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
           }
-        } else {
-          testCode = playwrightTestTemplate(tc, llmConfig.appUrl, isTs);
+          writeFile(root, filename, testCode);
+          files.push(filename);
         }
-        
-        writeFile(root, filename, testCode);
-        files.push(filename);
       }
     } else {
       // Framework mode - create sample test files
@@ -529,11 +1447,776 @@ async function scaffoldPlaywright(root, opts) {
   // ── BDD (Cucumber/Gherkin) Support ──────────────────────────
   if (opts.bddEnabled) {
     console.log('[scaffoldPlaywright] BDD enabled - generating Cucumber/Gherkin structure');
-    const bddFiles = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig);
+
+    // Run the DSL → MCP → Page Object pipeline FIRST so step definitions can
+    // import and call real Page Object methods (no inline locators in step
+    // defs). This mirrors the non-BDD path and keeps a single source of
+    // truth for element naming.
+    let pageObjectIndex = null;
+    let bddDslArray = null;
+    const useDSL = useLLM && llmConfig.appUrl && llmConfig.appUrl !== 'https://example.com' && opts.configId;
+    if (!useDSL && testCases && testCases.trim()) {
+      console.log('[scaffoldPlaywright][BDD] DSL pipeline disabled — falling back to legacy parser. Reasons: ' +
+        'useLLM=' + Boolean(useLLM) +
+        ', appUrl=' + (llmConfig.appUrl || '(missing)') +
+        ', configId=' + (opts.configId || '(missing)'));
+    }
+    if (useDSL && testCases && testCases.trim()) {
+      try {
+        console.log('[scaffoldPlaywright][BDD] DSL pipeline starting for config:', opts.configId);
+        bddDslArray = await dslManager.parseUploadsToDSL(testCases, opts.configId, llmConfig.appUrl, llm);
+        if (!Array.isArray(bddDslArray) || bddDslArray.length === 0) {
+          console.warn('[scaffoldPlaywright][BDD] parseUploadsToDSL returned 0 test cases — NO Page Objects will be generated. Step-defs will fall back to plain locators.');
+        } else {
+          const urls = collectUniqueUrls(bddDslArray, llmConfig.appUrl);
+          console.log('[scaffoldPlaywright][BDD] URLs to capture via MCP:', urls);
+          const credentials = llmConfig.credentials || null;
+          const pageDataMap = await extractLocatorsForUrls(urls, credentials);
+          const captured = Array.from(pageDataMap.values()).filter((r) => r && r.success).length;
+          if (captured === 0) {
+            console.warn('[scaffoldPlaywright][BDD] MCP locator capture failed for ALL ' + urls.length + ' URL(s) — NO Page Objects will be generated. Check that the MCP server is running at :4001 OR that Playwright chromium is installed for the direct fallback.');
+          }
+          const enrichSummary = dslManager.enrichDSLWithLocators(opts.configId, pageDataMap);
+          console.log('[scaffoldPlaywright][BDD] DSL locator coverage:', enrichSummary.resolved + '/' + enrichSummary.total);
+          pageObjectIndex = await generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap);
+          console.log('[scaffoldPlaywright][BDD] Page Objects generated:', (pageObjectIndex || []).length);
+          for (const po of pageObjectIndex) files.push(po.relPath);
+        }
+      } catch (err) {
+        console.warn('[scaffoldPlaywright][BDD] Page Object pipeline failed:', err.message);
+      } finally {
+        // DSL files are intermediate — always clean up.
+        try {
+          const removed = dslManager.clearDSLForConfig(opts.configId);
+          if (removed > 0) console.log('[scaffoldPlaywright][BDD] DSL cleanup — removed ' + removed + ' file(s)');
+        } catch (cleanupErr) {
+          console.warn('[scaffoldPlaywright][BDD] DSL cleanup failed:', cleanupErr.message);
+        }
+      }
+    }
+
+    const bddFiles = await scaffoldBDDStructure(root, opts, isTs, ext, llmConfig, pageObjectIndex, bddDslArray);
     files.push(...bddFiles);
   }
 
   return files;
+}
+
+// ── DSL pipeline helpers (Playwright) ────────────────────────
+
+/**
+ * Collect every URL the DSL navigates to, plus the base appUrl as a fallback.
+ */
+function collectUniqueUrls(dslArray, baseUrl) {
+  const set = new Set();
+  if (baseUrl) set.add(baseUrl);
+  for (const dsl of dslArray) {
+    for (const url of dslManager.urlsForDSL(dsl)) set.add(url);
+  }
+  return Array.from(set);
+}
+
+/**
+ * Run MCP locator extraction for every URL in parallel. Returns
+ * Map<url, mcpResult>. Failures are kept (with success=false) so callers can
+ * decide how to react. Parallelism keeps total time bounded by the slowest
+ * single capture, not the sum of all of them.
+ */
+async function extractLocatorsForUrls(urls, credentials) {
+  const entries = await Promise.all(urls.map(async (url) => {
+    try {
+      console.log('[scaffoldPlaywright] MCP capture for ' + url);
+      const result = await mcpClient.extractLocators(url, credentials);
+      return [url, result];
+    } catch (err) {
+      console.warn('[scaffoldPlaywright] MCP capture failed for ' + url + ':', err.message);
+      return [url, { success: false, error: err.message }];
+    }
+  }));
+  return new Map(entries);
+}
+
+/**
+ * Scan the cloned repo's pages directory for existing Page Object files and
+ * return a compact summary the LLM can use to decide reuse vs create.
+ * Returns [{ relPath, className, snippet }] with snippet trimmed to ~1500 chars.
+ */
+function collectExistingPageObjects(projectPath, pagesDir) {
+  const out = [];
+  if (!projectPath || !pagesDir) return out;
+  const absDir = path.join(projectPath, pagesDir);
+  if (!fs.existsSync(absDir)) return out;
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (/\.(ts|js|java|py|cs)$/.test(e.name)) {
+        const content = safeRead(full) || '';
+        const rel = path.relative(projectPath, full).split(path.sep).join('/');
+        // Extract first class name (best effort).
+        const m = content.match(/class\s+([A-Z][A-Za-z0-9_]+)/);
+        out.push({
+          relPath: rel,
+          className: m ? m[1] : path.basename(e.name, path.extname(e.name)),
+          snippet: content.length > 1500 ? content.slice(0, 1500) + '\n…' : content,
+        });
+      }
+    }
+  };
+  walk(absDir);
+  return out;
+}
+
+/**
+ * Pick a representative set of framework files for the standardization /
+ * best-practice review. We deliberately cap counts and truncate each file so
+ * a single LLM call stays cheap and reliable.
+ *
+ * IMPORTANT: we ALSO sample config files (playwright.config, cypress.config,
+ * package.json, tsconfig.json) and one example from each helper/util/fixture/
+ * test-data directory if present. Otherwise the LLM will hallucinate
+ * "no config visible" or "no helpers layer" findings purely because we
+ * didn't show it those files.
+ */
+function sampleFilesForReview(projectPath, profile, existingPagesInfo) {
+  const MAX_BYTES = 2500;
+  const out = [];
+  const seen = new Set();
+  const pushFile = (relPath, content) => {
+    if (!content || seen.has(relPath)) return;
+    seen.add(relPath);
+    const trimmed = content.length > MAX_BYTES ? content.slice(0, MAX_BYTES) + '\n…[truncated]' : content;
+    out.push({ relPath, content: trimmed });
+  };
+
+  // (1) Config files at the repo root — playwright.config, cypress.config,
+  //     wdio.conf, codecept.conf, jest.config, package.json, tsconfig.json,
+  //     plus any *.config.{ts,js} we happen to find.
+  const CONFIG_BASENAMES = [
+    'playwright.config.ts', 'playwright.config.js',
+    'cypress.config.ts', 'cypress.config.js',
+    'wdio.conf.ts', 'wdio.conf.js',
+    'codecept.conf.ts', 'codecept.conf.js',
+    'cucumber.js', 'cucumber.cjs', 'cucumber.json',
+    'jest.config.ts', 'jest.config.js',
+    'package.json', 'tsconfig.json',
+  ];
+  for (const base of CONFIG_BASENAMES) {
+    const abs = path.join(projectPath, base);
+    if (fs.existsSync(abs)) pushFile(base, safeRead(abs));
+  }
+
+  // (2) Page Objects (or any equivalent) — already truncated by caller.
+  for (const p of (existingPagesInfo || []).slice(0, 6)) {
+    pushFile(p.relPath, p.snippet);
+  }
+
+  // (3) Step definitions (BDD frameworks only).
+  const stepsDir = profile.structure && profile.structure.stepDefinitions;
+  if (stepsDir) {
+    const absSteps = path.join(projectPath, stepsDir);
+    if (fs.existsSync(absSteps)) {
+      let count = 0;
+      const walk = (dir) => {
+        if (count >= 4) return;
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          if (count >= 4) return;
+          const full = path.join(dir, e.name);
+          if (e.isDirectory()) walk(full);
+          else if (/(step|steps)\.(ts|js|java|py)$/i.test(e.name)) {
+            const rel = path.relative(projectPath, full).split(path.sep).join('/');
+            pushFile(rel, safeRead(full));
+            count += 1;
+          }
+        }
+      };
+      walk(absSteps);
+    }
+  }
+
+  // (4) Specs / scenarios.
+  const specs = (profile.inventory && profile.inventory.allSpecs) || [];
+  const specQuota = (existingPagesInfo || []).length === 0 ? 8 : 3;
+  for (const rel of specs.slice(0, specQuota)) {
+    pushFile(rel, safeRead(path.join(projectPath, rel)));
+  }
+
+  // (5) Helpers / utilities / fixtures / test-data — one representative
+  //     file per directory so the LLM can SEE that these layers exist.
+  const supportDirKeys = ['helpers', 'utils', 'fixtures', 'testData', 'config'];
+  for (const key of supportDirKeys) {
+    const rel = profile.structure && profile.structure[key];
+    if (!rel) continue;
+    const abs = path.join(projectPath, rel);
+    if (!fs.existsSync(abs)) continue;
+    let entries;
+    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { continue; }
+    let picked = 0;
+    for (const e of entries) {
+      if (picked >= 2) break;
+      if (!e.isFile()) continue;
+      if (!/\.(ts|js|java|py|cs|json|yaml|yml)$/.test(e.name)) continue;
+      const fileRel = path.posix.join(rel.replace(/\\/g, '/'), e.name);
+      pushFile(fileRel, safeRead(path.join(abs, e.name)));
+      picked += 1;
+    }
+  }
+
+  // (6) Last-resort fallback: nothing matched any heuristic but the repo
+  //     isn't empty. Scan a couple of common roots so the LLM still has
+  //     SOMETHING.
+  if (out.length === 0) {
+    const candidates = ['tests', 'test', 'src', 'e2e', 'cypress', 'spec'];
+    let count = 0;
+    for (const c of candidates) {
+      if (count >= 4) break;
+      const abs = path.join(projectPath, c);
+      if (!fs.existsSync(abs)) continue;
+      let entries;
+      try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        if (count >= 4) break;
+        if (e.isFile() && /\.(ts|js|java|py|cs)$/.test(e.name)) {
+          const rel = path.posix.join(c, e.name);
+          pushFile(rel, safeRead(path.join(abs, e.name)));
+          count += 1;
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+function summarizeElementsForLLM(data) {
+  const out = [];
+  const push = (arr, kind) => {
+    for (const e of arr || []) {
+      const label = e.text || e.placeholder || e.ariaLabel || e.name || e.purpose || '';
+      if (label) out.push(kind + ': ' + label);
+    }
+  };
+  push(data.inputs, 'input');
+  push(data.buttons, 'button');
+  push(data.links, 'link');
+  push(data.headings, 'heading');
+  return out.slice(0, 25);
+}
+
+/**
+ * Build a pageObjectIndex honoring per-page reuse decisions:
+ *   - decision='reuse' → keep the existing file as-is, return an index entry
+ *     pointing at the existing relPath + className so generated step-defs
+ *     import the existing class instead of writing a new one.
+ *   - decision='create' (or no decision) → fall through to the standard
+ *     generatePageObjectsForUrls path which writes a new file.
+ */
+async function buildPageObjectIndexWithReuse({
+  projectPath, ext, isTs, language, pageDataMap, pagesDir,
+  reuseDecisions, existingPagesInfo, filesCreated, updatedFiles, reusedFiles,
+  pomValidations,
+}) {
+  const decisions = new Map();
+  for (const d of reuseDecisions || []) {
+    if (d && d.url) decisions.set(d.url, d);
+  }
+  const existingByPath = new Map(
+    (existingPagesInfo || []).map((p) => [p.relPath, p]),
+  );
+
+  const index = [];
+  let n = 0;
+  for (const [url, result] of pageDataMap) {
+    n += 1;
+    if (!result || !result.success || !result.data) {
+      console.warn('[scaffoldPlaywright] Skipping page object for ' + url + ' (no data)');
+      continue;
+    }
+    const d = decisions.get(url);
+    if (d && d.decision === 'reuse' && d.existingFile && existingByPath.has(d.existingFile)) {
+      // Reuse: don't write, just return an index entry pointing at the existing file.
+      const existing = existingByPath.get(d.existingFile);
+      const elements = [
+        ...(result.data.inputs || []).map((e) => ({ ...e, _kind: 'input' })),
+        ...(result.data.buttons || []).map((e) => ({ ...e, _kind: 'button' })),
+        ...(result.data.links || []).map((e) => ({ ...e, _kind: 'link' })),
+        ...(result.data.headings || []).map((e) => ({ ...e, _kind: 'heading' })),
+      ];
+      const catalogue = buildElementCatalogue(elements);
+      index.push({
+        className: d.existingClassName || existing.className,
+        file: path.basename(existing.relPath),
+        relPath: existing.relPath,
+        url,
+        methods: extractMethodNames(existing.snippet || ''),
+        elements: catalogue,
+        reused: true,
+      });
+      if (reusedFiles) reusedFiles.push({ url, relPath: existing.relPath, className: d.existingClassName || existing.className, rationale: d.rationale || '' });
+      console.log('[scaffoldPlaywright] Reusing existing Page Object ' + existing.relPath + ' for ' + url);
+
+      // ── Validate existing locators against the live page snapshot ──
+      // When we reuse a POM, audit ALL of its locators (not just the
+      // method we're calling) so users learn about drift in the same run.
+      if (pomValidations && llm.isConfigured()) {
+        try {
+          const fullSource = safeRead(path.join(projectPath, existing.relPath)) || existing.snippet || '';
+          const findings = await llm.validatePOMLocators({
+            pomFile: existing.relPath,
+            pomContent: fullSource,
+            capturedPageData: result.data,
+          });
+          const totalLocators = (fullSource.match(/(?:locator|getByRole|getByText|getByPlaceholder|getByLabel|css|xpath|findElement|FindBy)\s*\(/g) || []).length;
+          pomValidations.push({
+            pomFile: existing.relPath,
+            className: d.existingClassName || existing.className,
+            url,
+            totalLocators,
+            staleCount: findings.filter((f) => f.status === 'stale').length,
+            ambiguousCount: findings.filter((f) => f.status === 'ambiguous').length,
+            findings,
+          });
+          if (findings.length > 0) {
+            console.log('[scaffoldPlaywright] POM ' + existing.relPath + ' has ' + findings.length + ' locator issue(s)');
+          }
+        } catch (err) {
+          console.warn('[scaffoldPlaywright] validatePOMLocators failed for ' + existing.relPath + ':', err.message);
+        }
+      }
+      continue;
+    }
+
+    // Create a fresh POM as before.
+    const className = derivePageClassName(result.data, n);
+    const fileName = className + '.' + ext;
+    const relPath = `${pagesDir}/${fileName}`;
+    const elements = [
+      ...(result.data.inputs || []).map((e) => ({ ...e, _kind: 'input' })),
+      ...(result.data.buttons || []).map((e) => ({ ...e, _kind: 'button' })),
+      ...(result.data.links || []).map((e) => ({ ...e, _kind: 'link' })),
+      ...(result.data.headings || []).map((e) => ({ ...e, _kind: 'heading' })),
+    ];
+    const catalogue = buildElementCatalogue(elements);
+
+    let code = null;
+    if (llm.isConfigured()) {
+      try {
+        code = await llm.generatePageObjectFromExtractedPage({
+          className, url, language, elements, catalogue,
+        });
+      } catch (err) {
+        console.warn('[scaffoldPlaywright] LLM page object failed for ' + url + ':', err.message);
+      }
+    }
+    if (!code) code = buildPageObjectFallback(className, url, catalogue, isTs);
+
+    const absPath = path.join(projectPath, relPath);
+    const isUpdate = fs.existsSync(absPath);
+    ensureDir(path.dirname(absPath));
+    fs.writeFileSync(absPath, code, 'utf-8');
+    if (isUpdate && updatedFiles) updatedFiles.push(relPath);
+    if (filesCreated) filesCreated.push(relPath);
+
+    index.push({
+      className, file: fileName, relPath, url,
+      methods: extractMethodNames(code),
+      elements: catalogue,
+      reused: false,
+    });
+  }
+  return index;
+}
+
+/**
+ * Generate one Page Object class per captured URL. Tries LLM first; if that
+ * fails, writes a deterministic template using the suggestedLocator strings.
+ *
+ * Returns an index: [{ className, file, relPath, url, methods, elements }]
+ *   - `elements` is the per-element catalogue (locator → name → method) used
+ *     by the spec generator to map each DSL step to the right Page Object
+ *     method instead of hardcoding a raw locator in the test.
+ */
+async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap, pagesDir) {
+  const index = [];
+  const dir = pagesDir || 'pages';
+  let n = 0;
+  for (const [url, result] of pageDataMap) {
+    n += 1;
+    if (!result || !result.success || !result.data) {
+      console.warn('[scaffoldPlaywright] Skipping page object for ' + url + ' (no data)');
+      continue;
+    }
+    const className = derivePageClassName(result.data, n);
+    const fileName = className + '.' + ext;
+    const relPath = `${dir}/${fileName}`;
+    const elements = [
+      ...(result.data.inputs || []).map((e) => ({ ...e, _kind: 'input' })),
+      ...(result.data.buttons || []).map((e) => ({ ...e, _kind: 'button' })),
+      ...(result.data.links || []).map((e) => ({ ...e, _kind: 'link' })),
+      ...(result.data.headings || []).map((e) => ({ ...e, _kind: 'heading' })),
+    ];
+
+    // Deterministic catalogue — locator → getterName → actionMethod. Both
+    // the LLM (via the prompt) and the fallback page-object body MUST use
+    // these exact names so the spec generator can call them back.
+    const catalogue = buildElementCatalogue(elements);
+
+    let code = null;
+    if (llm.isConfigured()) {
+      try {
+        code = await llm.generatePageObjectFromExtractedPage({
+          className,
+          url,
+          language,
+          elements,
+          catalogue, // pass the canonical names so the LLM matches them
+        });
+      } catch (err) {
+        console.warn('[scaffoldPlaywright] LLM page object failed for ' + url + ':', err.message);
+      }
+    }
+    if (!code) code = buildPageObjectFallback(className, url, catalogue, isTs);
+
+    writeFile(root, relPath, code);
+    index.push({
+      className,
+      file: fileName,
+      relPath,
+      url,
+      methods: extractMethodNames(code),
+      elements: catalogue, // [{ locator, name, actionMethod, kind, purpose }]
+    });
+  }
+  return index;
+}
+
+/**
+ * Build the deterministic element catalogue for one page. Every entry has:
+ *   - locator      Playwright locator string (matches DSL step.locator)
+ *   - name         camelCase getter (e.g. usernameInput, loginButton)
+ *   - actionMethod the method spec files should call
+ *                  (input → enter<Name>, button → click<Name>Button,
+ *                   link → open<Name>, heading → expect<Name>Visible)
+ *   - kind/purpose carried over from the MCP element for prompt context
+ */
+function buildElementCatalogue(elements) {
+  const seen = new Set();
+  const catalogue = [];
+  for (const el of elements) {
+    const suffix = locatorSuffixFor(el);
+    const baseName = camelCaseName(el.purpose || el.name || el.text || el.placeholder || el._kind || 'element');
+    const proposed = baseName ? baseName + suffix : 'element' + suffix;
+    let name = proposed;
+    let i = 2;
+    while (seen.has(name)) { name = proposed + i; i += 1; }
+    seen.add(name);
+
+    const stripped = stripSuffix(name, suffix);
+    let actionMethod;
+    if (el._kind === 'input')        actionMethod = `enter${capitalize(stripped)}`;
+    else if (el._kind === 'button')  actionMethod = `click${capitalize(stripped)}Button`;
+    else if (el._kind === 'link')    actionMethod = `open${capitalize(stripped)}`;
+    else if (el._kind === 'heading') actionMethod = `expect${capitalize(stripped)}Visible`;
+    else                             actionMethod = name;
+
+    catalogue.push({
+      locator: el.suggestedLocator || `page.locator('${(el.tag || 'body')}')`,
+      name,
+      actionMethod,
+      kind: el._kind,
+      purpose: el.purpose || el.text || el.placeholder || el.name || '',
+    });
+  }
+  return catalogue;
+}
+
+/**
+ * Derive a CamelCase class name from the URL path (preferred) or page title.
+ *
+ * SPAs typically share the same <title> across every route (e.g. "Swag Labs"
+ * on every SauceDemo page), which would collapse every captured page into a
+ * single SwagLabsPage.ts file and silently overwrite earlier output. We
+ * therefore base the class name on the URL pathname and only fall back to
+ * the page title when the pathname is empty (e.g. site root).
+ */
+function derivePageClassName(data, ordinal) {
+  let pathSegment = '';
+  try {
+    const u = new URL(data.url);
+    pathSegment = u.pathname.replace(/\.[a-z0-9]+$/i, '').replace(/^\/+|\/+$/g, '');
+  } catch { /* ignore */ }
+
+  // Take the last meaningful path segment ("inventory", "checkout-step-one"…)
+  const segments = pathSegment.split('/').filter(Boolean);
+  let sourceRaw = segments.length ? segments[segments.length - 1] : '';
+  if (!sourceRaw) sourceRaw = (data.title || '').trim();
+
+  const cleaned = sourceRaw.replace(/[^a-zA-Z0-9 ]+/g, ' ').trim();
+  if (!cleaned) return `Page${ordinal}`;
+  const camel = cleaned
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join('');
+  return camel.endsWith('Page') ? camel : camel + 'Page';
+}
+
+/**
+ * Deterministic Page Object body used when the LLM is unavailable.
+ * Consumes the canonical element catalogue produced by `buildElementCatalogue`
+ * so getter/method names are guaranteed to match what the spec generator
+ * will call.
+ */
+function buildPageObjectFallback(className, url, catalogue, isTs) {
+  const getters = [];
+  const actions = [];
+
+  for (const el of catalogue) {
+    const locExpr = el.locator.replace('page.', 'this.page.');
+    if (isTs) {
+      getters.push(`  get ${el.name}(): Locator { return ${locExpr}; }`);
+    } else {
+      getters.push(`  get ${el.name}() { return ${locExpr}; }`);
+    }
+
+    if (el.kind === 'input') {
+      actions.push(isTs
+        ? `  async ${el.actionMethod}(value: string): Promise<void> { await this.${el.name}.fill(value); }`
+        : `  async ${el.actionMethod}(value) { await this.${el.name}.fill(value); }`);
+    } else if (el.kind === 'button') {
+      actions.push(isTs
+        ? `  async ${el.actionMethod}(): Promise<void> { await this.${el.name}.click(); }`
+        : `  async ${el.actionMethod}() { await this.${el.name}.click(); }`);
+    } else if (el.kind === 'link') {
+      actions.push(isTs
+        ? `  async ${el.actionMethod}(): Promise<void> { await this.${el.name}.click(); }`
+        : `  async ${el.actionMethod}() { await this.${el.name}.click(); }`);
+    } else if (el.kind === 'heading') {
+      actions.push(isTs
+        ? `  async ${el.actionMethod}(): Promise<void> { await this.${el.name}.waitFor({ state: 'visible' }); }`
+        : `  async ${el.actionMethod}() { await this.${el.name}.waitFor({ state: 'visible' }); }`);
+    }
+  }
+
+  const header = isTs
+    ? `import { Page, Locator } from '@playwright/test';\n\nexport default class ${className} {\n  readonly page: Page;\n  readonly url = ${JSON.stringify(url)};\n\n  constructor(page: Page) { this.page = page; }\n\n  async goto(): Promise<void> { await this.page.goto(this.url); }\n`
+    : `class ${className} {\n  constructor(page) { this.page = page; this.url = ${JSON.stringify(url)}; }\n\n  async goto() { await this.page.goto(this.url); }\n`;
+
+  const footer = isTs ? '}\n' : '}\n\nmodule.exports = ' + className + ';\n';
+  return header + '\n' + getters.join('\n') + '\n\n' + actions.join('\n') + '\n' + footer;
+}
+
+function locatorSuffixFor(el) {
+  const kind = el._kind;
+  const tag = (el.tag || '').toLowerCase();
+  const type = (el.type || '').toLowerCase();
+  if (kind === 'button') return 'Button';
+  if (kind === 'link') return 'Link';
+  if (kind === 'heading') return 'Heading';
+  if (kind === 'input') {
+    if (tag === 'select') return 'Dropdown';
+    if (type === 'checkbox') return 'Checkbox';
+    if (type === 'radio') return 'Radio';
+    if (type === 'password') return 'Input';
+    return 'Input';
+  }
+  return capitalize(kind || 'Element');
+}
+
+function stripSuffix(name, suffix) {
+  return name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
+}
+
+function camelCaseName(text) {
+  const cleaned = String(text || '').replace(/[^a-zA-Z0-9]+/g, ' ').trim();
+  if (!cleaned) return '';
+  const parts = cleaned.split(/\s+/);
+  return parts[0].toLowerCase() + parts.slice(1).map(capitalize).join('');
+}
+
+function capitalize(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
+
+/**
+ * Best-effort scrape of method/getter names from generated page-object source.
+ * Used purely as hints for the spec-generator prompt.
+ */
+function extractMethodNames(code) {
+  if (!code) return [];
+  const names = new Set();
+  const reMethod = /async\s+([a-zA-Z_$][\w$]*)\s*\(/g;
+  const reGetter = /get\s+([a-zA-Z_$][\w$]*)\s*\(/g;
+  let m;
+  while ((m = reMethod.exec(code))) names.add(m[1]);
+  while ((m = reGetter.exec(code))) names.add(m[1]);
+  names.delete('constructor');
+  return Array.from(names);
+}
+
+/**
+ * Produce the spec source for one DSL test case. Tries LLM first; if that
+ * fails, builds a deterministic spec that ALWAYS calls Page Object methods
+ * (never embeds raw locators).
+ *
+ * Each DSL step is annotated with `_po` metadata (page class + method) before
+ * being passed to the LLM, so the model has a clear, deterministic mapping
+ * to follow and no room to invent raw `page.locator(...)` calls.
+ */
+async function generateSpecForDSL(dsl, dslFilename, language, appUrl, pageObjectIndex) {
+  const isTs = (language || 'typescript').toLowerCase() === 'typescript';
+  const annotated = annotateDSLWithPageObjects(dsl, pageObjectIndex);
+
+  if (llm.isConfigured()) {
+    try {
+      const code = await llm.generateSpecFromDSL(annotated, {
+        language,
+        appUrl,
+        pageObjects: pageObjectIndex,
+        dslSource: dslFilename,
+      });
+      if (code && code.trim().length > 0) {
+        // Optional second LLM pass to catch syntax errors. Off by default
+        // because it ~doubles generation time; enable per-run with
+        // AUTOPLAYPILOT_VERIFY_FIX=true.
+        if (process.env.AUTOPLAYPILOT_VERIFY_FIX === 'true') {
+          try {
+            const fixed = await llm.verifyAndFixCode(code, language);
+            return fixed || code;
+          } catch (err) {
+            console.warn('[scaffoldPlaywright] verifyAndFixCode failed for ' + dsl.testCaseId + ':', err.message);
+          }
+        }
+        return code;
+      }
+    } catch (err) {
+      console.warn('[scaffoldPlaywright] LLM spec generation failed for ' + dsl.testCaseId + ':', err.message);
+    }
+  }
+  return buildSpecFallback(annotated, isTs, pageObjectIndex);
+}
+
+/**
+ * Walk DSL steps; for every actionable step, find the Page Object element
+ * whose locator matches and attach `_po = { className, file, method, getter }`.
+ * Navigate steps get `_po = { className, method: 'goto' }` for the page that
+ * owns the destination URL. Returns a deep copy of the DSL.
+ */
+function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
+  const out = { ...dsl, steps: [] };
+  const byUrl = new Map((pageObjectIndex || []).map((po) => [po.url, po]));
+  let activePo = null;
+
+  for (const step of dsl.steps || []) {
+    const copy = { ...step };
+    if (step.action === 'navigate') {
+      const po = byUrl.get(step.value) || null;
+      if (po) {
+        activePo = po;
+        copy._po = { className: po.className, file: po.file, method: 'goto' };
+      }
+      out.steps.push(copy);
+      continue;
+    }
+    // Look up the locator across all PO catalogues; prefer the active page.
+    const search = activePo
+      ? [activePo, ...(pageObjectIndex || []).filter((p) => p !== activePo)]
+      : (pageObjectIndex || []);
+    let matched = null;
+    for (const po of search) {
+      const el = (po.elements || []).find((e) => e.locator === step.locator);
+      if (el) {
+        matched = { po, el };
+        break;
+      }
+    }
+    if (matched) {
+      copy._po = {
+        className: matched.po.className,
+        file: matched.po.file,
+        method: matched.el.actionMethod,
+        getter: matched.el.name,
+      };
+    }
+    out.steps.push(copy);
+  }
+  return out;
+}
+
+/**
+ * Deterministic spec fallback. ALWAYS routes through Page Object methods
+ * when one is available for the step; only assert_visible without a PO match
+ * falls back to a raw locator (and even then only if the locator was already
+ * resolved to a real Playwright expression).
+ */
+function buildSpecFallback(dsl, isTs, pageObjectIndex) {
+  const lines = [];
+  lines.push("import { test, expect } from '@playwright/test';");
+
+  // Import every page object that appears in the DSL.
+  const usedPos = new Map();
+  for (const step of dsl.steps || []) {
+    if (step._po && step._po.className) usedPos.set(step._po.className, step._po.file);
+  }
+  for (const [className, file] of usedPos) {
+    const importPath = `../pages/${file.replace(/\.(ts|js)$/, '')}`;
+    lines.push(`import ${className} from ${JSON.stringify(importPath)};`);
+  }
+
+  lines.push('');
+  lines.push(`// DSL: ${dsl.testCaseId}`);
+  lines.push(`test.describe(${JSON.stringify(dsl.testCaseName)}, () => {`);
+  lines.push(`  test(${JSON.stringify(dsl.testCaseId)}, async ({ page }) => {`);
+
+  // Instantiate every page object up front so steps can reuse the variables.
+  const instances = new Map();
+  for (const className of usedPos.keys()) {
+    const varName = className.charAt(0).toLowerCase() + className.slice(1);
+    instances.set(className, varName);
+    lines.push(`    const ${varName} = new ${className}(page);`);
+  }
+
+  for (const step of dsl.steps || []) {
+    lines.push('    ' + dslStepToPlaywright(step, instances));
+  }
+  lines.push('  });');
+  lines.push('});');
+  return lines.join('\n') + '\n';
+}
+
+function dslStepToPlaywright(step, instances) {
+  const value = step.value !== undefined ? JSON.stringify(step.value) : '';
+
+  // Page-object path (preferred — never hardcodes a locator).
+  if (step._po && instances && instances.has(step._po.className)) {
+    const inst = instances.get(step._po.className);
+    if (step.action === 'navigate') {
+      return `await ${inst}.goto();`;
+    }
+    if (step.action === 'assert_visible') {
+      // The PO method already encapsulates the visibility wait.
+      return `await ${inst}.${step._po.method}();`;
+    }
+    if (step.action === 'type' || step.action === 'select') {
+      return `await ${inst}.${step._po.method}(${value || '""'});`;
+    }
+    return `await ${inst}.${step._po.method}();`;
+  }
+
+  // No PO match — last-resort raw locator (kept only so the generated test
+  // still compiles; the LLM/PO pipeline aims to make this branch unused).
+  const loc = step.locator || '';
+  const target = /^page\./.test(loc) ? loc : (loc ? `page.locator(${JSON.stringify(loc)})` : 'page.locator("body")');
+  switch (step.action) {
+    case 'navigate':       return `await page.goto(${JSON.stringify(step.value || '/')});`;
+    case 'type':           return `await ${target}.fill(${value || '""'});`;
+    case 'click':          return `await ${target}.click();`;
+    case 'select':         return `await ${target}.selectOption(${value || '""'});`;
+    case 'check':          return `await ${target}.check();`;
+    case 'assert_visible': return `await expect(${target}).toBeVisible();`;
+    default:               return `// unsupported action: ${step.action}`;
+  }
 }
 
 // ── Cypress ──────────────────────────────────────────────────
@@ -1186,7 +2869,7 @@ async function scaffoldWebdriverIO(root, opts) {
 }
 
 // ── BDD (Cucumber/Gherkin) Structure ─────────────────────────
-async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
+async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig, pageObjectIndex, dslArray) {
   const files = [];
   const useLLM = llm.isConfigured();
   const testCases = opts.testCases;
@@ -1226,16 +2909,20 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
       if (featureContent) {
         try {
           console.log(`[scaffoldBDDStructure] Generating step definitions for: ${tc.title}`);
-          const stepCode = await llm.generateStepDefinitions(featureContent, llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+          const stepCode = await llm.generateStepDefinitions(
+            featureContent,
+            llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature },
+            { pageObjects: pageObjectIndex, dslTestCase: Array.isArray(dslArray) ? dslArray.find((d) => slugify(d.testCaseId) === slug) || null : null }
+          );
           writeFile(root, stepsFilename, stepCode);
           files.push(stepsFilename);
         } catch (err) {
           console.warn(`[scaffoldBDDStructure] LLM step generation failed for ${tc.title}, using template:`, err.message);
-          writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+          writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl, pageObjectIndex));
           files.push(stepsFilename);
         }
       } else {
-        writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+        writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl, pageObjectIndex));
         files.push(stepsFilename);
       }
     }
@@ -1248,7 +2935,7 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig) {
     writeFile(root, 'features/sample.feature', featureContent);
     files.push('features/sample.feature');
     
-    writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl));
+    writeFile(root, `features/step-definitions/common.steps.${ext}`, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl, pageObjectIndex));
     files.push(`features/step-definitions/common.steps.${ext}`);
   }
   
@@ -1383,7 +3070,16 @@ Feature: Sample Application Tests
 `;
 }
 
-function bddStepDefinitionsTemplate(isTs, appUrl) {
+function bddStepDefinitionsTemplate(isTs, appUrl, pageObjectIndex) {
+  // When Page Objects are available, emit a step-def file that imports each
+  // PO, instantiates it in Before, and routes generic Given/When/Then steps
+  // through the PO action methods. This guarantees zero raw locators in the
+  // step file — the Gherkin author can call `enter<X>`, `click<X>Button`,
+  // `open<X>`, `expect<X>Visible` from the catalogue without touching the
+  // DOM directly.
+  if (Array.isArray(pageObjectIndex) && pageObjectIndex.length > 0) {
+    return bddStepDefinitionsTemplateWithPOM(isTs, appUrl, pageObjectIndex);
+  }
   const importStatement = isTs
     ? `import { Given, When, Then, Before, After } from '@cucumber/cucumber';
 import { expect, Page, Browser, chromium } from '@playwright/test';
@@ -1479,6 +3175,157 @@ Then('the response should contain valid data', async function(this${typeAnnotati
   const responseBody = await this.apiResponse.json();
   expect(responseBody).toBeTruthy();
 });
+`;
+}
+
+/**
+ * Page-Object–aware step definitions template (Playwright + Cucumber).
+ * Imports every Page Object generated by the DSL/MCP pipeline, instantiates
+ * each one in a Before hook, and exposes generic Cucumber expressions that
+ * dispatch to the correct PO action method by purpose name.
+ */
+function bddStepDefinitionsTemplateWithPOM(isTs, appUrl, pageObjectIndex) {
+  const baseUrlFallback = appUrl || 'https://example.com';
+  const tab = '  ';
+
+  const imports = pageObjectIndex.map((po) =>
+    isTs
+      ? `import ${po.className} from '../../pages/${po.file.replace(/\.(ts|js)$/, '')}';`
+      : `const ${po.className} = require('../../pages/${po.file.replace(/\.(ts|js)$/, '')}');`
+  ).join('\n');
+
+  // Build dispatch tables keyed by purpose (camelCase) so generic Gherkin
+  // steps like `When I enter "x" in the "username" field` resolve to
+  // `loginPage.enterUsername("x")` via the catalogue.
+  const entries = [];
+  for (const po of pageObjectIndex) {
+    const varName = po.className.charAt(0).toLowerCase() + po.className.slice(1);
+    for (const el of po.elements || []) {
+      entries.push({ varName, className: po.className, ...el });
+    }
+  }
+
+  const inputMap = entries.filter((e) => e.kind === 'input').map((e) =>
+    `${tab}${tab}${JSON.stringify(stripSuffix(e.name, 'Input'))}: (v) => ${e.varName}.${e.actionMethod}(v)`
+  ).join(',\n');
+  const buttonMap = entries.filter((e) => e.kind === 'button').map((e) =>
+    `${tab}${tab}${JSON.stringify(stripSuffix(e.name, 'Button'))}: () => ${e.varName}.${e.actionMethod}()`
+  ).join(',\n');
+  const linkMap = entries.filter((e) => e.kind === 'link').map((e) =>
+    `${tab}${tab}${JSON.stringify(stripSuffix(e.name, 'Link'))}: () => ${e.varName}.${e.actionMethod}()`
+  ).join(',\n');
+  const headingMap = entries.filter((e) => e.kind === 'heading').map((e) =>
+    `${tab}${tab}${JSON.stringify(stripSuffix(e.name, 'Heading'))}: () => ${e.varName}.${e.actionMethod}()`
+  ).join(',\n');
+
+  const instances = pageObjectIndex.map((po) => {
+    const v = po.className.charAt(0).toLowerCase() + po.className.slice(1);
+    return `${tab}let ${v}${isTs ? `: ${po.className}` : ''};`;
+  }).join('\n');
+
+  const instanceInit = pageObjectIndex.map((po) => {
+    const v = po.className.charAt(0).toLowerCase() + po.className.slice(1);
+    return `${tab}${tab}${v} = new ${po.className}(this.page);`;
+  }).join('\n');
+
+  const firstPo = pageObjectIndex[0];
+  const firstPoVar = firstPo.className.charAt(0).toLowerCase() + firstPo.className.slice(1);
+
+  const cucumberImport = isTs
+    ? `import { Given, When, Then, Before, After } from '@cucumber/cucumber';`
+    : `const { Given, When, Then, Before, After } = require('@cucumber/cucumber');`;
+  const playwrightImport = isTs
+    ? `import { expect, chromium } from '@playwright/test';`
+    : `const { expect, chromium } = require('@playwright/test');`;
+
+  return `${cucumberImport}
+${playwrightImport}
+${imports}
+
+// Page Object instances — initialised in Before, reused by every step.
+${instances}
+
+// Action dispatch tables generated from the captured element catalogue. The
+// keys are the camelCase purpose names (without the kind suffix), so
+// Gherkin can use human-readable identifiers like "username" or "login".
+const inputActions${isTs ? ': Record<string, (v: string) => Promise<void>>' : ''} = {
+${inputMap || tab + tab + '// (no input elements captured)'}
+};
+const buttonActions${isTs ? ': Record<string, () => Promise<void>>' : ''} = {
+${buttonMap || tab + tab + '// (no button elements captured)'}
+};
+const linkActions${isTs ? ': Record<string, () => Promise<void>>' : ''} = {
+${linkMap || tab + tab + '// (no link elements captured)'}
+};
+const headingActions${isTs ? ': Record<string, () => Promise<void>>' : ''} = {
+${headingMap || tab + tab + '// (no heading elements captured)'}
+};
+
+Before(async function () {
+${tab}this.browser = await chromium.launch({ headless: true });
+${tab}this.context = await this.browser.newContext();
+${tab}this.page = await this.context.newPage();
+${instanceInit}
+});
+
+After(async function () {
+${tab}await this.page?.close();
+${tab}await this.context?.close();
+${tab}await this.browser?.close();
+});
+
+// ─── Generic Given ───────────────────────────────────────────
+
+Given('I am on the application home page', async function () {
+${tab}await ${firstPoVar}.goto();
+});
+
+Given('I am on the application {string}', async function (url${isTs ? ': string' : ''}) {
+${tab}await this.page.goto(url || '${baseUrlFallback}');
+});
+
+// ─── Generic When (driven by Page Object methods) ────────────
+
+When('I enter {string} in the {string} field', async function (value${isTs ? ': string' : ''}, fieldName${isTs ? ': string' : ''}) {
+${tab}const action = inputActions[camelize(fieldName)];
+${tab}if (!action) throw new Error('No Page Object input matches: ' + fieldName);
+${tab}await action(value);
+});
+
+When('I click the {string} button', async function (buttonName${isTs ? ': string' : ''}) {
+${tab}const action = buttonActions[camelize(buttonName)];
+${tab}if (!action) throw new Error('No Page Object button matches: ' + buttonName);
+${tab}await action();
+});
+
+When('I open the {string} link', async function (linkName${isTs ? ': string' : ''}) {
+${tab}const action = linkActions[camelize(linkName)];
+${tab}if (!action) throw new Error('No Page Object link matches: ' + linkName);
+${tab}await action();
+});
+
+// ─── Generic Then (driven by Page Object expectations) ───────
+
+Then('I should see the {string} heading', async function (headingName${isTs ? ': string' : ''}) {
+${tab}const action = headingActions[camelize(headingName)];
+${tab}if (!action) throw new Error('No Page Object heading matches: ' + headingName);
+${tab}await action();
+});
+
+Then('I should see {string}', async function (expectedText${isTs ? ': string' : ''}) {
+${tab}await expect(this.page.getByText(expectedText, { exact: false })).toBeVisible();
+});
+
+// ─── Helpers ─────────────────────────────────────────────────
+
+function camelize(text${isTs ? ': string' : ''})${isTs ? ': string' : ''} {
+${tab}return String(text || '')
+${tab}${tab}.replace(/[^a-zA-Z0-9]+/g, ' ')
+${tab}${tab}.trim()
+${tab}${tab}.split(/\\s+/)
+${tab}${tab}.map((w, i) => i === 0 ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+${tab}${tab}.join('');
+}
 `;
 }
 

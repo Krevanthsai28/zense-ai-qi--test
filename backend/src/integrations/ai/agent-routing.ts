@@ -39,6 +39,8 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     altPaths: {
       generate: "/api/generate",
       "save-config": "/api/save-config",
+      "detect-framework": "/api/detect-framework",
+      "list-branches": "/api/list-branches",
     },
   },
   "defect-intelligence": {

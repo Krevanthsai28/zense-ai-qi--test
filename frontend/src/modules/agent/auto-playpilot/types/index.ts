@@ -47,6 +47,12 @@ export interface ProjectConfig {
   detectedFramework?: Framework;
   detectedLanguage?: Language;
 
+  // Full detection profile + LLM insights (JSON-serialized). Captured when
+  // the user clicks "Connect & Detect" so the backend can re-use it during
+  // generation (skip already-automated tests, follow detected conventions).
+  detectedProfile?: string;
+  detectedLlmInsights?: string;
+
   // Web UI test type — app access details
   appUrl?: string;
   locatorUsername?: string;
@@ -121,6 +127,116 @@ export interface GenerateProjectResponse {
   filesCreated: string[];
   config: ProjectConfig & { configId: string; savedAt: string };
   validation?: FrameworkValidation;
+  /** Set when we generated against a cloned existing framework (overlay mode). */
+  existingFrameworkMode?: boolean;
+  /** True when artifacts were written as Cucumber/Gherkin .feature + step defs. */
+  bddMode?: boolean;
+  /** New spec files we wrote into the existing framework. */
+  newTests?: Array<{ id: string | null; title: string; file: string }>;
+  /** Test cases we skipped — typically because they're already automated. */
+  skippedTestCases?: Array<{
+    id: string | null;
+    title: string;
+    reason: "already-automated" | "llm-error" | string;
+    matchedFile?: string;
+    error?: string;
+  }>;
+  totalRequested?: number;
+  automatedTitlesFound?: number;
+  /** Files that existed in the cloned repo and were rewritten (e.g. POMs). */
+  updatedFiles?: string[];
+  /** Existing Page Objects kept AS-IS that new scenarios import instead of duplicating. */
+  reusedFiles?: Array<{ url: string; relPath: string; className: string; rationale?: string }>;
+  /** Scenario groups: one .feature file per functional area with multiple scenarios. */
+  featureGroups?: Array<{
+    featureName: string;
+    featureFile: string;
+    stepsFile: string | null;
+    scenarios: Array<{ id: string | null; title: string }>;
+  }>;
+  /** LLM-driven review of the existing framework (standardization, dead code, anti-patterns). */
+  frameworkReview?: FrameworkReview;
+  /** Locator validation results for each REUSED Page Object (drift against live pages). */
+  pomValidations?: POMValidation[];
+}
+
+// ─── Framework Review (maintenance mode) ────────────────────────
+
+export type FindingSeverity = "info" | "warning" | "critical";
+export type FindingCategory =
+  | "standardization"
+  | "best-practice"
+  | "unused-code"
+  | "duplication"
+  | "anti-pattern"
+  | "maintainability";
+
+export interface FrameworkFinding {
+  id: string;
+  file: string;
+  line?: number;
+  severity: FindingSeverity;
+  category: FindingCategory;
+  title: string;
+  rationale: string;
+  suggestion: string;
+  effort: "low" | "medium" | "high";
+  /** When present together, the Apply Fix flow can auto-replace `currentCode` with `suggestedCode`. */
+  currentCode?: string;
+  suggestedCode?: string;
+  confidence?: number;
+}
+
+export interface FrameworkReview {
+  scorecard: {
+    standardization: number;
+    bestPractices: number;
+    deadCode: number;
+    duplication: number;
+    overall: number;
+    grade: "A" | "B" | "C" | "D";
+  };
+  summary: string;
+  findings: FrameworkFinding[];
+  crossFileInsights: Array<{ title: string; files: string[]; suggestion: string }>;
+}
+
+export interface POMLocatorFinding {
+  id: string;
+  pomFile: string;
+  memberName?: string;
+  currentLocator?: string;
+  currentCode: string;
+  suggestedLocator?: string;
+  suggestedCode: string;
+  status: "stale" | "ambiguous";
+  confidence: number;
+  rationale: string;
+}
+
+export interface POMValidation {
+  pomFile: string;
+  className: string;
+  url: string;
+  totalLocators: number;
+  staleCount: number;
+  ambiguousCount: number;
+  findings: POMLocatorFinding[];
+}
+
+export interface ApplyFix {
+  id: string;
+  file: string;
+  currentCode: string;
+  suggestedCode: string;
+}
+
+export interface ApplyFixesResponse {
+  success: boolean;
+  applied: number;
+  skipped: number;
+  errored: number;
+  results: Array<{ id: string | null; file: string; status: "applied" | "skipped" | "error"; reason?: string }>;
 }
 
 export interface ListConfigsResponse {
@@ -178,4 +294,17 @@ export interface GenerationResult {
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
   _elapsedMs?: number;
+  /** Echoed from GenerateProjectResponse when generated against an existing repo. */
+  existingFrameworkMode?: GenerateProjectResponse["existingFrameworkMode"];
+  bddMode?: GenerateProjectResponse["bddMode"];
+  newTests?: GenerateProjectResponse["newTests"];
+  skippedTestCases?: GenerateProjectResponse["skippedTestCases"];
+  totalRequested?: GenerateProjectResponse["totalRequested"];
+  automatedTitlesFound?: GenerateProjectResponse["automatedTitlesFound"];
+  updatedFiles?: GenerateProjectResponse["updatedFiles"];
+  reusedFiles?: GenerateProjectResponse["reusedFiles"];
+  featureGroups?: GenerateProjectResponse["featureGroups"];
+  frameworkReview?: GenerateProjectResponse["frameworkReview"];
+  pomValidations?: GenerateProjectResponse["pomValidations"];
+  configId?: string;
 }

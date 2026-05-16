@@ -666,7 +666,21 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               filterDomains={sectorConfig?.kbDomains}
             />
           )}
-          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} />
+          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} pushPrefill={(() => {
+            const fs = config.frameworkSource;
+            // Prefer explicit frameworkSource, but fall back to whichever
+            // repo URL is populated. In pipeline test-script mode the user
+            // may have connected via the Existing Framework form before the
+            // frameworkSource patch propagated, so relying solely on `fs`
+            // misses valid prefills.
+            if (config.githubRepoUrl && (fs === "github" || !fs || fs === "generate")) {
+              return { provider: "github" as const, url: config.githubRepoUrl, branch: config.githubBranch, token: config.githubToken };
+            }
+            if (config.azureRepoUrl && (fs === "azure-devops" || !fs)) {
+              return { provider: "azuredevops" as const, url: config.azureRepoUrl, branch: config.azureBranch, token: config.azureToken };
+            }
+            return undefined;
+          })()} />
         </>
       )}
 

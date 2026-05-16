@@ -4,6 +4,8 @@ import type {
   GenerateProjectResponse,
   ListConfigsResponse,
   ListProjectsResponse,
+  ApplyFix,
+  ApplyFixesResponse,
 } from "../types";
 import {
   executeAgent,
@@ -86,6 +88,17 @@ export async function saveConfig(
   // BDD (Cucumber/Gherkin) support
   if (config.bddEnabled) form.append("bddEnabled", "true");
 
+  // Existing-framework integration: pass detected profile + LLM insights so
+  // the backend can re-use the analysis at generation time (skip already
+  // automated tests, follow detected conventions, avoid regenerating files
+  // that already exist in the repo).
+  if (config.frameworkSource) form.append("frameworkSource", config.frameworkSource);
+  if (config.githubRepoUrl) form.append("githubRepoUrl", config.githubRepoUrl);
+  if (config.githubBranch) form.append("githubBranch", config.githubBranch);
+  if (config.githubToken) form.append("githubToken", config.githubToken);
+  if (config.detectedProfile) form.append("detectedProfile", config.detectedProfile);
+  if (config.detectedLlmInsights) form.append("detectedLlmInsights", config.detectedLlmInsights);
+
   // Generation Settings — LLM model/temperature only. Provider + key are
   // injected server-side as `llm_provider` / `llm_api_key` form fields by
   // the backend's multipart relay.
@@ -159,6 +172,105 @@ export async function generateProject(
     );
   }
   return data as GenerateProjectResponse;
+}
+
+// ─── Apply Suggested Fixes (Framework Health) ────────────────────────────────
+
+/**
+ * Apply a batch of LLM-suggested fixes by performing verbatim string
+ * replacements in the generated project. The backend skips any fix whose
+ * `currentCode` no longer matches the on-disk file (defensive — the user
+ * might have edited the file since the review was produced).
+ */
+export async function applyFixes(
+  configId: string,
+  fixes: ApplyFix[],
+): Promise<ApplyFixesResponse> {
+  const res = await fetch(
+    `${BASE_URL}/api/apply-fixes/${encodeURIComponent(configId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fixes }),
+    },
+  );
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Failed to apply fixes: ${res.status} ${err}`);
+  }
+  return res.json();
+}
+
+// ─── Framework Detection (existing repo) ──────────────────────────────────────
+
+export interface DetectFrameworkResponse {
+  success: boolean;
+  repoUrl?: string;
+  branch?: string;
+  provider?: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  profile: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  llm?: any | null;
+  llmError?: string | null;
+  error?: string;
+}
+
+/**
+ * Detect the framework + LLM analysis of an existing repo.
+ *
+ * Routed through the Common Backend so the tenant's decrypted LLM credentials
+ * are injected server-side (the browser never holds the real API key). Use the
+ * `useLLM` flag to disable LLM enrichment for a pure heuristic profile.
+ */
+export async function detectFramework(input: {
+  url: string;
+  branch?: string;
+  token?: string;
+  provider?: string;
+  useLLM?: boolean;
+  llmTemperature?: number;
+}): Promise<DetectFrameworkResponse> {
+  const result = await executeAgent<DetectFrameworkResponse>({
+    agentCode: "auto-playpilot",
+    subPath: "detect-framework",
+    input,
+  });
+  const data = result.data;
+  if (!data || (typeof data === "object" && "success" in data && !data.success)) {
+    throw new Error(
+      (data as { error?: string })?.error ?? "Framework detection failed",
+    );
+  }
+  return data as DetectFrameworkResponse;
+}
+
+export interface ListBranchesResponse {
+  success: boolean;
+  provider?: string;
+  branches: string[];
+  defaultBranch?: string;
+  error?: string;
+}
+
+/** List remote branches via `git ls-remote --heads`. Routed through the Common Backend. */
+export async function listRepoBranches(input: {
+  url: string;
+  token?: string;
+  provider?: string;
+}): Promise<ListBranchesResponse> {
+  const result = await executeAgent<ListBranchesResponse>({
+    agentCode: "auto-playpilot",
+    subPath: "list-branches",
+    input,
+  });
+  const data = result.data;
+  if (!data || (typeof data === "object" && "success" in data && !data.success)) {
+    throw new Error(
+      (data as { error?: string })?.error ?? "Failed to list branches",
+    );
+  }
+  return data as ListBranchesResponse;
 }
 
 // ─── List Configs ─────────────────────────────────────────────────────────────

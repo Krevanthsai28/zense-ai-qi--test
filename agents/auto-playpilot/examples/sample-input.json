@@ -1,0 +1,56 @@
+{
+  "repository": {
+    "provider": "github",
+    "url": "https://github.com/your-org/your-test-automation-repo",
+    "branch": "main",
+    "tokenEnvVar": "GITHUB_TOKEN",
+    "localPath": ".cache/target-repo"
+  },
+  "llm": {
+    "enabled": true,
+    "provider": "azure-openai",
+    "endpoint": "https://your-resource.openai.azure.com",
+    "deployment": "gpt-4o",
+    "model": "gpt-4o",
+    "apiVersion": "2024-08-01-preview",
+    "apiKeyEnvVar": "AZURE_OPENAI_API_KEY",
+    "temperature": 0.2,
+    "maxTokens": 2048,
+    "fallbackToHeuristic": true
+  },
+  "testCases": [
+    {
+      "id": "TC-001",
+      "feature": "checkout",
+      "title": "Guest user completes checkout with valid card",
+      "preconditions": ["Cart has items", "User is not logged in"],
+      "steps": [
+        { "action": "navigate", "target": "/checkout" },
+        { "action": "fill", "target": "shipping address", "value": "{{address}}" },
+        { "action": "fill", "target": "payment details", "value": "{{payment}}" },
+        { "action": "click", "target": "Place Order" },
+        { "action": "verify", "target": "order confirmation", "expected": "{{expectedResult}}" }
+      ],
+      "expectedResult": "Order placed successfully",
+      "tags": ["smoke", "checkout"],
+      "priority": "high"
+    }
+  ],
+  "testData": [
+    {
+      "testCaseId": "TC-001",
+      "dataSets": [
+        {
+          "address": "123 Main St, London, UK",
+          "payment": "4111111111111111",
+          "expectedResult": "Order placed successfully"
+        },
+        {
+          "address": "456 Oak Ave, Manchester, UK",
+          "payment": "5500000000000004",
+          "expectedResult": "Order placed successfully"
+        }
+      ]
+    }
+  ]
+}

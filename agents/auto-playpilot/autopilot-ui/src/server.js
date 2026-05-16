@@ -12,12 +12,28 @@ const cors    = require('cors');
 const fs      = require('fs');
 const multer  = require('multer');
 const archiver = require('archiver');
+const os = require('os');
+const { execSync } = require('child_process');
+const axios = require('axios');
 const { saveProjectConfig, generateProject } = require('./generator');
+const dslManager = require('./dsl-manager');
+const llm = require('./llm');
+const { analyseRepository, enhanceProfileWithLlm, readJsonSafe, safeRead } = require('./framework-analyzer');
 // Accessibility routes moved to standalone service at port 8005
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || 'localhost';
+
+// Crash-resilience: an unhandled rejection from any async path inside the
+// generator/DSL/MCP pipeline must NOT kill the process. If it did, every
+// concurrent request from the common backend would surface as "fetch failed".
+process.on('unhandledRejection', (reason) => {
+  console.error('[autoplaypilot] unhandledRejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[autoplaypilot] uncaughtException:', err);
+});
 
 // ── Uploads Directory Setup ──────────────────────────────────
 const uploadsDir = path.join(__dirname, '..', 'uploads');
@@ -341,6 +357,13 @@ app.post('/api/save-config', upload.fields([
       repoBranch: repoBranch || 'main',
       repoToken: repoToken || null,
       bddEnabled: req.body.bddEnabled === 'true' || req.body.bddEnabled === true,
+      // Existing-framework integration fields
+      frameworkSource: req.body.frameworkSource || 'generate',
+      githubRepoUrl: req.body.githubRepoUrl || null,
+      githubBranch: req.body.githubBranch || null,
+      githubToken: req.body.githubToken || null,
+      detectedProfile: safeParseJson(req.body.detectedProfile),
+      detectedLlmInsights: safeParseJson(req.body.detectedLlmInsights),
       llmModel: req.body.llmModel || null,
       llmTemperature: req.body.llmTemperature ? parseFloat(req.body.llmTemperature) : 1.0,
       llmProvider: req.body.llmProvider || null,
@@ -472,6 +495,77 @@ app.get('/api/download/:configId', async (req, res) => {
     console.log(`[download] Successfully created zip for ${configId}: ${zipName}`);
   } catch (err) {
     console.error('[download] Error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── API: Apply Suggested Fixes ───────────────────────────────
+// Body: { fixes: [{ id, file, currentCode, suggestedCode }] }
+// Performs verbatim string replacement. Skips fixes whose currentCode no
+// longer appears in the file or matches multiple places (defensive — the
+// file may have changed since the review was generated). Path-traversal
+// is blocked. Returns per-fix result + summary counts.
+app.post('/api/apply-fixes/:configId', async (req, res) => {
+  const { configId } = req.params;
+  const { fixes } = req.body || {};
+
+  if (!Array.isArray(fixes) || fixes.length === 0) {
+    return res.status(400).json({ success: false, error: 'No fixes provided' });
+  }
+
+  try {
+    const configPath = path.join(configsDir, `${configId}.json`);
+    if (!fs.existsSync(configPath)) {
+      return res.status(404).json({ success: false, error: `Configuration not found: ${configId}` });
+    }
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const projectPath = path.resolve(config.outputFolder, config.projectName);
+    if (!fs.existsSync(projectPath)) {
+      return res.status(404).json({ success: false, error: `Project not found at: ${projectPath}` });
+    }
+
+    const results = [];
+    for (const fix of fixes) {
+      const id = fix.id || null;
+      try {
+        if (!fix.file || !fix.currentCode || !fix.suggestedCode) {
+          results.push({ id, file: fix.file, status: 'skipped', reason: 'missing currentCode or suggestedCode' });
+          continue;
+        }
+        const absPath = path.resolve(projectPath, fix.file);
+        if (!absPath.startsWith(projectPath)) {
+          results.push({ id, file: fix.file, status: 'error', reason: 'path traversal blocked' });
+          continue;
+        }
+        if (!fs.existsSync(absPath)) {
+          results.push({ id, file: fix.file, status: 'skipped', reason: 'file not found' });
+          continue;
+        }
+        const original = fs.readFileSync(absPath, 'utf8');
+        const occurrences = original.split(fix.currentCode).length - 1;
+        if (occurrences === 0) {
+          results.push({ id, file: fix.file, status: 'skipped', reason: 'currentCode not found (file may have changed)' });
+          continue;
+        }
+        if (occurrences > 1) {
+          results.push({ id, file: fix.file, status: 'skipped', reason: `currentCode matches ${occurrences} places; cannot apply safely` });
+          continue;
+        }
+        const updated = original.replace(fix.currentCode, fix.suggestedCode);
+        fs.writeFileSync(absPath, updated, 'utf8');
+        results.push({ id, file: fix.file, status: 'applied' });
+      } catch (err) {
+        results.push({ id: fix.id || null, file: fix.file, status: 'error', reason: err.message });
+      }
+    }
+
+    const applied = results.filter((r) => r.status === 'applied').length;
+    const skipped = results.filter((r) => r.status === 'skipped').length;
+    const errored = results.filter((r) => r.status === 'error').length;
+    console.log(`[apply-fixes] ${configId}: applied=${applied} skipped=${skipped} error=${errored}`);
+    res.json({ success: true, applied, skipped, errored, results });
+  } catch (err) {
+    console.error('[apply-fixes] Error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -747,13 +841,498 @@ app.delete('/api/cleanup', (req, res) => {
   }
 });
 
+// ── API: DSL inspection ──────────────────────────────────────
+app.get('/api/dsl/:configId', (req, res) => {
+  try {
+    const files = dslManager.listDSLForConfig(req.params.configId);
+    const items = files.map((filename) => {
+      const dsl = dslManager.readDSLFile(filename);
+      return dsl
+        ? {
+            filename,
+            testCaseId: dsl.testCaseId,
+            testCaseName: dsl.testCaseName,
+            steps: dsl.steps.length,
+            coverage: dsl._meta && dsl._meta.coverage ? dsl._meta.coverage : null,
+          }
+        : { filename, error: 'unreadable' };
+    });
+    res.json({ configId: req.params.configId, total: items.length, items });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/dsl/:configId/:filename', (req, res) => {
+  try {
+    if (!req.params.filename.startsWith(req.params.configId)) {
+      return res.status(400).json({ error: 'filename does not match configId' });
+    }
+    const dsl = dslManager.readDSLFile(req.params.filename);
+    if (!dsl) return res.status(404).json({ error: 'DSL file not found' });
+    res.json(dsl);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── API: Push generated project to remote repository ─────────
+//
+// Body: {
+//   provider: 'github' | 'azuredevops' | 'gitlab' | 'bitbucket',
+//   url: 'https://github.com/owner/repo' | 'https://dev.azure.com/org/project/_git/repo',
+//   branch: 'main',                        // base branch (for PR) OR initial branch (initEmpty)
+//   token: '<PAT>',                        // held in memory only — never persisted
+//   initEmpty: false,                      // true = push as initial commit to empty repo
+//   commitMessage?: 'optional override',
+//   prTitle?: 'optional override',
+//   reviewers?: ['user1']                  // optional
+// }
+//
+// Token is used in-process only to build an authenticated remote URL and call
+// the provider REST API. It is NOT written to disk or git config.
+app.post('/api/push-to-repo/:configId', async (req, res) => {
+  const { configId } = req.params;
+  const {
+    provider,
+    url,
+    branch = 'main',
+    token,
+    initEmpty = false,
+    commitMessage,
+    prTitle,
+    reviewers = [],
+  } = req.body || {};
+
+  const validProviders = ['github', 'azuredevops', 'gitlab', 'bitbucket'];
+  if (!provider || !validProviders.includes(provider)) {
+    return res.status(400).json({ success: false, error: `provider must be one of ${validProviders.join(', ')}` });
+  }
+  if (!url || !/^https?:\/\//.test(url)) {
+    return res.status(400).json({ success: false, error: 'url is required and must be http(s)' });
+  }
+  if (!token) {
+    return res.status(400).json({ success: false, error: 'token is required' });
+  }
+
+  try {
+    const configPath = path.join(configsDir, `${configId}.json`);
+    if (!fs.existsSync(configPath)) {
+      return res.status(404).json({ success: false, error: `Configuration not found: ${configId}` });
+    }
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const sourceDir = path.resolve(config.outputFolder, config.projectName);
+    if (!fs.existsSync(sourceDir)) {
+      return res.status(404).json({ success: false, error: `Project not found at: ${sourceDir}. Generate first.` });
+    }
+
+    const projectName = config.projectName || 'project';
+    const result = initEmpty
+      ? await pushAsInitialCommit({ sourceDir, projectName, provider, url, branch, token, commitMessage })
+      : await pushToExistingRepoViaPR({ sourceDir, projectName, provider, url, branch, token, commitMessage, prTitle, reviewers });
+
+    console.log(`[push-to-repo] Success (${provider}, initEmpty=${initEmpty}):`, result);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('[push-to-repo] Error:', err.message);
+    // Never echo the token back
+    const safeMessage = String(err.message || err).replace(/(?:x-access-token|oauth2|x-token-auth|anything):[^@\s]+@/g, '<redacted>@');
+    res.status(500).json({ success: false, error: safeMessage });
+  }
+});
+
+// ── Helpers: git + provider REST ─────────────────────────────
+
+function injectTokenIntoUrl(url, provider, token) {
+  // Strip any existing creds, then inject provider-specific prefix
+  const cleaned = url.replace(/^https:\/\/[^@/]+@/, 'https://');
+  switch (provider) {
+    case 'github':
+      return cleaned.replace('https://', `https://x-access-token:${encodeURIComponent(token)}@`);
+    case 'azuredevops':
+      return cleaned.replace('https://', `https://anything:${encodeURIComponent(token)}@`);
+    case 'gitlab':
+      return cleaned.replace('https://', `https://oauth2:${encodeURIComponent(token)}@`);
+    case 'bitbucket':
+      return cleaned.replace('https://', `https://x-token-auth:${encodeURIComponent(token)}@`);
+    default:
+      return cleaned;
+  }
+}
+
+function runGit(cwd, args) {
+  // Use array form to avoid shell-escaping issues with the token in the URL
+  const { spawnSync } = require('child_process');
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  if (result.status !== 0) {
+    const stderr = (result.stderr || '').replace(/https:\/\/[^@/]+@/g, 'https://<redacted>@');
+    throw new Error(`git ${args[0]} failed: ${stderr.trim() || result.stdout?.trim() || 'unknown error'}`);
+  }
+  return (result.stdout || '').trim();
+}
+
+function copyDirRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDirRecursive(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+async function pushAsInitialCommit({ sourceDir, projectName, provider, url, branch, token, commitMessage }) {
+  // Pre-flight: make sure the remote is actually empty (or at least that `branch` doesn't already exist).
+  // initEmpty does a non-fast-forward push from a fresh history — if the remote has anything,
+  // it will be rejected. Fail fast with an actionable message instead of letting git reject the push.
+  const authedUrlForCheck = injectTokenIntoUrl(url, provider, token);
+  let remoteRefs = '';
+  try {
+    const { spawnSync } = require('child_process');
+    const probe = spawnSync('git', ['ls-remote', '--heads', authedUrlForCheck], { encoding: 'utf-8' });
+    if (probe.status !== 0) {
+      const stderr = (probe.stderr || '').replace(/https:\/\/[^@/]+@/g, 'https://<redacted>@');
+      throw new Error(`Cannot reach repository: ${stderr.trim() || 'unknown error'}`);
+    }
+    remoteRefs = (probe.stdout || '').trim();
+  } catch (err) {
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+  if (remoteRefs) {
+    const branchExists = new RegExp(`\\srefs/heads/${branch.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*$`, 'm').test(remoteRefs);
+    const msg = branchExists
+      ? `The remote branch "${branch}" already exists. "Push as initial commit" is only for empty repositories. Disable that toggle to create a feature branch + pull request instead.`
+      : `The remote already contains commits. "Push as initial commit" is only for empty repositories. Disable that toggle to create a feature branch + pull request instead.`;
+    throw new Error(msg);
+  }
+
+  // Work in a temp clone of the generated project so we don't leave a .git in the source folder
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'autoplaypilot-push-'));
+  try {
+    copyDirRecursive(sourceDir, work);
+    runGit(work, ['init', '-q']);
+    runGit(work, ['checkout', '-B', branch]);
+    runGit(work, ['config', 'user.email', 'auto-playpilot@local']);
+    runGit(work, ['config', 'user.name', 'Auto-Playpilot']);
+    const authedUrl = injectTokenIntoUrl(url, provider, token);
+    runGit(work, ['remote', 'add', 'origin', authedUrl]);
+    runGit(work, ['add', '.']);
+    runGit(work, ['commit', '-q', '-m', commitMessage || `chore: bootstrap ${projectName} via Auto-Playpilot`]);
+    runGit(work, ['push', '-u', 'origin', branch]);
+    return { mode: 'initial-commit', branch, repoUrl: url };
+  } finally {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+async function pushToExistingRepoViaPR({ sourceDir, projectName, provider, url, branch, token, commitMessage, prTitle, reviewers }) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'autoplaypilot-push-'));
+  try {
+    const authedUrl = injectTokenIntoUrl(url, provider, token);
+    runGit(path.dirname(work), ['clone', '--branch', branch, '--depth', '1', authedUrl, work]);
+    runGit(work, ['config', 'user.email', 'auto-playpilot@local']);
+    runGit(work, ['config', 'user.name', 'Auto-Playpilot']);
+    const ts = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+    const featureBranch = `auto-playpilot/bootstrap-${ts}`;
+    runGit(work, ['checkout', '-B', featureBranch]);
+
+    // Copy generated files on top of the cloned repo
+    copyDirRecursive(sourceDir, work);
+
+    runGit(work, ['add', '.']);
+    // status check — if nothing changed, abort cleanly
+    const status = runGit(work, ['status', '--porcelain']);
+    if (!status) {
+      return { mode: 'no-op', message: 'Generated files already match the repository — nothing to push.' };
+    }
+    runGit(work, ['commit', '-q', '-m', commitMessage || `feat: scaffold ${projectName} (Auto-Playpilot)`]);
+    runGit(work, ['push', '-u', 'origin', featureBranch]);
+
+    const pr = await openPullRequest({
+      provider,
+      url,
+      token,
+      branch,
+      featureBranch,
+      title: prTitle || `[Auto-Playpilot] Scaffold ${projectName}`,
+      body: `## Auto-Playpilot — Framework Bootstrap\n\n**Project:** \`${projectName}\`\n\nThis PR scaffolds a generated test-automation framework. Review and merge.`,
+      reviewers,
+    });
+    return { mode: 'pull-request', branch: featureBranch, baseBranch: branch, ...pr };
+  } finally {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+async function openPullRequest({ provider, url, token, branch, featureBranch, title, body, reviewers }) {
+  switch (provider) {
+    case 'github': {
+      const m = url.match(/github\.com[/:]([^/]+)\/([^/.]+?)(?:\.git)?$/);
+      if (!m) throw new Error(`Cannot parse GitHub URL: ${url}`);
+      const [, owner, repo] = m;
+      const res = await axios.post(
+        `https://api.github.com/repos/${owner}/${repo}/pulls`,
+        { title, body, head: featureBranch, base: branch },
+        { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } },
+      );
+      if (reviewers?.length) {
+        await axios.post(
+          `https://api.github.com/repos/${owner}/${repo}/pulls/${res.data.number}/requested_reviewers`,
+          { reviewers },
+          { headers: { Authorization: `Bearer ${token}` } },
+        ).catch(() => { /* non-fatal */ });
+      }
+      return { pullRequestUrl: res.data.html_url, number: res.data.number };
+    }
+    case 'gitlab': {
+      // url: https://gitlab.com/group/project(.git)
+      const m = url.match(/gitlab\.com\/(.+?)(?:\.git)?$/);
+      if (!m) throw new Error(`Cannot parse GitLab URL: ${url}`);
+      const projectId = encodeURIComponent(m[1]);
+      const res = await axios.post(
+        `https://gitlab.com/api/v4/projects/${projectId}/merge_requests`,
+        { source_branch: featureBranch, target_branch: branch, title, description: body },
+        { headers: { 'PRIVATE-TOKEN': token } },
+      );
+      return { pullRequestUrl: res.data.web_url, number: res.data.iid };
+    }
+    case 'bitbucket': {
+      // url: https://bitbucket.org/workspace/repo
+      const m = url.match(/bitbucket\.org\/([^/]+)\/([^/.]+?)(?:\.git)?$/);
+      if (!m) throw new Error(`Cannot parse Bitbucket URL: ${url}`);
+      const [, workspace, repo] = m;
+      const res = await axios.post(
+        `https://api.bitbucket.org/2.0/repositories/${workspace}/${repo}/pullrequests`,
+        {
+          title,
+          description: body,
+          source: { branch: { name: featureBranch } },
+          destination: { branch: { name: branch } },
+        },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      return { pullRequestUrl: res.data.links?.html?.href, number: res.data.id };
+    }
+    case 'azuredevops': {
+      // url: https://dev.azure.com/<org>/<project>/_git/<repo>
+      const m = url.match(/dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/?]+)/);
+      if (!m) throw new Error(`Cannot parse Azure DevOps URL: ${url}`);
+      const [, org, project, repo] = m;
+      const auth = Buffer.from(`:${token}`).toString('base64');
+      const res = await axios.post(
+        `https://dev.azure.com/${org}/${project}/_apis/git/repositories/${repo}/pullrequests?api-version=7.1-preview.1`,
+        {
+          sourceRefName: `refs/heads/${featureBranch}`,
+          targetRefName: `refs/heads/${branch}`,
+          title,
+          description: body,
+        },
+        { headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' } },
+      );
+      const prUrl = `https://dev.azure.com/${org}/${project}/_git/${repo}/pullrequest/${res.data.pullRequestId}`;
+      return { pullRequestUrl: prUrl, number: res.data.pullRequestId };
+    }
+    default:
+      throw new Error(`Unsupported provider: ${provider}`);
+  }
+}
+
+// ── API: List branches from a remote repo ───────────────────
+//
+// POST /api/list-branches
+// Body: { url, token?, provider? }
+// Uses `git ls-remote --heads` to list branches without cloning. The token is
+// used only in-process to build an authenticated URL and is never written to
+// disk. Returns { branches: string[], defaultBranch?: string }.
+app.post('/api/list-branches', async (req, res) => {
+  const { url, token, provider: providerHint } = req.body || {};
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return res.status(400).json({ success: false, error: 'url is required and must be http(s)' });
+  }
+
+  const provider = providerHint || detectProviderFromUrl(url);
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwk-ls-'));
+
+  try {
+    const remoteUrl = token ? injectTokenIntoUrl(url, provider, token) : url;
+
+    // List branches
+    const headsOut = runGit(workDir, ['ls-remote', '--heads', remoteUrl]);
+    const branches = headsOut
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const parts = line.split(/\s+/);
+        const ref = parts[1] || '';
+        return ref.replace(/^refs\/heads\//, '');
+      })
+      .filter(Boolean);
+
+    // Try to discover the default branch via HEAD symref
+    let defaultBranch;
+    try {
+      const headOut = runGit(workDir, ['ls-remote', '--symref', remoteUrl, 'HEAD']);
+      const match = headOut.match(/ref:\s*refs\/heads\/([^\s\t]+)\s+HEAD/);
+      if (match) defaultBranch = match[1];
+    } catch {
+      // Some providers don't return a symref; fall back to common defaults below.
+    }
+
+    if (!defaultBranch) {
+      if (branches.includes('main')) defaultBranch = 'main';
+      else if (branches.includes('master')) defaultBranch = 'master';
+      else defaultBranch = branches[0];
+    }
+
+    // De-dup + sort alphabetically while keeping default branch first
+    const unique = Array.from(new Set(branches));
+    unique.sort((a, b) => a.localeCompare(b));
+    const ordered = defaultBranch
+      ? [defaultBranch, ...unique.filter((b) => b !== defaultBranch)]
+      : unique;
+
+    res.json({ success: true, provider, branches: ordered, defaultBranch });
+  } catch (err) {
+    const safeMessage = String(err.message || err).replace(/https:\/\/[^@/\s]+@/g, 'https://<redacted>@');
+    console.error('[list-branches] Error:', safeMessage);
+    res.status(500).json({ success: false, error: safeMessage });
+  } finally {
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch { /* noop */ }
+  }
+});
+
+// ── API: Detect Framework from a connected repo ─────────────
+//
+// POST /api/detect-framework
+// Body: { url, branch?, token?, provider? }
+// Clones the repo shallowly into a temp dir, analyses its layout/manifests
+// (package.json, tsconfig, pom.xml, requirements.txt, .feature files, etc.),
+// then returns a rich profile for the UI. The token is used only in-process
+// to build an authenticated clone URL and is never written to disk.
+app.post('/api/detect-framework', async (req, res) => {
+  const {
+    url,
+    branch,
+    token,
+    provider: providerHint,
+    // Optional LLM enrichment config (mirrors /api/generate). If omitted,
+    // we fall back to env defaults baked into agents/.env via llm.js.
+    llmApiKey,
+    llmProvider,
+    llmModel,
+    llmEndpoint,
+    llmTemperature,
+    useLLM = true,
+  } = req.body || {};
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return res.status(400).json({ success: false, error: 'url is required and must be http(s)' });
+  }
+
+  const provider = providerHint || detectProviderFromUrl(url);
+  const targetBranch = (branch && branch.trim()) || 'main';
+
+  // Build a unique temp working dir
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwk-detect-'));
+
+  try {
+    // Build authenticated URL (token optional — public repos still work)
+    const cloneUrl = token ? injectTokenIntoUrl(url, provider, token) : url;
+
+    // Shallow clone for speed
+    try {
+      runGit(workDir, ['clone', '--depth', '1', '--branch', targetBranch, '--single-branch', cloneUrl, 'repo']);
+    } catch (cloneErr) {
+      // Try without --branch in case the default branch differs
+      try {
+        runGit(workDir, ['clone', '--depth', '1', cloneUrl, 'repo']);
+      } catch (fallbackErr) {
+        throw new Error(`Failed to clone repository. Verify URL, branch ("${targetBranch}") and access token. ${cloneErr.message}`);
+      }
+    }
+
+    const repoRoot = path.join(workDir, 'repo');
+    const profile = analyseRepository(repoRoot);
+
+    // ── LLM enrichment ────────────────────────────────────
+    // The LLM reads the actual directory tree + key files and returns a
+    // concrete `directoryMap` plus narrative insights. The directoryMap is
+    // merged into `profile.structure` (when paths exist on disk) so the
+    // returned profile reflects the real layout rather than the heuristic
+    // candidate list.
+    let llmInsights = null;
+    let llmError = null;
+    if (useLLM) {
+      // Configure LLM from request if provided, else fall back to env via llm.js
+      try {
+        if (llmApiKey && llmProvider) {
+          llm.configure({
+            provider: llmProvider,
+            apiKey: llmApiKey,
+            model: llmModel,
+            endpoint: llmEndpoint,
+            temperature: llmTemperature,
+          });
+        } else {
+          llm.clearConfig();
+        }
+
+        const enhanced = await enhanceProfileWithLlm(repoRoot, profile, llm);
+        llmInsights = enhanced.llmInsights;
+        llmError = enhanced.llmError;
+      } catch (err) {
+        llmError = String(err.message || err);
+        console.warn('[detect-framework] LLM enrichment failed:', llmError);
+      } finally {
+        llm.clearConfig();
+      }
+    }
+
+    res.json({
+      success: true,
+      repoUrl: url,
+      branch: targetBranch,
+      provider,
+      profile,
+      llm: llmInsights,
+      llmError,
+    });
+  } catch (err) {
+    const safeMessage = String(err.message || err).replace(/https:\/\/[^@/\s]+@/g, 'https://<redacted>@');
+    console.error('[detect-framework] Error:', safeMessage);
+    res.status(500).json({ success: false, error: safeMessage });
+  } finally {
+    // Best-effort cleanup
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch { /* noop */ }
+  }
+});
+
+// `collectRepoEvidence` and `runLlmFrameworkAnalysis` now live in
+// `framework-analyzer.js` and are invoked via `enhanceProfileWithLlm` above,
+// so both server.js and generator.js share the same analysis pipeline.
+
+function detectProviderFromUrl(url) {
+  if (/github\.com/i.test(url)) return 'github';
+  if (/dev\.azure\.com|visualstudio\.com/i.test(url)) return 'azuredevops';
+  if (/gitlab\./i.test(url)) return 'gitlab';
+  if (/bitbucket\./i.test(url)) return 'bitbucket';
+  return 'github';
+}
+
+function safeParseJson(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'object') return value;
+  try { return JSON.parse(value); } catch { return null; }
+}
+
 // ── Catch-all: serve index.html for SPA ────────────────────
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
 // ── Start ───────────────────────────────────────────────────
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log('');
   console.log('  █████╗ ██╗   ██╗████████╗ ██████╗     ██████╗ ██╗      █████╗ ██╗   ██╗');
   console.log(' ██╔══██╗██║   ██║╚══██╔══╝██╔═══██╗    ██╔══██╗██║     ██╔══██╗╚██╗ ██╔╝');
@@ -774,6 +1353,15 @@ app.listen(PORT, HOST, () => {
   console.log(`  🌍  Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log('');
 });
+
+// Long-running generation pipelines (DSL parse → MCP locator capture per
+// page → LLM page-object/spec/verify per file) routinely run beyond Node's
+// default 5-minute requestTimeout. Disable per-request timeouts here so the
+// upstream caller never sees a mid-run socket close ("fetch failed") and
+// keep alive timeouts well above any reasonable LLM call.
+server.requestTimeout = 0;          // never time out an individual request
+server.headersTimeout = 0;          // disable the headers-received timer
+server.keepAliveTimeout = 30 * 60 * 1000; // 30 min between keep-alive packets
 
 // ── Helpers ─────────────────────────────────────────────────
 function slugify(v) {
