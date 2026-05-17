@@ -97,6 +97,125 @@ export interface ProjectConfig {
   // UI-only runtime flag so progress can distinguish framework-only vs
   // framework-plus-scripts generations.
   generationHasTestCases?: boolean;
+
+  /**
+   * Flow Preview — opt-in. When enabled and `appUrl` is present, an LLM-driven
+   * Playwright walk of each test case's steps is captured (screenshots, optional
+   * video, optional locator overlay) after generation. Artifacts are scoped by
+   * project/pipeline so standalone and pipeline runs don't collide.
+   */
+  flowPreview?: FlowPreviewConfig;
+}
+
+/**
+ * Flow Preview config — controls the optional Playwright walk that produces
+ * the "Test Flows" tab. All knobs are opt-in; `enabled = false` skips preview
+ * entirely. Cost ceilings (`maxTests`, `maxStepsPerTest`, `maxLlmCalls`) bound
+ * the LLM budget for a single preview run.
+ */
+export interface FlowPreviewConfig {
+  enabled?: boolean;
+  /** Auto-trigger preview after a successful generation. */
+  autoStart?: boolean;
+  browser?: "chromium" | "firefox" | "webkit";
+  viewport?: { width: number; height: number };
+  /** Capture a .webm video per test (larger artifacts). */
+  recordVideo?: boolean;
+  /** Draw a red box around the locator on the after-screenshot. */
+  highlightLocators?: boolean;
+  /** Capture network + console events during the walk. */
+  captureAppSignals?: boolean;
+  /** Use the LLM to write a 2-4 sentence narrative per test. */
+  generateNarrative?: boolean;
+  /** Hard caps. */
+  maxTests?: number;
+  maxStepsPerTest?: number;
+  maxLlmCalls?: number;
+  perStepTimeoutMs?: number;
+}
+
+// ─── Flow Preview artifact shapes ───────────────────────────────────────────
+
+export interface PreviewStepAction {
+  action: "click" | "fill" | "goto" | "press" | "select" | "wait" | "noop";
+  locator?: string;
+  value?: string;
+  reasoning?: string;
+}
+
+export interface PreviewStepArtifact {
+  index: number;
+  text: string;
+  sourceStep?: number | null;
+  action?: PreviewStepAction | null;
+  locator?: string | null;
+  status: "pending" | "success" | "error" | "skipped";
+  error?: string;
+  durationMs: number;
+  url?: string;
+  title?: string | null;
+  beforeScreenshot?: string;
+  afterScreenshot?: string;
+}
+
+export interface PreviewTestResult {
+  id: string | null;
+  index: number;
+  title: string;
+  status: "running" | "success" | "partial" | "error";
+  startedAt: number;
+  completedAt?: number;
+  durationMs?: number;
+  steps: PreviewStepArtifact[];
+  narrative?: string;
+  videoFile?: string | null;
+  appSignals?: {
+    networkFile?: string;
+    consoleFile?: string;
+    networkCount: number;
+    consoleCount: number;
+  };
+  error?: string;
+}
+
+export interface PreviewRunManifest {
+  schemaVersion: number;
+  scope: "standalone" | "pipeline";
+  projectId?: string;
+  pipelineRunId?: string;
+  configId: string;
+  appUrl: string;
+  config: {
+    browser: string;
+    viewport: { width: number; height: number };
+    recordVideo: boolean;
+    captureAppSignals: boolean;
+    highlightLocators: boolean;
+    generateNarrative: boolean;
+    maxStepsPerTest: number;
+    maxTests: number;
+    maxLlmCalls: number;
+  };
+  relUrl: string;
+  startedAt: number;
+  completedAt: number;
+  durationMs: number;
+  llmCallsUsed: number;
+  tests: PreviewTestResult[];
+}
+
+export interface PreviewJobSnapshot {
+  id: string;
+  status: "idle" | "running" | "complete" | "error" | "cancelled";
+  stepsTotal: number;
+  stepsDone: number;
+  testsTotal: number;
+  testsDone: number;
+  currentTestTitle?: string;
+  currentStepText?: string;
+  error?: string;
+  startedAt: number;
+  completedAt?: number;
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────

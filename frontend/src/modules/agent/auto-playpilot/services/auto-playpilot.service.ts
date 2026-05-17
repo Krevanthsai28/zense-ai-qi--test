@@ -11,6 +11,7 @@ import {
   executeAgent,
   executeAgentMultipart,
   getCurrentPipelineRunId,
+  getScopeHeaders,
 } from "@/lib/agentClient";
 
 const BASE_URL =
@@ -437,3 +438,92 @@ export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ suc
     return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
   }
 }
+
+// ─── Flow Preview ────────────────────────────────────────────────────────────
+// Live-walk preview against `appUrl`. Scope headers (`x-project-id`,
+// `x-pipeline-run-id`) ensure standalone and pipeline runs write to
+// different on-disk directories so they don't collide.
+
+import type { PreviewRunManifest, PreviewJobSnapshot } from "../types";
+
+export async function startFlowPreview(
+  configId: string,
+  llmConfig?: Record<string, unknown> | null,
+): Promise<{ success: boolean; jobId?: string; scope?: string; relUrl?: string; error?: string }> {
+  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getScopeHeaders() },
+    body: JSON.stringify({ llm: llmConfig ?? null }),
+  });
+  return res.json();
+}
+
+export async function getFlowPreview(
+  configId: string,
+): Promise<{
+  success: boolean;
+  scope?: string;
+  relUrl?: string;
+  job?: PreviewJobSnapshot | null;
+  manifest?: PreviewRunManifest | null;
+  error?: string;
+}> {
+  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}`, {
+    headers: getScopeHeaders(),
+  });
+  return res.json();
+}
+
+export async function cancelFlowPreview(
+  configId: string,
+): Promise<{ success: boolean; cancelled?: boolean }> {
+  const res = await fetch(`${BASE_URL}/api/preview/${encodeURIComponent(configId)}/cancel`, {
+    method: "POST",
+    headers: getScopeHeaders(),
+  });
+  return res.json();
+}
+
+/**
+ * Open an SSE connection to the preview job. The callback receives one event
+ * per progress tick; returns a cleanup function that closes the connection.
+ *
+ * NOTE: EventSource doesn't support custom headers, so scope must be encoded
+ * in the query string. The agent endpoint also reads headers for parity with
+ * the POST/GET endpoints — both code paths must keep them in sync.
+ */
+export function streamFlowPreview(
+  configId: string,
+  onEvent: (evt: { type: string; [key: string]: unknown }) => void,
+): () => void {
+  const headers = getScopeHeaders();
+  const params = new URLSearchParams();
+  if (headers["x-project-id"]) params.set("projectId", headers["x-project-id"]);
+  if (headers["x-pipeline-run-id"]) params.set("pipelineRunId", headers["x-pipeline-run-id"]);
+  const qs = params.toString();
+  const url =
+    `${BASE_URL}/api/preview/${encodeURIComponent(configId)}/stream` +
+    (qs ? `?${qs}` : "");
+
+  const es = new EventSource(url);
+  es.onmessage = (e) => {
+    try { onEvent(JSON.parse(e.data)); } catch {}
+  };
+  es.onerror = () => {
+    // Auto-closes on terminal events server-side; treat connection drop as final.
+    try { es.close(); } catch {}
+  };
+  return () => {
+    try { es.close(); } catch {}
+  };
+}
+
+/** Resolve a relative artifact path (from manifest) to a full URL. */
+export function previewArtifactUrl(relUrl: string, ...segments: string[]): string {
+  const cleaned = segments.map((s) => s.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/");
+  const base = relUrl.replace(/\/+$/, "");
+  return `${BASE_URL}${base}${cleaned ? `/${cleaned}` : ""}`;
+}
+
+// Suppress unused-warning for the imported helper (used implicitly elsewhere).
+void getCurrentPipelineRunId;

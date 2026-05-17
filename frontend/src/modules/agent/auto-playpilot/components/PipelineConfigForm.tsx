@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import { ExistingFrameworkSubOptions } from "./ExistingFrameworkSubOptions";
+import { FlowPreviewSection } from "./FlowPreviewSection";
 import type {
   Framework,
   FrameworkSource,
@@ -1309,6 +1310,19 @@ export function PipelineConfigForm({
             )}
           </div>
         )}
+
+        {/* Flow Preview (opt-in) — only when Web UI is enabled and an app URL
+            is provided. Drives a Playwright walk of the test cases against
+            the live URL to produce screenshots + step timeline. */}
+        {config.testTypes.includes("Web UI") &&
+          webUIEnabled &&
+          (config.appUrl?.trim() ?? "") !== "" && (
+            <FlowPreviewSection
+              value={config.flowPreview || {}}
+              disabled={disabled}
+              onChange={(patch) => set({ flowPreview: { ...(config.flowPreview || {}), ...patch } })}
+            />
+          )}
 
         {/* API Documentation (if API selected) */}
         {apiSelected && (

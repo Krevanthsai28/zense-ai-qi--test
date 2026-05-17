@@ -1326,6 +1326,179 @@ function safeParseJson(value) {
   try { return JSON.parse(value); } catch { return null; }
 }
 
+// ── Flow Preview routes ─────────────────────────────────────
+// Live walk of test-case steps against `appUrl` using Playwright +
+// LLM-driven step interpretation. Produces per-step screenshots, optional
+// video, optional locator-highlight overlay, and an optional LLM narrative.
+// Artifacts are scoped by `x-project-id` / `x-pipeline-run-id` headers so
+// standalone and pipeline runs never collide:
+//   <previewsDir>/standalone/<configId>/...
+//   <previewsDir>/pipeline/<projectId>/<runId>/<configId>/...
+const flowPreview = require('./flow-preview');
+
+const previewsDir = path.join(__dirname, '..', 'previews');
+if (!fs.existsSync(previewsDir)) fs.mkdirSync(previewsDir, { recursive: true });
+
+// Static artifact server — read-only access to screenshots, videos, JSON.
+app.use(
+  '/api/preview/files',
+  express.static(previewsDir, {
+    fallthrough: false,
+    maxAge: '5m',
+    setHeaders(res) {
+      res.set('Cache-Control', 'public, max-age=300');
+    },
+  })
+);
+
+// POST /api/preview/:configId — start a preview job
+app.post('/api/preview/:configId', async (req, res) => {
+  try {
+    const { configId } = req.params;
+    const configPath = path.join(configsDir, `${configId}.json`);
+    if (!fs.existsSync(configPath)) {
+      return res.status(404).json({ success: false, error: 'Configuration not found' });
+    }
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+    const appUrl = config.appUrl || config.locatorAppUrl;
+    if (!appUrl) {
+      return res.status(400).json({ success: false, error: 'appUrl is required for flow preview' });
+    }
+
+    // Build test-cases content from saved file paths.
+    const tcFiles = config.testCaseFiles || [];
+    if (tcFiles.length === 0) {
+      return res.status(400).json({ success: false, error: 'No test case files to walk' });
+    }
+
+    let combined = '';
+    for (const f of tcFiles) {
+      try {
+        if (f.path && fs.existsSync(f.path)) {
+          combined += fs.readFileSync(f.path, 'utf8') + '\n\n---\n\n';
+        }
+      } catch (e) {
+        console.warn('[flow-preview] failed to read', f.path, e.message);
+      }
+    }
+    if (!combined.trim()) {
+      return res.status(400).json({ success: false, error: 'Test case files are empty or unreadable' });
+    }
+
+    // Parse via LLM if available; otherwise simple parse.
+    const parsedRaw = await llm.parseTestCases(combined).catch(() => []);
+    const parsed = (parsedRaw || []).map((tc, i) => ({
+      id: tc.id || `TC-${String(i + 1).padStart(3, '0')}`,
+      title: tc.title || `Test ${i + 1}`,
+      steps: (tc.steps || []).map((s, j) => ({
+        text: typeof s === 'string' ? s : (s.text || JSON.stringify(s)),
+        index: j,
+      })),
+    })).filter((t) => t.steps.length > 0);
+
+    if (parsed.length === 0) {
+      return res.status(400).json({ success: false, error: 'No parsable test cases with steps' });
+    }
+
+    // Configure LLM (same shape used elsewhere) so the orchestrator's
+    // generateJson calls hit the user's provider.
+    const llmRequestConfig = req.body && req.body.llm ? req.body.llm : null;
+
+    const result = flowPreview.startPreview({
+      baseDir: previewsDir,
+      configId,
+      req,
+      appUrl,
+      credentials: config.locatorUsername && config.locatorPassword
+        ? { username: config.locatorUsername, password: config.locatorPassword }
+        : null,
+      testCases: parsed,
+      flowPreviewConfig: (config.flowPreview || {}),
+      llmRequestConfig,
+    });
+
+    if (!result.ok) return res.status(409).json({ success: false, error: result.error });
+    return res.json({
+      success: true,
+      jobId: result.jobId,
+      scope: result.scope.scope,
+      relUrl: result.scope.relUrl,
+    });
+  } catch (err) {
+    console.error('[flow-preview:start] error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/preview/:configId/stream — SSE progress
+app.get('/api/preview/:configId/stream', (req, res) => {
+  const { configId } = req.params;
+  const scope = flowPreview.resolveScope(previewsDir, configId, req);
+
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+  res.flushHeaders && res.flushHeaders();
+
+  const send = (evt) => {
+    res.write(`data: ${JSON.stringify(evt)}\n\n`);
+  };
+
+  const job = flowPreview.getJob(scope.scopeKey);
+  if (!job) {
+    // No active job — emit a one-shot manifest if it exists on disk.
+    const manifest = flowPreview.readManifest(scope.dir);
+    if (manifest) send({ type: 'manifest', manifest });
+    send({ type: 'status', status: 'idle' });
+    return res.end();
+  }
+
+  const unsubscribe = flowPreview.subscribe(scope.scopeKey, (evt) => {
+    send(evt);
+    if (evt.type === 'status' && ['complete', 'error', 'cancelled'].includes(evt.status)) {
+      // Send final manifest then close.
+      const manifest = flowPreview.readManifest(scope.dir);
+      if (manifest) send({ type: 'manifest', manifest });
+      try { unsubscribe(); } catch {}
+      res.end();
+    }
+  });
+
+  req.on('close', () => {
+    try { unsubscribe(); } catch {}
+  });
+});
+
+// GET /api/preview/:configId — fetch latest manifest + job state
+app.get('/api/preview/:configId', (req, res) => {
+  try {
+    const { configId } = req.params;
+    const scope = flowPreview.resolveScope(previewsDir, configId, req);
+    const manifest = flowPreview.readManifest(scope.dir);
+    const job = flowPreview.getJob(scope.scopeKey);
+    res.json({
+      success: true,
+      scope: scope.scope,
+      relUrl: scope.relUrl,
+      job: job ? flowPreview.snapshotJob(job) : null,
+      manifest: manifest || null,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/preview/:configId/cancel — cancel an in-flight job
+app.post('/api/preview/:configId/cancel', (req, res) => {
+  const { configId } = req.params;
+  const scope = flowPreview.resolveScope(previewsDir, configId, req);
+  const cancelled = flowPreview.cancel(scope.scopeKey);
+  res.json({ success: true, cancelled });
+});
+
 // ── Catch-all: serve index.html for SPA ────────────────────
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));

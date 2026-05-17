@@ -313,3 +313,35 @@ export function getCurrentPipelineRunId(): string | null {
     return null;
   }
 }
+
+/**
+ * Read the active project id from sessionStorage. Used together with the
+ * pipeline-run id to scope per-pipeline artifacts on agent backends so a
+ * standalone agent run never collides with the same agent's pipeline run.
+ */
+export function getCurrentProjectId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem("pipelineContext");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredPipelineContext;
+    return parsed.projectId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the standard scope headers (`x-project-id`, `x-pipeline-run-id`)
+ * agent backends use to partition artifacts. Returns an empty object when
+ * no pipeline context is present — agents should treat the absence of these
+ * headers as the "standalone" scope.
+ */
+export function getScopeHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const projectId = getCurrentProjectId();
+  const runId = getCurrentPipelineRunId();
+  if (projectId) headers["x-project-id"] = projectId;
+  if (runId) headers["x-pipeline-run-id"] = runId;
+  return headers;
+}

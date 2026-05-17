@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileCode2, Download, Loader2, Award, TrendingUp, Shield, ChevronDown, ChevronUp, ArrowRight, FolderOpen, Eye, X, Copy, Check, GitBranch, FileText, Sparkles } from "lucide-react";
+import { CheckCircle2, FileCode2, Download, Loader2, Award, TrendingUp, Shield, ChevronDown, ChevronUp, ArrowRight, FolderOpen, Eye, X, Copy, Check, GitBranch, FileText, Sparkles, Film } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import { Highlight, themes, type Language } from "prism-react-renderer";
 import { PushToRepoDialog } from "./PushToRepoDialog";
 import { FrameworkHealth } from "./FrameworkHealth";
 import { LocatorHealth } from "./LocatorHealth";
+import { TestFlowsTab } from "./TestFlowsTab";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
@@ -207,7 +208,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   const [showAllCategories, setShowAllCategories] = useState(false);
   const { context: pipelineContext, saveOutput, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const [savedToProject, setSavedToProject] = useState(false);
-  const [filesTab, setFilesTab] = useState<"files" | "traceability">("files");
+  const [filesTab, setFilesTab] = useState<"files" | "traceability" | "flows">("files");
   
   // File preview state
   const [previewFile, setPreviewFile] = useState<string | null>(null);
@@ -912,6 +913,25 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   {filesTab === "traceability" && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
                 </button>
               )}
+              {/* Test Flows tab — only when an App URL is configured (preview
+                  requires a live target). Hidden for API-only / framework-only
+                  generations where no flows can be walked. */}
+              {(config as { appUrl?: string; locatorAppUrl?: string }).appUrl ||
+              (config as { appUrl?: string; locatorAppUrl?: string }).locatorAppUrl ? (
+                <button
+                  onClick={() => setFilesTab("flows")}
+                  className={cn(
+                    "flex items-center gap-2 px-5 py-3 text-sm font-medium transition-colors relative",
+                    filesTab === "flows"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Film className="w-4 h-4" />
+                  Test Flows
+                  {filesTab === "flows" && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
+                </button>
+              ) : null}
             </div>
 
             {/* Tab Content */}
@@ -1006,6 +1026,19 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                     </tbody>
                   </table>
                 </div>
+              )}
+
+              {filesTab === "flows" && config.configId && (
+                <TestFlowsTab
+                  configId={config.configId}
+                  appUrl={
+                    (config as { appUrl?: string; locatorAppUrl?: string }).appUrl ||
+                    (config as { appUrl?: string; locatorAppUrl?: string }).locatorAppUrl
+                  }
+                  autoStart={
+                    (config as { flowPreview?: { autoStart?: boolean } }).flowPreview?.autoStart === true
+                  }
+                />
               )}
             </div>
           </div>

@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { detectFramework as detectFrameworkApi, listRepoBranches } from "../services/auto-playpilot.service";
+import { FlowPreviewSection } from "./FlowPreviewSection";
 import type {
   Framework,
   FrameworkSource,
@@ -2043,6 +2044,21 @@ export function ConfigForm({
               )}
             </div>
           )}
+
+          {/* Flow Preview — opt-in Playwright walk of test cases against the
+              live app. Only meaningful when Web UI is enabled and an app URL
+              is provided. */}
+          {config.testTypes.includes("Web UI") &&
+            webUIEnabled &&
+            (config.appUrl?.trim() ?? "") !== "" && (
+              <FlowPreviewSection
+                value={config.flowPreview || {}}
+                disabled={disabled}
+                onChange={(patch) =>
+                  set({ flowPreview: { ...(config.flowPreview || {}), ...patch } })
+                }
+              />
+            )}
 
           {/* API Docs upload — shown when API is selected */}
           {apiSelected && (
