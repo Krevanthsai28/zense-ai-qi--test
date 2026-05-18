@@ -26,7 +26,6 @@ import { toast } from "sonner";
 import type { LLMProvider, ExternalSource, ConnectedLLM, ConnectedSource, LLMProviderExtraConfig } from "../types";
 import {
   getConnectedLLMs,
-  saveConnectedLLMs,
   onConnectedLLMsChange,
   saveLLMApiKey,
   deleteLLMApiKey,
@@ -36,6 +35,7 @@ import {
   saveConnectedSources,
   updateLLMDefaultModel,
   updateLLMEvaluationModel,
+  refreshLLMCache,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
 import { discoverAzureModels, validateAzureDeployments, fetchGeminiModels, type AzureDiscoveredModel, type GeminiModel } from "../services/integration.service";
@@ -316,28 +316,6 @@ export function IntegrationsWorkspace() {
         }
       : undefined;
 
-    const entry: ConnectedLLM = {
-      ...selectedLLM,
-      model: llmSelectedModel,
-      models: isAzure
-        ? azureSelectedModels
-        : (selectedLLM.id === "gemini" && geminiFetchedModels.length > 0)
-          ? geminiFetchedModels.map(m => m.id)
-          : selectedLLM.models,
-      apiKeyMasked: effectiveKey ? maskKey(effectiveKey) : editingLLM?.apiKeyMasked || "",
-      extraConfig,
-    };
-
-    let updatedLLMs: ConnectedLLM[];
-    if (editingLLM) {
-      updatedLLMs = connectedLLMs.map((l) => (l.id === editingLLM.id ? entry : l));
-    } else {
-      updatedLLMs = [...connectedLLMs, entry];
-    }
-
-    setConnectedLLMs(updatedLLMs);
-    saveConnectedLLMs(updatedLLMs);
-
     // Close dialog and sync to backend
     setLlmDialogOpen(false);
     setSaveSyncing(true);
@@ -345,10 +323,13 @@ export function IntegrationsWorkspace() {
 
     const result = await saveLLMApiKey(selectedLLM.id, effectiveKey, llmSelectedModel, extraConfig);
 
+    // Cache refresh (inside saveLLMApiKey) fires onConnectedLLMsChange,
+    // which updates connectedLLMs state via the useEffect subscription.
+
     if (result.synced) {
       setSaveSyncResult({ status: "success", message: `${selectedLLM.name} saved & synced to backend` });
     } else {
-      setSaveSyncResult({ status: "saved-locally", message: `${selectedLLM.name} saved locally (backend sync failed — KB may be offline)` });
+      setSaveSyncResult({ status: "error", message: `${selectedLLM.name} failed to save — backend may be offline` });
     }
     setSaveSyncing(false);
 
@@ -366,11 +347,8 @@ export function IntegrationsWorkspace() {
 
   const deleteLLM = (id: string) => {
     const provider = connectedLLMs.find((l) => l.id === id);
-    const updatedLLMs = connectedLLMs.filter((l) => l.id !== id);
-    setConnectedLLMs(updatedLLMs);
-    
-    // Persist to localStorage
-    saveConnectedLLMs(updatedLLMs);
+    // deleteLLMApiKey calls the backend DELETE and refreshes the cache,
+    // which fires onConnectedLLMsChange → updates connectedLLMs state.
     deleteLLMApiKey(id);
     toast.success("Provider removed", { description: `${provider?.name || id} has been disconnected.` });
   };

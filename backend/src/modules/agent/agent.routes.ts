@@ -3,6 +3,8 @@ import multer from "multer";
 import { agentController } from "./agent.controller.js";
 import { executionController } from "../execution/execution.controller.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
+import { getRouting } from "../../integrations/ai/agent-routing.js";
+import { logger } from "../../core/logger/index.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -22,6 +24,56 @@ router.post("/:agentCode/stream", executionController.streamAgent);
 
 // POST /agents/:agentCode/execute-multipart — one-off multipart (no pipeline-run persistence)
 router.post("/:agentCode/execute-multipart", upload.any(), executionController.executeAgentMultipart);
+
+// POST /agents/:agentCode/cancel — proxy cancel request to upstream agent
+router.post("/:agentCode/cancel", async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode!;
+    const routing = getRouting(agentCode);
+    if (!routing?.cancelPath) {
+      res.status(404).json({ message: `No cancel endpoint for agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+    const taskId = (req.query["task_id"] as string) ?? (req.body as Record<string, unknown>)?.task_id ?? "";
+    const qs = taskId ? `?task_id=${encodeURIComponent(taskId)}` : "";
+    const url = `${baseUrl}${routing.cancelPath}${qs}`;
+    const upstream = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await upstream.text();
+    let data: unknown = null;
+    try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    logger.warn("[agent-cancel] proxy failed", { error: err instanceof Error ? err.message : String(err) });
+    res.status(502).json({ message: "Cancel proxy failed" });
+  }
+});
+
+// GET /agents/:agentCode/health — proxy health check to upstream agent
+router.get("/:agentCode/health", async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode!;
+    const routing = getRouting(agentCode);
+    if (!routing) {
+      res.status(404).json({ message: `Unknown agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+    const upstream = await fetch(`${baseUrl}/health`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const text = await upstream.text();
+    let data: unknown = null;
+    try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    res.status(502).json({ status: "error", message: "Agent unreachable" });
+  }
+});
 
 // GET /agents/visual-detector/artifacts/:runId/* — proxy binary artifacts (images, HTML reports)
 // This allows the frontend to load Visual Detector assets without calling the agent directly.

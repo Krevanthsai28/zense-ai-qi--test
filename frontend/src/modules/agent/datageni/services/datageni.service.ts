@@ -15,6 +15,9 @@ import type {
 const BASE_URL =
   process.env.NEXT_PUBLIC_DATAGENI_URL ?? "http://localhost:8007";
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+
 const PROVIDER_MAP: Record<string, string> = {
   "azure-foundry": "azure_foundry",
   "google-gemini": "google",
@@ -44,7 +47,7 @@ export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | nul
 
 export async function checkDataGeniHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${BASE_URL}/health`);
+    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`);
     return r.ok;
   } catch {
     return false;
@@ -207,7 +210,7 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
 
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
-    await fetch(`${BASE_URL}/generate/cancel?task_id=${encodeURIComponent(taskId)}`, {
+    await fetch(`${API_BASE_URL}/agents/datageni/cancel?task_id=${encodeURIComponent(taskId)}`, {
       method: "POST",
     });
   } catch {
