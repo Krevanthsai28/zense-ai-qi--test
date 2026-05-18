@@ -231,7 +231,8 @@ async function walkAll({ job, scope, appUrl, credentials, cappedTests, cfg }) {
       job.currentTestTitle = tc.title;
       emit(job, { type: 'test-start', index: testIdx, title: tc.title });
 
-      const testDir = path.join(scope.dir, 'tests', sanitizeId(tc.id || `t${testIdx}`));
+      const testDirName = sanitizeId(tc.id || `t${testIdx}`);
+      const testDir = path.join(scope.dir, 'tests', testDirName);
       ensureDir(testDir);
       ensureDir(path.join(testDir, 'steps'));
 
@@ -268,6 +269,7 @@ async function walkAll({ job, scope, appUrl, credentials, cappedTests, cfg }) {
 
       const testResult = {
         id: tc.id || null,
+        dirName: testDirName,
         index: testIdx,
         title: tc.title,
         status: 'running',
@@ -276,22 +278,37 @@ async function walkAll({ job, scope, appUrl, credentials, cappedTests, cfg }) {
         videoFile: null,
       };
 
-      // Always start with the appUrl navigation as an implicit step 0.
-      try {
-        await page.goto(appUrl, { waitUntil: 'domcontentloaded', timeout: cfg.navTimeoutMs });
-      } catch (err) {
-        emit(job, { type: 'log', message: `Navigation failed: ${err.message}` });
-        testResult.status = 'error';
-        testResult.error = `Failed to load appUrl: ${err.message}`;
-        await closeContextSafe(context);
-        tests.push(testResult);
-        continue;
-      }
+      // Detect whether the FIRST step is a "navigate to URL" instruction. If
+      // it is, we skip the implicit navigation so the user sees a real
+      // before→after transition (blank page → app loaded) for that step. For
+      // every other case we still do an implicit navigation so subsequent
+      // action steps have a page to operate on.
+      const firstStepText = ((tc.steps || [])[0] || {}).text || '';
+      const firstStepIsNavigation = /\b(navigate|open|visit|launch|go to)\b/i.test(
+        firstStepText,
+      ) && /\b(url|app|application|site|page|browser|homepage|home page)\b/i.test(
+        firstStepText,
+      );
 
-      // Optional login pre-step
-      if (credentials && credentials.username && credentials.password) {
-        try { await attemptLogin(page, credentials); } catch (e) {
-          emit(job, { type: 'log', message: `Login attempt failed: ${e.message}` });
+      if (!firstStepIsNavigation) {
+        try {
+          await page.goto(appUrl, { waitUntil: 'domcontentloaded', timeout: cfg.navTimeoutMs });
+        } catch (err) {
+          emit(job, { type: 'log', message: `Navigation failed: ${err.message}` });
+          testResult.status = 'error';
+          testResult.error = `Failed to load appUrl: ${err.message}`;
+          await closeContextSafe(context);
+          tests.push(testResult);
+          continue;
+        }
+
+        // Auto-login is OPT-IN. Defaults to off so tests that explicitly need
+        // a logged-out state (e.g. "blank credentials show validation") aren't
+        // sabotaged by an auto-login pre-step. Enable via `flowPreview.autoLogin`.
+        if (cfg.autoLogin === true && credentials && credentials.username && credentials.password) {
+          try { await attemptLogin(page, credentials); } catch (e) {
+            emit(job, { type: 'log', message: `Login attempt failed: ${e.message}` });
+          }
         }
       }
 
@@ -315,8 +332,12 @@ async function walkAll({ job, scope, appUrl, credentials, cappedTests, cfg }) {
           stepIdx,
           testDir,
           cfg,
+          appUrl,
           highlightLocators: cfg.highlightLocators !== false,
         });
+        // Each step may execute multiple actions (e.g. "Enter valid credentials
+        // and click Login" → fill user + fill pass + click). Charge the LLM
+        // budget only once per step but track action count for cost telemetry.
         llmCallCount++;
         testResult.steps.push(stepResult);
         job.stepsDone++;
@@ -406,7 +427,7 @@ async function walkAll({ job, scope, appUrl, credentials, cappedTests, cfg }) {
   return manifest;
 }
 
-async function walkStep({ page, step, stepIdx, testDir, cfg, highlightLocators }) {
+async function walkStep({ page, step, stepIdx, testDir, cfg, appUrl, highlightLocators }) {
   const stepDir = path.join(testDir, 'steps', String(stepIdx).padStart(3, '0'));
   ensureDir(stepDir);
 
@@ -415,13 +436,15 @@ async function walkStep({ page, step, stepIdx, testDir, cfg, highlightLocators }
     index: stepIdx,
     text: step.text,
     sourceStep: step.index ?? null,
-    action: null,
+    actions: [],
     locator: null,
     status: 'pending',
     durationMs: 0,
   };
 
-  // Capture "before" screenshot
+  // Capture "before" screenshot. For an unloaded page (about:blank) we still
+  // try — Playwright returns a white frame which correctly conveys "nothing
+  // happened yet".
   try {
     await page.screenshot({
       path: path.join(stepDir, 'before.png'),
@@ -430,90 +453,121 @@ async function walkStep({ page, step, stepIdx, testDir, cfg, highlightLocators }
     result.beforeScreenshot = 'before.png';
   } catch {}
 
-  // Ask LLM what action to take
-  let action = null;
+  // Ask LLM what action(s) to take. A single natural-language step like
+  // "Enter valid credentials and click the Login button" can need multiple
+  // actions, so we accept a list.
+  let actions = [];
   try {
-    action = await interpretStep(page, step.text);
-    result.action = action;
+    actions = await interpretStep(page, step.text, { appUrl });
+    if (!Array.isArray(actions)) actions = [actions];
+    actions = actions.filter(Boolean).slice(0, 6); // cap fan-out
+    result.actions = actions;
   } catch (err) {
     result.status = 'error';
     result.error = `Step interpretation failed: ${err.message}`;
     result.durationMs = Date.now() - stepStart;
+    try { await page.screenshot({ path: path.join(stepDir, 'after.png') }); } catch {}
+    result.afterScreenshot = 'after.png';
     fs.writeFileSync(path.join(stepDir, 'step.json'), JSON.stringify(result, null, 2));
     return result;
   }
 
-  // Execute action with bounded timeout
+  // Execute all actions sequentially with bounded per-action timeout.
+  let lastError = null;
+  let lastLocator = null;
+  for (const action of actions) {
+    try {
+      await executeAction(page, action, cfg.perStepTimeoutMs);
+      if (action.locator) lastLocator = action.locator;
+    } catch (err) {
+      lastError = err.message || String(err);
+      // Don't break — try remaining actions in best-effort mode so a flaky
+      // password fill doesn't prevent a click attempt that might still work.
+    }
+  }
+
+  // After all actions, capture the "after" frame, with optional highlight of
+  // the final actionable locator so the user can see where the test ended up.
   try {
-    await executeAction(page, action, cfg.perStepTimeoutMs);
-    if (highlightLocators && action.locator) {
-      try { await highlightAndScreenshot(page, action.locator, path.join(stepDir, 'after.png')); }
+    if (highlightLocators && lastLocator) {
+      try { await highlightAndScreenshot(page, lastLocator, path.join(stepDir, 'after.png')); }
       catch { await page.screenshot({ path: path.join(stepDir, 'after.png') }); }
     } else {
       await page.screenshot({ path: path.join(stepDir, 'after.png') });
     }
     result.afterScreenshot = 'after.png';
-    result.locator = action.locator || null;
-    result.url = page.url();
-    result.title = await page.title().catch(() => null);
-    result.status = 'success';
-  } catch (err) {
-    try { await page.screenshot({ path: path.join(stepDir, 'after.png') }); } catch {}
-    result.afterScreenshot = 'after.png';
-    result.locator = action.locator || null;
-    result.status = 'error';
-    result.error = err.message || String(err);
-  }
+  } catch {}
 
+  result.locator = lastLocator;
+  result.url = page.url();
+  result.title = await page.title().catch(() => null);
+  result.status = lastError ? 'error' : 'success';
+  if (lastError) result.error = lastError;
   result.durationMs = Date.now() - stepStart;
   fs.writeFileSync(path.join(stepDir, 'step.json'), JSON.stringify(result, null, 2));
   return result;
 }
 
 /**
- * Use the LLM to translate a natural-language step into a concrete browser
- * action against the current page. Returns:
+ * Use the LLM to translate a natural-language step into one or more concrete
+ * browser actions against the current page. Returns an array:
  *
- *   { action: 'click'|'fill'|'goto'|'press'|'select'|'wait'|'noop',
- *     locator: 'getByRole("button", { name: "Login" })' | css string | undefined,
- *     value: string | undefined,
- *     reasoning: string }
+ *   [ { action: 'click'|'fill'|'goto'|'press'|'select'|'wait'|'noop',
+ *       locator: '<Playwright locator expr>' | css string | undefined,
+ *       value: string | undefined,
+ *       reasoning: string }, ... ]
+ *
+ * Multi-action support is critical for compound steps like
+ * "Enter username and password and click Login".
  */
-async function interpretStep(page, stepText) {
+async function interpretStep(page, stepText, ctx = {}) {
   // Build a compact page snapshot for the LLM.
   const snapshot = await capturePageSnapshot(page);
   const url = page.url();
 
-  const systemPrompt = `You are a browser automation agent. Given a natural-language test step and a compact snapshot of the current page, return the SINGLE next browser action to take.
+  const systemPrompt = `You are a browser automation agent. Given a natural-language test step and a compact snapshot of the current page, return the ORDERED list of browser actions needed to complete that step.
 
-Return JSON with this shape:
+Return JSON with this exact shape:
 {
-  "action": "click" | "fill" | "goto" | "press" | "select" | "wait" | "noop",
-  "locator": "<Playwright locator expression>",
-  "value": "<string>",
-  "reasoning": "<one short sentence>"
+  "actions": [
+    {
+      "action": "click" | "fill" | "goto" | "press" | "select" | "wait" | "noop",
+      "locator": "<Playwright locator expression>",
+      "value": "<string>",
+      "reasoning": "<one short sentence>"
+    }
+  ]
 }
 
 Rules:
+- Decompose compound steps. e.g. "Enter valid credentials and click Login" → fill username, fill password, click Login = THREE actions.
+- "Navigate to the application URL" / "Open the app" / "Launch the site" → one "goto" action with the appUrl as the value.
 - Prefer role-based locators: getByRole, getByLabel, getByPlaceholder, getByText, getByTestId.
 - "locator" is REQUIRED for click/fill/press/select; OMIT for goto/wait/noop.
-- "value" is REQUIRED for fill/select/press/goto.
+- "value" is REQUIRED for fill/select/press/goto. For fill of username/password use realistic placeholder values inferred from the step text (e.g. "standard_user", "secret_sauce") unless the step provides specifics.
 - For "press", value is the key name (e.g. "Enter").
 - For "goto", value is the absolute URL.
 - For "wait", value is milliseconds as string (max 5000).
-- If the step describes an outcome (assertion) rather than an action, return "noop" with reasoning.`;
+- If the step describes an outcome / assertion ONLY ("system shows error", "user is redirected"), return a single "noop" action with reasoning.
+- Return at most 6 actions.`;
 
   const userPrompt = `Step: ${stepText}
 
 Current URL: ${url}
+${ctx.appUrl ? `Application URL: ${ctx.appUrl}` : ''}
 
 Page snapshot:
 ${JSON.stringify(snapshot).slice(0, 6000)}
 
-Return ONLY the JSON object.`;
+Return ONLY the JSON object with the "actions" array.`;
 
   const response = await llm.generateJson(systemPrompt, userPrompt, { temperature: 0.1 });
-  return response;
+
+  // Tolerate both shapes: { actions: [...] } or a single object / array.
+  if (Array.isArray(response)) return response;
+  if (response && Array.isArray(response.actions)) return response.actions;
+  if (response && response.action) return [response];
+  return [];
 }
 
 async function capturePageSnapshot(page) {

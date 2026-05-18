@@ -915,9 +915,12 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
               )}
               {/* Test Flows tab — only when an App URL is configured (preview
                   requires a live target). Hidden for API-only / framework-only
-                  generations where no flows can be walked. */}
-              {(config as { appUrl?: string; locatorAppUrl?: string }).appUrl ||
-              (config as { appUrl?: string; locatorAppUrl?: string }).locatorAppUrl ? (
+                  generations where no flows can be walked. Accept `url` too
+                  for back-compat with older generator output that exposes the
+                  app URL under that key. */}
+              {(config as { appUrl?: string; locatorAppUrl?: string; url?: string }).appUrl ||
+              (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).locatorAppUrl ||
+              (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).url ? (
                 <button
                   onClick={() => setFilesTab("flows")}
                   className={cn(
@@ -1032,8 +1035,9 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                 <TestFlowsTab
                   configId={config.configId}
                   appUrl={
-                    (config as { appUrl?: string; locatorAppUrl?: string }).appUrl ||
-                    (config as { appUrl?: string; locatorAppUrl?: string }).locatorAppUrl
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).appUrl ||
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).locatorAppUrl ||
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).url
                   }
                   autoStart={
                     (config as { flowPreview?: { autoStart?: boolean } }).flowPreview?.autoStart === true

@@ -127,6 +127,10 @@ export interface FlowPreviewConfig {
   captureAppSignals?: boolean;
   /** Use the LLM to write a 2-4 sentence narrative per test. */
   generateNarrative?: boolean;
+  /** Opt-in auto-login pre-step. When false (default) each test starts at the
+   * raw appUrl with no auth — important for tests that need a logged-out
+   * starting state. */
+  autoLogin?: boolean;
   /** Hard caps. */
   maxTests?: number;
   maxStepsPerTest?: number;
@@ -147,7 +151,10 @@ export interface PreviewStepArtifact {
   index: number;
   text: string;
   sourceStep?: number | null;
+  /** Legacy single-action field, kept for back-compat with v1 manifests. */
   action?: PreviewStepAction | null;
+  /** v2 multi-action steps (e.g. "Enter credentials and click Login"). */
+  actions?: PreviewStepAction[];
   locator?: string | null;
   status: "pending" | "success" | "error" | "skipped";
   error?: string;
@@ -160,6 +167,8 @@ export interface PreviewStepArtifact {
 
 export interface PreviewTestResult {
   id: string | null;
+  /** Sanitized on-disk directory name (matches `tests/<dirName>/` layout). */
+  dirName?: string;
   index: number;
   title: string;
   status: "running" | "success" | "partial" | "error";

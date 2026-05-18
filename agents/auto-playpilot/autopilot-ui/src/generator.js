@@ -527,6 +527,10 @@ async function generateProject(opts) {
     app: appName,
     project: projectName,
     url: appUrl,
+    // Expose the canonical field the frontend reads (Test Flows tab gate,
+    // FlowPreviewSection, etc.). Keep `url` above for back-compat with the
+    // qa-autopilot.config.json contract.
+    appUrl: appUrl || opts.locatorAppUrl || null,
     framework,
     language,
     testType: opts.testType || null,
@@ -537,6 +541,8 @@ async function generateProject(opts) {
     locatorUsername: opts.locatorUsername || null,
     locatorPassword: opts.locatorPassword || null,
     pipeline: opts.pipeline || null,
+    // Surface flow-preview config so the frontend `autoStart` gate works.
+    flowPreview: opts.flowPreview || null,
     reports,
     outputDir: projectPath,
     generatedAt: new Date().toISOString(),
@@ -1146,6 +1152,10 @@ async function generateAgainstExistingFramework(opts) {
     app: appName,
     project: projectName,
     url: appUrl,
+    // Canonical field consumed by the frontend (Test Flows tab, etc.).
+    appUrl: appUrl || opts.locatorAppUrl || null,
+    locatorAppUrl: opts.locatorAppUrl || null,
+    flowPreview: opts.flowPreview || null,
     framework: profile.framework || opts.framework,
     language: profile.language || opts.language,
     mode: 'existing-framework',

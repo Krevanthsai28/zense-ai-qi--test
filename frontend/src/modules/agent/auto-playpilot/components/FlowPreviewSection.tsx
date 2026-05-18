@@ -115,6 +115,14 @@ export function FlowPreviewSection({ value, onChange, disabled }: FlowPreviewSec
               onChange={(v) => onChange({ generateNarrative: v })}
               disabled={disabled}
             />
+            <ToggleRow
+              icon={<Sparkles className="w-3.5 h-3.5" />}
+              label="Auto-login before each test"
+              hint="Best-effort login using locator-validator creds. Leave OFF for tests that need a logged-out start (e.g. required-field validation)."
+              checked={value.autoLogin === true}
+              onChange={(v) => onChange({ autoLogin: v })}
+              disabled={disabled}
+            />
           </div>
 
           {/* Browser + viewport + ceilings */}

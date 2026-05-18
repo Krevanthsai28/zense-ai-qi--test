@@ -105,8 +105,8 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
       switch (evt.type) {
         case "snapshot":
         case "status":
-          if ((evt as { job?: PreviewJobSnapshot }).job) {
-            setJob((evt as { job: PreviewJobSnapshot }).job);
+          if ((evt as unknown as { job?: PreviewJobSnapshot }).job) {
+            setJob((evt as unknown as { job: PreviewJobSnapshot }).job);
           } else if (evt.type === "status") {
             setJob((prev) =>
               prev
@@ -131,7 +131,7 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
           );
           break;
         case "manifest":
-          setManifest((evt as { manifest: PreviewRunManifest }).manifest);
+          setManifest((evt as unknown as { manifest: PreviewRunManifest }).manifest);
           break;
       }
     });
@@ -291,7 +291,7 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
                           href={previewArtifactUrl(
                             manifest.relUrl,
                             "tests",
-                            String(selectedTest.id || `t${selectedTest.index}`),
+                            selectedTest.dirName || String(selectedTest.id || `t${selectedTest.index}`),
                             selectedTest.videoFile,
                           )}
                           target="_blank"
@@ -333,7 +333,15 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
                           <div className="min-w-0 flex-1">
                             <div className="text-xs text-foreground line-clamp-2">{s.text}</div>
                             <div className="text-[10px] text-muted-foreground mt-0.5">
-                              {s.action?.action || "—"} · {Math.round(s.durationMs)}ms
+                              {(() => {
+                                const acts = s.actions && s.actions.length > 0
+                                  ? s.actions
+                                  : s.action ? [s.action] : [];
+                                if (acts.length === 0) return "—";
+                                if (acts.length === 1) return acts[0].action;
+                                return `${acts.length} actions: ${acts.map((a) => a.action).join(" → ")}`;
+                              })()}
+                              {" · "}{Math.round(s.durationMs)}ms
                             </div>
                           </div>
                         </button>
@@ -349,30 +357,41 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
                           Step {selectedStep.index + 1}
                         </div>
                         <div className="text-sm text-foreground">{selectedStep.text}</div>
-                        {selectedStep.action && (
-                          <div className="rounded-md bg-muted/40 p-2 text-xs">
-                            <div className="font-mono text-[11px]">
-                              <span className="text-primary">{selectedStep.action.action}</span>
-                              {selectedStep.action.locator && (
-                                <>
-                                  {" "}
-                                  → <span className="text-foreground">{selectedStep.action.locator}</span>
-                                </>
-                              )}
-                              {selectedStep.action.value && (
-                                <>
-                                  {" "}
-                                  · <span className="text-muted-foreground">{selectedStep.action.value}</span>
-                                </>
-                              )}
+                        {(() => {
+                          const acts = selectedStep.actions && selectedStep.actions.length > 0
+                            ? selectedStep.actions
+                            : selectedStep.action ? [selectedStep.action] : [];
+                          if (acts.length === 0) return null;
+                          return (
+                            <div className="rounded-md bg-muted/40 p-2 text-xs space-y-1.5">
+                              {acts.map((a, idx) => (
+                                <div key={idx} className="font-mono text-[11px]">
+                                  {acts.length > 1 && (
+                                    <span className="text-muted-foreground mr-1.5">{idx + 1}.</span>
+                                  )}
+                                  <span className="text-primary">{a.action}</span>
+                                  {a.locator && (
+                                    <>
+                                      {" "}
+                                      → <span className="text-foreground">{a.locator}</span>
+                                    </>
+                                  )}
+                                  {a.value && (
+                                    <>
+                                      {" "}
+                                      · <span className="text-muted-foreground">{a.value}</span>
+                                    </>
+                                  )}
+                                  {a.reasoning && (
+                                    <div className="mt-0.5 text-[10px] text-muted-foreground italic">
+                                      {a.reasoning}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
                             </div>
-                            {selectedStep.action.reasoning && (
-                              <div className="mt-1 text-[10px] text-muted-foreground italic">
-                                {selectedStep.action.reasoning}
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          );
+                        })()}
                         {selectedStep.error && (
                           <div className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1.5 text-xs text-rose-900 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-200">
                             <AlertTriangle className="inline w-3 h-3 mr-1" />
@@ -390,7 +409,7 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
                               const url = previewArtifactUrl(
                                 manifest.relUrl,
                                 "tests",
-                                String(selectedTest.id || `t${selectedTest.index}`),
+                                selectedTest.dirName || String(selectedTest.id || `t${selectedTest.index}`),
                                 "steps",
                                 String(selectedStep.index).padStart(3, "0"),
                                 file,
