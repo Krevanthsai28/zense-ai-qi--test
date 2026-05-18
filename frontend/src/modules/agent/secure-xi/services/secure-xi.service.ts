@@ -1,8 +1,13 @@
 import type { PipelineReport, SecureXiInput } from "../types";
 import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { getSecurityToolConfig } from "@/modules/integrations/services/integration.service";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
+
+const EXECUTION_AGENT_IDS = new Set([
+  "recon", "zap_scan", "nuclei_scan", "burp_scan", "api_fuzz",
+]);
 
 /**
  * Run the secure-xi agent through the Node backend. The browser sends only
@@ -16,7 +21,7 @@ export async function runAnalysis(
 ): Promise<PipelineReport> {
   const body: Record<string, unknown> = {
     tenant_id: "TENANT_DEFAULT",
-    payload: input,
+    payload: { ...input },
     kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
     kb_project_ids: options?.kbProjectIds ?? [],
   };
@@ -28,6 +33,25 @@ export async function runAnalysis(
         ? { temperature: options.temperature }
         : { temperature: 1.0 }),
     };
+  }
+
+  // Inject scan tool configs if execution agents are selected
+  const hasExecution = selectedAgents?.some((id) => EXECUTION_AGENT_IDS.has(id));
+  if (hasExecution) {
+    const zapConfig = getSecurityToolConfig("owasp-zap");
+    const burpConfig = getSecurityToolConfig("burp-suite");
+    const nucleiConfig = getSecurityToolConfig("nuclei");
+
+    const scanConfig: Record<string, string> = {};
+    if (zapConfig?.url) scanConfig.zap_api_url = zapConfig.url;
+    if (zapConfig?.apiKey) scanConfig.zap_api_key = zapConfig.apiKey;
+    if (burpConfig?.url) scanConfig.burp_enterprise_url = burpConfig.url;
+    if (burpConfig?.apiKey) scanConfig.burp_api_key = burpConfig.apiKey;
+    if (nucleiConfig?.url) scanConfig.nuclei_binary = nucleiConfig.url;
+
+    if (Object.keys(scanConfig).length > 0) {
+      (body.payload as Record<string, unknown>).scan_config = scanConfig;
+    }
   }
 
   const result = await executeAgent<PipelineReport>({

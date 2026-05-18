@@ -770,3 +770,40 @@ export function saveConnectedSources(sources: ConnectedSource[]): void {
     console.error("Error saving source integrations:", error);
   }
 }
+
+// ── Security Tool Helpers ─────────────────────────────────────────────────────
+
+export type SecurityToolId = "owasp-zap" | "burp-suite" | "nuclei";
+
+/**
+ * Check whether a security scanning tool has been configured in integrations.
+ * For Security Tools, the `email` field stores the URL/path and `_rawToken`
+ * stores the API key.
+ */
+export function isSecurityToolConfigured(toolId: SecurityToolId): boolean {
+  const sources = getConnectedSources();
+  const source = sources.find((s) => s.id === toolId);
+  if (!source) return false;
+  // Nuclei only needs the binary path (stored in email field), API key optional
+  if (toolId === "nuclei") return true;
+  // ZAP and Burp need both URL and API key
+  return !!(source.email && source.apiTokenMasked);
+}
+
+/**
+ * Get the stored URL and API key for a security tool.
+ * Returns null if the tool is not configured.
+ */
+export function getSecurityToolConfig(
+  toolId: SecurityToolId,
+): { url: string; apiKey: string } | null {
+  const sources = getConnectedSources();
+  const entry = sources.find((s) => s.id === toolId) as
+    | (ConnectedSource & { _rawToken?: string })
+    | undefined;
+  if (!entry) return null;
+  return {
+    url: entry.email || "",
+    apiKey: (entry as unknown as Record<string, unknown>)._rawToken as string || "",
+  };
+}

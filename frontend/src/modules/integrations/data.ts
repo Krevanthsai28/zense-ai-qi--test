@@ -227,9 +227,32 @@ export const externalSources: ExternalSource[] = [
     logo: "https://techbagfrontend.s3-ap-south-1.amazonaws.com/logos/wTuCVuR7naSPAXxd45mC5S.png",
     category: "Cloud Devices",
   },
+
+  // Security Tools
+  {
+    id: "owasp-zap",
+    name: "OWASP ZAP",
+    description: "Open-source web application security scanner for active/passive scanning",
+    logo: "https://www.zaproxy.org/img/zap-logo.png",
+    category: "Security Tools",
+  },
+  {
+    id: "burp-suite",
+    name: "Burp Suite Enterprise",
+    description: "Automated web vulnerability scanner from PortSwigger",
+    logo: "https://portswigger.net/content/images/logos/portswigger-logo.svg",
+    category: "Security Tools",
+  },
+  {
+    id: "nuclei",
+    name: "Nuclei",
+    description: "Fast vulnerability scanner with community-driven templates",
+    logo: "https://avatars.githubusercontent.com/u/50994705",
+    category: "Security Tools",
+  },
 ];
 
-export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control", "Design Tools", "Cloud Devices"];
+export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control", "Design Tools", "Cloud Devices", "Security Tools"];
 
 // ─── Maximum temperatures per model ──────────────────────────────────────────
 // Based on each provider's API documentation limits.

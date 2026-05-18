@@ -1,0 +1,237 @@
+{
+  "run_id": "RUN_95F029D34C",
+  "tenant_id": "TENANT_DEFAULT",
+  "run_status": "partial_success",
+  "total_findings": 16,
+  "findings_by_severity": {
+    "critical": 1,
+    "high": 6,
+    "medium": 8,
+    "low": 1,
+    "info": 0
+  },
+  "failed_agents": [
+    "dependency_cve_analysis"
+  ],
+  "duration_seconds": 798.43,
+  "started_at": "2026-05-05 08:57:51.012733+00:00",
+  "finished_at": "2026-05-05 09:11:09.443069+00:00",
+  "llm_provider": "ollama_cli",
+  "llm_model": "gemma3:12b",
+  "agents": [],
+  "findings": [],
+  "remediation_backlog": [
+    {
+      "ticket_id": "REM-001",
+      "title": "Implement rate limiting on /api/login",
+      "severity": "HIGH",
+      "sla_target": "72h",
+      "source_finding_ids": [
+        "FDG_C44831D7FC76"
+      ],
+      "affected_components": [
+        "/api/login"
+      ],
+      "remediation_steps": [
+        "Implement rate limiting middleware using express-rate-limit.",
+        "Configure rate limits to prevent brute-force attacks.",
+        "Monitor rate limit effectiveness and adjust as needed.",
+        "Consider using a WAF with rate limiting capabilities if available."
+      ],
+      "verification_steps": [
+        "Run API tests to verify login requests are rate-limited.",
+        "Review server logs for rate-limiting events."
+      ],
+      "owner_role": "Backend Dev",
+      "effort_hours": 8,
+      "standards_addressed": [
+        "OWASP API Security Top 10 (API1: Authentication: Rate Limiting)",
+        "CWE-436 (Denial of Service)"
+      ],
+      "priority_label": "P1",
+      "epic_link": "Authentication Hardening",
+      "linked_findings": "FDG_C44831D7FC76"
+    },
+    {
+      "ticket_id": "REM-002",
+      "title": "Implement CSRF protection using csurf middleware",
+      "severity": "MEDIUM",
+      "sla_target": "14d",
+      "source_finding_ids": [
+        "FDG_72381E762656"
+      ],
+      "affected_components": [
+        "All forms and state-changing requests"
+      ],
+      "remediation_steps": [
+        "Install the csurf middleware package.",
+        "Configure csurf middleware in the application.",
+        "Generate and validate CSRF tokens for all forms.",
+        "Educate developers on proper CSRF token usage."
+      ],
+      "verification_steps": [
+        "Manually trigger CSRF attacks to confirm mitigation.",
+        "Review application code for CSRF token implementation."
+      ],
+      "owner_role": "Backend Dev",
+      "effort_hours": 16,
+      "standards_addressed": [
+        "OWASP Top 10 2021 (A4: CSRF)"
+      ],
+      "priority_label": "P2",
+      "epic_link": "Authentication Hardening",
+      "linked_findings": "FDG_72381E762656"
+    },
+    {
+      "ticket_id": "REM-003",
+      "title": "Implement input validation for /api/users/2",
+      "severity": "HIGH",
+      "sla_target": "72h",
+      "source_finding_ids": [
+        "FDG_F1B6496689E7"
+      ],
+      "affected_components": [
+        "/api/users/2"
+      ],
+      "remediation_steps": [
+        "Identify all user inputs accepted by /api/users/2.",
+        "Define validation rules for each input using Joi or similar.",
+        "Implement validation logic to sanitize and filter user inputs.",
+        "Return informative error messages for invalid inputs."
+      ],
+      "verification_steps": [
+        "Send malformed requests to /api/users/2 to trigger validation errors.",
+        "Review code for validation implementation."
+      ],
+      "owner_role": "Backend Dev",
+      "effort_hours": 12,
+      "standards_addressed": [
+        "OWASP Top 10 2021 (A3: Injection)"
+      ],
+      "priority_label": "P1",
+      "epic_link": "API Authorization Controls",
+      "linked_findings": "FDG_F1B6496689E7"
+    },
+    {
+      "ticket_id": "REM-004",
+      "title": "Implement Helmet security middleware",
+      "severity": "MEDIUM",
+      "sla_target": "14d",
+      "source_finding_ids": [
+        "FDG_5FDF20913C11"
+      ],
+      "affected_components": [
+        "All routes"
+      ],
+      "remediation_steps": [
+        "Install the Helmet middleware package.",
+        "Configure Helmet middleware to set security headers (e.g., X-Content-Type-Options, X-Frame-Options, Content-Security-Policy).",
+        "Review and adjust security headers as needed.",
+        "Monitor the impact of security headers on application functionality."
+      ],
+      "verification_steps": [
+        "Use a browser developer tool to verify security headers are set correctly.",
+        "Test application functionality after implementing security headers."
+      ],
+      "owner_role": "Platform Eng",
+      "effort_hours": 8,
+      "standards_addressed": [
+        "OWASP Top 10 2021 (A10: Information Disclosure)"
+      ],
+      "priority_label": "P2",
+      "epic_link": "Security Pipeline  Tooling",
+      "linked_findings": "FDG_5FDF20913C11"
+    },
+    {
+      "ticket_id": "REM-005",
+      "title": "Implement secret scanning",
+      "severity": "CRITICAL",
+      "sla_target": "24h",
+      "source_finding_ids": [
+        "FDG_E81AFD36D5DA"
+      ],
+      "affected_components": [
+        "Code repositories, CI/CD pipelines"
+      ],
+      "remediation_steps": [
+        "Integrate a secret scanning tool (e.g., Bearer CLI) into the CI/CD pipeline.",
+        "Configure the secret scanning tool to scan code repositories and commit history.",
+        "Securely store secrets using a dedicated secrets management system (e.g., HashiCorp Vault).",
+        "Implement policies to prevent secrets from being committed to code repositories."
+      ],
+      "verification_steps": [
+        "Run secret scans to verify detection of exposed secrets.",
+        "Review scan reports and remediate any findings."
+      ],
+      "owner_role": "DevSecOps",
+      "effort_hours": 16,
+      "standards_addressed": [
+        "OWASP Top 10 (A2: Broken Authentication)"
+      ],
+      "priority_label": "P1",
+      "epic_link": "Security Pipeline  Tooling",
+      "linked_findings": "FDG_E81AFD36D5DA"
+    },
+    {
+      "ticket_id": "REM-006",
+      "title": "Implement JWT claim validation",
+      "severity": "MEDIUM",
+      "sla_target": "14d",
+      "source_finding_ids": [
+        "FDG_EBCF8DCCE855"
+      ],
+      "affected_components": [
+        "All JWT-based authentication flows"
+      ],
+      "remediation_steps": [
+        "Implement validation of JWT claims to prevent tampering.",
+        "Enforce strict key rotation policies.",
+        "Use secure storage for signing keys.",
+        "Regularly review JWT implementation for vulnerabilities."
+      ],
+      "verification_steps": [
+        "Attempt to modify JWT claims and verify validation failures.",
+        "Review code for claim validation implementation."
+      ],
+      "owner_role": "Backend Dev",
+      "effort_hours": 8,
+      "standards_addressed": [
+        "OWASP API Security Top 10 (API2: Authentication: JWT Validation)"
+      ],
+      "priority_label": "P2",
+      "epic_link": "Authentication Hardening",
+      "linked_findings": "FDG_EBCF8DCCE855"
+    },
+    {
+      "ticket_id": "REM-007",
+      "title": "Resolve Agent Execution Failure",
+      "severity": "HIGH",
+      "sla_target": "72h",
+      "source_finding_ids": [
+        "FDG_8B8A44B0EEC5"
+      ],
+      "affected_components": [
+        "Agent dependency_cve_analysis"
+      ],
+      "remediation_steps": [
+        "Review agent logs and error messages.",
+        "Identify the root cause of the failure (e.g., missing dependencies, incorrect configuration).",
+        "Fix the issue by addressing the identified root cause.",
+        "Rerun affected agents after remediation."
+      ],
+      "verification_steps": [
+        "Verify agent execution succeeds after remediation.",
+        "Monitor agent health and performance."
+      ],
+      "owner_role": "DevSecOps",
+      "effort_hours": 8,
+      "standards_addressed": [
+        "Dependency Management Best Practices"
+      ],
+      "priority_label": "P1",
+      "epic_link": "Security Pipeline  Tooling",
+      "linked_findings": "FDG_8B8A44B0EEC5"
+    }
+  ],
+  "exported_at": "2026-05-05T09:27:00.910237+00:00"
+}

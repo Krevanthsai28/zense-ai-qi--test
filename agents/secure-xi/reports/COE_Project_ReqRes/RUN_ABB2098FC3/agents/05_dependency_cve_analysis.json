@@ -1,0 +1,125 @@
+{
+  "agent_id": "dependency_cve_analysis",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:26:27.621881Z",
+  "finished_at": "2026-05-05T10:27:58.197262Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [],
+  "outputs": {
+    "dependency_risks": [
+      {
+        "package": "jsonwebtoken",
+        "ecosystem": "npm",
+        "current_version": "8.5.1",
+        "affected_versions": "<9.0.0",
+        "cve_ids": [
+          "CVE-2022-23539",
+          "CVE-2022-23540",
+          "CVE-2015-9235"
+        ],
+        "cvss_max": 9.8,
+        "severity": "CRITICAL",
+        "reachable": "yes",
+        "exploitability": "high",
+        "endpoint_tokens": [
+          "API_5F3D39E6"
+        ],
+        "description": "Algorithm confusion vulnerability allows attackers to manipulate JWT signatures."
+      },
+      {
+        "package": "body-parser",
+        "ecosystem": "npm",
+        "current_version": "1.19.2",
+        "affected_versions": "<1.20.2",
+        "cve_ids": [
+          "CVE-2023-28155"
+        ],
+        "cvss_max": 7.5,
+        "severity": "HIGH",
+        "reachable": "yes",
+        "exploitability": "high",
+        "endpoint_tokens": [
+          "API_5F3D39E6",
+          "API_B81495DE"
+        ],
+        "description": "Denial of service vulnerability due to improper handling of large request bodies."
+      },
+      {
+        "package": "cors",
+        "ecosystem": "npm",
+        "current_version": "2.8.8",
+        "affected_versions": "<3.0.0",
+        "cve_ids": [
+          "CVE-2020-28639"
+        ],
+        "cvss_max": 7.5,
+        "severity": "HIGH",
+        "reachable": "yes",
+        "exploitability": "high",
+        "endpoint_tokens": [
+          "API_5F3D39E6",
+          "API_B81495DE"
+        ],
+        "description": "CORS header injection vulnerability."
+      }
+    ],
+    "upgrade_paths": [
+      {
+        "package": "jsonwebtoken",
+        "from_version": "8.5.1",
+        "to_version": ">=9.0.0",
+        "breaking_changes": "Potential API changes, review documentation.",
+        "priority": "CRITICAL",
+        "notes": "Addresses CVE-2022-23539, CVE-2022-23540, CVE-2015-9235."
+      },
+      {
+        "package": "body-parser",
+        "from_version": "1.19.2",
+        "to_version": ">=1.20.2",
+        "breaking_changes": "Potential API changes, review documentation.",
+        "priority": "HIGH",
+        "notes": "Addresses CVE-2023-28155."
+      },
+      {
+        "package": "cors",
+        "from_version": "2.8.8",
+        "to_version": ">=3.0.0",
+        "breaking_changes": "Potential API changes, review documentation.",
+        "priority": "HIGH",
+        "notes": "Addresses CVE-2020-28639."
+      }
+    ],
+    "compensating_controls": [
+      {
+        "control": "Input validation and sanitization",
+        "mitigates": "Reduces the attack surface for injection vulnerabilities.",
+        "effort": "Medium"
+      },
+      {
+        "control": "Rate limiting on authentication endpoints",
+        "mitigates": "Prevents brute-force attacks.",
+        "effort": "Medium"
+      }
+    ],
+    "summary": {
+      "total_findings": 3,
+      "critical": 1,
+      "high": 2,
+      "medium": 0,
+      "low": 0,
+      "overall_risk": "HIGH",
+      "needs_human_review": true
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 0,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

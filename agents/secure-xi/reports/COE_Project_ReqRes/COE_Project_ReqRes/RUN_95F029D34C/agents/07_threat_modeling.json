@@ -1,0 +1,50 @@
+{
+  "agent_id": "threat_modeling",
+  "run_id": "RUN_95F029D34C",
+  "status": "completed",
+  "started_at": "",
+  "finished_at": "",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_F1B6496689E7",
+      "agent_id": "threat_modeling",
+      "title": "IDOR Vulnerability in User Profile Retrieval",
+      "description": "The /api/users/:id endpoint lacks proper authorization checks, allowing attackers to access user profiles belonging to other users. This can lead to unauthorized access to sensitive data and potential identity theft.  Remediation includes implementing robust access control mechanisms that verify user ownership of the requested resource.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "Access Control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users/2",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [],
+      "evidence_refs": [],
+      "remediation": "Implement access control checks to ensure users can only access their own profile data. Verify user identity against the requested resource ID.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_EBCF8DCCE855",
+      "agent_id": "threat_modeling",
+      "title": "JWT Claim Tampering Vulnerability",
+      "description": "The application does not adequately validate claims within JWT tokens, allowing attackers to manipulate permissions and potentially escalate privileges.  The signing key rotation policy and signature verification must be implemented.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "Authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-287"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [],
+      "evidence_refs": [],
+      "remediation": "Implement strong JWT signature verification and claims validation. Enforce strict key rotation policies and use secure storage for signing keys.",
+      "needs_human_review": true
+    }
+  ],
+  "outputs": {}
+}

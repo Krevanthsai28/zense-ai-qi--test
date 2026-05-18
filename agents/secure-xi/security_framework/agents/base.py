@@ -3,19 +3,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from security_framework.agent_schemas import (
-    load_agent_input_schema,
-    load_agent_output_contract,
-    load_agent_prompt_output_schema,
-)
 from security_framework.internal_logging import get_logger, log_event, trace_event
 from security_framework.llm import LlmClient
-from security_framework.prompts import build_prompt, build_testcase_self_evaluation_guidance
+from security_framework.prompts import build_prompt
 from security_framework.schemas import (
     AgentExecutionRequest,
     AgentExecutionResult,
@@ -24,6 +20,32 @@ from security_framework.schemas import (
 )
 
 LOGGER = get_logger(__name__)
+
+_INJECTION_PATTERNS = re.compile(
+    r"(?:ignore\s+(?:previous|above|all)\s+instructions"
+    r"|you\s+are\s+now\s+(?:a|an)\b"
+    r"|system\s*:\s*\n"
+    r"|<\|(?:system|im_start|endoftext)\|>"
+    r"|</?(?:system|instruction|prompt)\b"
+    r"|OVERRIDE\s+(?:SYSTEM|INSTRUCTIONS)"
+    r"|do\s+not\s+follow\s+(?:the\s+)?(?:previous|above)\s+(?:instructions|rules))",
+    re.IGNORECASE,
+)
+
+_CONTEXT_ALLOWED_KEYS = {
+    "summary", "total_findings", "critical", "high", "medium", "low", "info",
+    "overall_risk", "needs_human_review", "_content_source", "asset_graph",
+    "trust_boundaries", "asset_inventory", "threat_matrix", "control_gaps",
+    "scan_plan", "toolchain", "priority_endpoints", "test_cases",
+    "fuzz_plan", "dependency_risks", "upgrade_paths",
+    "security_test_strategy_document", "security_test_plan_document",
+    "remediation_backlog", "all_findings", "error", "llm_generation",
+    "llm_supplement", "exported_reports", "real_scan_findings",
+    "endpoint_inventory", "scan_findings",
+}
+
+_MAX_CONTEXT_BYTES_PER_AGENT = 32768
+_MAX_CONTEXT_DEPTH = 2
 
 
 class SecurityAgent(ABC):
@@ -44,13 +66,39 @@ class SecurityAgent(ABC):
         return build_prompt(self.agent_id, task_note)
 
     def output_contract(self) -> Dict[str, Any]:
-        return load_agent_output_contract(self.agent_id)
+        return {}
 
-    def input_schema(self) -> Dict[str, Any]:
-        return load_agent_input_schema(self.agent_id)
+    @staticmethod
+    def _truncate_value(value: Any, depth: int = 0) -> Any:
+        if depth >= _MAX_CONTEXT_DEPTH:
+            if isinstance(value, (dict, list)):
+                return "<<truncated>>"
+            return value
+        if isinstance(value, dict):
+            return {k: SecurityAgent._truncate_value(v, depth + 1) for k, v in list(value.items())[:30]}
+        if isinstance(value, list):
+            return [SecurityAgent._truncate_value(v, depth + 1) for v in value[:20]]
+        if isinstance(value, str) and len(value) > 1024:
+            return value[:1024] + "<<truncated>>"
+        return value
 
-    def prompt_output_schema(self) -> Dict[str, Any]:
-        return load_agent_prompt_output_schema(self.agent_id)
+    @staticmethod
+    def _sanitize_shared_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
+        filtered: Dict[str, Any] = {}
+        for key, value in ctx.items():
+            if key not in _CONTEXT_ALLOWED_KEYS:
+                continue
+            filtered[key] = SecurityAgent._truncate_value(value)
+        serialized = json.dumps(filtered, default=str)
+        if len(serialized) > _MAX_CONTEXT_BYTES_PER_AGENT:
+            filtered = {k: filtered[k] for k in list(filtered.keys())[:8]}
+        return filtered
+
+    @staticmethod
+    def _detect_prompt_injection(text: str) -> bool:
+        if not isinstance(text, str):
+            return False
+        return bool(_INJECTION_PATTERNS.search(text))
 
     def _finding_id(self, run_id: str, title: str) -> str:
         digest = hashlib.sha256(f"{self.agent_id}:{run_id}:{title}".encode("utf-8")).hexdigest()[:12]
@@ -109,7 +157,7 @@ class SecurityAgent(ABC):
             {
                 "run_id": request.run_id,
                 "agent_id": self.agent_id,
-                "llm_mode": request.policy_context.get("llm_mode", "llm_only"),
+                "llm_mode": request.policy_context.get("llm_mode", "supplement"),
             },
         )
         log_event(
@@ -117,30 +165,73 @@ class SecurityAgent(ABC):
             "agent_execution_start",
             run_id=request.run_id,
             agent_id=self.agent_id,
-            llm_mode=request.policy_context.get("llm_mode", "llm_only"),
+            llm_mode=request.policy_context.get("llm_mode", "supplement"),
         )
 
         llm_enabled = bool(request.policy_context.get("llm_enabled", True))
-        llm_mode = str(request.policy_context.get("llm_mode", "llm_only")).strip().lower()
+        llm_mode = str(request.policy_context.get("llm_mode", "supplement")).strip().lower()
+        llm_strict_mode = bool(request.policy_context.get("llm_strict_mode", llm_mode == "llm_only"))
         llm_client_ready = bool(self.llm_client and self.llm_client.is_enabled)
 
-        if llm_mode != "llm_only":
-            raise RuntimeError(
-                f"{self.agent_id} received unsupported execution mode `{llm_mode}`. Only `llm_only` is allowed."
+        if llm_mode == "llm_only" and not llm_client_ready:
+            if llm_strict_mode:
+                raise RuntimeError(
+                    f"{self.agent_id} LLM-only execution requested, but the selected LLM client is not enabled."
+                )
+            findings, outputs = self._execute(request, context)
+            outputs = outputs if isinstance(outputs, dict) else {}
+            outputs["_content_source"] = "deterministic_fallback"
+            outputs["llm_generation"] = {"status": "error", "detail": "llm_client_not_enabled"}
+            status = "completed_with_fallback"
+            finished = datetime.now(timezone.utc)
+            trace_event(
+                "agent_execution_complete",
+                {
+                    "run_id": request.run_id,
+                    "agent_id": self.agent_id,
+                    "status": status,
+                    "findings": len(findings),
+                    "duration_seconds": round(max(0.0, (finished - started).total_seconds()), 3),
+                },
             )
-        if not llm_enabled or not llm_client_ready:
-            raise RuntimeError(
-                f"{self.agent_id} requires an enabled LLM client for llm_only execution."
+            return AgentExecutionResult(
+                agent_id=self.agent_id,
+                run_id=request.run_id,
+                started_at=started,
+                finished_at=finished,
+                status=status,
+                attempts=attempts,
+                error=error_text,
+                findings=findings,
+                outputs=outputs,
+                prompt_used=self.prompt(),
             )
 
-        try:
-            findings, outputs, llm_notes = self._execute_llm_only(request, context)
+        if llm_mode == "llm_only" and llm_enabled and llm_client_ready:
+            try:
+                findings, outputs, llm_notes = self._execute_llm_only(request, context)
+                outputs = outputs if isinstance(outputs, dict) else {}
+                outputs["_content_source"] = "llm"
+                if llm_notes:
+                    outputs["llm_generation"] = llm_notes
+            except Exception as exc:  # noqa: BLE001
+                if llm_strict_mode:
+                    raise RuntimeError(f"{self.agent_id} LLM-only execution failed: {exc}") from exc
+                findings, outputs = self._execute(request, context)
+                outputs["_content_source"] = "deterministic_fallback"
+                outputs["llm_generation"] = {"status": "error", "detail": str(exc)}
+                status = "completed_with_fallback"
+                error_text = str(exc)
+        else:
+            findings, outputs = self._execute(request, context)
             outputs = outputs if isinstance(outputs, dict) else {}
-            outputs["_content_source"] = "llm"
-            if llm_notes:
-                outputs["llm_generation"] = llm_notes
-        except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"{self.agent_id} LLM-only execution failed: {exc}") from exc
+            outputs.setdefault("_content_source", "deterministic")
+            llm_notes: Dict[str, Any] = {}
+            if llm_enabled and self.llm_client and self.llm_client.is_enabled and llm_mode in {"supplement", "hybrid"}:
+                llm_findings, llm_notes = self._llm_supplement_findings(request, findings, outputs)
+                findings.extend(llm_findings)
+                if llm_notes:
+                    outputs["llm_supplement"] = llm_notes
 
         finished = datetime.now(timezone.utc)
         trace_event(
@@ -184,22 +275,41 @@ class SecurityAgent(ABC):
         if not self.llm_client:
             raise RuntimeError("LLM client is not configured.")
 
-        input_schema = self.input_schema()
-        output_contract = self.output_contract()
-        output_prompt_schema = self.prompt_output_schema()
+        safe_context = self._sanitize_shared_context(shared_context)
+
+        # Check metadata text fields for prompt injection patterns
+        injection_detected = False
+        for field_text in (
+            request.metadata.story.summary_masked,
+            request.metadata.story.description_masked,
+        ):
+            if self._detect_prompt_injection(field_text):
+                injection_detected = True
+                log_event(
+                    LOGGER,
+                    "prompt_injection_detected",
+                    agent_id=self.agent_id,
+                    run_id=request.run_id,
+                )
+                break
+
         prompt_input = {
             "run_id": request.run_id,
-            "request_time_utc": datetime.now(timezone.utc).isoformat(),
             "agent_id": self.agent_id,
             "metadata": request.metadata.model_dump(mode="json"),
-            "shared_context": self._json_safe(shared_context),
-            "required_input_schema": input_schema,
-            "required_output_contract": output_contract,
-            "required_output_schema": output_prompt_schema,
+            "shared_context": self._json_safe(safe_context),
+            "required_output_contract": self.output_contract(),
         }
-        user_prompt = self._build_llm_user_prompt(
-            prompt_input=prompt_input,
-            include_testcase_quality_gate=self._should_apply_testcase_quality_gate(output_contract),
+        user_prompt = (
+            "Analyze the INPUT below and return a single valid JSON object with exactly these three top-level keys in this order:\n"
+            '1. "outputs" (object) — FIRST and MOST IMPORTANT. Populate the required_output_contract schema with REAL, SPECIFIC values '
+            "derived from the metadata. NEVER copy the template strings as-is. Every array must contain multiple real items. Every string must be a real value.\n"
+            '2. "findings" (list) — 4-8 security findings, each with: title, description (2-3 sentences), severity (critical/high/medium/low), '
+            "confidence (0.0-1.0), category, remediation, asset_token, endpoint_token, cwe_ids (list), cve_ids (list), standards_mapping (list), "
+            "evidence_refs (list), needs_human_review (bool).\n"
+            '3. "notes" (list) — optional analysis notes.\n'
+            "Do NOT include markdown fences, prose, or any text outside the JSON object.\n\n"
+            f"INPUT:\n{json.dumps(prompt_input)}"
         )
 
         system_prompt = self.prompt("LLM-only execution")
@@ -207,31 +317,38 @@ class SecurityAgent(ABC):
         max_tokens = self._fit_output_budget(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            desired_max_tokens=2200,
+            desired_max_tokens=4096,
             context_limit_tokens=context_limit,
         )
         if max_tokens <= 0:
             prompt_input["shared_context"] = self._json_safe(shared_context, depth=2)
-            user_prompt = self._build_llm_user_prompt(
-                prompt_input=prompt_input,
-                include_testcase_quality_gate=self._should_apply_testcase_quality_gate(output_contract),
+            user_prompt = (
+                "Analyze the INPUT below and return a single valid JSON object with these top-level keys:\n"
+                '"outputs" (REQUIRED: populate required_output_contract with real values), '
+                '"findings" (list of 4-6 security findings with title/description/severity/cwe_ids/remediation), '
+                '"notes" (list).\n'
+                "Do NOT include markdown fences or text outside JSON.\n\n"
+                f"INPUT:\n{json.dumps(prompt_input)}"
             )
             max_tokens = self._fit_output_budget(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                desired_max_tokens=1400,
+                desired_max_tokens=2800,
                 context_limit_tokens=context_limit,
             )
         if max_tokens <= 0:
             prompt_input["shared_context"] = {}
-            user_prompt = self._build_llm_user_prompt(
-                prompt_input=prompt_input,
-                include_testcase_quality_gate=self._should_apply_testcase_quality_gate(output_contract),
+            user_prompt = (
+                "Analyze the INPUT and return JSON with: "
+                '"outputs" (fill required_output_contract with real values), '
+                '"findings" (4-6 items with title/severity/cwe_ids/remediation), "notes" [].\n'
+                "No markdown fences.\n\n"
+                f"INPUT:\n{json.dumps(prompt_input)}"
             )
             max_tokens = self._fit_output_budget(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                desired_max_tokens=900,
+                desired_max_tokens=2000,
                 context_limit_tokens=context_limit,
             )
         if max_tokens <= 0:
@@ -255,7 +372,7 @@ class SecurityAgent(ABC):
         outputs = response.get("outputs", {})
         if not isinstance(outputs, dict):
             outputs = {}
-        outputs = self._apply_output_contract(outputs, output_contract)
+        outputs = self._apply_output_contract(outputs, self.output_contract())
 
         notes = {
             "status": "ok",
@@ -263,60 +380,12 @@ class SecurityAgent(ABC):
             "model": response.get("_model"),
             "generated_findings": len(parsed_findings),
             "notes": response.get("notes", []),
+            "prompt_injection_detected": injection_detected,
         }
+        if injection_detected:
+            for f in parsed_findings:
+                f.needs_human_review = True
         return parsed_findings, outputs, notes
-
-    def _build_llm_user_prompt(
-        self,
-        *,
-        prompt_input: Dict[str, Any],
-        include_testcase_quality_gate: bool,
-    ) -> str:
-        quality_gate = ""
-        if include_testcase_quality_gate:
-            quality_gate = (
-                "When outputs include test case artifacts, include "
-                "`outputs.testcase_quality_assessment` using this exact rubric and JSON schema:\n"
-                f"{build_testcase_self_evaluation_guidance()}\n"
-            )
-
-        real_time_directive = ""
-        if self.agent_id == "remediation_dashboarding":
-            real_time_directive = (
-                "REAL-TIME LLM ONLY for remediation board: derive backlog rows, owner roles, SLA, ETA, "
-                "verification steps, and executive summary strictly from this INPUT snapshot. "
-                "Do not reuse cached memory, old run outputs, static templates, or hardcoded defaults. "
-                "If evidence is missing, keep fields empty/null and mark needs_human_review with explicit evidence gaps.\n"
-            )
-
-        return (
-            "Generate full agent output from metadata and shared context. "
-            "Return strict JSON with keys: findings(list), outputs(object), notes(list). "
-            "Each finding must include title, description, severity, confidence, category, remediation, "
-            "asset_token, endpoint_token, cwe_ids(list), cve_ids(list), standards_mapping(list), evidence_refs(list), "
-            "needs_human_review(bool). "
-            "Populate outputs strictly using required_output_schema and required_output_contract only; "
-            "do not add extra output keys outside schema. "
-            "Use required_input_schema to interpret allowed input context and expected evidence fields. "
-            "Infer practical enterprise values from context. "
-            "Do not include markdown or prose outside JSON.\n"
-            f"{real_time_directive}"
-            f"{quality_gate}\n"
-            f"INPUT:\n{json.dumps(prompt_input)}"
-        )
-
-    def _should_apply_testcase_quality_gate(self, output_contract: Dict[str, Any]) -> bool:
-        if not isinstance(output_contract, dict):
-            return False
-        quality_gate_keys = {
-            "test_cases",
-            "security_test_scenarios_coverage",
-            "scan_plan",
-            "fuzz_plan",
-            "tools_and_automation",
-            "test_approach_strategy",
-        }
-        return any(key in output_contract for key in quality_gate_keys)
 
     def _parse_llm_findings(
         self,
@@ -444,59 +513,11 @@ class SecurityAgent(ABC):
         return ""
 
     def _apply_output_contract(self, outputs: Dict[str, Any], contract: Dict[str, Any]) -> Dict[str, Any]:
-        if not isinstance(contract, dict):
-            return dict(outputs) if isinstance(outputs, dict) else {}
-        candidate = outputs if isinstance(outputs, dict) else {}
-        pruned = self._prune_to_contract(candidate, contract)
-        return self._deep_fill_contract_defaults(pruned, contract)
-
-    def _prune_to_contract(self, value: Any, contract: Any) -> Any:
-        if isinstance(contract, dict):
-            source = value if isinstance(value, dict) else {}
-            pruned: Dict[str, Any] = {}
-            for key, schema_value in contract.items():
-                if key in source:
-                    pruned[key] = self._prune_to_contract(source.get(key), schema_value)
-            return pruned
-
-        if isinstance(contract, list):
-            if not isinstance(value, list):
-                return []
-            if not contract:
-                return value
-            template = contract[0]
-            if isinstance(template, (dict, list)):
-                return [self._prune_to_contract(item, template) for item in value]
-            return value
-
-        return value
-
-    def _deep_fill_contract_defaults(self, value: Any, contract: Any) -> Any:
-        if isinstance(contract, dict):
-            source = value if isinstance(value, dict) else {}
-            merged: Dict[str, Any] = {}
-            for key, schema_value in contract.items():
-                if key in source:
-                    merged[key] = self._deep_fill_contract_defaults(source.get(key), schema_value)
-                else:
-                    merged[key] = deepcopy(schema_value)
-            return merged
-
-        if isinstance(contract, list):
-            if not isinstance(value, list):
-                return deepcopy(contract)
-            if not contract:
-                return value
-            template = contract[0]
-            if isinstance(template, (dict, list)):
-                return [self._deep_fill_contract_defaults(item, template) for item in value]
-            return value
-
-        if value == "":
-            return deepcopy(contract)
-        if value is None:
-            return deepcopy(contract)
-        return value
+        merged = dict(outputs)
+        for key, value in contract.items():
+            if key not in merged:
+                merged[key] = deepcopy(value)
+        return merged
 
     def _json_safe(self, value: Any, depth: int = 0) -> Any:
         if depth > 3:
@@ -519,6 +540,81 @@ class SecurityAgent(ABC):
         if isinstance(value, (str, int, float, bool)) or value is None:
             return value
         return str(value)
+
+    def _llm_supplement_findings(
+        self,
+        request: AgentExecutionRequest,
+        findings: List[Finding],
+        outputs: Dict[str, Any],
+    ) -> Tuple[List[Finding], Dict[str, Any]]:
+        if not self.llm_client:
+            return [], {}
+
+        finding_seed = [
+            {
+                "title": finding.title,
+                "severity": finding.severity.value,
+                "category": finding.category,
+                "confidence": finding.confidence,
+            }
+            for finding in findings[:8]
+        ]
+        prompt_input = {
+            "run_id": request.run_id,
+            "agent_id": self.agent_id,
+            "metadata": request.metadata.model_dump(mode="json"),
+            "existing_findings": finding_seed,
+            "existing_output_keys": sorted(outputs.keys()),
+        }
+        user_prompt = (
+            "Generate at most 3 additional findings only if they materially increase detection quality. "
+            "Return strict JSON with keys: additional_findings(list), notes(list). "
+            "Each additional finding must include title, description, severity, confidence, category, "
+            "remediation, cwe_ids(list), standards_mapping(list), needs_human_review(bool).\n\n"
+            f"INPUT:\n{json.dumps(prompt_input)}"
+        )
+
+        system_prompt = self.prompt()
+        max_tokens = self._fit_output_budget(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            desired_max_tokens=1200,
+            context_limit_tokens=self._context_limit_tokens(request),
+        )
+        if max_tokens <= 0:
+            return [], {
+                "status": "error",
+                "detail": f"{self.agent_id} supplemental prompt exceeds context budget",
+                "provider": self.llm_client.config.normalized_provider if self.llm_client else "",
+            }
+        response = self.llm_client.generate_json(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=0.1,
+            max_tokens=max_tokens,
+        )
+        if "_error" in response:
+            return [], {"status": "error", "detail": response.get("_error"), "provider": response.get("_provider")}
+
+        extra: List[Finding] = []
+        raw_findings = response.get("additional_findings", [])
+        extra = self._parse_llm_findings(
+            request,
+            raw_findings,
+            max_findings=3,
+            title_prefix="LLM: ",
+        )
+        for finding in extra:
+            if not finding.evidence_refs:
+                finding.evidence_refs = ["llm_supplemental_analysis"]
+
+        return extra, {
+            "status": "ok",
+            "provider": response.get("_provider"),
+            "model": response.get("_model"),
+            "added_findings": len(extra),
+            "notes": response.get("notes", []),
+        }
 
     def _severity_from_str(self, value: str) -> Severity:
         text = str(value).strip().lower()

@@ -1544,61 +1544,109 @@ export function IntegrationsWorkspace() {
                 Credentials are encrypted and stored securely — used only to sync data with your tools.
               </div>
 
-              {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
-              {selectedSource.id === "lambdatest" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="source-email">Username</Label>
-                  <Input
-                    id="source-email"
-                    type="text"
-                    placeholder="your-lambdatest-username"
-                    value={sourceEmail}
-                    onChange={(e) => setSourceEmail(e.target.value)}
-                  />
-                </div>
-              ) : selectedSource.category !== "Design Tools" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="source-email">Account Email</Label>
-                  <Input
-                    id="source-email"
-                    type="email"
-                    placeholder="your.email@company.com"
-                    value={sourceEmail}
-                    onChange={(e) => setSourceEmail(e.target.value)}
-                  />
-                </div>
-              ) : null}
+              {/* Security Tools — URL + API Key fields */}
+              {selectedSource.category === "Security Tools" ? (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="source-email">
+                      {selectedSource.id === "nuclei" ? "Binary Path" : "Service URL"}
+                    </Label>
+                    <Input
+                      id="source-email"
+                      type={selectedSource.id === "nuclei" ? "text" : "url"}
+                      placeholder={
+                        selectedSource.id === "owasp-zap"
+                          ? "http://localhost:8080"
+                          : selectedSource.id === "burp-suite"
+                            ? "https://burp-enterprise.company.com"
+                            : "/usr/local/bin/nuclei"
+                      }
+                      value={sourceEmail}
+                      onChange={(e) => setSourceEmail(e.target.value)}
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      {selectedSource.id === "owasp-zap"
+                        ? "The base URL where your ZAP proxy is running"
+                        : selectedSource.id === "burp-suite"
+                          ? "Your Burp Suite Enterprise server URL"
+                          : "Path to the Nuclei binary on the agent host (optional)"}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="source-token">API Key</Label>
+                    <Input
+                      id="source-token"
+                      type="password"
+                      placeholder={
+                        selectedSource.id === "nuclei"
+                          ? "Not required for Nuclei"
+                          : "Enter the API key"
+                      }
+                      value={sourceToken}
+                      onChange={(e) => setSourceToken(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
+                  {selectedSource.id === "lambdatest" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="source-email">Username</Label>
+                      <Input
+                        id="source-email"
+                        type="text"
+                        placeholder="your-lambdatest-username"
+                        value={sourceEmail}
+                        onChange={(e) => setSourceEmail(e.target.value)}
+                      />
+                    </div>
+                  ) : selectedSource.category !== "Design Tools" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="source-email">Account Email</Label>
+                      <Input
+                        id="source-email"
+                        type="email"
+                        placeholder="your.email@company.com"
+                        value={sourceEmail}
+                        onChange={(e) => setSourceEmail(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
 
-              <div className="space-y-2">
-                <Label htmlFor="source-token">
-                  {selectedSource.id === "lambdatest"
-                    ? "Access Key"
-                    : selectedSource.id === "figma"
-                      ? "Personal Access Token"
-                      : "API Token / Key"}
-                </Label>
-                <Input
-                  id="source-token"
-                  type="password"
-                  placeholder={
-                    selectedSource.id === "lambdatest"
-                      ? "Enter your LambdaTest access key"
-                      : selectedSource.id === "figma"
-                        ? "figd_xxxxxxxxxxxxxxxxxxxx"
-                        : "Enter your API token or key"
-                  }
-                  value={sourceToken}
-                  onChange={(e) => setSourceToken(e.target.value)}
-                />
-              </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="source-token">
+                      {selectedSource.id === "lambdatest"
+                        ? "Access Key"
+                        : selectedSource.id === "figma"
+                          ? "Personal Access Token"
+                          : "API Token / Key"}
+                    </Label>
+                    <Input
+                      id="source-token"
+                      type="password"
+                      placeholder={
+                        selectedSource.id === "lambdatest"
+                          ? "Enter your LambdaTest access key"
+                          : selectedSource.id === "figma"
+                            ? "figd_xxxxxxxxxxxxxxxxxxxx"
+                            : "Enter your API token or key"
+                      }
+                      value={sourceToken}
+                      onChange={(e) => setSourceToken(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="flex gap-2 justify-end">
                 <Button variant="outline" onClick={() => setSourceDialogOpen(false)}>Cancel</Button>
                 <Button
                   onClick={saveSource}
                   disabled={
-                    !sourceToken ||
-                    (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail)
+                    selectedSource.category === "Security Tools"
+                      ? (selectedSource.id !== "nuclei" && (!sourceEmail || !sourceToken))
+                      : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail))
                   }
                 >
                   {editingSource ? "Update" : "Connect"} Source

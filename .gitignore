@@ -5,6 +5,9 @@
 .claude/
 .codegraph/
 
+# Reference packages (not part of the build)
+reference/
+
 # Logs
 logs/
 *.log

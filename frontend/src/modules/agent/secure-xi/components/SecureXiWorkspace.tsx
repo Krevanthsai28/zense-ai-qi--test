@@ -10,7 +10,7 @@ import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowled
 import { useSector } from "@/modules/sector";
 import { useSecureXi } from "../hooks/use-secure-xi";
 import { StepperBar } from "./StepperBar";
-import { CapabilitySelector } from "./CapabilitySelector";
+import { AgentSelector } from "./AgentSelector";
 import { InputPanel } from "./InputPanel";
 import { ReviewConfirm } from "./ReviewConfirm";
 import { ProgressDisplay } from "./ProgressDisplay";
@@ -19,7 +19,7 @@ import { getAgentIcon } from "../../agent-icons";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/secure-xi.service";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
-import type { CapabilityId, SecureXiInput, WizardStep, RemediationItem } from "../types";
+import type { SecureXiAgentId, SecureXiInput, WizardStep, RemediationItem } from "../types";
 import { resolveAgents } from "../types";
 
 const DEFAULT_INPUT: SecureXiInput = {
@@ -28,6 +28,7 @@ const DEFAULT_INPUT: SecureXiInput = {
   acceptance_criteria: [],
   artifact_type: "api",
   application_name: "",
+  app_url: "",
   services: [],
   api_inventory: [],
   tags: [],
@@ -54,6 +55,7 @@ const SAMPLE_INPUT: SecureXiInput = {
   ],
   artifact_type: "api",
   application_name: "PaymentsAPI",
+  app_url: "https://api.payments.example.com",
   services: ["AuthService", "PaymentService", "NotificationService"],
   api_inventory: ["/v1/auth/login", "/v1/auth/refresh", "/v1/transfer", "/v1/admin/users"],
   tags: ["pci", "internet-exposed", "oauth2"],
@@ -71,14 +73,23 @@ const SAMPLE_INPUT: SecureXiInput = {
   },
 };
 
+const SAMPLE_AGENTS: SecureXiAgentId[] = [
+  "asset_discovery",
+  "threat_modeling",
+  "sast_dast_orchestration",
+  "api_vulnerability_testing",
+  "dependency_cve_analysis",
+  "security_strategy",
+];
+
 export function SecureXiWorkspace() {
   const { sectorConfig } = useSector();
   const { status, progress, result, error, run, reset: resetAnalysis } = useSecureXi();
   const { Icon, gradient } = getAgentIcon("secure-xi");
 
   // Wizard state
-  const [step, setStep] = useState<WizardStep>("capabilities");
-  const [selectedCapabilities, setSelectedCapabilities] = useState<CapabilityId[]>([]);
+  const [step, setStep] = useState<WizardStep>("agents");
+  const [selectedAgents, setSelectedAgents] = useState<SecureXiAgentId[]>([]);
   const [form, setForm] = useState<SecureXiInput>(DEFAULT_INPUT);
 
   // LLM picker
@@ -88,7 +99,7 @@ export function SecureXiWorkspace() {
   });
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
-  
+
   // Knowledge Base state
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
@@ -131,26 +142,26 @@ export function SecureXiWorkspace() {
 
   const resetAll = useCallback(() => {
     resetAnalysis();
-    setStep("capabilities");
-    setSelectedCapabilities([]);
+    setStep("agents");
+    setSelectedAgents([]);
     setForm(DEFAULT_INPUT);
   }, [resetAnalysis]);
 
   const handleLoadSample = useCallback(() => {
-    setSelectedCapabilities(["asset-discovery", "threat-modeling", "sast-dast", "security-strategy"]);
+    setSelectedAgents(SAMPLE_AGENTS);
     setForm(SAMPLE_INPUT);
     setStep("review");
   }, []);
 
   const handleRun = useCallback(() => {
-    const agents = resolveAgents(selectedCapabilities);
+    const agents = resolveAgents(selectedAgents);
     setStep("results");
     run(form, agents, { model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
-  }, [form, selectedCapabilities, run, llmPicker, selectedKBIds]);
+  }, [form, selectedAgents, run, llmPicker, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(
     (target: WizardStep) => {
-      if (status === "running") return; // don't navigate during execution
+      if (status === "running") return;
       setStep(target);
     },
     [status],
@@ -174,7 +185,7 @@ export function SecureXiWorkspace() {
             <h1 className="text-2xl font-semibold">Secure-Xi</h1>
           </div>
           <p className="text-sm text-muted-foreground max-w-xl">
-            AI-powered security analysis — select capabilities, configure inputs, and get actionable findings.
+            AI-powered security analysis — select agents, configure inputs, and get actionable findings.
           </p>
         </div>
 
@@ -283,11 +294,11 @@ export function SecureXiWorkspace() {
       {/* Stepper */}
       <StepperBar current={stepperStep} onNavigate={handleStepperNavigate} />
 
-      {/* Step 1: Capability Selection */}
-      {step === "capabilities" && status === "idle" && (
-        <CapabilitySelector
-          selected={selectedCapabilities}
-          onChange={setSelectedCapabilities}
+      {/* Step 1: Agent Selection */}
+      {step === "agents" && status === "idle" && (
+        <AgentSelector
+          selected={selectedAgents}
+          onChange={setSelectedAgents}
           onContinue={() => setStep("configure")}
           onLoadSample={handleLoadSample}
         />
@@ -298,8 +309,8 @@ export function SecureXiWorkspace() {
         <InputPanel
           form={form}
           onChange={setForm}
-          selectedCapabilities={selectedCapabilities}
-          onBack={() => setStep("capabilities")}
+          selectedAgents={selectedAgents}
+          onBack={() => setStep("agents")}
           onContinue={() => setStep("review")}
         />
       )}
@@ -308,7 +319,7 @@ export function SecureXiWorkspace() {
       {step === "review" && status === "idle" && (
         <ReviewConfirm
           form={form}
-          selectedCapabilities={selectedCapabilities}
+          selectedAgents={selectedAgents}
           onNavigate={setStep}
           onRun={handleRun}
         />
@@ -340,7 +351,7 @@ export function SecureXiWorkspace() {
               filterDomains={sectorConfig?.kbDomains}
             />
           )}
-          <AnalysisReport report={result} selectedCapabilities={selectedCapabilities} />
+          <AnalysisReport report={result} selectedAgents={selectedAgents} />
         </>
       )}
 

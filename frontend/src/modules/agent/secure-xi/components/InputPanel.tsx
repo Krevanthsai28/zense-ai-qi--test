@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, X, ChevronDown, ChevronRight, Info, AlertTriangle } from "lucide-react";
+import { useState, useMemo, useCallback } from "react";
+import { Plus, X, ChevronDown, ChevronRight, Info, AlertTriangle, ExternalLink, PenLine, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,13 +18,16 @@ import type {
   DataClassification,
   BusinessCriticality,
   DeploymentEnv,
-  CapabilityId,
+  SecureXiAgentId,
+  InputFieldKey,
 } from "../types";
+import { SECUREXI_AGENTS, getRequiredFields } from "../types";
+import { FileImportSection } from "./FileImportSection";
 
 interface InputPanelProps {
   form: SecureXiInput;
   onChange: (form: SecureXiInput) => void;
-  selectedCapabilities: CapabilityId[];
+  selectedAgents: SecureXiAgentId[];
   onBack: () => void;
   onContinue: () => void;
 }
@@ -34,11 +37,13 @@ function TagInput({
   placeholder,
   values,
   onChange,
+  error,
 }: {
   label: string;
   placeholder: string;
   values: string[];
   onChange: (v: string[]) => void;
+  error?: string;
 }) {
   const [draft, setDraft] = useState("");
 
@@ -66,6 +71,7 @@ function TagInput({
               add();
             }
           }}
+          className={error ? "border-destructive" : ""}
         />
         <Button type="button" variant="outline" size="sm" onClick={add}>
           <Plus className="w-3.5 h-3.5" />
@@ -86,6 +92,7 @@ function TagInput({
           ))}
         </div>
       )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }
@@ -120,14 +127,49 @@ function SectionCard({
   );
 }
 
+type SourceMode = "manual" | "import";
+
 export function InputPanel({
   form,
   onChange,
-  selectedCapabilities,
+  selectedAgents,
   onBack,
   onContinue,
 }: InputPanelProps) {
+  const [sourceMode, setSourceMode] = useState<SourceMode>("manual");
+  const [importApplied, setImportApplied] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+
+  /** Merge imported data into the current form (non-destructive: only overwrites non-empty fields) */
+  const handleImportApply = useCallback((data: Partial<SecureXiInput>) => {
+    const merged = { ...form };
+    for (const [key, value] of Object.entries(data)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === "string" && !value.trim()) continue;
+      if (Array.isArray(value) && value.length === 0) continue;
+
+      if (key === "tech_stack" && typeof value === "object") {
+        const ts = value as SecureXiInput["tech_stack"];
+        merged.tech_stack = {
+          languages: ts.languages?.length ? ts.languages : merged.tech_stack.languages,
+          frameworks: ts.frameworks?.length ? ts.frameworks : merged.tech_stack.frameworks,
+          infra: ts.infra?.length ? ts.infra : merged.tech_stack.infra,
+          auth: ts.auth?.length ? ts.auth : merged.tech_stack.auth,
+        };
+      } else if (key === "security_context" && typeof value === "object") {
+        merged.security_context = { ...merged.security_context, ...(value as SecureXiInput["security_context"]) };
+      } else {
+        (merged as Record<string, unknown>)[key] = value;
+      }
+    }
+    onChange(merged);
+    setImportApplied(true);
+    setSourceMode("manual"); // Switch to manual view to show filled fields
+  }, [form, onChange]);
+
+  const markTouched = (field: string) =>
+    setTouched((prev) => new Set([...prev, field]));
 
   const set = <K extends keyof SecureXiInput>(key: K, value: SecureXiInput[K]) =>
     onChange({ ...form, [key]: value });
@@ -140,26 +182,68 @@ export function InputPanel({
     value: SecureXiInput["security_context"][K],
   ) => onChange({ ...form, security_context: { ...form.security_context, [key]: value } });
 
-  const canContinue = form.summary.trim().length > 0 && form.application_name.trim().length > 0;
+  // Compute which fields are needed
+  const requiredFields = useMemo(() => getRequiredFields(selectedAgents), [selectedAgents]);
+  const has = (field: InputFieldKey) => requiredFields.has(field);
 
-  const has = (id: CapabilityId) => selectedCapabilities.includes(id);
+  // Agent label helpers
+  const agentLabels = (ids: SecureXiAgentId[]) =>
+    ids
+      .filter((id) => selectedAgents.includes(id))
+      .map((id) => SECUREXI_AGENTS.find((a) => a.id === id)?.label ?? id);
 
-  // Contextual warnings
-  const warnings: string[] = [];
-  if (has("asset-discovery") && form.api_inventory.length === 0) {
-    warnings.push("No API endpoints provided — Asset Discovery will have limited scope.");
+  // Check if any execution agent is selected
+  const hasExecution = selectedAgents.some(
+    (id) => SECUREXI_AGENTS.find((a) => a.id === id)?.category === "execution",
+  );
+
+  // ── Validation ──────────────────────────────────────────────────────────────
+  const errors: Record<string, string> = {};
+
+  if (!form.application_name.trim()) {
+    errors.application_name = "Application name is required";
   }
-  if (has("sast-dast") && form.tech_stack.languages.length === 0) {
+
+  if ((has("app_url") || hasExecution) && !form.app_url?.trim()) {
+    errors.app_url = "Target URL is required for execution and API testing agents";
+  } else if (form.app_url?.trim()) {
+    try {
+      new URL(form.app_url);
+    } catch {
+      errors.app_url = "Must be a valid URL (e.g. https://api.example.com)";
+    }
+  }
+
+  if (
+    selectedAgents.includes("api_vulnerability_testing") &&
+    form.api_inventory.length === 0
+  ) {
+    errors.api_inventory = "At least one API endpoint is required for API Vulnerability Testing";
+  }
+
+  if (selectedAgents.includes("security_strategy") && !form.description.trim()) {
+    errors.description = "Description is required for Security Strategy";
+  }
+
+  const hasBlockingErrors =
+    !!errors.application_name || !!errors.app_url || !!errors.api_inventory;
+
+  // ── Contextual warnings ─────────────────────────────────────────────────────
+  const warnings: string[] = [];
+  if (has("api_inventory") && form.api_inventory.length === 0 && !errors.api_inventory) {
+    warnings.push("No API endpoints provided — asset discovery and testing will have limited scope.");
+  }
+  if (has("tech_stack") && selectedAgents.includes("sast_dast_orchestration") && form.tech_stack.languages.length === 0) {
     warnings.push("No languages specified — SAST will use generic rulesets only.");
   }
-  if (has("threat-modeling") && form.tech_stack.auth.length === 0) {
+  if (has("tech_stack") && selectedAgents.includes("threat_modeling") && form.tech_stack.auth.length === 0) {
     warnings.push("No auth mechanisms — Threat Modeling will flag authentication as undefined.");
   }
   if (
     form.security_context.internet_exposed &&
     ["confidential", "restricted"].includes(form.security_context.data_classification)
   ) {
-    warnings.push("Internet-exposed + confidential data triggers elevated threat analysis and pen-test recommendations.");
+    warnings.push("Internet-exposed + confidential data triggers elevated threat analysis.");
   }
 
   return (
@@ -167,12 +251,49 @@ export function InputPanel({
       <div>
         <h2 className="text-lg font-semibold">Configure your application details</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Fields marked * are required. Highlighted sections are most relevant to your selected capabilities.
+          Fill in manually, import a JSON file, or upload a document to auto-populate fields.
         </p>
       </div>
 
-      {/* Application Info */}
-      <SectionCard title="Application Info" relevance={["All capabilities"]}>
+      {/* Source mode toggle */}
+      <div className="flex gap-2">
+        <Button
+          variant={sourceMode === "manual" ? "default" : "outline"}
+          size="sm"
+          className={sourceMode === "manual" ? "bg-red-600 hover:bg-red-700 text-white" : ""}
+          onClick={() => setSourceMode("manual")}
+        >
+          <PenLine className="w-3.5 h-3.5 mr-1.5" />
+          Manual Entry
+        </Button>
+        <Button
+          variant={sourceMode === "import" ? "default" : "outline"}
+          size="sm"
+          className={sourceMode === "import" ? "bg-red-600 hover:bg-red-700 text-white" : ""}
+          onClick={() => setSourceMode("import")}
+        >
+          <FileUp className="w-3.5 h-3.5 mr-1.5" />
+          Import File
+        </Button>
+        {importApplied && sourceMode === "manual" && (
+          <span className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 ml-2">
+            <Info className="w-3 h-3" />
+            Fields populated from imported file — review and adjust below
+          </span>
+        )}
+      </div>
+
+      {/* File import section */}
+      {sourceMode === "import" && (
+        <FileImportSection selectedAgents={selectedAgents} onApply={handleImportApply} />
+      )}
+
+      {/* Manual entry fields — always shown in manual mode, hidden in import mode */}
+      {sourceMode === "manual" && (
+      <>
+
+      {/* Application Info — always shown */}
+      <SectionCard title="Application Info" relevance={["All agents"]}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label htmlFor="app-name">Application Name *</Label>
@@ -181,224 +302,278 @@ export function InputPanel({
               placeholder="e.g. PaymentsAPI"
               value={form.application_name}
               onChange={(e) => set("application_name", e.target.value)}
+              onBlur={() => markTouched("application_name")}
+              className={touched.has("application_name") && errors.application_name ? "border-destructive" : ""}
+            />
+            {touched.has("application_name") && errors.application_name && (
+              <p className="text-xs text-destructive">{errors.application_name}</p>
+            )}
+          </div>
+          {has("artifact_type") && (
+            <div className="space-y-1.5">
+              <Label htmlFor="artifact-type">Artifact Type</Label>
+              <Select
+                value={form.artifact_type}
+                onValueChange={(v) => set("artifact_type", v as ArtifactType)}
+              >
+                <SelectTrigger id="artifact-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="api">API</SelectItem>
+                  <SelectItem value="web_app">Web App</SelectItem>
+                  <SelectItem value="mobile_app">Mobile App</SelectItem>
+                  <SelectItem value="microservice">Microservice</SelectItem>
+                  <SelectItem value="data_pipeline">Data Pipeline</SelectItem>
+                  <SelectItem value="unknown">Unknown</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+
+        {has("summary") && (
+          <div className="space-y-1.5">
+            <Label htmlFor="summary">Feature Summary</Label>
+            <Input
+              id="summary"
+              placeholder="e.g. Implement OAuth 2.0 login for Payments API"
+              value={form.summary}
+              onChange={(e) => set("summary", e.target.value)}
             />
           </div>
+        )}
+
+        {has("description") && (
           <div className="space-y-1.5">
-            <Label htmlFor="artifact-type">Artifact Type</Label>
-            <Select
-              value={form.artifact_type}
-              onValueChange={(v) => set("artifact_type", v as ArtifactType)}
-            >
-              <SelectTrigger id="artifact-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="api">API</SelectItem>
-                <SelectItem value="web_app">Web App</SelectItem>
-                <SelectItem value="mobile_app">Mobile App</SelectItem>
-                <SelectItem value="microservice">Microservice</SelectItem>
-                <SelectItem value="data_pipeline">Data Pipeline</SelectItem>
-                <SelectItem value="unknown">Unknown</SelectItem>
-              </SelectContent>
-            </Select>
+            <Label htmlFor="description">
+              Description {selectedAgents.includes("security_strategy") ? "*" : ""}
+            </Label>
+            <textarea
+              id="description"
+              rows={3}
+              placeholder="Detailed description of the feature or system…"
+              className={`w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none ${
+                touched.has("description") && errors.description ? "border-destructive" : "border-border"
+              }`}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              onBlur={() => markTouched("description")}
+            />
+            {touched.has("description") && errors.description && (
+              <p className="text-xs text-destructive">{errors.description}</p>
+            )}
           </div>
-        </div>
+        )}
 
-        <div className="space-y-1.5">
-          <Label htmlFor="summary">Feature Summary *</Label>
-          <Input
-            id="summary"
-            placeholder="e.g. Implement OAuth 2.0 login for Payments API"
-            value={form.summary}
-            onChange={(e) => set("summary", e.target.value)}
+        {has("acceptance_criteria") && (
+          <TagInput
+            label="Acceptance Criteria"
+            placeholder="Add a criterion and press Enter"
+            values={form.acceptance_criteria}
+            onChange={(v) => set("acceptance_criteria", v)}
           />
-          <p className="text-[10px] text-muted-foreground">
-            Describe what the feature does — the more specific, the better the security analysis.
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="description">Description</Label>
-          <textarea
-            id="description"
-            rows={3}
-            placeholder="Detailed description of the feature or system…"
-            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
-            value={form.description}
-            onChange={(e) => set("description", e.target.value)}
-          />
-        </div>
-
-        <TagInput
-          label="Acceptance Criteria"
-          placeholder="Add a criterion and press Enter"
-          values={form.acceptance_criteria}
-          onChange={(v) => set("acceptance_criteria", v)}
-        />
+        )}
       </SectionCard>
+
+      {/* Target URL — for execution agents and API testing */}
+      {(has("app_url") || hasExecution) && (
+        <SectionCard
+          title="Target URL"
+          relevance={agentLabels([
+            "api_vulnerability_testing", "fuzzing_pentest_automation",
+            "recon", "zap_scan", "nuclei_scan", "burp_scan", "api_fuzz",
+          ])}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="app-url">Application URL *</Label>
+            <Input
+              id="app-url"
+              type="url"
+              placeholder="https://api.example.com"
+              value={form.app_url ?? ""}
+              onChange={(e) => set("app_url", e.target.value)}
+              onBlur={() => markTouched("app_url")}
+              className={touched.has("app_url") && errors.app_url ? "border-destructive" : ""}
+            />
+            {touched.has("app_url") && errors.app_url && (
+              <p className="text-xs text-destructive">{errors.app_url}</p>
+            )}
+            <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+              <Info className="w-3 h-3" />
+              The base URL of the application to scan. Execution agents will probe this URL.
+            </p>
+          </div>
+        </SectionCard>
+      )}
 
       {/* Services & APIs */}
-      <SectionCard
-        title="Services & API Inventory"
-        relevance={[
-          ...(has("asset-discovery") ? ["Asset Discovery"] : []),
-          ...(has("threat-modeling") ? ["Threat Modeling"] : []),
-        ]}
-      >
-        <TagInput
-          label="Services"
-          placeholder="e.g. AuthService"
-          values={form.services}
-          onChange={(v) => set("services", v)}
-        />
-        <TagInput
-          label="API Endpoints"
-          placeholder="e.g. /v1/auth/login"
-          values={form.api_inventory}
-          onChange={(v) => set("api_inventory", v)}
-        />
-        <TagInput
-          label="Tags"
-          placeholder="e.g. pci, internet-exposed"
-          values={form.tags}
-          onChange={(v) => set("tags", v)}
-        />
-        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-          <Info className="w-3 h-3" />
-          Endpoints define your attack surface. Each endpoint is tested for BOLA, injection, auth bypass.
-        </p>
-      </SectionCard>
+      {(has("services") || has("api_inventory") || has("tags")) && (
+        <SectionCard
+          title="Services & API Inventory"
+          relevance={agentLabels([
+            "asset_discovery", "threat_modeling", "api_vulnerability_testing", "api_fuzz",
+          ])}
+        >
+          {has("services") && (
+            <TagInput
+              label="Services"
+              placeholder="e.g. AuthService"
+              values={form.services}
+              onChange={(v) => set("services", v)}
+            />
+          )}
+          {has("api_inventory") && (
+            <TagInput
+              label="API Endpoints"
+              placeholder="e.g. /v1/auth/login"
+              values={form.api_inventory}
+              onChange={(v) => set("api_inventory", v)}
+              error={touched.has("api_inventory") ? errors.api_inventory : undefined}
+            />
+          )}
+          {has("tags") && (
+            <TagInput
+              label="Labels / Tags"
+              placeholder="e.g. pci, internet-exposed"
+              values={form.tags}
+              onChange={(v) => set("tags", v)}
+            />
+          )}
+          <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <Info className="w-3 h-3" />
+            Endpoints define your attack surface. Each endpoint is tested for OWASP API Top 10.
+          </p>
+        </SectionCard>
+      )}
 
       {/* Tech Stack */}
-      <SectionCard
-        title="Tech Stack"
-        relevance={[
-          ...(has("sast-dast") ? ["SAST/DAST"] : []),
-          ...(has("security-strategy") ? ["Strategy"] : []),
-        ]}
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <TagInput
-            label="Languages"
-            placeholder="e.g. python"
-            values={form.tech_stack.languages}
-            onChange={(v) => setTech("languages", v)}
-          />
-          <TagInput
-            label="Frameworks"
-            placeholder="e.g. fastapi"
-            values={form.tech_stack.frameworks}
-            onChange={(v) => setTech("frameworks", v)}
-          />
-          <TagInput
-            label="Infrastructure"
-            placeholder="e.g. kubernetes"
-            values={form.tech_stack.infra}
-            onChange={(v) => setTech("infra", v)}
-          />
-          <TagInput
-            label="Auth Mechanisms"
-            placeholder="e.g. oauth2"
-            values={form.tech_stack.auth}
-            onChange={(v) => setTech("auth", v)}
-          />
-        </div>
-        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-          <Info className="w-3 h-3" />
-          SAST rulesets are auto-selected from languages (e.g. Python → python_secure_coding).
-        </p>
-      </SectionCard>
-
-      {/* Security Context */}
-      <SectionCard
-        title="Security Context"
-        relevance={[
-          ...(has("threat-modeling") ? ["Threat Modeling"] : []),
-          "All capabilities",
-        ]}
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label>Data Classification</Label>
-            <Select
-              value={form.security_context.data_classification}
-              onValueChange={(v) => setSec("data_classification", v as DataClassification)}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="public">Public</SelectItem>
-                <SelectItem value="internal">Internal</SelectItem>
-                <SelectItem value="confidential">Confidential</SelectItem>
-                <SelectItem value="restricted">Restricted</SelectItem>
-              </SelectContent>
-            </Select>
+      {has("tech_stack") && (
+        <SectionCard
+          title="Tech Stack"
+          relevance={agentLabels([
+            "threat_modeling", "sast_dast_orchestration", "dependency_cve_analysis", "security_strategy",
+          ])}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <TagInput
+              label="Languages"
+              placeholder="e.g. python"
+              values={form.tech_stack.languages}
+              onChange={(v) => setTech("languages", v)}
+            />
+            <TagInput
+              label="Frameworks"
+              placeholder="e.g. fastapi"
+              values={form.tech_stack.frameworks}
+              onChange={(v) => setTech("frameworks", v)}
+            />
+            <TagInput
+              label="Infrastructure"
+              placeholder="e.g. kubernetes"
+              values={form.tech_stack.infra}
+              onChange={(v) => setTech("infra", v)}
+            />
+            <TagInput
+              label="Auth Mechanisms"
+              placeholder="e.g. oauth2"
+              values={form.tech_stack.auth}
+              onChange={(v) => setTech("auth", v)}
+            />
           </div>
+          <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <Info className="w-3 h-3" />
+            SAST rulesets are auto-selected from languages (e.g. Python → python_secure_coding).
+          </p>
+        </SectionCard>
+      )}
 
-          <div className="space-y-1.5">
-            <Label>Business Criticality</Label>
-            <Select
-              value={form.security_context.business_criticality}
-              onValueChange={(v) => setSec("business_criticality", v as BusinessCriticality)}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Deployment Environment</Label>
-            <Select
-              value={form.security_context.deployment_env}
-              onValueChange={(v) => setSec("deployment_env", v as DeploymentEnv)}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="dev">Development</SelectItem>
-                <SelectItem value="staging">Staging</SelectItem>
-                <SelectItem value="production">Production</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Internet Exposed</Label>
-            <div className="flex items-center gap-3 h-10">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={form.security_context.internet_exposed}
-                onClick={() => setSec("internet_exposed", !form.security_context.internet_exposed)}
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
-                  form.security_context.internet_exposed ? "bg-red-500" : "bg-muted-foreground/30"
-                }`}
+      {/* Security Context — always shown */}
+      {has("security_context") && (
+        <SectionCard
+          title="Security Context"
+          relevance={["All agents"]}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Data Classification</Label>
+              <Select
+                value={form.security_context.data_classification}
+                onValueChange={(v) => setSec("data_classification", v as DataClassification)}
               >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                    form.security_context.internet_exposed ? "translate-x-4" : "translate-x-1"
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="public">Public</SelectItem>
+                  <SelectItem value="internal">Internal</SelectItem>
+                  <SelectItem value="confidential">Confidential</SelectItem>
+                  <SelectItem value="restricted">Restricted</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Business Criticality</Label>
+              <Select
+                value={form.security_context.business_criticality}
+                onValueChange={(v) => setSec("business_criticality", v as BusinessCriticality)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="critical">Critical</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Deployment Environment</Label>
+              <Select
+                value={form.security_context.deployment_env}
+                onValueChange={(v) => setSec("deployment_env", v as DeploymentEnv)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="dev">Development</SelectItem>
+                  <SelectItem value="staging">Staging</SelectItem>
+                  <SelectItem value="production">Production</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Internet Exposed</Label>
+              <div className="flex items-center gap-3 h-10">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.security_context.internet_exposed}
+                  onClick={() => setSec("internet_exposed", !form.security_context.internet_exposed)}
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
+                    form.security_context.internet_exposed ? "bg-red-500" : "bg-muted-foreground/30"
                   }`}
-                />
-              </button>
-              <span className="text-sm text-muted-foreground">
-                {form.security_context.internet_exposed ? "Yes — publicly accessible" : "No — internal only"}
-              </span>
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                      form.security_context.internet_exposed ? "translate-x-4" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+                <span className="text-sm text-muted-foreground">
+                  {form.security_context.internet_exposed ? "Yes — publicly accessible" : "No — internal only"}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      </SectionCard>
+        </SectionCard>
+      )}
 
-      {/* Advanced Settings */}
+      {/* Advanced Settings — Jira/GitHub Placeholders */}
       <button
         type="button"
         onClick={() => setShowAdvanced(!showAdvanced)}
         className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
         {showAdvanced ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-        Advanced Settings
+        Advanced Settings & Source Import
       </button>
       {showAdvanced && (
         <div className="rounded-xl border border-border bg-card p-5 space-y-4">
@@ -428,6 +603,28 @@ export function InputPanel({
               />
             </div>
           </div>
+
+          {/* Jira/GitHub placeholder banners */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between p-3 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Info className="w-3.5 h-3.5" />
+                <span>Import from <strong>Jira</strong> — Configure in Integrations first</span>
+              </div>
+              <a href="/integrations" className="text-xs text-primary hover:underline flex items-center gap-1">
+                Integrations <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="flex items-center justify-between p-3 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Info className="w-3.5 h-3.5" />
+                <span>Import from <strong>GitHub</strong> — Configure in Integrations first</span>
+              </div>
+              <a href="/integrations" className="text-xs text-primary hover:underline flex items-center gap-1">
+                Integrations <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
         </div>
       )}
 
@@ -443,23 +640,33 @@ export function InputPanel({
         </div>
       )}
 
-      {/* Actions */}
+      </>
+      )}
+      {/* end sourceMode === "manual" */}
+
+      {/* Actions — always visible */}
       <div className="flex items-center justify-between">
         <Button variant="outline" onClick={onBack}>
           Back
         </Button>
-        <Button
-          className="bg-red-600 hover:bg-red-700 text-white"
-          disabled={!canContinue}
-          onClick={onContinue}
-        >
-          Review & Run
-        </Button>
+        {sourceMode === "manual" && (
+          <Button
+            className="bg-red-600 hover:bg-red-700 text-white"
+            disabled={hasBlockingErrors}
+            onClick={() => {
+              // Touch all fields to show errors
+              setTouched(new Set(["application_name", "app_url", "api_inventory", "description"]));
+              if (!hasBlockingErrors) onContinue();
+            }}
+          >
+            Review & Run
+          </Button>
+        )}
       </div>
 
-      {!canContinue && (
+      {sourceMode === "manual" && hasBlockingErrors && (
         <p className="text-xs text-center text-muted-foreground">
-          Application name and feature summary are required
+          Fix validation errors above to continue
         </p>
       )}
     </div>
