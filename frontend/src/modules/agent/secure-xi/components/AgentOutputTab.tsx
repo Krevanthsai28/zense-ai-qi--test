@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { SmartValue } from "./SmartValueRenderer";
 import type { AgentExecutionResult, FindingSeverity } from "../types";
 
 const SEVERITY_BADGE: Record<FindingSeverity, string> = {
@@ -24,55 +25,6 @@ function OutputSection({
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
-  const renderValue = (v: unknown): React.ReactNode => {
-    if (v === null || v === undefined) return <span className="text-muted-foreground">—</span>;
-    if (typeof v === "string") return <p className="text-muted-foreground whitespace-pre-wrap">{v}</p>;
-    if (typeof v === "number" || typeof v === "boolean") return <span>{String(v)}</span>;
-    if (Array.isArray(v)) {
-      if (v.length === 0) return <span className="text-muted-foreground">None</span>;
-      if (typeof v[0] === "string") {
-        return (
-          <ul className="list-disc list-inside space-y-0.5 text-muted-foreground text-xs">
-            {v.map((item, i) => <li key={i}>{String(item)}</li>)}
-          </ul>
-        );
-      }
-      return (
-        <div className="space-y-2">
-          {v.map((item, i) => (
-            <div key={i} className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1">
-              {typeof item === "object" && item !== null
-                ? Object.entries(item as Record<string, unknown>).map(([k, val]) => (
-                    <div key={k} className="flex gap-2">
-                      <span className="font-medium text-muted-foreground min-w-[120px] capitalize">
-                        {k.replace(/_/g, " ")}:
-                      </span>
-                      <span className="text-foreground">{typeof val === "object" ? JSON.stringify(val) : String(val ?? "—")}</span>
-                    </div>
-                  ))
-                : <span>{String(item)}</span>}
-            </div>
-          ))}
-        </div>
-      );
-    }
-    if (typeof v === "object") {
-      return (
-        <div className="space-y-1 text-xs">
-          {Object.entries(v as Record<string, unknown>).map(([k, val]) => (
-            <div key={k} className="flex gap-2">
-              <span className="font-medium text-muted-foreground min-w-[140px] capitalize">
-                {k.replace(/_/g, " ")}:
-              </span>
-              <span className="text-foreground">{typeof val === "object" ? JSON.stringify(val) : String(val ?? "—")}</span>
-            </div>
-          ))}
-        </div>
-      );
-    }
-    return <span>{String(v)}</span>;
-  };
-
   return (
     <div className="border-b border-border last:border-0">
       <button
@@ -83,7 +35,7 @@ function OutputSection({
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
         {title}
       </button>
-      {open && <div className="pb-4 px-1 text-sm">{renderValue(value)}</div>}
+      {open && <div className="pb-4 px-1 text-sm"><SmartValue value={value} /></div>}
     </div>
   );
 }

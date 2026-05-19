@@ -113,7 +113,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
     // Strategy tab — only if selected and has results
     const strategyResult = report.agent_results?.find((r) => r.agent_id === "security_strategy");
     if (selectedAgents.includes("security_strategy") && strategyResult) {
-      result.push({ id: "strategy", label: "Strategy", icon: FileText });
+      result.push({ id: "strategy", label: "Strategy Studio", icon: FileText });
     }
 
     return result;
