@@ -28,6 +28,6 @@ export const mainNavItems: NavItem[] = [
   { path: "/analytics", label: "Insights360", icon: BarChart3 },
   { path: "/integrations", label: "Integrations", icon: Plug },
   //{ path: "/blueprint", label: "Blueprint", icon: FileCode2 },
-  { path: "https://digital-onboarding-fe.bravesky-d9f9eeb7.eastus2.azurecontainerapps.io/dashboard", label: "BFSI Onboarding Agent", icon: Landmark, external: true },
+  // { path: "https://digital-onboarding-fe.bravesky-d9f9eeb7.eastus2.azurecontainerapps.io/dashboard", label: "BFSI Onboarding Agent", icon: Landmark, external: true },
   { path: "/settings", label: "Settings", icon: Settings },
 ];
