@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { AlertTriangle, RotateCcw, Settings2, Brain, ChevronDown, Database } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, Brain, ChevronDown, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
@@ -92,11 +92,8 @@ export function SecureXiWorkspace() {
   const [selectedAgents, setSelectedAgents] = useState<SecureXiAgentId[]>([]);
   const [form, setForm] = useState<SecureXiInput>(DEFAULT_INPUT);
 
-  // LLM picker
-  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
-    const defaults = getDefaultLLMPickerValue();
-    return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
-  });
+  // LLM picker — start empty, seed from configured providers on mount (matches DeepSpeci pattern)
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>({ providerId: "", model: "", temperature: 1.0 });
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
 
@@ -106,7 +103,7 @@ export function SecureXiWorkspace() {
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
 
-  // Re-seed if provider was added after mount
+  // Seed LLM defaults on mount (avoids flash from hardcoded fallback)
   useEffect(() => {
     if (!llmPicker.providerId) {
       const defaults = getDefaultLLMPickerValue();
@@ -246,7 +243,7 @@ export function SecureXiWorkspace() {
           </div>
 
           {/* LLM Settings popover */}
-          {status === "idle" && (
+          {status === "idle" ? (
             <div className="relative" ref={settingsRef}>
               <Button
                 variant="outline"
@@ -255,21 +252,31 @@ export function SecureXiWorkspace() {
                   setShowSettings((v) => !v);
                   if (showKnowledgePanel) setShowKnowledgePanel(false);
                 }}
-                className={showSettings ? "border-red-500 text-red-600" : ""}
+                className="gap-1.5"
               >
-                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} icon="settings" />
-                <span className="ml-1.5">{llmPicker.model || "LLM Settings"}</span>
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
+                <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+                <ChevronDown className="w-3 h-3" />
               </Button>
               {showSettings && (
-                <div className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border bg-card shadow-lg p-4">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    LLM Configuration
-                  </p>
+                <div className="absolute right-0 top-full mt-2 z-50 w-72 rounded-xl border border-border bg-card shadow-lg p-4 space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Settings2 className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">AI Settings</span>
+                  </div>
                   <LLMProviderModelPicker value={llmPicker} onChange={setLlmPicker} />
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    These settings apply to all AI-powered analysis in this session.
+                  </p>
                 </div>
               )}
             </div>
-          )}
+          ) : status !== "complete" && status !== "error" ? (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "No model"}</span>
+            </div>
+          ) : null}
 
           {status === "complete" && result && (
             <Button
