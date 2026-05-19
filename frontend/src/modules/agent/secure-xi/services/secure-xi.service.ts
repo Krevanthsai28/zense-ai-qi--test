@@ -37,7 +37,7 @@ const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
 
 const EXECUTION_AGENT_IDS = new Set([
-  "recon", "zap_scan", "nuclei_scan", "burp_scan", "api_fuzz",
+  "recon", "zap_scan", "burp_scan", "api_fuzz",
 ]);
 
 /**

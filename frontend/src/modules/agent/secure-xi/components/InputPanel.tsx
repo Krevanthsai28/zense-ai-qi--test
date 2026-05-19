@@ -382,7 +382,7 @@ export function InputPanel({
           title="Target URL"
           relevance={agentLabels([
             "api_vulnerability_testing", "fuzzing_pentest_automation",
-            "recon", "zap_scan", "nuclei_scan", "burp_scan", "api_fuzz",
+            "recon", "zap_scan", "burp_scan", "api_fuzz",
           ])}
         >
           <div className="space-y-1.5">

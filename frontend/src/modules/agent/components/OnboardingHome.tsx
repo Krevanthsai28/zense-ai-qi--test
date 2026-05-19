@@ -51,7 +51,6 @@ const CORE_AGENT_IDS = [
   "datageni",
   "perf-xi",
   "secure-xi",
-  "visual-detector",
 ];
 
 // Domain Intelligence — sector / domain-aware capabilities (rendered above

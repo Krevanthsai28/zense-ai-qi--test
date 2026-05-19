@@ -172,7 +172,6 @@ export type SecureXiAgentId =
   | "dependency_cve_analysis"
   | "recon"
   | "zap_scan"
-  | "nuclei_scan"
   | "burp_scan"
   | "api_fuzz"
   | "findings_analysis"
@@ -210,6 +209,8 @@ export interface SecureXiAgentDef {
   requiresIntegration?: "owasp-zap" | "burp-suite" | "nuclei";
   estimatedTime: string;
   auto?: boolean;
+  /** Agent IDs that must be selected before this one becomes available. */
+  dependsOn?: SecureXiAgentId[];
 }
 
 export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
@@ -229,6 +230,7 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     category: "advisory",
     requiredFields: ["application_name", "api_inventory", "description", "acceptance_criteria", "tech_stack"],
     estimatedTime: "~20 sec",
+    dependsOn: ["asset_discovery"],
   },
   {
     id: "sast_dast_orchestration",
@@ -271,6 +273,7 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     category: "execution",
     requiredFields: ["app_url", "application_name"],
     estimatedTime: "~30 sec",
+    dependsOn: ["api_vulnerability_testing"],
   },
   {
     id: "zap_scan",
@@ -280,14 +283,7 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     requiredFields: ["app_url"],
     requiresIntegration: "owasp-zap",
     estimatedTime: "~2 min",
-  },
-  {
-    id: "nuclei_scan",
-    label: "Nuclei Vulnerability Scan",
-    description: "Template-driven CVE and misconfiguration scanning via Nuclei CLI.",
-    category: "execution",
-    requiredFields: ["app_url"],
-    estimatedTime: "~1 min",
+    dependsOn: ["api_vulnerability_testing"],
   },
   {
     id: "burp_scan",
@@ -297,6 +293,7 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     requiredFields: ["app_url"],
     requiresIntegration: "burp-suite",
     estimatedTime: "~3 min",
+    dependsOn: ["api_vulnerability_testing"],
   },
   {
     id: "api_fuzz",
@@ -305,6 +302,7 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     category: "execution",
     requiredFields: ["app_url", "api_inventory"],
     estimatedTime: "~1 min",
+    dependsOn: ["api_vulnerability_testing"],
   },
 
   // ── Strategy / Auto Agents ──────────────────────────────────────────────
@@ -327,12 +325,11 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
   },
   {
     id: "remediation_dashboarding",
-    label: "Remediation Dashboarding",
+    label: "Remediation & Security Dashboarding",
     description: "Prioritised P0–P3 remediation backlog with estimated effort and assigned roles.",
     category: "strategy",
     requiredFields: ["application_name", "description"],
     estimatedTime: "~10 sec",
-    auto: true,
   },
 ];
 

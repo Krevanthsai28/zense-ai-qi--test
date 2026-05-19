@@ -3,6 +3,7 @@
 import {
   Radar, Target, ScanLine, Globe, Bug, Package, Search,
   Shield, Zap, FileText, ListChecks, Info, AlertTriangle, ExternalLink,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,13 +21,56 @@ const AGENT_ICONS: Record<SecureXiAgentId, LucideIcon> = {
   dependency_cve_analysis: Package,
   recon: Search,
   zap_scan: Zap,
-  nuclei_scan: Shield,
   burp_scan: Shield,
   api_fuzz: Bug,
   findings_analysis: ListChecks,
   security_strategy: FileText,
   remediation_dashboarding: ListChecks,
 };
+
+// ─── Dependency helpers ───────────────────────────────────────────────────────
+
+/** Check if all dependencies of an agent are currently selected. */
+function depsAreMet(agent: SecureXiAgentDef, selected: SecureXiAgentId[]): boolean {
+  if (!agent.dependsOn || agent.dependsOn.length === 0) return true;
+  return agent.dependsOn.every((dep) => selected.includes(dep));
+}
+
+/** When selecting an agent, also select any missing dependencies. */
+function withDependencies(id: SecureXiAgentId, current: SecureXiAgentId[]): SecureXiAgentId[] {
+  const added = new Set(current);
+  const addWithDeps = (agentId: SecureXiAgentId) => {
+    added.add(agentId);
+    const def = SECUREXI_AGENTS.find((a) => a.id === agentId);
+    if (def?.dependsOn) {
+      for (const dep of def.dependsOn) {
+        if (!added.has(dep)) addWithDeps(dep);
+      }
+    }
+  };
+  addWithDeps(id);
+  return Array.from(added);
+}
+
+/** When deselecting an agent, also deselect agents that depend on it. */
+function withoutDependents(id: SecureXiAgentId, current: SecureXiAgentId[]): SecureXiAgentId[] {
+  const removed = new Set<SecureXiAgentId>([id]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const agentId of current) {
+      if (removed.has(agentId)) continue;
+      const def = SECUREXI_AGENTS.find((a) => a.id === agentId);
+      if (def?.dependsOn?.some((dep) => removed.has(dep))) {
+        removed.add(agentId);
+        changed = true;
+      }
+    }
+  }
+  return current.filter((a) => !removed.has(a));
+}
+
+// ─── Components ───────────────────────────────────────────────────────────────
 
 interface AgentSelectorProps {
   selected: SecureXiAgentId[];
@@ -52,10 +96,14 @@ function IntegrationBadge({ toolId }: { toolId: "owasp-zap" | "burp-suite" | "nu
 function AgentCard({
   agent,
   isSelected,
+  disabled,
+  disabledReason,
   onToggle,
 }: {
   agent: SecureXiAgentDef;
   isSelected: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   onToggle: () => void;
 }) {
   const Icon = AGENT_ICONS[agent.id];
@@ -63,9 +111,12 @@ function AgentCard({
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={disabled ? undefined : onToggle}
+      disabled={disabled}
       className={`text-left rounded-xl border-2 p-4 transition-all ${
-        isSelected
+        disabled
+          ? "opacity-50 cursor-not-allowed border-border"
+          : isSelected
           ? "border-red-500 bg-red-50/40 dark:bg-red-950/20"
           : "border-border hover:border-red-300 dark:hover:border-red-800"
       }`}
@@ -105,6 +156,10 @@ function AgentCard({
             <span className="bg-muted rounded px-1.5 py-0.5">{agent.estimatedTime}</span>
             <span className="capitalize bg-muted rounded px-1.5 py-0.5">{agent.category}</span>
           </div>
+
+          {disabled && disabledReason && (
+            <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">{disabledReason}</p>
+          )}
         </div>
       </div>
     </button>
@@ -119,9 +174,9 @@ export function AgentSelector({
 }: AgentSelectorProps) {
   const toggle = (id: SecureXiAgentId) => {
     if (selected.includes(id)) {
-      onChange(selected.filter((s) => s !== id));
+      onChange(withoutDependents(id, selected));
     } else {
-      onChange([...selected, id]);
+      onChange(withDependencies(id, selected));
     }
   };
 
@@ -131,6 +186,9 @@ export function AgentSelector({
     (a) => a.category === "strategy" && !a.auto,
   );
 
+  // Execution agents are only visible when their parent (api_vulnerability_testing) is selected
+  const showExecution = selected.includes("api_vulnerability_testing");
+
   const selectAllAdvisory = () => {
     const ids = advisoryAgents.map((a) => a.id);
     const merged = new Set([...selected, ...ids]);
@@ -138,21 +196,18 @@ export function AgentSelector({
   };
 
   const selectAllExecution = () => {
-    const ids = executionAgents.map((a) => a.id);
+    const ids = executionAgents.filter((a) => depsAreMet(a, selected)).map((a) => a.id);
     const merged = new Set([...selected, ...ids]);
     onChange(Array.from(merged));
   };
 
   // Check integration blockers
-  const hasIntegrationBlocker = selected.some((id) => {
-    const agent = SECUREXI_AGENTS.find((a) => a.id === id);
-    return agent?.requiresIntegration && !isSecurityToolConfigured(agent.requiresIntegration);
-  });
-
   const unconfiguredTools = selected
     .map((id) => SECUREXI_AGENTS.find((a) => a.id === id))
     .filter((a) => a?.requiresIntegration && !isSecurityToolConfigured(a.requiresIntegration!))
     .map((a) => a!);
+
+  const hasIntegrationBlocker = unconfiguredTools.length > 0;
 
   // Auto agents info
   const hasExecution = selected.some(
@@ -187,37 +242,54 @@ export function AgentSelector({
           </Button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {advisoryAgents.map((agent) => (
-            <AgentCard
-              key={agent.id}
-              agent={agent}
-              isSelected={selected.includes(agent.id)}
-              onToggle={() => toggle(agent.id)}
-            />
-          ))}
+          {advisoryAgents.map((agent) => {
+            const met = depsAreMet(agent, selected);
+            const depLabels = agent.dependsOn
+              ?.filter((d) => !selected.includes(d))
+              .map((d) => SECUREXI_AGENTS.find((a) => a.id === d)?.label ?? d);
+            return (
+              <AgentCard
+                key={agent.id}
+                agent={agent}
+                isSelected={selected.includes(agent.id)}
+                disabled={!met}
+                disabledReason={!met ? `Requires: ${depLabels?.join(", ")}` : undefined}
+                onToggle={() => toggle(agent.id)}
+              />
+            );
+          })}
         </div>
       </div>
 
-      {/* Execution Agents */}
+      {/* Execution Agents — shown only when api_vulnerability_testing is selected */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
             Execution Agents (Live Scanning)
           </h3>
-          <Button variant="ghost" size="sm" className="text-xs" onClick={selectAllExecution}>
-            Select All
-          </Button>
+          {showExecution && (
+            <Button variant="ghost" size="sm" className="text-xs" onClick={selectAllExecution}>
+              Select All
+            </Button>
+          )}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {executionAgents.map((agent) => (
-            <AgentCard
-              key={agent.id}
-              agent={agent}
-              isSelected={selected.includes(agent.id)}
-              onToggle={() => toggle(agent.id)}
-            />
-          ))}
-        </div>
+        {showExecution ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {executionAgents.map((agent) => (
+              <AgentCard
+                key={agent.id}
+                agent={agent}
+                isSelected={selected.includes(agent.id)}
+                onToggle={() => toggle(agent.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 p-3.5 rounded-lg border border-dashed border-muted-foreground/30 text-xs text-muted-foreground">
+            <ChevronDown className="w-3.5 h-3.5" />
+            <span>Select <strong>API & Endpoint Vulnerability Testing</strong> above to unlock live scanning tools (ZAP, Burp Suite, API Fuzzing).</span>
+          </div>
+        )}
       </div>
 
       {/* Strategy (optional manual selection) */}
@@ -247,7 +319,7 @@ export function AgentSelector({
             <p><strong>Findings Analysis</strong> will run automatically to deduplicate and correlate scan results.</p>
           )}
           {nonAutoCount >= 2 && (
-            <p><strong>Remediation Dashboarding</strong> runs automatically after all agents to build a prioritised P0–P3 backlog.</p>
+            <p><strong>Remediation Dashboarding</strong> runs automatically when 2+ agents are selected.</p>
           )}
           {!hasExecution && nonAutoCount < 2 && (
             <p>Select at least one agent to continue. Auto agents are added based on your selection.</p>
