@@ -245,11 +245,23 @@ class WorkloadEngine:
         """
         Return the fraction of daily traffic in the single peak hour.
         Layer 0 classification takes precedence; falls back to domain defaults.
+
+        Safety guard: BFSI/transactional domains are clamped to ≤ 0.30 so that
+        a false retail-override in Layer 0 (e.g., the word "product" in a loan
+        BRD) cannot push a BFSI calculation into 40% retail territory.
         """
         # Layer 0 provided an explicit value
         layer0_conc = self._domain_classification.get("peak_concentration")
         if layer0_conc and isinstance(layer0_conc, (int, float)) and layer0_conc > 0:
-            return float(layer0_conc)
+            conc = float(layer0_conc)
+            # Safety clamp: transactional/BFSI domains must not use retail peak concentration
+            from config.settings import TRANSACTIONAL_DOMAINS
+            if self._domain in TRANSACTIONAL_DOMAINS and conc > 0.30:
+                # Fall through to domain defaults — retail value is invalid for BFSI
+                _td = DOMAIN_TRAFFIC_DEFAULTS.get(self._domain, DOMAIN_TRAFFIC_DEFAULTS["generic"])
+                lo, hi = _parse_range(_td["peak_pct"])
+                return (lo + hi) / 2 / 100.0
+            return conc
         # Use domain traffic defaults
         _td = DOMAIN_TRAFFIC_DEFAULTS.get(self._domain, DOMAIN_TRAFFIC_DEFAULTS["generic"])
         lo, hi = _parse_range(_td["peak_pct"])
@@ -983,6 +995,9 @@ class WorkloadEngine:
         steady_operational_cu = operational_cu.get("total_concurrent", 0)
         total_burst_system_cu = burst_applicant_cu + steady_operational_cu
 
+        # Total steady system CU (applicant + operational) — used for system-level factor
+        total_steady_system_cu = transactional_cu["total_applicant_cu"] + steady_operational_cu
+
         # Burst TPS
         backend_calls = DOMAIN_AVG_API_CALLS.get(self._domain, DOMAIN_AVG_API_CALLS["generic"])
         burst_tps     = round((burst_apps_per_min / 60.0) * backend_calls, 2)
@@ -1007,14 +1022,22 @@ class WorkloadEngine:
             "total_burst_system_cu":   round(total_burst_system_cu, 1),
             "burst_tps":               burst_tps,
             "steady_tps":              steady_tps,
-            "burst_amplification_cu":  round(burst_applicant_cu / max(transactional_cu["total_applicant_cu"], 1), 2),
+            # System-level factor: total_burst_system_cu / total_steady_system_cu
+            # This is consistent with "SS Concurrent Users" and "Burst Conc. Users" KPIs
+            # which are both system-level totals.  The applicant-only amplification
+            # (≈ burst_multiplier) is documented in the formula note below.
+            "burst_amplification_cu":  round(total_burst_system_cu / max(total_steady_system_cu, 1), 2),
             "burst_amplification_tps": round(burst_tps / max(steady_tps, 0.001), 2),
             "journey_burst_breakdown": journey_burst,
             "burst_flags":             burst_flags,
             "india_api_ceiling_check": api_ceiling_check,
             "formula":                 (
                 "Burst Applicant CU = Σ (burst_apps_per_min × journey% × session_min / 60). "
-                "Operational CU unchanged. Total = Burst Applicant + Steady Operational."
+                "Operational CU unchanged at steady-state value. "
+                "Total Burst System CU = Burst Applicant CU + Steady Operational CU. "
+                f"System CU Burst Factor = Total Burst CU / Total Steady CU "
+                f"(applicant-level amplification ≈ {round(burst_mult, 1)}×; "
+                "system-level factor is lower because operational CU does not scale with burst)."
             ),
         }
 

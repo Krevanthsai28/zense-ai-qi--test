@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Fragment, useState } from "react";
+import React, { Fragment, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -15,6 +15,8 @@ import {
   RefreshCw,
   Sparkles,
   TrendingUp,
+  X,
+  ZoomIn,
   Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -603,9 +605,9 @@ function buildJustification(j: JourneyFunnelEntry, totalJourneys: number): strin
   const impact = j.share_pct >= 30 ? "dominant" : j.share_pct >= 15 ? "significant" : "supporting";
 
   lines.push(
-    `${j.journey} is a ${impact} user journey representing ${j.share_pct.toFixed(1)}% of total system traffic ` +
+    `${j.journey} is a ${impact} user journey representing ${(j.share_pct ?? 0).toFixed(1)}% of total system traffic ` +
     `(${totalJourneys} journeys modelled). During peak load it sustains ${j.cu.toLocaleString()} concurrent users ` +
-    `over a ${sessStr} average session, generating ${j.tps_peak.toFixed(3)} TPS at the system boundary.`,
+    `over a ${sessStr} average session, generating ${(j.tps_peak ?? 0).toFixed(3)} TPS at the system boundary.`,
   );
   lines.push(
     `SLA classification ${j.sla} (${slaInfo.label}) requires ${slaInfo.target}. ` +
@@ -670,7 +672,7 @@ function JourneyFunnelAccordion({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="font-medium text-sm truncate">{row.journey}</span>
-                    <span className="text-xs font-mono text-muted-foreground shrink-0">{row.share_pct.toFixed(1)}%</span>
+                    <span className="text-xs font-mono text-muted-foreground shrink-0">{(row.share_pct ?? 0).toFixed(1)}%</span>
                   </div>
                   <div className="mt-1 h-1 rounded-full bg-muted/40 overflow-hidden">
                     <div
@@ -687,7 +689,7 @@ function JourneyFunnelAccordion({
                     <div className="text-[9px] uppercase tracking-wide">CU</div>
                   </div>
                   <div className="text-center">
-                    <div className="font-mono font-semibold text-foreground">{row.tps_peak.toFixed(3)}</div>
+                    <div className="font-mono font-semibold text-foreground">{(row.tps_peak ?? 0).toFixed(3)}</div>
                     <div className="text-[9px] uppercase tracking-wide">TPS</div>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sla.color}`}>
@@ -706,10 +708,10 @@ function JourneyFunnelAccordion({
                   {/* Metrics row */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
-                      { label: "Traffic Share", value: `${row.share_pct.toFixed(1)}%` },
+                      { label: "Traffic Share", value: `${(row.share_pct ?? 0).toFixed(1)}%` },
                       { label: "Concurrent Users", value: row.cu.toLocaleString() },
                       { label: "Avg Session", value: typeof row.sess_min === "number" ? `${row.sess_min.toFixed(1)} min` : `${row.sess_min} min` },
-                      { label: "Peak TPS", value: row.tps_peak.toFixed(3) },
+                      { label: "Peak TPS", value: (row.tps_peak ?? 0).toFixed(3) },
                     ].map((m) => (
                       <div key={m.label} className="rounded-lg border bg-card px-4 py-3 space-y-0.5">
                         <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{m.label}</div>
@@ -910,9 +912,9 @@ function ParameterConfidenceCard({ confScore }: { confScore: CpmConfidenceScore 
             rows={confScore.parameter_breakdown.map((p) => [
               p.parameter,
               <SourceBadge key={p.parameter} src={p.source} />,
-              p.source_weight.toFixed(1),
-              p.importance.toFixed(2),
-              <strong key="c">{p.contribution.toFixed(4)}</strong>,
+              (p.source_weight ?? 0).toFixed(1),
+              (p.importance ?? 0).toFixed(2),
+              <strong key="c">{(p.contribution ?? 0).toFixed(4)}</strong>,
             ])}
             totalRow={["TOTAL", "", "", "1.00", <strong key="t">{(confScore.score ?? 0).toFixed(3)}</strong>]}
           />
@@ -987,7 +989,7 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const dateLine   = wl.metadata?.model_date ?? new Date().toISOString().slice(0, 10);
 
   const jTable = journeys.map(j =>
-    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct * 100).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${j.tps.toFixed(3).padStart(7)}  │`
+    `  │ ${j.journey.padEnd(32)} │  ${((j.split_pct ?? 0) * 100).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
   ).join("\n");
 
   const calcLog = [
@@ -1093,6 +1095,8 @@ interface PerfTestConfig {
   test_type:      string;
   vu:             number;
   tps:            number;
+  rt:             number;   // Avg Response Time (sec), default 1
+  thinkTime:      number;   // Think Time (sec), default 6
   rampUp:         number;
   steady:         number;
   rampDown:       number;
@@ -1115,6 +1119,18 @@ function deriveRampSplit(testType: string, durationMin: number) {
   if (t.includes("stress")) { const r = Math.round(durationMin * 0.25); const d = Math.round(durationMin * 0.15); return { rampUp: r, steady: Math.max(durationMin - r - d, 10), rampDown: d }; }
   if (t.includes("peak") || t.includes("burst")) return { rampUp: 5, steady: Math.max(durationMin - 10, 10), rampDown: 5 };
   return { rampUp: 10, steady: Math.max(durationMin - 15, 15), rampDown: 5 };
+}
+
+// Little's Law: N = λ × W  →  TPS = CU / (RT + ThinkTime) and CU = TPS × (RT + ThinkTime)
+function calcTPS(vu: number, rt: number, thinkTime: number): number {
+  const d = rt + thinkTime;
+  if (d <= 0 || vu < 0) return 0;
+  return Math.round((vu / d) * 100) / 100;
+}
+function calcVU(tps: number, rt: number, thinkTime: number): number {
+  const d = rt + thinkTime;
+  if (d <= 0 || tps < 0) return 0;
+  return Math.round(tps * d);
 }
 
 function RampGraph({ rampUp, steady, rampDown, vu, testType }: {
@@ -1158,11 +1174,226 @@ function RampGraph({ rampUp, steady, rampDown, vu, testType }: {
   );
 }
 
-function FieldInput({ label, value, onChange, step = 1, unit }: {
-  label: string; value: number; onChange: (v: number) => void; step?: number; unit?: string;
+// ---------------------------------------------------------------------------
+// RampGraphLarge — full-size interactive graph for the zoom modal
+// ---------------------------------------------------------------------------
+
+function RampGraphLarge({ rampUp, steady, rampDown, vu, testType }: {
+  rampUp: number; steady: number; rampDown: number; vu: number; testType: string;
+}) {
+  const [tooltip, setTooltip] = useState<{ pctX: number; pctY: number; time: number; users: number } | null>(null);
+
+  const total = rampUp + steady + rampDown;
+  if (total === 0) return null;
+
+  const W = 580; const H = 300;
+  const pl = 60; const pr = 24; const pt = 24; const pb = 48;
+  const gw = W - pl - pr; const gh = H - pt - pb;
+  const yBase = pt + gh; const yPeak = pt;
+  const xOf = (t: number) => pl + (t / total) * gw;
+  const yOf = (u: number) => u <= 0 ? yBase : pt + gh * (1 - u / Math.max(vu, 1));
+  const x0 = xOf(0); const x1 = xOf(rampUp); const x2 = xOf(rampUp + steady); const x3 = xOf(total);
+  const { stroke } = getTestTypeStyle(testType);
+  const gradId = `rg-large-${testType.replace(/\W+/g, "-").toLowerCase()}`;
+
+  const getUsersAtTime = (t: number): number => {
+    if (rampUp > 0 && t <= rampUp) return (t / rampUp) * vu;
+    if (t <= rampUp + steady) return vu;
+    if (rampDown > 0) return vu * Math.max(0, 1 - (t - rampUp - steady) / rampDown);
+    return 0;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    const svgY = ((e.clientY - rect.top) / rect.height) * H;
+    if (svgX >= pl && svgX <= pl + gw) {
+      const t = ((svgX - pl) / gw) * total;
+      const u = getUsersAtTime(Math.max(0, Math.min(total, t)));
+      setTooltip({
+        pctX: (svgX / W) * 100,
+        pctY: (svgY / H) * 100,
+        time: Math.round(t * 10) / 10,
+        users: Math.round(u),
+      });
+    } else {
+      setTooltip(null);
+    }
+  };
+
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ y: pt + gh * (1 - f), label: Math.round(f * vu) }));
+  const xTicks = [
+    { t: 0,                    label: "0" },
+    { t: rampUp,               label: `${rampUp}m` },
+    { t: rampUp + steady,      label: `${rampUp + steady}m` },
+    { t: total,                label: `${total}m` },
+  ];
+
+  // Phase regions (background shade)
+  const phaseRegions = [
+    { x: x0, w: x1 - x0,       color: stroke, label: "↑ Ramp-up",    xMid: (x0 + x1) / 2 },
+    { x: x1, w: x2 - x1,       color: stroke, label: "Steady State",  xMid: (x1 + x2) / 2 },
+    { x: x2, w: x3 - x2,       color: stroke, label: "↓ Ramp-down",   xMid: (x2 + x3) / 2 },
+  ].filter(p => p.w > 0);
+
+  // Live tooltip guides (SVG elements)
+  const tooltipSvgX = tooltip ? pl + (tooltip.pctX / 100 * W - pl) : null;
+
+  return (
+    <div className="relative w-full select-none">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full cursor-crosshair"
+        style={{ maxHeight: 300 }}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => setTooltip(null)}
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor={stroke} stopOpacity="0.25" />
+            <stop offset="100%" stopColor={stroke} stopOpacity="0.03" />
+          </linearGradient>
+        </defs>
+
+        {/* Phase background tints */}
+        {phaseRegions.map((p, i) => (
+          <rect key={i} x={p.x} y={pt} width={p.w} height={gh} fill={p.color} fillOpacity={i === 1 ? 0.06 : 0.03} />
+        ))}
+
+        {/* Horizontal grid */}
+        {yTicks.map(({ y, label }) => (
+          <g key={label}>
+            <line x1={pl} y1={y} x2={pl + gw} y2={y} stroke="currentColor" strokeOpacity="0.1" strokeDasharray="4 6" />
+            <text x={pl - 8} y={y + 4} textAnchor="end" fontSize="10" fill="currentColor" fillOpacity="0.6">{label}</text>
+          </g>
+        ))}
+
+        {/* Vertical grid at phase boundaries */}
+        {[x1, x2].map((x, i) => (
+          <line key={i} x1={x} y1={pt} x2={x} y2={yBase} stroke="currentColor" strokeOpacity="0.12" strokeDasharray="3 5" />
+        ))}
+
+        {/* Area fill */}
+        <path d={`M${x0},${yBase} L${x1},${yPeak} L${x2},${yPeak} L${x3},${yBase} Z`} fill={`url(#${gradId})`} />
+        {/* Profile line */}
+        <path d={`M${x0},${yBase} L${x1},${yPeak} L${x2},${yPeak} L${x3},${yBase}`} fill="none" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+
+        {/* X-axis ticks + labels */}
+        {xTicks.map(({ t, label }) => (
+          <g key={t}>
+            <line x1={xOf(t)} y1={yBase} x2={xOf(t)} y2={yBase + 5} stroke="currentColor" strokeOpacity="0.35" />
+            <text x={xOf(t)} y={H - 6} textAnchor="middle" fontSize="10" fill="currentColor" fillOpacity="0.6">{label}</text>
+          </g>
+        ))}
+
+        {/* Axis titles */}
+        <text x={pl + gw / 2} y={H - 1} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity="0.5">Time (minutes)</text>
+        <text x={12} y={pt + gh / 2} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity="0.5"
+          transform={`rotate(-90, 12, ${pt + gh / 2})`}>Concurrent Users</text>
+
+        {/* Phase labels */}
+        {phaseRegions.map((p, i) => (
+          <text key={i} x={p.xMid} y={yPeak - 6} textAnchor="middle" fontSize="11" fill={p.color} fillOpacity="0.85" fontWeight="500">{p.label}</text>
+        ))}
+
+        {/* Tooltip crosshair guide */}
+        {tooltip && tooltipSvgX !== null && (
+          <>
+            <line x1={tooltipSvgX} y1={pt} x2={tooltipSvgX} y2={yBase} stroke={stroke} strokeOpacity="0.55" strokeDasharray="3 4" strokeWidth="1.5" />
+            <circle cx={tooltipSvgX} cy={yOf(tooltip.users)} r="4.5" fill={stroke} stroke="white" strokeWidth="1.5" />
+          </>
+        )}
+      </svg>
+
+      {/* HTML tooltip */}
+      {tooltip && (
+        <div
+          className="absolute pointer-events-none z-10 bg-gray-900 text-white text-xs rounded-lg px-2.5 py-1.5 shadow-xl border border-white/10"
+          style={{
+            left: `${Math.min(tooltip.pctX, 80)}%`,
+            top:  `${Math.max(tooltip.pctY - 14, 4)}%`,
+            transform: "translate(8px, -50%)",
+          }}
+        >
+          <div className="text-[10px] text-gray-400 mb-0.5">T = {tooltip.time} min</div>
+          <div className="font-semibold">{tooltip.users.toLocaleString()} users</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// LoadShapeModal — zoomed overlay
+// ---------------------------------------------------------------------------
+
+function LoadShapeModal({ cfg, onClose }: {
+  cfg: Pick<PerfTestConfig, "rampUp" | "steady" | "rampDown" | "vu" | "test_type">;
+  onClose: () => void;
+}) {
+  const total = cfg.rampUp + cfg.steady + cfg.rampDown;
+  const st = getTestTypeStyle(cfg.test_type);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative bg-background rounded-2xl shadow-2xl border w-full max-w-3xl mx-4 p-6 animate-in fade-in zoom-in-95 duration-200"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${st.badge}`}>{cfg.test_type}</span>
+            <span className="text-sm font-semibold text-foreground">Load Shape</span>
+            <span className="text-xs text-muted-foreground">— {total} min total</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 hover:bg-muted/60 transition-colors text-muted-foreground hover:text-foreground"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Large graph */}
+        <div className="rounded-xl border bg-muted/20 p-4">
+          <RampGraphLarge
+            rampUp={cfg.rampUp}
+            steady={cfg.steady}
+            rampDown={cfg.rampDown}
+            vu={cfg.vu}
+            testType={cfg.test_type}
+          />
+        </div>
+
+        {/* Phase summary */}
+        <div className="grid grid-cols-3 gap-3 mt-4 text-center">
+          {[
+            { label: "↑ Ramp-up",   value: cfg.rampUp,   color: "text-emerald-600 dark:text-emerald-400" },
+            { label: "Steady State", value: cfg.steady,   color: `${st.badge.split(" ")[1]} dark:opacity-80` },
+            { label: "↓ Ramp-down", value: cfg.rampDown, color: "text-orange-500 dark:text-orange-400" },
+          ].map(({ label, value, color }) => (
+            <div key={label} className="rounded-lg border bg-background px-3 py-2">
+              <div className="text-[10px] text-muted-foreground mb-0.5">{label}</div>
+              <div className={`font-mono font-bold text-sm ${color}`}>{value} min</div>
+            </div>
+          ))}
+        </div>
+        <p className="text-[10px] text-muted-foreground mt-3 text-center">Hover over the graph to see exact values at any point in time. Click outside to close.</p>
+      </div>
+    </div>
+  );
+}
+
+function FieldInput({ label, value, onChange, step = 1, unit, highlighted }: {
+  label: string; value: number; onChange: (v: number) => void; step?: number; unit?: string; highlighted?: boolean;
 }) {
   return (
-    <div className="rounded-lg border bg-background px-3 py-2">
+    <div className={`rounded-lg border px-3 py-2 transition-all duration-500 ${highlighted ? "bg-pink-50 dark:bg-pink-950/20 border-pink-400 shadow-sm shadow-pink-200 dark:shadow-pink-900/30" : "bg-background"}`}>
       <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">{label}</div>
       <div className="flex items-center gap-1">
         <input
@@ -1185,55 +1416,197 @@ function TestConfigPanel({ cfg, onChangeDraft, onApply, onReset }: {
   onApply: () => void;
   onReset: () => void;
 }) {
-  const totalDuration = cfg.rampUp + cfg.steady + cfg.rampDown;
-  const st = getTestTypeStyle(cfg.test_type);
+  const totalDuration   = cfg.rampUp + cfg.steady + cfg.rampDown;
+  const st              = getTestTypeStyle(cfg.test_type);
+  const [lastEdited,     setLastEdited]     = useState<"vu" | "tps">("vu");
+  const [highlightField, setHighlightField] = useState<string | null>(null);
+  const [modalOpen,      setModalOpen]      = useState(false);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flash = (field: string) => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setHighlightField(field);
+    flashTimer.current = setTimeout(() => setHighlightField(null), 900);
+  };
+
+  // --- Little's Law handlers ---
+  const handleVUChange = (newVU: number) => {
+    if (newVU < 0) return;
+    setLastEdited("vu");
+    onChangeDraft("vu", newVU);
+    const newTPS = calcTPS(newVU, cfg.rt, cfg.thinkTime);
+    onChangeDraft("tps", newTPS);
+    flash("tps");
+  };
+
+  const handleTPSChange = (newTPS: number) => {
+    if (newTPS < 0) return;
+    setLastEdited("tps");
+    onChangeDraft("tps", newTPS);
+    const newVU = calcVU(newTPS, cfg.rt, cfg.thinkTime);
+    onChangeDraft("vu", newVU);
+    flash("vu");
+  };
+
+  const handleRTChange = (newRT: number) => {
+    if (newRT <= 0) return;
+    onChangeDraft("rt", newRT);
+    const denom = newRT + cfg.thinkTime;
+    if (denom > 0) {
+      if (lastEdited === "vu") { onChangeDraft("tps", calcTPS(cfg.vu,  newRT, cfg.thinkTime)); flash("tps"); }
+      else                     { onChangeDraft("vu",  calcVU(cfg.tps,  newRT, cfg.thinkTime)); flash("vu");  }
+    }
+  };
+
+  const handleThinkTimeChange = (newTT: number) => {
+    if (newTT < 0) return;
+    onChangeDraft("thinkTime", newTT);
+    const denom = cfg.rt + newTT;
+    if (denom > 0) {
+      if (lastEdited === "vu") { onChangeDraft("tps", calcTPS(cfg.vu,  cfg.rt, newTT)); flash("tps"); }
+      else                     { onChangeDraft("vu",  calcVU(cfg.tps,  cfg.rt, newTT)); flash("vu");  }
+    }
+  };
+
+  // --- Formula display ---
+  const denom = cfg.rt + cfg.thinkTime;
+  const formulaLines = lastEdited === "vu"
+    ? [
+        `TPS  = Users / (RT + Think Time)`,
+        `     = ${cfg.vu} / (${cfg.rt} + ${cfg.thinkTime})`,
+        `     = ${denom > 0 ? (cfg.vu / denom).toFixed(2) : "—"} req/s`,
+      ]
+    : [
+        `Users = TPS × (RT + Think Time)`,
+        `      = ${cfg.tps} × (${cfg.rt} + ${cfg.thinkTime})`,
+        `      = ${Math.round(cfg.tps * denom)} concurrent users`,
+      ];
+
+  // --- Warning ---
+  let warning: string | null = null;
+  if (denom > 0 && cfg.vu > 0 && cfg.tps > 0) {
+    const expectedTPS = cfg.vu / denom;
+    if (cfg.tps > expectedTPS * 3)
+      warning = `⚠ TPS (${cfg.tps.toFixed(2)}) is unrealistically high for ${cfg.vu} users — expected ≈${expectedTPS.toFixed(2)} req/s.`;
+    else if (cfg.vu > cfg.tps * denom * 3)
+      warning = `⚠ Concurrent users (${cfg.vu}) is unusually high for TPS of ${cfg.tps.toFixed(2)} — expected ≈${Math.round(cfg.tps * denom)} users.`;
+  }
+  if (cfg.rt <= 0)      warning = "⚠ Avg Response Time must be > 0 sec for Little's Law to apply.";
+  if (denom <= 0)       warning = "⚠ RT + Think Time must be > 0 to compute TPS.";
+
   return (
-    <div className={`border-t px-5 py-5 ${st.bg}`}>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Left — editable fields */}
-        <div className="space-y-4">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Configuration — {cfg.test_type}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <FieldInput label="Target VUs"   value={cfg.vu}       step={1}    unit="users" onChange={v => onChangeDraft("vu", v)} />
-            <FieldInput label="Target TPS"   value={cfg.tps}      step={0.01} unit="req/s" onChange={v => onChangeDraft("tps", v)} />
-            <FieldInput label="Ramp-up"      value={cfg.rampUp}   step={1}    unit="min"   onChange={v => onChangeDraft("rampUp", v)} />
-            <FieldInput label="Steady State" value={cfg.steady}   step={1}    unit="min"   onChange={v => onChangeDraft("steady", v)} />
-            <FieldInput label="Ramp-down"    value={cfg.rampDown} step={1}    unit="min"   onChange={v => onChangeDraft("rampDown", v)} />
-            <div className="rounded-lg border bg-background px-3 py-2 flex flex-col justify-center">
-              <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Total Duration</div>
-              <div className="font-bold font-mono text-sm">{totalDuration} min</div>
+    <>
+      {modalOpen && (
+        <LoadShapeModal
+          cfg={cfg}
+          onClose={() => setModalOpen(false)}
+        />
+      )}
+      <div className={`border-t px-5 py-5 ${st.bg}`}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Left — editable fields */}
+          <div className="space-y-4">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Configuration — {cfg.test_type}
             </div>
+
+            {/* VU / TPS — bi-directional */}
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                Workload (Little&apos;s Law — bidirectional)
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FieldInput label="Concurrent Users" value={cfg.vu}  step={1}    unit="users" highlighted={highlightField === "vu"}  onChange={handleVUChange} />
+                <FieldInput label="Target TPS"        value={cfg.tps} step={0.01} unit="req/s" highlighted={highlightField === "tps"} onChange={handleTPSChange} />
+              </div>
+            </div>
+
+            {/* RT / Think Time */}
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                Timing Parameters
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FieldInput label="Avg Response Time" value={cfg.rt}        step={0.1} unit="sec" onChange={handleRTChange} />
+                <FieldInput label="Think Time"         value={cfg.thinkTime} step={0.5} unit="sec" onChange={handleThinkTimeChange} />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-1">Think Time range: 5 – 8 sec recommended.</p>
+            </div>
+
+            {/* Formula display */}
+            <div className="rounded-lg border bg-muted/30 px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Formula Used</div>
+              <pre className="text-[10px] font-mono text-foreground/80 leading-relaxed whitespace-pre">{formulaLines.join("\n")}</pre>
+            </div>
+
+            {/* Warning */}
+            {warning && (
+              <div className="flex items-start gap-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-700 px-3 py-2">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                <p className="text-[10px] text-amber-800 dark:text-amber-300">{warning}</p>
+              </div>
+            )}
+
+            {/* Ramp times */}
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Ramp Schedule</div>
+              <div className="grid grid-cols-2 gap-3">
+                <FieldInput label="Ramp-up"      value={cfg.rampUp}   step={1} unit="min" onChange={v => onChangeDraft("rampUp", v)} />
+                <FieldInput label="Steady State" value={cfg.steady}   step={1} unit="min" onChange={v => onChangeDraft("steady", v)} />
+                <FieldInput label="Ramp-down"    value={cfg.rampDown} step={1} unit="min" onChange={v => onChangeDraft("rampDown", v)} />
+                <div className="rounded-lg border bg-background px-3 py-2 flex flex-col justify-center">
+                  <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Total Duration</div>
+                  <div className="font-bold font-mono text-sm">{totalDuration} min</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button type="button" onClick={onApply}
+                className="px-4 py-1.5 rounded-md bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold transition-colors">
+                Apply Changes
+              </button>
+              <button type="button" onClick={onReset}
+                className="px-4 py-1.5 rounded-md border border-muted-foreground/30 text-muted-foreground hover:bg-muted/50 text-xs font-medium transition-colors">
+                Reset to Default
+              </button>
+            </div>
+            <p className="text-[10px] text-muted-foreground border-t pt-3">
+              <span className="font-semibold text-foreground">Pass Gate:</span> {cfg.acceptanceGate}
+            </p>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={onApply}
-              className="px-4 py-1.5 rounded-md bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold transition-colors">
-              Apply Changes
-            </button>
-            <button type="button" onClick={onReset}
-              className="px-4 py-1.5 rounded-md border border-muted-foreground/30 text-muted-foreground hover:bg-muted/50 text-xs font-medium transition-colors">
-              Reset to Default
-            </button>
-          </div>
-          <p className="text-[10px] text-muted-foreground border-t pt-3">
-            <span className="font-semibold text-foreground">Pass Gate:</span> {cfg.acceptanceGate}
-          </p>
-        </div>
-        {/* Right — load shape graph */}
-        <div className="space-y-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Load Shape</div>
-          <div className="rounded-lg border bg-background p-3">
-            <RampGraph rampUp={cfg.rampUp} steady={cfg.steady} rampDown={cfg.rampDown} vu={cfg.vu} testType={cfg.test_type} />
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
-            <div><div className="text-[10px] text-muted-foreground">Ramp-up</div><div className="font-mono font-semibold">{cfg.rampUp} min</div></div>
-            <div><div className="text-[10px] text-muted-foreground">Plateau</div><div className="font-mono font-semibold">{cfg.steady} min</div></div>
-            <div><div className="text-[10px] text-muted-foreground">Ramp-down</div><div className="font-mono font-semibold">{cfg.rampDown} min</div></div>
+
+          {/* Right — load shape graph with zoom */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Load Shape</div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground border rounded px-2 py-0.5 hover:bg-muted/50 transition-colors"
+                title="Expand graph"
+              >
+                <ZoomIn className="w-3 h-3" />
+                Expand
+              </button>
+            </div>
+            <div
+              className="rounded-lg border bg-background p-3 cursor-zoom-in hover:border-pink-400/50 transition-colors"
+              onClick={() => setModalOpen(true)}
+              title="Click to expand"
+            >
+              <RampGraph rampUp={cfg.rampUp} steady={cfg.steady} rampDown={cfg.rampDown} vu={cfg.vu} testType={cfg.test_type} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+              <div><div className="text-[10px] text-muted-foreground">Ramp-up</div><div className="font-mono font-semibold">{cfg.rampUp} min</div></div>
+              <div><div className="text-[10px] text-muted-foreground">Plateau</div><div className="font-mono font-semibold">{cfg.steady} min</div></div>
+              <div><div className="text-[10px] text-muted-foreground">Ramp-down</div><div className="font-mono font-semibold">{cfg.rampDown} min</div></div>
+            </div>
+            <p className="text-[10px] text-muted-foreground text-center">Click graph to zoom &amp; inspect</p>
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -1245,7 +1618,7 @@ function PerformanceTestTargetsPanel({
   const makeConfigs = (): PerfTestConfig[] =>
     targets.map(t => {
       const s = deriveRampSplit(t.test_type, t.duration_min);
-      return { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, ...s, acceptanceGate: t.acceptance_gate };
+      return { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
     });
 
   const [committed, setCommitted] = useState<PerfTestConfig[]>(makeConfigs);
@@ -1265,7 +1638,7 @@ function PerformanceTestTargetsPanel({
   const reset = (i: number) => {
     const t = targets[i];
     const s = deriveRampSplit(t.test_type, t.duration_min);
-    const def: PerfTestConfig = { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, ...s, acceptanceGate: t.acceptance_gate };
+    const def: PerfTestConfig = { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
     setDrafts(d => { const n = [...d]; n[i] = def; return n; });
     setCommitted(c => { const n = [...c]; n[i] = def; return n; });
   };
@@ -1410,8 +1783,6 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
             ["Domain", <strong key="d">{step0.domain?.replace(/_/g, " ") ?? "—"}</strong>, "Detected from BRD text"],
             ["Geography / Timezone", <strong key="g">{step0.geography ?? "—"}</strong>, step0.geography_tz ?? "UTC"],
             ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Fraction of daily traffic during peak hour"],
-            ["India API Ceiling", step0.india_api_ceiling ? "YES — UIDAI eKYC rate limit applies" : "Not Applicable",
-              step0.india_api_ceiling ? "Max 100 eKYC calls/min (UIDAI rate limit)" : "No Aadhaar / eKYC in critical path"],
             ["Operational Users",
               (step0.operational_users?.length ?? 0) > 0
                 ? step0.operational_users!.map((u) => `${u.role}: ${u.concurrent} CU`).join(", ")
@@ -1435,9 +1806,9 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
               headers={["Journey", "Funnel %", "Concurrent Users", "Backend TPS", "SLA"]}
               rows={step2.journey_workload.map((j) => [
                 j.journey,
-                `${j.split_pct}%`,
+                `${j.split_pct ?? 0}%`,
                 fmt(j.concurrent_users),
-                j.tps.toFixed(2),
+                (j.tps ?? 0).toFixed(2),
                 <SlaBadge key={j.journey} tier={j.sla_tier} />,
               ])}
               totalRow={["TOTAL", "100%", fmt(ssCU), ssTPS.toFixed(2), "—"]}
@@ -1486,9 +1857,9 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
                 headers={["Journey", "Burst Funnel %", "Burst CU", "Burst TPS", "SLA", "Flags"]}
                 rows={step3.journey_burst_breakdown!.map((j) => [
                   j.journey,
-                  `${j.split_pct}%`,
+                  `${j.split_pct ?? 0}%`,
                   fmt(j.burst_cu),
-                  j.burst_tps.toFixed(2),
+                  (j.burst_tps ?? 0).toFixed(2),
                   <SlaBadge key={j.journey} tier={j.sla_tier ?? "P2"} />,
                   <span key={j.journey + "f"}>
                     {(j.burst_flags ?? []).map((f, fi) => <FlagBadge key={fi} flag={f} />)}
