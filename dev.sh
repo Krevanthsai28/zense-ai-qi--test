@@ -78,7 +78,7 @@ npm run dev 2>&1 | sed 's/^/[other-agents]  /' &
 
 # ── 6. Secure-Xi (Python FastAPI — port 8004) ─────────────────────────────
 cd "$AGENTS/secure-xi"
-$UVICORN api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
+PYTHONUNBUFFERED=1 $UVICORN api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
 
 # ── 7. Accessibility Intelligence (Node/Express — port 8005) ──────────────
 cd "$AGENTS/Accessibility"

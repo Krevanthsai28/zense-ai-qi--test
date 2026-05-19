@@ -15,7 +15,9 @@ from uuid import uuid4
 
 import requests
 
-from security_framework.internal_logging import trace_event
+from security_framework.internal_logging import get_logger, log_event, trace_event
+
+_LLM_LOGGER = get_logger("llm")
 
 _SHELL_META_RE = re.compile(r"[;`|&$(){}\[\]<>!\\]")
 
@@ -109,6 +111,10 @@ PROVIDER_ALIASES = {
     "claude": "anthropic",
     "gemini": "gemini",
     "google": "gemini",
+    "azure-foundry": "azure_foundry",
+    "azure_foundry": "azure_foundry",
+    "azure-openai": "azure_foundry",
+    "azure_openai": "azure_foundry",
     "copilot_cli": "copilot_cli",
     "copilot": "copilot_cli",
     "github_copilot": "copilot_cli",
@@ -157,6 +163,9 @@ class LlmConfig:
         if provider == "openai_compatible":
             # For local/self-hosted gateways, api_key may not be required.
             return bool(self.model and self.base_url) and (not self.api_key or not key_is_placeholder)
+        if provider == "azure_foundry":
+            # Azure Foundry requires model + api_key + base_url (the deployment endpoint).
+            return bool(self.model and self.api_key and self.base_url) and not key_is_placeholder
         return bool(self.model and self.api_key) and not key_is_placeholder
 
     @classmethod
@@ -362,6 +371,9 @@ class LlmClient:
                 response = getattr(exc, "response", None)
                 status_code = response.status_code if response is not None else None
                 last_status = status_code
+                # Don't retry client errors (4xx except 429) — they won't self-resolve.
+                if status_code is not None and not self._should_retry_status(status_code):
+                    break
                 if attempt < total_attempts:
                     self._wait_before_retry(
                         endpoint=endpoint,
@@ -378,7 +390,15 @@ class LlmClient:
                 "Retry later or reduce request volume/tokens."
             )
         if last_error:
-            raise RuntimeError(str(last_error)) from last_error
+            # Include response body for better diagnostics
+            err_response = getattr(last_error, "response", None)
+            detail = ""
+            if err_response is not None:
+                try:
+                    detail = f" — {err_response.text[:500]}"
+                except Exception:
+                    pass
+            raise RuntimeError(f"{last_error}{detail}") from last_error
         raise RuntimeError(
             f"LLM request failed for provider {self.config.normalized_provider} after {total_attempts} attempts."
         )
@@ -458,6 +478,98 @@ class LlmClient:
         parts = candidates[0].get("content", {}).get("parts", [])
         text_parts = [part.get("text", "") for part in parts if "text" in part]
         return "\n".join(text_parts)
+
+    def _azure_foundry(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
+        """Azure AI Foundry — routes by endpoint domain and model family.
+
+        - cognitiveservices.azure.com  → Azure OpenAI Responses API
+        - services.ai.azure.com + claude-*  → Anthropic Messages API
+        - services.ai.azure.com + other     → Chat Completions API
+        """
+        raw_base = self.config.base_url.split("?")[0].rstrip("/")
+        for suffix in (
+            "/anthropic/v1/messages",
+            "/models/chat/completions",
+            "/openai/responses",
+            "/openai/v1/chat/completions",
+            "/openai/v1",
+            "/openai/deployments",
+            "/chat/completions",
+        ):
+            if raw_base.endswith(suffix):
+                raw_base = raw_base[: -len(suffix)].rstrip("/")
+        base = raw_base
+
+        # ── cognitiveservices.azure.com → Azure OpenAI Responses API ──
+        if "cognitiveservices.azure.com" in base:
+            endpoint = f"{base}/openai/responses?api-version=2025-04-01-preview"
+            headers = {"Content-Type": "application/json", "api-key": self.config.api_key}
+            payload: Dict[str, Any] = {
+                "model": self.config.model,
+                "input": [{"role": "user", "content": f"{system_prompt}\n\n{user_prompt}"}],
+                "temperature": temperature,
+                "max_output_tokens": max_tokens,
+            }
+            response = self._post_with_retries(endpoint=endpoint, headers=headers, payload=payload)
+            body = response.json()
+            for item in body.get("output", []):
+                if item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") in ("output_text", "text"):
+                            return part.get("text", "")
+            if body.get("choices"):
+                return body["choices"][0]["message"]["content"]
+            return ""
+
+        # ── claude-* model → Anthropic Messages API ──
+        if self.config.model.lower().startswith("claude"):
+            endpoint = f"{base}/anthropic/v1/messages"
+            headers = {
+                "Content-Type": "application/json",
+                "x-api-key": self.config.api_key,
+                "anthropic-version": "2023-06-01",
+            }
+            payload = {
+                "model": self.config.model,
+                "system": system_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            response = self._post_with_retries(endpoint=endpoint, headers=headers, payload=payload)
+            body = response.json()
+            parts = [b["text"] for b in body.get("content", []) if b.get("type") == "text"]
+            return "\n".join(parts)
+
+        # ── Other models → Chat Completions API ──
+        endpoint = f"{base}/models/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.config.api_key}",
+            "api-key": self.config.api_key,
+        }
+        # Newer models (gpt-4o, gpt-5, o-series) use max_completion_tokens
+        needs_new_param = any(
+            tag in self.config.model.lower()
+            for tag in ("gpt-4o", "gpt-5", "o1", "o3")
+        )
+        token_key = "max_completion_tokens" if needs_new_param else "max_tokens"
+        payload = {
+            "model": self.config.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+            token_key: max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        response = self._post_with_retries(
+            endpoint=endpoint, headers=headers, payload=payload,
+            allow_response_format_fallback=True,
+        )
+        body = response.json()
+        return body["choices"][0]["message"]["content"]
 
     @staticmethod
     def _sanitize_prompt_for_cli(prompt: str) -> str:
@@ -568,6 +680,11 @@ class LlmClient:
     ) -> Dict[str, Any]:
         call_id = f"LLM_{uuid4().hex[:12].upper()}"
         if not self.is_enabled:
+            log_event(
+                _LLM_LOGGER, "llm_call_skipped",
+                call_id=call_id, provider=self.config.normalized_provider,
+                model=self.config.model, reason="client_not_enabled",
+            )
             trace_event(
                 "llm_call_skipped",
                 {
@@ -582,6 +699,12 @@ class LlmClient:
         provider = self.config.normalized_provider
         started = perf_counter()
         raw_text = ""
+        log_event(
+            _LLM_LOGGER, "llm_request",
+            call_id=call_id, provider=provider, model=self.config.model,
+            api_key_present=bool(self.config.api_key),
+            temperature=temperature, max_tokens=max_tokens,
+        )
         trace_event(
             "llm_request",
             {
@@ -603,6 +726,8 @@ class LlmClient:
                 raw_text = self._anthropic(system_prompt, user_prompt, temperature, max_tokens)
             elif provider == "gemini":
                 raw_text = self._gemini(system_prompt, user_prompt, temperature, max_tokens)
+            elif provider == "azure_foundry":
+                raw_text = self._azure_foundry(system_prompt, user_prompt, temperature, max_tokens)
             elif provider == "copilot_cli":
                 raw_text = self._copilot_cli(system_prompt, user_prompt, max_tokens)
             elif provider == "ollama_cli":
@@ -611,6 +736,11 @@ class LlmClient:
                 raise ValueError(f"Unsupported LLM provider: {provider}")
         except Exception as exc:  # noqa: BLE001
             duration_ms = round((perf_counter() - started) * 1000, 2)
+            log_event(
+                _LLM_LOGGER, "llm_response_error",
+                call_id=call_id, provider=provider, model=self.config.model,
+                duration_ms=duration_ms, error=str(exc),
+            )
             trace_event(
                 "llm_response",
                 {
@@ -627,6 +757,11 @@ class LlmClient:
 
         parsed = self._parse_json(raw_text)
         duration_ms = round((perf_counter() - started) * 1000, 2)
+        log_event(
+            _LLM_LOGGER, "llm_response_ok",
+            call_id=call_id, provider=provider, model=self.config.model,
+            duration_ms=duration_ms, response_length=len(raw_text),
+        )
         trace_event(
             "llm_response",
             {

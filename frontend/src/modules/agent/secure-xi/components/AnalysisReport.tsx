@@ -77,7 +77,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
       // Skip strategy and remediation — they get their own dedicated tabs
       if (agentId === "security_strategy" || agentId === "remediation_dashboarding") continue;
 
-      const agentResult = report.agent_results.find((r) => r.agent_id === agentId);
+      const agentResult = report.agent_results?.find((r) => r.agent_id === agentId);
       if (!agentResult) continue;
 
       result.push({
@@ -89,7 +89,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
     }
 
     // Auto-added agents with results (findings_analysis)
-    const findingsAnalysis = report.agent_results.find((r) => r.agent_id === "findings_analysis");
+    const findingsAnalysis = report.agent_results?.find((r) => r.agent_id === "findings_analysis");
     if (findingsAnalysis && !selectedAgents.includes("findings_analysis")) {
       result.push({
         id: "findings_analysis",
@@ -100,7 +100,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
     }
 
     // Remediation tab — if agent ran
-    const hasRemediation = report.agent_results.some((r) => r.agent_id === "remediation_dashboarding");
+    const hasRemediation = report.agent_results?.some((r) => r.agent_id === "remediation_dashboarding");
     if (hasRemediation && report.remediation_backlog.length > 0) {
       result.push({
         id: "remediation",
@@ -111,7 +111,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
     }
 
     // Strategy tab — only if selected and has results
-    const strategyResult = report.agent_results.find((r) => r.agent_id === "security_strategy");
+    const strategyResult = report.agent_results?.find((r) => r.agent_id === "security_strategy");
     if (selectedAgents.includes("security_strategy") && strategyResult) {
       result.push({ id: "strategy", label: "Strategy", icon: FileText });
     }
@@ -125,7 +125,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
   const currentTab = tabs.some((t) => t.id === activeTab) ? activeTab : "overview";
 
   // Get agent result for agent tabs
-  const getAgentResult = (id: string) => report.agent_results.find((r) => r.agent_id === id);
+  const getAgentResult = (id: string) => report.agent_results?.find((r) => r.agent_id === id);
 
   return (
     <div className="space-y-4">
@@ -155,7 +155,7 @@ export function AnalysisReport({ report, selectedAgents }: AnalysisReportProps) 
 
       {/* Tab panels */}
       {currentTab === "overview" && <RiskOverview report={report} />}
-      {currentTab === "findings" && <FindingsTable agentResults={report.agent_results} />}
+      {currentTab === "findings" && <FindingsTable agentResults={report.agent_results ?? []} />}
       {currentTab === "remediation" && <RemediationBacklog items={report.remediation_backlog} />}
       {currentTab === "strategy" && (() => {
         const strategyAgent = getAgentResult("security_strategy");

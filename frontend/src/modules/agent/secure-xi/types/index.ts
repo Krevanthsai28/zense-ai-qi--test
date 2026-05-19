@@ -155,7 +155,7 @@ export interface PipelineReport {
   started_at: string;
   finished_at: string;
   duration_seconds: number;
-  run_status: "success" | "partial_success" | "failed";
+  run_status: "success" | "partial_success" | "failed" | "aborted";
   failed_agents: string[];
   execution_events: ExecutionEvent[];
   generated_at: string;

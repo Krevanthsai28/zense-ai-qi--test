@@ -317,7 +317,7 @@ class SecurityAgent(ABC):
         max_tokens = self._fit_output_budget(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            desired_max_tokens=4096,
+            desired_max_tokens=16384,
             context_limit_tokens=context_limit,
         )
         if max_tokens <= 0:
@@ -333,7 +333,7 @@ class SecurityAgent(ABC):
             max_tokens = self._fit_output_budget(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                desired_max_tokens=2800,
+                desired_max_tokens=6000,
                 context_limit_tokens=context_limit,
             )
         if max_tokens <= 0:
@@ -348,7 +348,7 @@ class SecurityAgent(ABC):
             max_tokens = self._fit_output_budget(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                desired_max_tokens=2000,
+                desired_max_tokens=4096,
                 context_limit_tokens=context_limit,
             )
         if max_tokens <= 0:
@@ -578,7 +578,7 @@ class SecurityAgent(ABC):
         max_tokens = self._fit_output_budget(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            desired_max_tokens=1200,
+            desired_max_tokens=4096,
             context_limit_tokens=self._context_limit_tokens(request),
         )
         if max_tokens <= 0:
@@ -647,7 +647,7 @@ class SecurityAgent(ABC):
                 return max(1200, int(float(explicit)))
             except ValueError:
                 pass
-        env_value = os.getenv("LLM_CONTEXT_LIMIT_TOKENS", "6000").strip()
+        env_value = os.getenv("LLM_CONTEXT_LIMIT_TOKENS", "128000").strip()
         try:
             return max(1200, int(float(env_value)))
         except ValueError:
