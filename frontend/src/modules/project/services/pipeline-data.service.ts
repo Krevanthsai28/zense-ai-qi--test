@@ -543,6 +543,7 @@ export async function syncBackendOutputId(
     for (const key of Object.keys(allData)) {
       const d = allData[key];
       if (d.projectId !== projectId && key !== projectId) continue;
+      const oldRunId = d.outputs[agentId]?.runId;
       if (d.outputs[agentId]) {
         d.outputs[agentId].runId = backendId;
       }
@@ -551,6 +552,16 @@ export async function syncBackendOutputId(
         if (latest) {
           latest.runId = backendId;
           d.runHistory[agentId].latestRunId = backendId;
+        }
+      }
+      // Also patch agentRuns in pipeline runs so the run ID lookup matches
+      if (oldRunId && oldRunId !== backendId) {
+        for (const pipRun of d.pipelineRuns) {
+          const runs = pipRun.agentRuns[agentId];
+          if (runs) {
+            const idx = runs.indexOf(oldRunId);
+            if (idx >= 0) runs[idx] = backendId;
+          }
         }
       }
     }
@@ -590,6 +601,13 @@ export function updateAgentOutputData(projectId: string, agentId: string, data: 
     }
 
     save(allData);
+
+    // Persist updated data to the backend so it survives hydration.
+    // The output's backend UUID is stored as `runId` in the FE model.
+    const backendOutputId = d.outputs[agentId]?.runId ?? targetRunId;
+    if (backendOutputId) {
+      apiPatch(`/agent-outputs/${backendOutputId}/data`, { data }).catch(() => {});
+    }
   } catch {
     // ignore
   }
@@ -755,10 +773,11 @@ export function getPreviousAgentId(currentAgentId: string): string | null {
     "test-reviewer": "casegeni",
     "datageni": "casegeni",
     "auto-playpilot": "casegeni",
+    // Legacy variants — still resolve to casegeni for backwards compatibility.
     "auto-playpilot:framework-scripts": "casegeni",
     "auto-playpilot:test-script": "casegeni",
-    "auto-playpilot:execution": "auto-playpilot:framework-scripts",
-    "defect-intelligence": "auto-playpilot",
+    "auto-playpilot:execution": "auto-playpilot",
+    "defect-intelligence": "auto-playpilot:execution",
     "payments-rail": "deepspeci",
   };
   return agentFlow[currentAgentId] || null;
@@ -944,17 +963,24 @@ async function _hydrateProjectImpl(
     for (const dto of allOutputDTOs) {
       if (dto.pipelineRunId === run.pipelineRunId) {
         if (!run.agentRuns[dto.agentCode]) run.agentRuns[dto.agentCode] = [];
-        run.agentRuns[dto.agentCode].push(dto.id);
+        // Avoid duplicates — same output ID can appear if history endpoint returns it multiple times
+        if (!run.agentRuns[dto.agentCode].includes(dto.id)) {
+          run.agentRuns[dto.agentCode].push(dto.id);
+        }
       }
     }
   }
 
   // Build the merged PipelineData and write to localStorage.
-  const outputs: Record<string, AgentOutput> = {};
+  // Preserve any locally-saved outputs that are NOT in the backend
+  // (e.g. auto-playpilot:execution which streams directly to the agent
+  // service and doesn't create an AgentOutput row on the common backend).
+  const existingData = getPipelineData(projectId);
+  const outputs: Record<string, AgentOutput> = { ...(existingData?.outputs ?? {}) };
   for (const [agentCode, dto] of Object.entries(latestOutputs)) {
     outputs[agentCode] = toFEAgentOutput(dto);
   }
-  const runHistory: Record<string, AgentRunHistory> = {};
+  const runHistory: Record<string, AgentRunHistory> = { ...(existingData?.runHistory ?? {}) };
   for (const [agentCode, hist] of Object.entries(histories)) {
     runHistory[agentCode] = {
       runs: hist,
@@ -995,14 +1021,43 @@ async function _hydrateProjectImpl(
         }
       }
     }
+    // Preserve locally-stored outputs under this pipelineId key that are NOT
+    // in the backend (e.g. auto-playpilot:execution which streams directly to
+    // the agent service without creating a backend AgentOutput row).
+    const existingPipelineData = allData[pipelineId] as PipelineData | undefined;
+    const pipelineOutputs: Record<string, AgentOutput> = { ...(existingPipelineData?.outputs ?? {}), ...outputs };
+    const pipelineRunHistory: Record<string, AgentRunHistory> = { ...(existingPipelineData?.runHistory ?? {}), ...runHistory };
+
+    // Also preserve any local agentRuns entries in the current pipeline run
+    // that the backend doesn't know about yet.
+    if (existingPipelineData?.pipelineRuns) {
+      for (const localRun of existingPipelineData.pipelineRuns) {
+        const matchingRun = pipelineRuns.find((r) => r.pipelineRunId === localRun.pipelineRunId);
+        if (matchingRun) {
+          for (const [agentId, localRunIds] of Object.entries(localRun.agentRuns)) {
+            if (!matchingRun.agentRuns[agentId]) {
+              matchingRun.agentRuns[agentId] = localRunIds;
+            } else {
+              // Merge: add any local run IDs not already present
+              for (const rid of localRunIds) {
+                if (!matchingRun.agentRuns[agentId].includes(rid)) {
+                  matchingRun.agentRuns[agentId].push(rid);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     const currentForPipeline = pipelineRuns.find((r) => r.status === "in_progress");
     allData[pipelineId] = {
       projectId, // store the parent for reference
       currentPipelineRunId: currentForPipeline?.pipelineRunId ?? null,
       nextPipelineRunNumber:
         (Math.max(0, ...pipelineRunsRaw.map((r) => r.runNumber)) || 0) + 1,
-      outputs,
-      runHistory,
+      outputs: pipelineOutputs,
+      runHistory: pipelineRunHistory,
       pipelineRuns,
     };
   }

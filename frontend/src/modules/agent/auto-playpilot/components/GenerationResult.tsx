@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import { resolveAgentRoute, getNextAgentInPipeline, getAgentDisplayName } from "@/modules/project/utils/agent-routes";
 import type { GenerationResult as GenerationResultType, FrameworkReview, FrameworkFinding, POMValidation, ApplyFixesResponse, FindingCategory } from "../types";
 import { Highlight, themes, type Language } from "prism-react-renderer";
 import { PushToRepoDialog } from "./PushToRepoDialog";
 import { FrameworkHealth } from "./FrameworkHealth";
 import { LocatorHealth } from "./LocatorHealth";
 import { TestFlowsTab } from "./TestFlowsTab";
+import { derivePushPrefill } from "../utils/push-prefill";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
@@ -208,13 +210,24 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   const [showAllCategories, setShowAllCategories] = useState(false);
   const { context: pipelineContext, saveOutput, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const [savedToProject, setSavedToProject] = useState(false);
-  const [filesTab, setFilesTab] = useState<"files" | "traceability" | "flows">("files");
+  const [filesTab, setFilesTab] = useState<"files" | "traceability" | "flows">(() => {
+    // Auto-open the Flow Preview tab when the user enabled `flowPreview.autoStart`
+    // so the walk kicks off as soon as the generation report appears — no
+    // manual "Run Preview" click required.
+    const flowAutoStart = (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview;
+    if (flowAutoStart?.enabled && flowAutoStart?.autoStart !== false) return "flows";
+    return "files";
+  });
   
-  // File preview state
+  // File preview state. `previewChangeType` annotates the modal so we render
+  // a +/~ gutter and tint each line according to whether the file was newly
+  // created, modified in place, or reused unchanged from the existing repo.
+  type ChangeType = "new" | "updated" | "reused";
   const [previewFile, setPreviewFile] = useState<string | null>(null);
   const [previewContent, setPreviewContent] = useState<string>("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewChangeType, setPreviewChangeType] = useState<ChangeType>("new");
   const [copied, setCopied] = useState(false);
   const [pushDialogOpen, setPushDialogOpen] = useState(false);
 
@@ -335,15 +348,17 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
     }
   }, [pipelineContext, result, savedToProject, saveOutput, isViewingResults, pipelineAgentId]);
 
-  // Fetch file content for preview
-  const handleViewFile = async (filePath: string) => {
+  // Fetch file content for preview. `changeType` controls the diff-style
+  // gutter rendered in the modal (new = +, updated = ~, reused = unchanged).
+  const handleViewFile = async (filePath: string, changeType: ChangeType = "new") => {
     const configId = config.configId;
     if (!configId) {
       setPreviewError("Configuration ID not found");
       return;
     }
-    
+
     setPreviewFile(filePath);
+    setPreviewChangeType(changeType);
     setPreviewLoading(true);
     setPreviewError(null);
     setPreviewContent("");
@@ -526,12 +541,38 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                             <div className="text-sm font-semibold text-emerald-900 dark:text-emerald-50 truncate">
                               {g.featureName}
                             </div>
-                            <div className="mt-1 text-[11px] font-mono text-emerald-700/80 dark:text-emerald-300/70 truncate">
-                              {g.featureFile}
+                            <div className="mt-1 flex items-center gap-1.5 group">
+                              <code className="text-[11px] font-mono text-emerald-700/80 dark:text-emerald-300/70 truncate flex-1">
+                                {g.featureFile}
+                              </code>
+                              {isViewableFile(g.featureFile) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewFile(g.featureFile, "new")}
+                                  className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 shrink-0"
+                                  title="View feature file"
+                                  aria-label="View feature file"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
                             {g.stepsFile && (
-                              <div className="text-[11px] font-mono text-emerald-700/60 dark:text-emerald-300/50 truncate">
-                                {g.stepsFile}
+                              <div className="flex items-center gap-1.5 group">
+                                <code className="text-[11px] font-mono text-emerald-700/60 dark:text-emerald-300/50 truncate flex-1">
+                                  {g.stepsFile}
+                                </code>
+                                {isViewableFile(g.stepsFile) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleViewFile(g.stepsFile!, "new")}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 shrink-0"
+                                    title="View step definitions"
+                                    aria-label="View step definitions"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -573,7 +614,12 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   </div>
                   <ul className="max-h-56 overflow-auto divide-y divide-emerald-100/60 dark:divide-emerald-900/40">
                     {newTests.map((t, i) => (
-                      <SpecRow key={i} title={t.title} file={t.file} />
+                      <SpecRow
+                        key={i}
+                        title={t.title}
+                        file={t.file}
+                        onView={isViewableFile(t.file) ? () => handleViewFile(t.file, "new") : undefined}
+                      />
                     ))}
                   </ul>
                 </div>
@@ -606,11 +652,22 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                       {mergedUpdatedFiles.map((f, i) => {
                         const isFixedHere = appliedFiles.has(f);
                         return (
-                          <li key={i} className="px-4 py-1.5 text-[11px] font-mono text-amber-900 dark:text-amber-100 truncate flex items-center gap-1.5">
+                          <li key={i} className="group px-4 py-1.5 text-[11px] font-mono text-amber-900 dark:text-amber-100 flex items-center gap-1.5">
                             {isFixedHere && (
                               <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" aria-label="Patched by Apply Fixes" />
                             )}
-                            <span className="truncate">{f}</span>
+                            <span className="truncate flex-1">{f}</span>
+                            {isViewableFile(f) && (
+                              <button
+                                type="button"
+                                onClick={() => handleViewFile(f, "updated")}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0"
+                                title="View updated file"
+                                aria-label="View updated file"
+                              >
+                                <Eye className="w-3 h-3" />
+                              </button>
+                            )}
                           </li>
                         );
                       })}
@@ -632,8 +689,21 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                     </div>
                     <ul className="max-h-40 overflow-auto divide-y divide-sky-100/60 dark:divide-sky-900/40">
                       {reusedFiles.map((r, i) => (
-                        <li key={i} className="px-4 py-2 text-xs text-sky-900 dark:text-sky-100">
-                          <div className="font-semibold truncate">{r.className}</div>
+                        <li key={i} className="group px-4 py-2 text-xs text-sky-900 dark:text-sky-100">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold truncate flex-1">{r.className}</span>
+                            {r.relPath && isViewableFile(r.relPath) && (
+                              <button
+                                type="button"
+                                onClick={() => handleViewFile(r.relPath, "reused")}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-sky-100 dark:hover:bg-sky-900/40 text-sky-700 dark:text-sky-300 shrink-0"
+                                title="View reused page object"
+                                aria-label="View reused page object"
+                              >
+                                <Eye className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                           <div className="text-[11px] font-mono text-sky-700/80 dark:text-sky-300/70 truncate">{r.relPath}</div>
                           {r.rationale && (
                             <div className="mt-0.5 text-[11px] text-sky-700/70 dark:text-sky-300/60 italic line-clamp-2">
@@ -944,6 +1014,12 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   {filesCreated.map((filePath, i) => {
                     const relative = filePath.replace(projectPath, "").replace(/^[\\/]/, "");
                     const canView = isViewableFile(filePath);
+                    // Decide whether this entry is new vs. an existing file
+                    // we modified, so the preview gutter reflects reality.
+                    const fileChangeType: ChangeType = mergedUpdatedFiles.includes(relative)
+                      || mergedUpdatedFiles.includes(filePath)
+                      ? "updated"
+                      : "new";
                     return (
                       <div
                         key={i}
@@ -953,9 +1029,19 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                         <code className="text-xs font-mono text-foreground truncate flex-1">
                           {relative || filePath}
                         </code>
+                        <span
+                          className={
+                            "px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide shrink-0 " +
+                            (fileChangeType === "new"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300")
+                          }
+                        >
+                          {fileChangeType === "new" ? "+ new" : "~ updated"}
+                        </span>
                         {canView && (
                           <button
-                            onClick={() => handleViewFile(filePath)}
+                            onClick={() => handleViewFile(filePath, fileChangeType)}
                             className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary"
                             title="View file content"
                           >
@@ -1040,7 +1126,8 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                     (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).url
                   }
                   autoStart={
-                    (config as { flowPreview?: { autoStart?: boolean } }).flowPreview?.autoStart === true
+                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview?.enabled === true &&
+                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview?.autoStart !== false
                   }
                 />
               )}
@@ -1062,6 +1149,29 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                 </code>
                 <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary uppercase">
                   {previewLanguage}
+                </span>
+                <span
+                  className={
+                    "px-2 py-0.5 rounded text-[10px] font-semibold uppercase " +
+                    (previewChangeType === "new"
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : previewChangeType === "updated"
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        : "bg-sky-500/15 text-sky-700 dark:text-sky-300")
+                  }
+                  title={
+                    previewChangeType === "new"
+                      ? "Newly created file — every line is an addition"
+                      : previewChangeType === "updated"
+                        ? "Modified in place — original content is not retained server-side, so all lines are marked as changes"
+                        : "Reused from the existing framework — unchanged"
+                  }
+                >
+                  {previewChangeType === "new"
+                    ? "+ New"
+                    : previewChangeType === "updated"
+                      ? "~ Updated"
+                      : "= Reused"}
                 </span>
               </div>
               <div className="flex items-center gap-1">
@@ -1098,29 +1208,56 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   code={previewContent}
                   language={previewLanguage}
                 >
-                  {({ className, style, tokens, getLineProps, getTokenProps }) => (
-                    <pre 
-                      className={`${className} text-sm font-mono leading-relaxed p-4 overflow-auto`}
-                      style={{ ...style, margin: 0, background: 'transparent' }}
-                    >
-                      {tokens.map((line, i) => {
-                        const { key: _, ...lineProps } = getLineProps({ line, key: i });
-                        return (
-                          <div key={i} {...lineProps} className="table-row">
-                            <span className="table-cell pr-4 text-right text-gray-500 select-none text-xs w-[3ch]">
-                              {i + 1}
-                            </span>
-                            <span className="table-cell">
-                              {line.map((token, tokenIndex) => {
-                                const { key: _, ...tokenProps } = getTokenProps({ token, key: tokenIndex });
-                                return <span key={tokenIndex} {...tokenProps} />;
-                              })}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </pre>
-                  )}
+                  {({ className, style, tokens, getLineProps, getTokenProps }) => {
+                    // Gutter marker + line tint per change type.
+                    // For "updated" files we don't have the pre-modification
+                    // content on the server, so every line is conservatively
+                    // marked as a change to make the modification obvious.
+                    const marker =
+                      previewChangeType === "new"
+                        ? "+"
+                        : previewChangeType === "updated"
+                          ? "~"
+                          : " ";
+                    const markerClass =
+                      previewChangeType === "new"
+                        ? "text-emerald-400"
+                        : previewChangeType === "updated"
+                          ? "text-amber-400"
+                          : "text-gray-500";
+                    const rowBgClass =
+                      previewChangeType === "new"
+                        ? "bg-emerald-500/[0.08]"
+                        : previewChangeType === "updated"
+                          ? "bg-amber-500/[0.08]"
+                          : "";
+                    return (
+                      <pre
+                        className={`${className} text-sm font-mono leading-relaxed p-4 overflow-auto`}
+                        style={{ ...style, margin: 0, background: 'transparent' }}
+                      >
+                        {tokens.map((line, i) => {
+                          const { key: _, ...lineProps } = getLineProps({ line, key: i });
+                          return (
+                            <div key={i} {...lineProps} className={`table-row ${rowBgClass}`}>
+                              <span className={`table-cell pr-2 text-center select-none text-xs w-[2ch] ${markerClass}`}>
+                                {marker}
+                              </span>
+                              <span className="table-cell pr-4 text-right text-gray-500 select-none text-xs w-[3ch]">
+                                {i + 1}
+                              </span>
+                              <span className="table-cell">
+                                {line.map((token, tokenIndex) => {
+                                  const { key: _, ...tokenProps } = getTokenProps({ token, key: tokenIndex });
+                                  return <span key={tokenIndex} {...tokenProps} />;
+                                })}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </pre>
+                    );
+                  }}
                 </Highlight>
               ) : (
                 <div className="flex items-center justify-center py-12 text-gray-400">
@@ -1133,6 +1270,11 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
             <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-muted/30">
               <span className="text-xs text-muted-foreground">
                 {previewContent.split('\n').length} lines
+                {previewChangeType === "updated" && (
+                  <span className="ml-2 italic text-amber-600 dark:text-amber-400">
+                    · original content not retained; all lines marked as modified
+                  </span>
+                )}
               </span>
               <Button variant="outline" size="sm" onClick={() => setPreviewFile(null)}>
                 Close
@@ -1178,26 +1320,11 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
       </div>
 
       {config.configId && (() => {
-        // Prefer explicit pushPrefill (passed by the parent), but if absent,
-        // derive it from the saved generation config itself. This covers the
-        // pipeline path where the report may be re-opened from saved run data
-        // after the workspace-level `config` was reset — `result.config` still
-        // carries the github/azure repo info the generation was run against.
-        const fs = (config as { frameworkSource?: string }).frameworkSource;
-        const cfgAny = config as {
-          githubRepoUrl?: string; githubBranch?: string; githubToken?: string;
-          azureRepoUrl?: string; azureBranch?: string; azureToken?: string;
-        };
-        const derived = (() => {
-          if (cfgAny.githubRepoUrl && (fs === "github" || !fs || fs === "generate")) {
-            return { provider: "github" as const, url: cfgAny.githubRepoUrl, branch: cfgAny.githubBranch, token: cfgAny.githubToken };
-          }
-          if (cfgAny.azureRepoUrl && (fs === "azure-devops" || !fs)) {
-            return { provider: "azuredevops" as const, url: cfgAny.azureRepoUrl, branch: cfgAny.azureBranch, token: cfgAny.azureToken };
-          }
-          return undefined;
-        })();
-        const effective = pushPrefill ?? derived;
+        // Prefer explicit pushPrefill (passed by the parent, which uses the
+        // live ProjectConfig). Fall back to deriving from the result.config
+        // snapshot persisted with the run — this covers historical run
+        // re-opens where the workspace-level config was reset.
+        const effective = pushPrefill ?? derivePushPrefill(config as Parameters<typeof derivePushPrefill>[0]);
         return (
           <PushToRepoDialog
             open={pushDialogOpen}
@@ -1235,30 +1362,84 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   Back to Pipeline
                 </Button>
               </>
-            ) : (
-              <>
-                <div>
-                  <h3 className="font-medium text-primary">Pipeline Complete!</h3>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    Mark this generation as validated and return to your project to see the full pipeline status.
-                  </p>
-                </div>
-                <Button
-                  onClick={() => {
-                    // Mark as validated (pass runId for historical runs)
-                    validateOutput(pipelineAgentId, selectedRunId ?? undefined);
-                    completePipeline();
-                    // Navigate back to pipeline/project
-                    router.push(backUrl);
-                  }}
-                  className="gap-2 shrink-0"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Mark Complete
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              </>
-            )}
+            ) : (() => {
+              // Find the next agent in this pipeline (could be Test Execution, etc.)
+              const nextId = getNextAgentInPipeline(
+                pipelineContext.pipelineAgentIds,
+                pipelineAgentId,
+              );
+              if (nextId) {
+                const nextName = getAgentDisplayName(nextId).replace(/\n/g, " ");
+                return (
+                  <>
+                    <div>
+                      <h3 className="font-medium text-primary">Ready for {nextName}?</h3>
+                      <p className="text-sm text-muted-foreground mt-0.5">
+                        Validate this generation and continue to {nextName}.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          validateOutput(pipelineAgentId, selectedRunId ?? undefined);
+                          router.push(backUrl);
+                        }}
+                        className="gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Save &amp; Return
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          validateOutput(pipelineAgentId, selectedRunId ?? undefined);
+                          sessionStorage.setItem("pipelineContext", JSON.stringify({
+                            projectId: pipelineContext.projectId,
+                            projectName: pipelineContext.projectName,
+                            pipelineId: pipelineContext.pipelineId,
+                            pipelineName: pipelineContext.pipelineName,
+                            humanInLoop: pipelineContext.humanInLoop,
+                            pipelineRunId: pipelineContext.pipelineRunId,
+                            previousRunId: selectedRunId ?? undefined,
+                            pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                          }));
+                          router.push(resolveAgentRoute(nextId));
+                        }}
+                        className="gap-2"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                        Validate &amp; Continue to {nextName}
+                      </Button>
+                    </div>
+                  </>
+                );
+              }
+              // No next agent — this is the last agent in the pipeline
+              return (
+                <>
+                  <div>
+                    <h3 className="font-medium text-primary">Pipeline Complete!</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Mark this generation as validated and return to your project to see the full pipeline status.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      // Mark as validated (pass runId for historical runs)
+                      validateOutput(pipelineAgentId, selectedRunId ?? undefined);
+                      completePipeline();
+                      // Navigate back to pipeline/project
+                      router.push(backUrl);
+                    }}
+                    className="gap-2 shrink-0"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Mark Complete
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1384,7 +1565,7 @@ function MetricTile({
   );
 }
 
-function SpecRow({ title, file }: { title: string; file: string }) {
+function SpecRow({ title, file, onView }: { title: string; file: string; onView?: () => void }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
     try {
@@ -1406,6 +1587,17 @@ function SpecRow({ title, file }: { title: string; file: string }) {
           {file}
         </div>
       </div>
+      {onView && (
+        <button
+          type="button"
+          onClick={onView}
+          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"
+          title="View file content"
+          aria-label="View file content"
+        >
+          <Eye className="w-3.5 h-3.5" />
+        </button>
+      )}
       <button
         type="button"
         onClick={handleCopy}

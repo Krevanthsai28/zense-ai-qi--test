@@ -12,6 +12,7 @@ import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { ConfigForm } from "./ConfigForm";
 import { PipelineConfigForm } from "./PipelineConfigForm";
 import { GenerationResult } from "./GenerationResult";
+import { derivePushPrefill } from "../utils/push-prefill";
 import { GenerationProgress } from "./GenerationProgress";
 import { EntityPreviewTable } from "./DataGeniFixturePreview";
 import { getAgentIcon } from "../../agent-icons";
@@ -630,31 +631,7 @@ export function AutoPlayPilotWorkspace() {
             onReset={reset} 
             isViewingResults={isViewingPreviousResults.current}
             selectedRunId={selectedRunId}
-            pushPrefill={(() => {
-              const fs = config.frameworkSource;
-              // Prefer explicit frameworkSource, but fall back to whichever
-              // repo URL is populated. In pipeline test-script mode the user
-              // may have connected via the Existing Framework form before the
-              // frameworkSource patch propagated, so relying solely on `fs`
-              // misses valid prefills.
-              if (config.githubRepoUrl && (fs === "github" || !fs || fs === "generate")) {
-                return {
-                  provider: "github" as const,
-                  url: config.githubRepoUrl,
-                  branch: config.githubBranch,
-                  token: config.githubToken,
-                };
-              }
-              if (config.azureRepoUrl && (fs === "azure-devops" || !fs)) {
-                return {
-                  provider: "azuredevops" as const,
-                  url: config.azureRepoUrl,
-                  branch: config.azureBranch,
-                  token: config.azureToken,
-                };
-              }
-              return undefined;
-            })()}
+            pushPrefill={derivePushPrefill(config)}
           />
           {showSaveToKB && (
             <SharedSaveToKBPanel

@@ -18,6 +18,12 @@ export interface AgentRouting {
   cancelPath?: string | undefined;
   /** Named alternate paths — selected via `?subPath=<key>` on execute calls. */
   altPaths?: Record<string, string> | undefined;
+  /**
+   * Per-agent sync HTTP timeout in ms. Overrides the default 5-min upstream
+   * timeout in `upstream-http.client.ts`. Use for long-running generators
+   * (e.g. auto-playpilot framework-scripts can take 10-15 min for 30+ TCs).
+   */
+  timeoutMs?: number | undefined;
 }
 
 export const AGENT_ROUTING: Record<string, AgentRouting> = {
@@ -36,6 +42,9 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
   "auto-playpilot": {
     baseUrlEnv: "AUTO_PLAYPILOT_URL",
     syncPath: "/api/generate",
+    // Framework-script generation runs one LLM call per test case; 30+ TCs
+    // can take 10-15 min wall-clock. Default 5-min timeout is too tight.
+    timeoutMs: 20 * 60 * 1000,
     altPaths: {
       generate: "/api/generate",
       "save-config": "/api/save-config",

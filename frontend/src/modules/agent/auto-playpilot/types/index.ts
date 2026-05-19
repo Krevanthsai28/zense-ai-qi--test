@@ -6,7 +6,7 @@ export type TestType = "Web UI" | "API";
 export type ReportType = "HTML" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
 
 // Top-level user journey mode
-export type Mode = "test-script" | "framework" | "code-conversion";
+export type Mode = "test-script" | "framework" | "code-conversion" | "test-execution";
 
 // Framework source for test-script mode
 export type FrameworkSource = "generate" | "upload" | "github" | "azure-devops";
@@ -141,10 +141,31 @@ export interface FlowPreviewConfig {
 // ─── Flow Preview artifact shapes ───────────────────────────────────────────
 
 export interface PreviewStepAction {
-  action: "click" | "fill" | "goto" | "press" | "select" | "wait" | "noop";
+  action: "click" | "fill" | "goto" | "press" | "select" | "wait" | "assert" | "noop";
   locator?: string;
   value?: string;
+  assertType?: "visible" | "hidden" | "containsText" | "urlContains" | "urlEquals" | "titleContains";
+  expected?: string;
   reasoning?: string;
+}
+
+/**
+ * Structured assertion-failure detail. When present, the UI surfaces a
+ * "Suggested Fix" panel offering to update the `.feature` file to match
+ * the actual visible behavior (e.g. real error message vs the literal
+ * the script asserted).
+ */
+export interface PreviewAssertionFailure {
+  type: string;
+  expected: string;
+  actual: string;
+  locator?: string | null;
+  stepText: string;
+  message: string;
+  /** Set by the backend when it auto-rewrote the source .feature line. */
+  autoApplied?: boolean;
+  appliedTo?: string;
+  newStepText?: string;
 }
 
 export interface PreviewStepArtifact {
@@ -158,6 +179,18 @@ export interface PreviewStepArtifact {
   locator?: string | null;
   status: "pending" | "success" | "error" | "skipped";
   error?: string;
+  /** Set when an `assert` action failed; drives the "Suggested Fix" panel. */
+  assertion?: PreviewAssertionFailure;
+  /**
+   * Set when the backend rewrote the source `.feature` line during the
+   * walk (e.g. embedded the actual credentials used into a "valid
+   * credentials" step). Surfaced in the UI as an info banner.
+   */
+  featureRewrite?: {
+    kind: "credentials" | "assertion";
+    file: string;
+    newStepText: string;
+  };
   durationMs: number;
   url?: string;
   title?: string | null;
@@ -171,6 +204,8 @@ export interface PreviewTestResult {
   dirName?: string;
   index: number;
   title: string;
+  /** Absolute path to the .feature file this scenario was parsed from (BDD only). */
+  sourceFile?: string | null;
   status: "running" | "success" | "partial" | "error";
   startedAt: number;
   completedAt?: number;
@@ -194,6 +229,8 @@ export interface PreviewRunManifest {
   pipelineRunId?: string;
   configId: string;
   appUrl: string;
+  /** True when scenarios use BDD/Gherkin step keywords (Given/When/Then/…). */
+  bddMode?: boolean;
   config: {
     browser: string;
     viewport: { width: number; height: number };
@@ -210,6 +247,31 @@ export interface PreviewRunManifest {
   completedAt: number;
   durationMs: number;
   llmCallsUsed: number;
+  /**
+   * UI vocabulary captured by the pre-walk discovery pass (real labels,
+   * error messages, post-login indicators harvested from the live app).
+   * Used to pre-correct `.feature` literals so the first walk has a much
+   * higher pass rate.
+   */
+  uiVocabulary?: {
+    appUrl: string;
+    title: string | null;
+    headings: string[];
+    buttonLabels: string[];
+    linkLabels: string[];
+    inputLabels: string[];
+    errorMessages: string[];
+    postLoginIndicators: string[];
+    capturedAt: number;
+  } | null;
+  /** Rewrites applied to `.feature` files BEFORE the walk started. */
+  preWalkRewrites?: Array<{
+    file: string;
+    line: number;
+    oldStepText: string;
+    newStepText: string;
+    confidence: number;
+  }>;
   tests: PreviewTestResult[];
 }
 
@@ -435,4 +497,138 @@ export interface GenerationResult {
   frameworkReview?: GenerateProjectResponse["frameworkReview"];
   pomValidations?: GenerateProjectResponse["pomValidations"];
   configId?: string;
+}
+
+// ─── Test Execution Mode ──────────────────────────────────────────────────────
+
+export interface DiscoveredTest {
+  /** File path relative to the generated project root. */
+  file: string;
+  type: "spec" | "feature";
+  /** Folder grouping (e.g. "tests/login"). */
+  suite: string;
+  /** All test titles / scenario names parsed from the file. */
+  titles: string[];
+  /** Unique tags collected across the file (BDD `@tag` or spec annotations). */
+  tags: string[];
+}
+
+export interface DiscoverTestsResponse {
+  success: boolean;
+  projectDir?: string;
+  tests: DiscoveredTest[];
+  error?: string;
+}
+
+export interface ExecutionOptions {
+  browser?: "chromium" | "firefox" | "webkit";
+  headed?: boolean;
+  workers?: number;
+  /**
+   * When true, after a Playwright run any failed tests with locator-class
+   * errors get a one-shot AI self-heal pass: the backend re-extracts live
+   * locators from the app URL, asks the LLM to patch the failing spec
+   * file, and re-runs only the healed files. The final summary merges the
+   * retry results with the originally passing tests.
+   */
+  selfHeal?: boolean;
+}
+
+export interface StartExecutionResponse {
+  success: boolean;
+  executionId: string;
+  scope: "standalone" | "pipeline";
+  relUrl: string;
+  error?: string;
+}
+
+export type ExecutionStatus = "idle" | "running" | "complete" | "cancelled" | "error";
+
+export interface ExecutionTestResult {
+  file: string | null;
+  title: string;
+  status: "passed" | "failed" | "skipped";
+  durationMs: number;
+  error?: string | null;
+  stack?: string | null;
+}
+
+export interface ExecutionSummary {
+  executionId: string;
+  configId: string;
+  framework: string;
+  browser: string;
+  headed: boolean;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  status: ExecutionStatus;
+  totals: { total: number; passed: number; failed: number; skipped: number };
+  tests: ExecutionTestResult[];
+  error?: string | null;
+}
+
+export interface ExecutionMeta {
+  executionId: string;
+  configId: string;
+  scope: "standalone" | "pipeline";
+  projectId?: string | null;
+  pipelineRunId?: string | null;
+  projectDir: string;
+  selectedFiles: string[];
+  browser: string;
+  headed: boolean;
+  workers: number;
+  appUrl: string | null;
+  startedAt: string;
+  finishedAt?: string;
+  status: ExecutionStatus;
+  durationMs?: number;
+  totals?: { total: number; passed: number; failed: number; skipped: number };
+}
+
+export interface ExecutionDetail {
+  success: boolean;
+  executionId: string;
+  relUrl: string;
+  meta: ExecutionMeta | null;
+  summary: ExecutionSummary | null;
+  reportUrl: string;
+  logUrl: string;
+  summaryUrl: string;
+  error?: string;
+}
+
+export interface ExecutionHistoryItem {
+  executionId: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: ExecutionStatus;
+  totals: { total: number; passed: number; failed: number; skipped: number } | null;
+  browser: string;
+  headed: boolean;
+  durationMs: number;
+}
+
+export interface ExecutionHistoryResponse {
+  success: boolean;
+  scope?: string;
+  scopeDir?: string;
+  relUrl?: string;
+  runs: ExecutionHistoryItem[];
+  error?: string;
+}
+
+export interface ExecutionStreamEvent {
+  type: "status" | "test";
+  // status events:
+  status?: ExecutionStatus | "idle";
+  total?: number;
+  done?: number;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
+  summary?: ExecutionSummary;
+  // test events:
+  title?: string;
 }

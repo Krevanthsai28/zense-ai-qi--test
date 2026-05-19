@@ -23,7 +23,7 @@ import { logActivity, getProjectActivitiesAsync } from "../services/activity.ser
 import {
   getPipelineData, clearCurrentOutputs, createPipelineRun,
   getCurrentPipelineRunId, getPipelineRuns, getAgentRunHistory,
-  getAgentRunById, updatePipelineRunSnapshot,
+  getAgentRunById, getAgentOutput, updatePipelineRunSnapshot,
   getLatestRunIdForAgent,
   hydrateProjectFromBackendAsync,
   formatDisplayRunId,
@@ -71,6 +71,14 @@ function AgentSnapshotFlow({
           const lastRun = getAgentRunById(pipelineId, agent.agentId, lastRunId);
           if (!isValidated && lastRun?.validated === true) {
             isValidated = true;
+          }
+          // Fallback: if the run wasn't found by ID (stale ID mismatch after
+          // backend sync), check the latest output directly.
+          if (!isValidated && !lastRun) {
+            const latestOutput = getAgentOutput(pipelineId, agent.agentId);
+            if (latestOutput?.validated === true) {
+              isValidated = true;
+            }
           }
         }
 
@@ -237,6 +245,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             if (fromHistory) {
               scoped[agentId] = fromHistory;
             } else if (data.outputs[agentId]?.runId === lastRunId) {
+              scoped[agentId] = data.outputs[agentId];
+            } else if (data.outputs[agentId]) {
+              // Fallback: run ID mismatch (can happen after backend sync patches
+              // runHistory IDs but agentRuns still has old local IDs). Use the
+              // latest output for this agent regardless of ID match.
               scoped[agentId] = data.outputs[agentId];
             }
           }
@@ -806,16 +819,23 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                     </div>
                                     <div className="space-y-1.5 ml-10">
                                       {runIds.map((runId, ri) => {
-                                        const run = getAgentRunById(pipelineId, agent.agentId, runId);
+                                        let run = getAgentRunById(pipelineId, agent.agentId, runId);
+                                        // Fallback: if run ID lookup fails (stale ID after backend sync),
+                                        // use the latest output for this agent so the entry still renders.
+                                        if (!run) {
+                                          run = getAgentOutput(pipelineId, agent.agentId);
+                                        }
                                         if (!run) return null;
                                         const isV = run.validated === true;
                                         const d = run.data as Record<string, unknown>;
                                         let summary = "";
                                         if (agent.agentId === "deepspeci") { const s = d?.user_stories as unknown[]; summary = s ? `${s.length} user stories` : ""; }
                                         else if (agent.agentId === "casegeni") { const s = d?.test_cases as unknown[]; summary = s ? `${s.length} test cases` : ""; }
-                                        else if (agent.agentId === "auto-playpilot") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId === "auto-playpilot:execution") { const t = d?.totals as { total?: number; passed?: number; failed?: number } | undefined; summary = t ? `${t.total ?? 0} tests (${t.passed ?? 0} passed, ${t.failed ?? 0} failed)` : "Execution complete"; }
+                                        else if (agent.agentId === "defect-intelligence") { const s = d?.summary as { failed?: number } | undefined; summary = s?.failed ? `${s.failed} defects analysed` : "Analysis complete"; }
                                         return (
-                                          <div key={runId} className="flex items-center justify-between py-1.5 px-3 rounded-lg border bg-card border-border">
+                                          <div key={`${runId}-${ri}`} className="flex items-center justify-between py-1.5 px-3 rounded-lg border bg-card border-border">
                                             <div className="flex items-center gap-2 text-xs">
                                               <span className="text-muted-foreground font-mono">Run {ri + 1}</span>
                                               <span className="text-muted-foreground">·</span>

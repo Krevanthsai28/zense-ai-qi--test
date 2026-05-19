@@ -233,12 +233,6 @@ export function PipelineConfigForm({
     const targetMode = mode === "framework" ? "framework" : "test-script";
     const patch: Partial<ProjectConfig> = {};
     if (config.mode !== targetMode) patch.mode = targetMode;
-    // In pipeline test-script mode we ALWAYS use an existing framework — the
-    // "Generate New" toggle is hidden — so seed frameworkSource accordingly
-    // so the backend receives the right form field on submit.
-    if (mode === "test-script" && config.frameworkSource !== "github" && !config.frameworkSource) {
-      patch.frameworkSource = "github";
-    }
     if (Object.keys(patch).length > 0) {
       onConfigChange({ ...config, ...patch });
     }
@@ -275,14 +269,21 @@ export function PipelineConfigForm({
   const [testDataEnabled, setTestDataEnabled] = useState(false);
   const [testDataPaths, setTestDataPaths] = useState<string[]>([]);
   const [filePathMode, setFilePathMode] = useState(false);
-  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>(
-    mode === "test-script" ? "github" : "generate",
-  );
+  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>("generate");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [pipelineEnabled, setPipelineEnabled] = useState(false);
   const [bddEnabled, setBddEnabled] = useState(false);
   const [automationFilter, setAutomationFilter] = useState<AutomationFilter>("all");
   const [layerFilter, setLayerFilter] = useState<LayerFilter>("all");
+
+  // Keep the local BDD toggle in sync with config.bddEnabled so it reflects
+  // auto-detection performed during framework analysis.
+  useEffect(() => {
+    if (config.bddEnabled !== bddEnabled) {
+      setBddEnabled(Boolean(config.bddEnabled));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.bddEnabled]);
 
   // Filter test cases based on selected filters
   const filteredTestCases = useMemo(() => {
@@ -551,17 +552,35 @@ export function PipelineConfigForm({
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-muted-foreground" />
               <span className="font-medium">Select Test Cases for Script Generation</span>
-              <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                {selectedTestCases.size} of {filteredTestCases.length} selected
-                {filteredTestCases.length !== eligibleTestCases.length && (
-                  <span className="ml-1">({eligibleTestCases.length} total)</span>
-                )}
-              </span>
+              {(() => {
+                // Count selections within the CURRENT filtered view, not
+                // the global set, so the badge never shows a count
+                // larger than the visible rows. We also surface the
+                // total selected (across all filters) when it differs.
+                const filteredIds = filteredTestCases.map((tc, i) => getTestCaseId(tc, i));
+                const selectedInFiltered = filteredIds.reduce(
+                  (n, id) => n + (selectedTestCases.has(id) ? 1 : 0),
+                  0,
+                );
+                const isFiltered = filteredTestCases.length !== eligibleTestCases.length;
+                return (
+                  <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                    {selectedInFiltered} of {filteredTestCases.length} selected
+                    {isFiltered && (
+                      <span className="ml-1">
+                        ({selectedTestCases.size}/{eligibleTestCases.length} total)
+                      </span>
+                    )}
+                  </span>
+                );
+              })()}
             </div>
             <Button variant="ghost" size="sm" onClick={toggleAll}>
-              {selectedTestCases.size === filteredTestCases.length && filteredTestCases.length > 0 
-                ? "Deselect All" 
-                : "Select All"}
+              {(() => {
+                const filteredIds = filteredTestCases.map((tc, i) => getTestCaseId(tc, i));
+                const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedTestCases.has(id));
+                return allFilteredSelected ? "Deselect All" : "Select All";
+              })()}
             </Button>
           </div>
           
@@ -808,12 +827,11 @@ export function PipelineConfigForm({
       {mode !== "framework" && <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-            {mode === "test-script" ? "Existing Framework" : "Framework"}
+            Framework
           </h3>
         </div>
 
-        {/* Two main options: Generate New vs Use Existing — only shown outside test-script mode */}
-        {mode !== "test-script" && (
+        {/* Two main options: Generate New vs Use Existing */}
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
@@ -887,7 +905,6 @@ export function PipelineConfigForm({
             </div>
           </button>
         </div>
-        )}
 
         {/* Existing Framework Sub-options (Upload ZIP / GitHub / Azure DevOps + detection) */}
         {frameworkSource !== "generate" && (

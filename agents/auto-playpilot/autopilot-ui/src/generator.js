@@ -372,6 +372,10 @@ async function saveProjectConfig(opts) {
     repoBranch: opts.repoBranch || 'main',
     repoToken: opts.repoToken || null,
     bddEnabled: opts.bddEnabled || false,
+    // Flow Preview settings (Playwright walk after generation). Persisted
+    // so the `/api/preview/:configId` endpoint can honor the user's UI
+    // toggles (recordVideo, autoStart, captureAppSignals, etc.).
+    flowPreview: opts.flowPreview || null,
     // Existing-framework integration (test-script mode against an existing repo)
     frameworkSource: opts.frameworkSource || 'generate',
     githubRepoUrl: opts.githubRepoUrl || null,
@@ -1051,7 +1055,7 @@ async function generateAgainstExistingFramework(opts) {
 
       const absFeature = path.join(projectPath, featureRel);
       ensureDir(path.dirname(absFeature));
-      fs.writeFileSync(absFeature, featureContent, 'utf-8');
+      fs.writeFileSync(absFeature, sanitizeFeatureContent(featureContent), 'utf-8');
       filesCreated.push(featureRel);
 
       // Generate step defs for the consolidated feature file.
@@ -1084,7 +1088,7 @@ async function generateAgainstExistingFramework(opts) {
 
       const absSteps = path.join(projectPath, stepsRel);
       ensureDir(path.dirname(absSteps));
-      fs.writeFileSync(absSteps, stepCode, 'utf-8');
+      fs.writeFileSync(absSteps, sanitizeStepDefinitions(stepCode, stepExt === 'ts'), 'utf-8');
       filesCreated.push(stepsRel);
 
       for (const tc of members) {
@@ -1135,6 +1139,52 @@ async function generateAgainstExistingFramework(opts) {
   }
 
   console.log(`[existing-framework] Generated ${newTests.length} new ${bddMode ? 'scenario' : 'spec'}(s); skipped ${skippedTestCases.length}; reused ${reusedFiles.length} existing POM(s); updated ${updatedFiles.length} POM file(s)`);
+
+  // Belt-and-suspenders sweep: ensure every step-definition file in the
+  // project is sanitized regardless of which code path wrote it. Catches
+  // any path that wrote a step file without calling sanitizeStepDefinitions.
+  try {
+    sanitizeStepDefinitionsTree(projectPath);
+  } catch (err) {
+    console.warn('[existing-framework] step-definition sweep failed:', err.message);
+  }
+
+  // Cross-file dedupe: Cucumber treats two definitions of the same step
+  // phrase as ambiguous and aborts the scenario. Remove duplicates so the
+  // run is guaranteed unambiguous regardless of what the LLM produced.
+  try {
+    const { changedFiles } = dedupeStepDefinitionsTree(projectPath);
+    if (changedFiles.length > 0) {
+      console.log(`[existing-framework] step-definition dedupe rewrote ${changedFiles.length} file(s)`);
+    }
+  } catch (err) {
+    console.warn('[existing-framework] step-definition dedupe failed:', err.message);
+  }
+
+  // Auto-quote raw parameter values in .feature files so cucumber's
+  // `{string}` expression actually matches (the LLM frequently emits bare
+  // tokens like `username ACCT-TEST-00001` which cucumber treats as
+  // undefined). Idempotent and only acts on data-shaped tokens.
+  try {
+    const { changedFiles, totalEdits } = quoteUnquotedStepParametersTree(projectPath);
+    if (changedFiles.length > 0) {
+      console.log(`[existing-framework] auto-quoted ${totalEdits} step parameter(s) across ${changedFiles.length} feature file(s)`);
+    }
+  } catch (err) {
+    console.warn('[existing-framework] step-parameter auto-quote failed:', err.message);
+  }
+
+  // Repair stale page-object caches so every scenario re-binds the POM to
+  // its own fresh `this.page`. Without this, scenario #2+ fails with
+  // "Target page, context or browser has been closed".
+  try {
+    const { changedFiles, totalEdits } = unstickPageObjectCachesTree(projectPath);
+    if (changedFiles.length > 0) {
+      console.log(`[existing-framework] unstuck ${totalEdits} page-object cache(s) across ${changedFiles.length} step file(s)`);
+    }
+  } catch (err) {
+    console.warn('[existing-framework] page-object cache unstick failed:', err.message);
+  }
 
   // Push to remote if user supplied a different push target (rare in this
   // mode — usually the cloned repo IS the target, handled via Push to Repo).
@@ -1891,6 +1941,10 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
     }
     if (!code) code = buildPageObjectFallback(className, url, catalogue, isTs);
 
+    // Deterministic post-patch: ensure `goto` accepts an optional URL so the
+    // BDD step-definition generator (which calls `pageObject.goto(url)`) compiles.
+    code = patchPageObjectGoto(code, url, isTs);
+
     writeFile(root, relPath, code);
     index.push({
       className,
@@ -1902,6 +1956,745 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
     });
   }
   return index;
+}
+
+/**
+ * Normalize `goto()` on a generated Page Object so it accepts an optional URL.
+ * Required because LLM-generated BDD step defs commonly call
+ * `pageObject.goto(url)` (1 arg) while the page object declares `goto()` (0 args),
+ * which fails TS compile with TS2554.
+ *
+ * Handles both fallback-emitted and LLM-emitted shapes, TS and JS.
+ */
+function patchPageObjectGoto(code, pageUrl, isTs) {
+  if (!code || typeof code !== 'string') return code;
+  const urlLit = JSON.stringify(pageUrl || '');
+
+  // TS variants:
+  //   async goto(): Promise<void> { await this.page.goto(this.url); }
+  //   goto() { return this.page.goto('https://...'); }
+  // JS variants:
+  //   async goto() { ... }
+  //   goto() { ... }
+  if (isTs) {
+    code = code.replace(
+      /(\basync\s+)?goto\s*\(\s*\)\s*(?::\s*Promise<\s*void\s*>\s*)?\{\s*(?:return\s+)?await\s+this\.page\.goto\([^)]*\)\s*;?\s*\}/g,
+      `async goto(url?: string): Promise<void> { await this.page.goto(url || ${urlLit}); }`,
+    );
+    code = code.replace(
+      /(\basync\s+)?goto\s*\(\s*\)\s*(?::\s*Promise<\s*void\s*>\s*)?\{\s*return\s+this\.page\.goto\([^)]*\)\s*;?\s*\}/g,
+      `async goto(url?: string): Promise<void> { await this.page.goto(url || ${urlLit}); }`,
+    );
+  } else {
+    code = code.replace(
+      /(\basync\s+)?goto\s*\(\s*\)\s*\{\s*(?:return\s+)?(?:await\s+)?this\.page\.goto\([^)]*\)\s*;?\s*\}/g,
+      `async goto(url) { await this.page.goto(url || ${urlLit}); }`,
+    );
+  }
+  return code;
+}
+
+/**
+ * Sanitize a generated .feature file so it parses cleanly under Gherkin:
+ *  - Drops stray tag lines that appear directly before `Background:` (illegal).
+ *  - Quotes bare http(s) URLs in step bodies so the matching step pattern can
+ *    use `{string}` instead of literal forward slashes (cucumber-expressions
+ *    treats `/` as an alternation delimiter).
+ *  - Ensures the file ends with a newline.
+ */
+function sanitizeFeatureContent(content) {
+  if (!content || typeof content !== 'string') return content;
+  let out = content.replace(/\r\n/g, '\n');
+
+  // 1) Remove tag lines that immediately precede `Background:` — tags are
+  //    only legal before `Feature:` or `Scenario:`/`Scenario Outline:`.
+  out = out.replace(/(^|\n)([ \t]*@[^\n]*\n)+([ \t]*Background:)/g, '$1$3');
+
+  // 2) Quote bare URLs inside Gherkin step lines so they survive cucumber
+  //    expression parsing. Only touch lines that start with a Gherkin keyword.
+  out = out.split('\n').map((line) => {
+    const m = line.match(/^([ \t]*(?:Given|When|Then|And|But)\s+)(.*)$/);
+    if (!m) return line;
+    const head = m[1];
+    let body = m[2];
+    // Skip if URL is already inside quotes anywhere on the line.
+    body = body.replace(/(^|[^"'])\b(https?:\/\/[^\s"'<>)\]]+)/g, (full, pre, url) => {
+      // Trim trailing punctuation that isn't part of the URL.
+      const trimmed = url.replace(/[).,;:!?]+$/, '');
+      const tail = url.slice(trimmed.length);
+      return `${pre}"${trimmed}"${tail}`;
+    });
+    return head + body;
+  }).join('\n');
+
+  if (!out.endsWith('\n')) out += '\n';
+  return out;
+}
+
+/**
+ * Sanitize generated step-definition code so cucumber-js loads it without
+ * a runtime crash:
+ *  - Ensures any bare `Before/After/BeforeAll/AfterAll/BeforeStep/AfterStep
+ *    /setWorldConstructor/setDefaultTimeout` call has a corresponding symbol
+ *    in the `@cucumber/cucumber` import (or `require`) line. The LLM
+ *    occasionally emits a hook without including it in the import, which
+ *    throws `ReferenceError: <hook> is not defined` at require-time and
+ *    aborts the *entire* cucumber run (every selected feature reports 0
+ *    tests executed).
+ *  - Escapes literal forward slashes inside Given/When/Then string patterns
+ *    so cucumber-expressions doesn't reject them as alternation tokens.
+ *  - Adds a `// @ts-nocheck` pragma on TS files so ts-node transpile-only
+ *    never fails on missing type annotations.
+ *
+ * Idempotent — re-running it on already-clean code is a no-op.
+ */
+function sanitizeStepDefinitions(code, isTs) {
+  if (!code || typeof code !== 'string') return code;
+  let out = code.replace(/\r\n/g, '\n');
+
+  // Detect which hook symbols are referenced bare (called as functions).
+  const hooks = [
+    'Before', 'After',
+    'BeforeAll', 'AfterAll',
+    'BeforeStep', 'AfterStep',
+    'setWorldConstructor',
+    'setDefaultTimeout',
+  ];
+  const used = new Set();
+  for (const h of hooks) {
+    // Bare call at start of line — avoid `this.Before` / `obj.Before` etc.
+    const re = new RegExp('(^|\\n)\\s*' + h + '\\s*\\(');
+    if (re.test(out)) used.add(h);
+  }
+
+  if (used.size > 0) {
+    // Prefer extending an existing ES module import.
+    const importRe = /import\s*\{([^}]*)\}\s*from\s*['"]@cucumber\/cucumber['"]\s*;?/;
+    const importMatch = out.match(importRe);
+    if (importMatch) {
+      const existing = importMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+      const merged = new Set(existing);
+      used.forEach((u) => merged.add(u));
+      // Only rewrite if something changed (idempotent).
+      if (merged.size !== existing.length) {
+        const newImport = `import { ${Array.from(merged).join(', ')} } from '@cucumber/cucumber';`;
+        out = out.replace(importRe, newImport);
+      }
+    } else {
+      // CommonJS require form: `const { Given } = require('@cucumber/cucumber');`
+      const requireRe = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*['"]@cucumber\/cucumber['"]\s*\)\s*;?/;
+      const requireMatch = out.match(requireRe);
+      if (requireMatch) {
+        const existing = requireMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+        const merged = new Set(existing);
+        used.forEach((u) => merged.add(u));
+        if (merged.size !== existing.length) {
+          const newReq = `const { ${Array.from(merged).join(', ')} } = require('@cucumber/cucumber');`;
+          out = out.replace(requireRe, newReq);
+        }
+      } else {
+        // No import at all — prepend one with the standard step symbols + hooks.
+        const symbols = ['Given', 'When', 'Then', ...used];
+        const importLine = isTs
+          ? `import { ${symbols.join(', ')} } from '@cucumber/cucumber';\n`
+          : `const { ${symbols.join(', ')} } = require('@cucumber/cucumber');\n`;
+        out = importLine + out;
+      }
+    }
+  }
+
+  // Escape literal forward slashes inside Given/When/Then/And/But string
+  // patterns (first arg). Cucumber-expressions treats `/` as alternation.
+  out = out.replace(
+    /(Given|When|Then|And|But)\(\s*(['"])([^'"\n]*)\2/g,
+    (full, kw, q, pattern) => {
+      // Replace any `/` that is not already preceded by a backslash with `\/`.
+      const escaped = pattern.replace(/(^|[^\\])\//g, '$1\\/');
+      return `${kw}(${q}${escaped}${q}`;
+    },
+  );
+
+  // For TS files, add ts-nocheck to avoid implicit-any/strict failures under
+  // transpile-only (it still transpiles cleanly).
+  if (isTs && !/^\s*\/\/\s*@ts-nocheck\b/.test(out)) {
+    out = '// @ts-nocheck\n' + out;
+  }
+
+  if (!out.endsWith('\n')) out += '\n';
+  return out;
+}
+
+/**
+ * Walk a generated/cloned project tree and re-apply `sanitizeStepDefinitions`
+ * to every `features/step-definitions/*.{ts,js}` file. This is a belt-and-
+ * suspenders pass that runs *after* all per-file writes — it catches:
+ *   - Step files written by a code path that forgot to call sanitize
+ *   - Step files copied from a template that the LLM later overwrote
+ *   - Step files in nested step-definition folders (multi-package repos)
+ *
+ * Best-effort: any read/write error is swallowed.
+ */
+function sanitizeStepDefinitionsTree(projectPath) {
+  if (!projectPath || !fs.existsSync(projectPath)) return;
+  const stack = [projectPath];
+  const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.venv', '__pycache__']);
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        stack.push(full);
+      } else if (/\.steps\.(ts|js)$/i.test(e.name) && /[\\/]step-definitions[\\/]/i.test(full)) {
+        const isTs = /\.ts$/i.test(e.name);
+        try {
+          const src = fs.readFileSync(full, 'utf8');
+          const fixed = sanitizeStepDefinitions(src, isTs);
+          if (fixed !== src) {
+            fs.writeFileSync(full, fixed, 'utf8');
+          }
+        } catch { /* best-effort */ }
+      }
+    }
+  }
+}
+
+/**
+ * Walk forward from `code[startIdx]` (which must be `(`) and return the
+ * index of the matching closing `)`. Honors string literals (', ", `),
+ * line comments and block comments so parens inside them are ignored.
+ * Returns -1 if no match found (caller should treat as parse failure).
+ */
+function findMatchingParen(code, startIdx) {
+  if (code[startIdx] !== '(') return -1;
+  let depth = 0;
+  let i = startIdx;
+  const len = code.length;
+  // Track the last "syntactic" non-whitespace character so we can decide
+  // whether a `/` starts a regex literal (after `(`, `,`, `=`, `:`, `?`,
+  // `&&`, `||`, `!`, `return`, etc.) or is a division operator. We only
+  // care about the simple cases that occur inside cucumber step calls
+  // (regexes appear right after `(` or `,`).
+  let lastSyntactic = '(';
+  while (i < len) {
+    const c = code[i];
+    // Skip line comments
+    if (c === '/' && code[i + 1] === '/') {
+      const nl = code.indexOf('\n', i + 2);
+      i = nl === -1 ? len : nl + 1;
+      continue;
+    }
+    // Skip block comments
+    if (c === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+    // Skip regex literals — only when `/` appears in a context where a
+    // regex is syntactically valid (right after `(`, `,`, `=`, `:`, `?`,
+    // `;`, `{`, `&`, `|`, `!`, or start of the call). This avoids treating
+    // division operators as regex starts. We scan until the matching
+    // unescaped `/` outside of character classes.
+    if (c === '/' && /[(,=:?;{&|!]/.test(lastSyntactic)) {
+      i += 1;
+      let inClass = false;
+      while (i < len) {
+        const ch = code[i];
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === '[') { inClass = true; i += 1; continue; }
+        if (ch === ']' && inClass) { inClass = false; i += 1; continue; }
+        if (ch === '/' && !inClass) { i += 1; break; }
+        if (ch === '\n') break; // safety: regex shouldn't span lines
+        i += 1;
+      }
+      // Skip regex flags
+      while (i < len && /[gimsuy]/.test(code[i])) i += 1;
+      lastSyntactic = '/'; // treat as completed value
+      continue;
+    }
+    // Skip string literals (', ", `).
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c;
+      i += 1;
+      while (i < len) {
+        if (code[i] === '\\') { i += 2; continue; }
+        if (code[i] === quote) { i += 1; break; }
+        i += 1;
+      }
+      lastSyntactic = quote;
+      continue;
+    }
+    if (c === '(') { depth += 1; lastSyntactic = '('; i += 1; continue; }
+    if (c === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+      lastSyntactic = ')';
+      i += 1;
+      continue;
+    }
+    if (!/\s/.test(c)) lastSyntactic = c;
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * Extract all top-level cucumber step-definition calls from a step file.
+ * Returns a list of { kind, pattern, blockStart, blockEnd } where pattern
+ * is the raw literal of the first argument (string or regex source). The
+ * range [blockStart, blockEnd) covers the whole statement including a
+ * trailing `;` and the newline after it, so callers can splice it out
+ * cleanly.
+ */
+function parseStepDefinitionBlocks(code) {
+  const out = [];
+  const re = /(^|\n)([ \t]*)(Given|When|Then|And|But)\s*\(/g;
+  let m;
+  while ((m = re.exec(code)) !== null) {
+    const kw = m[3];
+    // Index of the opening `(` for the call.
+    const callParenIdx = re.lastIndex - 1;
+    const closeIdx = findMatchingParen(code, callParenIdx);
+    if (closeIdx === -1) continue;
+
+    // Parse the first argument literal.
+    // Skip whitespace after `(`.
+    let argStart = callParenIdx + 1;
+    while (argStart < closeIdx && /\s/.test(code[argStart])) argStart += 1;
+    let patternLiteral = null;
+    const first = code[argStart];
+    if (first === '"' || first === "'" || first === '`') {
+      // String literal — read until matching unescaped quote.
+      let j = argStart + 1;
+      while (j < closeIdx) {
+        if (code[j] === '\\') { j += 2; continue; }
+        if (code[j] === first) { patternLiteral = code.slice(argStart, j + 1); break; }
+        j += 1;
+      }
+    } else if (first === '/') {
+      // Regex literal — read until matching unescaped `/`.
+      let j = argStart + 1;
+      while (j < closeIdx) {
+        if (code[j] === '\\') { j += 2; continue; }
+        if (code[j] === '/') { patternLiteral = code.slice(argStart, j + 1); break; }
+        j += 1;
+      }
+    }
+    if (!patternLiteral) continue;
+
+    // Determine the end of the statement: optional trailing `;` and one
+    // trailing newline (so we don't leave a blank line behind).
+    let blockEnd = closeIdx + 1;
+    while (blockEnd < code.length && /[ \t]/.test(code[blockEnd])) blockEnd += 1;
+    if (code[blockEnd] === ';') blockEnd += 1;
+    if (code[blockEnd] === '\n') blockEnd += 1;
+
+    // Statement start: rewind to start of line (after the optional
+    // leading newline captured by the regex) so the indentation goes
+    // away with the block.
+    const blockStart = (m[1] === '\n') ? (re.lastIndex - m[0].length + 1) : (re.lastIndex - m[0].length);
+
+    out.push({ kind: kw, patternLiteral, blockStart, blockEnd });
+  }
+  return out;
+}
+
+/**
+ * Normalize a step pattern literal so duplicates can be detected across
+ * files. Removes the surrounding quotes / slashes and collapses whitespace.
+ * Regex flags are dropped (e.g. `/foo/i` → `foo`).
+ */
+function normalizeStepPattern(literal) {
+  if (!literal || typeof literal !== 'string') return '';
+  const trimmed = literal.trim();
+  if (!trimmed) return '';
+  const first = trimmed[0];
+  if (first === '"' || first === "'" || first === '`') {
+    // Strip quotes; collapse interior escaped quote characters back to
+    // their bare form so two equivalent patterns written with different
+    // quote styles still match.
+    let inner = trimmed.slice(1, -1);
+    inner = inner.replace(/\\(['"`])/g, '$1');
+    return inner.replace(/\s+/g, ' ').trim();
+  }
+  if (first === '/') {
+    // Strip leading `/` and trailing `/flags`.
+    const lastSlash = trimmed.lastIndexOf('/');
+    if (lastSlash <= 0) return '';
+    return trimmed.slice(1, lastSlash).replace(/\s+/g, ' ').trim();
+  }
+  return trimmed;
+}
+
+/**
+ * Dedupe step-definition patterns across `features/step-definitions/*.steps.{ts,js}`.
+ *
+ * Rules:
+ *   - If a pattern is defined in `common.steps.*` AND in any per-feature file,
+ *     keep the one in `common.steps.*` and remove the per-feature copies.
+ *   - If a pattern is defined in multiple per-feature files (but NOT in
+ *     common.steps), keep the alphabetically-first file and remove the rest.
+ *
+ * Cucumber treats two definitions of the same step phrase as "ambiguous" and
+ * aborts the whole scenario; this pass guarantees the generated suite is
+ * always uniquely-bound.
+ */
+function dedupeStepDefinitionsTree(projectPath) {
+  if (!projectPath || !fs.existsSync(projectPath)) return { changedFiles: [] };
+  const stack = [projectPath];
+  const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.venv', '__pycache__']);
+  const stepFiles = [];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        stack.push(full);
+      } else if (/\.steps\.(ts|js)$/i.test(e.name) && /[\\/]step-definitions[\\/]/i.test(full)) {
+        stepFiles.push(full);
+      }
+    }
+  }
+  if (stepFiles.length < 2) return { changedFiles: [] };
+
+  // Order so common.steps.* wins ownership ties, then alphabetical for the rest.
+  stepFiles.sort((a, b) => {
+    const ac = /[\\/]common\.steps\.(ts|js)$/i.test(a) ? 0 : 1;
+    const bc = /[\\/]common\.steps\.(ts|js)$/i.test(b) ? 0 : 1;
+    if (ac !== bc) return ac - bc;
+    return a.localeCompare(b);
+  });
+
+  // Parse all files once.
+  const parsed = stepFiles.map((file) => {
+    let code = '';
+    try { code = fs.readFileSync(file, 'utf8'); } catch { /* skip */ }
+    return { file, code, blocks: parseStepDefinitionBlocks(code) };
+  });
+
+  // First pass: determine the OWNER (first file in sort order) for each pattern.
+  const owner = new Map(); // normalized -> file path
+  for (const f of parsed) {
+    for (const b of f.blocks) {
+      const key = normalizeStepPattern(b.patternLiteral);
+      if (!key) continue;
+      if (!owner.has(key)) owner.set(key, f.file);
+    }
+  }
+
+  // Collect every regex pattern defined in the OWNER (common.steps.*)
+  // file(s). Per-feature literal patterns that would also match such a
+  // regex are subsumed: Cucumber would otherwise mark them ambiguous.
+  // We compile each regex once and compare against a synthetic example
+  // generated by substituting cucumber expression placeholders with
+  // concrete tokens (`{string}` → `"X"`, `{int}` → `0`, `{word}` → `word`,
+  // `{float}` → `1.0`).
+  const commonFile = parsed.find((p) => /[\\/]common\.steps\.(ts|js)$/i.test(p.file));
+  const commonRegexes = [];
+  if (commonFile) {
+    for (const b of commonFile.blocks) {
+      const lit = (b.patternLiteral || '').trim();
+      if (lit.startsWith('/')) {
+        const lastSlash = lit.lastIndexOf('/');
+        if (lastSlash > 0) {
+          try {
+            commonRegexes.push(new RegExp(lit.slice(1, lastSlash), lit.slice(lastSlash + 1)));
+          } catch { /* skip invalid */ }
+        }
+      }
+    }
+  }
+  const synthesize = (cukeExpr) => cukeExpr
+    .replace(/\{string\}/g, '"X"')
+    .replace(/\{int\}/g, '0')
+    .replace(/\{float\}/g, '1.0')
+    .replace(/\{word\}/g, 'word')
+    .replace(/\{any\}/g, 'X');
+
+  // Second pass: in every file, splice out duplicate blocks.
+  // - In NON-owner files: remove anything whose pattern is owned elsewhere
+  //   OR subsumed by a common.steps regex.
+  // - In ALL files: remove SECOND+ occurrences of the same pattern within
+  //   the same file (LLM occasionally emits the same step twice).
+  const changedFiles = [];
+  for (const f of parsed) {
+    const ranges = [];
+    const seenInFile = new Set();
+    for (const b of f.blocks) {
+      const key = normalizeStepPattern(b.patternLiteral);
+      if (!key) continue;
+      // Intra-file duplicate: keep first, drop later occurrences.
+      if (seenInFile.has(key)) {
+        ranges.push({ start: b.blockStart, end: b.blockEnd, kind: b.kind, key, ownerFile: f.file, reason: 'intra-file duplicate' });
+        continue;
+      }
+      seenInFile.add(key);
+      const ownerFile = owner.get(key);
+      let dupReason = null;
+      let dupOwner = null;
+      if (ownerFile && ownerFile !== f.file) {
+        dupReason = key;
+        dupOwner = ownerFile;
+      } else if (commonFile && f.file !== commonFile.file && commonRegexes.length > 0) {
+        // Only check non-common files against common's regexes.
+        const sample = synthesize(key);
+        for (const rx of commonRegexes) {
+          if (rx.test(sample)) {
+            dupReason = `subsumed by ${rx.toString()}`;
+            dupOwner = commonFile.file;
+            break;
+          }
+        }
+      }
+      if (dupReason) {
+        ranges.push({ start: b.blockStart, end: b.blockEnd, kind: b.kind, key, ownerFile: dupOwner, reason: dupReason });
+      }
+    }
+    if (ranges.length === 0) continue;
+    // Splice from highest offset down so earlier offsets stay valid.
+    ranges.sort((a, b) => b.start - a.start);
+    let newCode = f.code;
+    for (const r of ranges) {
+      const removed = newCode.slice(r.start, r.end);
+      // Replace removal with a one-line comment so the file structure
+      // (and any blank-line spacing the LLM produced) is preserved and
+      // future runs can audit what happened.
+      const ownerRel = r.ownerFile ? path.relative(path.dirname(f.file), r.ownerFile) : '(unknown)';
+      const marker = `// [auto-playpilot] duplicate ${r.kind}(${JSON.stringify(r.key)}) — ${r.reason === r.key ? `defined in ${ownerRel}` : r.reason + ` in ${ownerRel}`}, removed here\n`;
+      newCode = newCode.slice(0, r.start) + marker + newCode.slice(r.end);
+      // (`removed` retained for debugging via future inspection only)
+      void removed;
+    }
+    try {
+      fs.writeFileSync(f.file, newCode, 'utf8');
+      changedFiles.push(f.file);
+    } catch { /* best-effort */ }
+  }
+
+  return { changedFiles };
+}
+
+/**
+ * Quote unquoted parameter values in Gherkin step lines so they match
+ * step-definition patterns written with `{string}`.
+ *
+ * The LLM sometimes emits raw tokens after phrases like
+ *   `the user enters username ACCT-TEST-00001 in the Username field`
+ * while the matching step definition is written as
+ *   `the user enters username {string} in the Username field`.
+ *
+ * Cucumber's `{string}` cucumber-expression only matches a single- or
+ * double-quoted literal — bare tokens are reported as `undefined`, even
+ * though every other scenario in the same feature uses quotes. This pass
+ * fixes the asymmetry deterministically.
+ *
+ * Heuristic: in a Gherkin step line (one that starts with Given/When/Then/
+ * And/But), find substrings of the form `<keyword> <TOKEN>` where:
+ *   - `<keyword>` matches one of: navigates to, enters username,
+ *     enters password, enters, types, clicks, sees, in the … field,
+ *     value, with value, to value, set to
+ *   - `<TOKEN>` is a non-quoted, non-keyword run of non-space characters
+ *     containing at least one of: digit, hyphen, dollar, dot, slash,
+ *     underscore, or uppercase (i.e. looks like data not English).
+ * Then wrap `<TOKEN>` in double quotes.
+ *
+ * Idempotent: tokens already wrapped in quotes are left alone.
+ * Conservative: if the rest of the line is empty after the token we
+ * leave it alone (likely free text like `Then the user remains signed
+ * out` — no parameter).
+ */
+function quoteUnquotedStepParameters(featureSrc) {
+  if (!featureSrc || typeof featureSrc !== 'string') return { code: featureSrc, changed: 0 };
+  const lines = featureSrc.split('\n');
+  let changed = 0;
+
+  // Phrases AFTER which the very next whitespace-separated token is a
+  // parameter value worth quoting. Order matters — longer phrases first
+  // so we don't shadow them with shorter prefixes.
+  const PARAM_AFTER = [
+    /(\benters?\s+username)\s+(?!["'])([^\s"'][^\s]*)/i,
+    /(\benters?\s+password)\s+(?!["'])([^\s"'][^\s]*)/i,
+    // Catch the very common phrasing
+    //   `the user enters ACCT-TEST-00004 in the Username field`
+    // — quote the value between `enters` and ` in the ... field`.
+    /(\benters?)\s+(?!["'])([^\s"'][^\s]*)(\s+in\s+the\s+\w[\w ]*?\s+field\b)/i,
+    /(\btypes?)\s+(?!["'])([^\s"'][^\s]*)(\s+in\s+the\s+\w[\w ]*?\s+field\b)/i,
+    /(\bnavigates?\s+to)\s+(?!["'])(https?:\/\/\S+)/i,
+    /(\bgoes?\s+to)\s+(?!["'])(https?:\/\/\S+)/i,
+    /(\bvisits?)\s+(?!["'])(https?:\/\/\S+)/i,
+    /(\bopens?)\s+(?!["'])(https?:\/\/\S+)/i,
+    /(\bsets?\s+(?:the\s+)?\w+(?:\s+field)?\s+to)\s+(?!["'])([^\s"'][^\s]*)/i,
+    /(\bwith\s+value)\s+(?!["'])([^\s"'][^\s]*)/i,
+    /(\bof\s+value)\s+(?!["'])([^\s"'][^\s]*)/i,
+    /(\bequal\s+to)\s+(?!["'])([^\s"'][^\s]*)/i,
+  ];
+
+  // Quote any token that has data-like shape (uppercase + non-letter mix,
+  // contains digits/punctuation typical of IDs / passwords / URLs).
+  const looksLikeData = (token) => {
+    if (!token) return false;
+    if (token.length < 2) return false;
+    if (/^(true|false|null|undefined)$/i.test(token)) return false;
+    // URL → quote (matches `https?:\/\/…`).
+    if (/^https?:\/\//i.test(token)) return true;
+    // Anything with a digit and a non-digit, or with $%!~ etc.
+    if (/\d/.test(token) && /[A-Za-z\-_./$%!~@]/.test(token)) return true;
+    // ALL-CAPS-WITH-HYPHENS / mixed punctuation → likely data
+    if (/^[A-Z][A-Z0-9\-_/.]+$/.test(token)) return true;
+    if (/[$!~@%]/.test(token)) return true;
+    return false;
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const original = lines[i];
+    const stripped = original.replace(/^\s+/, '');
+    if (!/^(Given|When|Then|And|But)\b/i.test(stripped)) continue;
+    let line = original;
+
+    for (const re of PARAM_AFTER) {
+      line = line.replace(re, (full, prefix, token, suffix) => {
+        // Trim trailing punctuation that's part of the sentence, not the value.
+        let strip = '';
+        while (token.length > 1 && /[.,;:]$/.test(token)) {
+          strip = token.slice(-1) + strip;
+          token = token.slice(0, -1);
+        }
+        if (!looksLikeData(token)) return full;
+        return `${prefix} "${token}"${strip}${suffix || ''}`;
+      });
+    }
+
+    if (line !== original) {
+      lines[i] = line;
+      changed += 1;
+    }
+  }
+
+  return { code: lines.join('\n'), changed };
+}
+
+/**
+ * Walk a project tree and apply `quoteUnquotedStepParameters` to every
+ * `*.feature` file under `features/` (and any nested feature folders).
+ * Best-effort: read/write errors are swallowed.
+ */
+function quoteUnquotedStepParametersTree(projectPath) {
+  if (!projectPath || !fs.existsSync(projectPath)) return { changedFiles: [], totalEdits: 0 };
+  const stack = [projectPath];
+  const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.venv', '__pycache__']);
+  const featureFiles = [];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (/\.feature$/i.test(e.name)) featureFiles.push(full);
+    }
+  }
+  const changedFiles = [];
+  let totalEdits = 0;
+  for (const f of featureFiles) {
+    let src;
+    try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const { code, changed } = quoteUnquotedStepParameters(src);
+    if (changed > 0 && code !== src) {
+      try {
+        fs.writeFileSync(f, code, 'utf8');
+        changedFiles.push(f);
+        totalEdits += changed;
+      } catch { /* best-effort */ }
+    }
+  }
+  return { changedFiles, totalEdits };
+}
+
+/**
+ * Repair stale page-object caches in step-definition files.
+ *
+ * The LLM frequently emits module-level POM singletons:
+ *
+ *     let loginPage: LoginPage | null = null;
+ *     When('...', async function () {
+ *       if (!loginPage) loginPage = new LoginPage(this.page);
+ *       await loginPage.doStuff();
+ *     });
+ *
+ * This breaks under Cucumber's per-scenario isolation: scenario 1 caches a
+ * POM bound to scenario 1's `page`. The After hook closes that page; for
+ * scenario 2 the cache survives but `loginPage.page` is closed → every
+ * subsequent scenario fails with "Target page, context or browser has been
+ * closed".
+ *
+ * Fix: rewrite the guard so the POM is rebound to `this.page` on every step
+ * invocation (POMs are cheap to construct, this is the standard pattern).
+ *
+ *   if (!loginPage) loginPage = new LoginPage(this.page);   →
+ *     loginPage = new LoginPage(this.page);
+ *
+ *   const x = loginPage || (loginPage = new LoginPage(this.page));   →
+ *     const x = (loginPage = new LoginPage(this.page));
+ *
+ * Idempotent. Safe to run multiple times.
+ */
+function unstickPageObjectCaches(code) {
+  let changed = 0;
+  let out = code;
+
+  // Pattern 1: `if (!xxxPage) xxxPage = new XxxPage(this.page);`
+  // (with optional braces, await, semicolon, trailing comments)
+  out = out.replace(
+    /\bif\s*\(\s*!\s*([A-Za-z_$][\w$]*)\s*\)\s*\{?\s*\1\s*=\s*(new\s+[A-Za-z_$][\w$]*\s*\(\s*this\.page\s*\)\s*;?)\s*\}?/g,
+    (_m, name, ctor) => { changed++; return `${name} = ${ctor.replace(/;?\s*$/, ';')}`; }
+  );
+
+  // Pattern 2: `xxxPage || (xxxPage = new XxxPage(this.page))`
+  out = out.replace(
+    /\b([A-Za-z_$][\w$]*)\s*\|\|\s*\(\s*\1\s*=\s*(new\s+[A-Za-z_$][\w$]*\s*\(\s*this\.page\s*\))\s*\)/g,
+    (_m, _name, ctor) => { changed++; return `(${_name} = ${ctor})`; }
+  );
+
+  return { code: out, changed };
+}
+
+function unstickPageObjectCachesTree(projectPath) {
+  if (!projectPath || !fs.existsSync(projectPath)) return { changedFiles: [], totalEdits: 0 };
+  const stack = [projectPath];
+  const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.venv', '__pycache__']);
+  const stepFiles = [];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (/\.steps\.(ts|js|mjs)$/i.test(e.name)) stepFiles.push(full);
+    }
+  }
+  const changedFiles = [];
+  let totalEdits = 0;
+  for (const f of stepFiles) {
+    let src;
+    try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const { code, changed } = unstickPageObjectCaches(src);
+    if (changed > 0 && code !== src) {
+      try {
+        fs.writeFileSync(f, code, 'utf8');
+        changedFiles.push(f);
+        totalEdits += changed;
+      } catch { /* best-effort */ }
+    }
+  }
+  return { changedFiles, totalEdits };
 }
 
 /**
@@ -1918,7 +2711,17 @@ function buildElementCatalogue(elements) {
   const catalogue = [];
   for (const el of elements) {
     const suffix = locatorSuffixFor(el);
-    const baseName = camelCaseName(el.purpose || el.name || el.text || el.placeholder || el._kind || 'element');
+    let baseName = camelCaseName(el.purpose || el.name || el.text || el.placeholder || el._kind || 'element');
+    // Avoid redundant suffix doubling (e.g. `loginButton` + `Button` → `loginButtonButton`,
+    // `usernameInput` + `Input` → `usernameInputInput`). Strip ANY trailing
+    // case-insensitive match for the suffix before appending the canonical one.
+    if (baseName && suffix) {
+      const lc = baseName.toLowerCase();
+      const sufLc = suffix.toLowerCase();
+      while (lc.endsWith(sufLc) && baseName.length > sufLc.length) {
+        baseName = baseName.slice(0, -suffix.length);
+      }
+    }
     const proposed = baseName ? baseName + suffix : 'element' + suffix;
     let name = proposed;
     let i = 2;
@@ -1928,7 +2731,7 @@ function buildElementCatalogue(elements) {
     const stripped = stripSuffix(name, suffix);
     let actionMethod;
     if (el._kind === 'input')        actionMethod = `enter${capitalize(stripped)}`;
-    else if (el._kind === 'button')  actionMethod = `click${capitalize(stripped)}Button`;
+    else if (el._kind === 'button')  actionMethod = `click${capitalize(stripped)}`;
     else if (el._kind === 'link')    actionMethod = `open${capitalize(stripped)}`;
     else if (el._kind === 'heading') actionMethod = `expect${capitalize(stripped)}Visible`;
     else                             actionMethod = name;
@@ -2893,41 +3696,103 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig, pageObject
   if (testCases && testCases.trim() && useLLM) {
     console.log('[scaffoldBDDStructure] LLM enabled - generating real feature files from test cases');
     const tcs = await llm.parseTestCases(testCases);
-    
-    for (let i = 0; i < tcs.length; i++) {
-      const tc = tcs[i];
-      const tcId = tc.id || `TC-${String(i + 1).padStart(3, '0')}`;
-      const slug = slugify(tcId);
+
+    // Group test cases by functional area to avoid ambiguous step definitions.
+    let groups = null;
+    try {
+      groups = await llm.groupTestCasesByFeature(tcs);
+    } catch (err) {
+      console.warn('[scaffoldBDDStructure] groupTestCasesByFeature failed:', err.message);
+    }
+    if (!Array.isArray(groups) || groups.length === 0) {
+      // Fallback: one feature per test case (legacy)
+      console.log('[scaffoldBDDStructure] Falling back to one feature per test case');
+      groups = tcs.map((tc) => ({
+        featureName: tc.title,
+        slug: slugify(tc.id || tc.title),
+        description: tc.title,
+        testCaseIds: [tc.id || tc.title],
+      }));
+    } else {
+      console.log('[scaffoldBDDStructure] Grouped ' + tcs.length + ' test case(s) into ' + groups.length + ' feature(s):',
+        groups.map((g) => g.featureName + ' (' + (g.testCaseIds || []).length + ')').join(', '));
+    }
+
+    // Build lookup maps for test cases
+    const tcById = new Map();
+    for (const tc of tcs) {
+      if (tc.id) tcById.set(String(tc.id).toLowerCase(), tc);
+      if (tc.title) tcById.set(slugify(tc.title), tc);
+    }
+
+    // ── Generate common.steps file with shared/generic step definitions ──
+    // This prevents "Ambiguous step" errors by defining common steps (navigation,
+    // login, etc.) in one place. Per-feature step files MUST NOT redefine these.
+    const commonStepPatterns = [
+      'the user navigates to {string}',
+      'I navigate to {string}',
+      'I am on the {string} page',
+      'I am on the application home page',
+      'I click the {string} button',
+      'I click on {string}',
+      'I enter {string} in the {string} field',
+      'I wait for {int} seconds',
+      'I should see {string}',
+      'I should see the {string} element',
+    ];
+    const commonStepsFile = generateCommonStepsFile(isTs, opts.appUrl || opts.locatorAppUrl, commonStepPatterns, pageObjectIndex);
+    writeFile(root, `features/step-definitions/common.steps.${ext}`, commonStepsFile);
+    files.push(`features/step-definitions/common.steps.${ext}`);
+
+    for (const group of groups) {
+      const slug = (group.slug && slugify(group.slug)) || slugify(group.featureName || 'feature');
+      const memberIds = Array.isArray(group.testCaseIds) ? group.testCaseIds : [];
+      const members = memberIds
+        .map((id) => tcById.get(String(id).toLowerCase()) || tcById.get(slugify(String(id))))
+        .filter(Boolean);
+      if (members.length === 0) continue;
+
       const featureFilename = `features/${slug}.feature`;
       const stepsFilename = `features/step-definitions/${slug}.steps.${ext}`;
-      
-      // Generate feature file via LLM
+
+      // Generate ONE feature file containing all scenarios in the group.
       let featureContent;
       try {
-        console.log(`[scaffoldBDDStructure] Generating feature file for: ${tc.title}`);
-        featureContent = await llm.generateFeatureFile(tc, llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+        console.log(`[scaffoldBDDStructure] Generating feature file for group: ${group.featureName} (${members.length} scenarios)`);
+        if (members.length > 1) {
+          featureContent = await llm.generateFeatureFileMulti(group.featureName, group.description, members, llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+        } else {
+          featureContent = await llm.generateFeatureFile(members[0], llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature });
+        }
+        featureContent = sanitizeFeatureContent(featureContent);
         writeFile(root, featureFilename, featureContent);
         files.push(featureFilename);
       } catch (err) {
-        console.warn(`[scaffoldBDDStructure] LLM feature generation failed for ${tc.title}, using test-case-based fallback:`, err.message);
-        writeFile(root, featureFilename, bddFeatureFromTestCase(tc, opts));
+        console.warn(`[scaffoldBDDStructure] LLM feature generation failed for ${group.featureName}, using test-case-based fallback:`, err.message);
+        writeFile(root, featureFilename, bddFeatureFromTestCase(members[0], opts));
         files.push(featureFilename);
         featureContent = null;
       }
-      
-      // Generate step definitions via LLM
+
+      // Generate ONE step-definitions file for the entire group.
       if (featureContent) {
         try {
-          console.log(`[scaffoldBDDStructure] Generating step definitions for: ${tc.title}`);
+          console.log(`[scaffoldBDDStructure] Generating step definitions for group: ${group.featureName}`);
+          const dslMatch = Array.isArray(dslArray)
+            ? dslArray.find((d) => {
+                const t = slugify(d.testCaseName || d.testCaseId || '');
+                return members.some((m) => slugify(m.title) === t);
+              }) || null
+            : null;
           const stepCode = await llm.generateStepDefinitions(
             featureContent,
             llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature },
-            { pageObjects: pageObjectIndex, dslTestCase: Array.isArray(dslArray) ? dslArray.find((d) => slugify(d.testCaseId) === slug) || null : null }
+            { pageObjects: pageObjectIndex, dslTestCase: dslMatch, commonStepPatterns }
           );
-          writeFile(root, stepsFilename, stepCode);
+          writeFile(root, stepsFilename, sanitizeStepDefinitions(stepCode, isTs));
           files.push(stepsFilename);
         } catch (err) {
-          console.warn(`[scaffoldBDDStructure] LLM step generation failed for ${tc.title}, using template:`, err.message);
+          console.warn(`[scaffoldBDDStructure] LLM step generation failed for ${group.featureName}, using template:`, err.message);
           writeFile(root, stepsFilename, bddStepDefinitionsTemplate(isTs, opts.appUrl || opts.locatorAppUrl, pageObjectIndex));
           files.push(stepsFilename);
         }
@@ -2962,7 +3827,54 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig, pageObject
   files.push('docs/BDD_GUIDE.md');
   
   console.log(`[scaffoldBDDStructure] Created BDD/Cucumber structure with ${files.length} files` + (useLLM && testCases ? ' (LLM-generated from test cases)' : ' (sample templates)'));
-  
+
+  // Belt-and-suspenders sweep — ensure every emitted step file has its
+  // cucumber-hook imports in order. Catches any path above that bypassed
+  // sanitizeStepDefinitions (e.g. template fallback, future code paths).
+  try {
+    sanitizeStepDefinitionsTree(root);
+  } catch (err) {
+    console.warn('[scaffoldBDDStructure] step-definition sweep failed:', err.message);
+  }
+
+  // Cross-file dedupe so Cucumber doesn't fail every scenario with the
+  // "Multiple step definitions match" / ambiguous error. The LLM is
+  // instructed not to redefine common patterns, but it still does — this
+  // is the deterministic guard.
+  try {
+    const { changedFiles } = dedupeStepDefinitionsTree(root);
+    if (changedFiles.length > 0) {
+      console.log(`[scaffoldBDDStructure] step-definition dedupe rewrote ${changedFiles.length} file(s)`);
+    }
+  } catch (err) {
+    console.warn('[scaffoldBDDStructure] step-definition dedupe failed:', err.message);
+  }
+
+  // Auto-quote raw parameter values in .feature files so cucumber's
+  // `{string}` expression actually matches (e.g. wrap ACCT-TEST-00001 in
+  // quotes when it appears after `enters username`). Idempotent.
+  try {
+    const { changedFiles, totalEdits } = quoteUnquotedStepParametersTree(root);
+    if (changedFiles.length > 0) {
+      console.log(`[scaffoldBDDStructure] auto-quoted ${totalEdits} step parameter(s) across ${changedFiles.length} feature file(s)`);
+    }
+  } catch (err) {
+    console.warn('[scaffoldBDDStructure] step-parameter auto-quote failed:', err.message);
+  }
+
+  // Repair stale page-object caches in generated step files so each
+  // scenario re-binds the POM to its own fresh `this.page`. Without this
+  // every scenario after the first fails with "Target page, context or
+  // browser has been closed".
+  try {
+    const { changedFiles, totalEdits } = unstickPageObjectCachesTree(root);
+    if (changedFiles.length > 0) {
+      console.log(`[scaffoldBDDStructure] unstuck ${totalEdits} page-object cache(s) across ${changedFiles.length} step file(s)`);
+    }
+  } catch (err) {
+    console.warn('[scaffoldBDDStructure] page-object cache unstick failed:', err.message);
+  }
+
   return files;
 }
 
@@ -3077,6 +3989,145 @@ Feature: Sample Application Tests
     When I send a GET request to the API endpoint
     Then the response status should be 200
     And the response should contain valid data
+`;
+}
+
+/**
+ * Generate a common.steps file that defines shared/generic step definitions.
+ * These steps handle navigation, basic interactions, and generic assertions
+ * so that per-feature step files do NOT redefine them (avoiding Cucumber
+ * "Ambiguous step" errors).
+ */
+function generateCommonStepsFile(isTs, appUrl, patterns, pageObjectIndex) {
+  const langLabel = isTs ? 'TypeScript' : 'JavaScript';
+  const baseUrl = appUrl || 'https://example.com';
+
+  // If Page Objects available, use the first one for navigation
+  const hasPOM = Array.isArray(pageObjectIndex) && pageObjectIndex.length > 0;
+  const firstPO = hasPOM ? pageObjectIndex[0] : null;
+
+  const importLine = isTs
+    ? "import { Given, When, Then } from '@cucumber/cucumber';\nimport { expect } from '@playwright/test';"
+    : "const { Given, When, Then } = require('@cucumber/cucumber');\nconst { expect } = require('@playwright/test');";
+
+  const pomImport = hasPOM && firstPO
+    ? (isTs
+      ? `\nimport ${firstPO.className} from '../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}';`
+      : `\nconst ${firstPO.className} = require('../../pages/${firstPO.file.replace(/\.(ts|js)$/, '')}');`)
+    : '';
+
+  const pomVarDecl = hasPOM && firstPO
+    ? `\nlet ${firstPO.className.charAt(0).toLowerCase() + firstPO.className.slice(1)}${isTs ? ': ' + firstPO.className + ' | null' : ''} = null;\n`
+    : '';
+
+  const navBody = hasPOM && firstPO
+    ? `  const varName = ${firstPO.className.charAt(0).toLowerCase() + firstPO.className.slice(1)} || (${firstPO.className.charAt(0).toLowerCase() + firstPO.className.slice(1)} = new ${firstPO.className}(this.page));
+  await varName.goto();`
+    : `  await this.page.goto(url);
+  await this.page.waitForLoadState('networkidle');`;
+
+  return `${importLine}${pomImport}
+${pomVarDecl}
+// ─── Common/Shared Step Definitions ──────────────────────────────────
+// These generic steps are defined ONCE here. Per-feature step files
+// MUST NOT redefine these patterns — doing so causes "Ambiguous step" errors.
+
+Given('the user navigates to {string}', async function${isTs ? '(this: any, url: string)' : '(url)'} {
+${navBody}
+});
+
+Given('I navigate to {string}', async function${isTs ? '(this: any, url: string)' : '(url)'} {
+  await this.page.goto(url);
+  await this.page.waitForLoadState('networkidle');
+});
+
+Given('I am on the {string} page', async function${isTs ? '(this: any, pageName: string)' : '(pageName)'} {
+  const baseUrl = process.env.BASE_URL || '${baseUrl}';
+  const path = pageName.toLowerCase().replace(/\\s+/g, '-');
+  await this.page.goto(\`\${baseUrl}/\${path}\`);
+  await this.page.waitForLoadState('networkidle');
+});
+
+Given('I am on the application home page', async function${isTs ? '(this: any)' : '()'} {
+  const baseUrl = process.env.BASE_URL || '${baseUrl}';
+  await this.page.goto(baseUrl);
+  await this.page.waitForLoadState('networkidle');
+});
+
+When('I click the {string} button', async function${isTs ? '(this: any, buttonName: string)' : '(buttonName)'} {
+  await this.page.getByRole('button', { name: buttonName }).click();
+});
+
+When('I click on {string}', async function${isTs ? '(this: any, text: string)' : '(text)'} {
+  await this.page.getByText(text).click();
+});
+
+When('I enter {string} in the {string} field', async function${isTs ? '(this: any, value: string, fieldName: string)' : '(value, fieldName)'} {
+  await this.page.getByLabel(fieldName).fill(value);
+});
+
+// Generic "the user enters/types <value> in the <field> field" so feature
+// authors don't have to mention every field name in a custom step. These
+// MUST stay in the common file only — per-feature files must NOT redefine
+// them (would cause ambiguity).
+When('the user enters {string} in the {string} field', async function${isTs ? '(this: any, value: string, fieldName: string)' : '(value, fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.fill(value);
+});
+
+// Bare-field variant (e.g. ‘the user enters "x" in the Username field’)
+When(/^(?:the user|I) (?:enters|types|inputs) "([^"]*)" in the (\\w[\\w ]*?) field$/, async function${isTs ? '(this: any, value: string, fieldName: string)' : '(value, fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.fill(value);
+});
+
+When('the user types {string} in the {string} field', async function${isTs ? '(this: any, value: string, fieldName: string)' : '(value, fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.fill(value);
+});
+
+When('the user leaves the {string} field empty', async function${isTs ? '(this: any, fieldName: string)' : '(fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.fill('');
+});
+
+// Bare-field variant (e.g. ‘the user leaves the Password field empty’)
+When(/^(?:the user|I) leaves? the (\\w[\\w ]*?) field empty$/, async function${isTs ? '(this: any, fieldName: string)' : '(fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.fill('');
+});
+
+When('the user clicks the {string} button', async function${isTs ? '(this: any, name: string)' : '(name)'} {
+  await this.page.getByRole('button', { name }).first().click();
+});
+
+// Bare-name click variants so feature authors don't need to quote field/button names.
+// Matches: the user clicks the Login button / I click the Submit button /
+//          the user clicks the Password field / I click on Login
+When(/^(?:the user|I) clicks? (?:on )?the (\\w[\\w ]*?) button$/, async function${isTs ? '(this: any, name: string)' : '(name)'} {
+  await this.page.getByRole('button', { name: new RegExp(name, 'i') }).first().click();
+});
+
+When(/^(?:the user|I) clicks? (?:on )?the (\\w[\\w ]*?) field$/, async function${isTs ? '(this: any, fieldName: string)' : '(fieldName)'} {
+  const loc = this.page.getByLabel(fieldName).or(this.page.getByPlaceholder(fieldName)).or(this.page.locator('[name="' + fieldName.toLowerCase() + '"]')).first();
+  await loc.click();
+});
+
+When('the user clicks on {string}', async function${isTs ? '(this: any, text: string)' : '(text)'} {
+  await this.page.getByText(text).first().click();
+});
+
+When('I wait for {int} seconds', async function${isTs ? '(this: any, seconds: number)' : '(seconds)'} {
+  await this.page.waitForTimeout(seconds * 1000);
+});
+
+Then('I should see {string}', async function${isTs ? '(this: any, text: string)' : '(text)'} {
+  await expect(this.page.getByText(text)).toBeVisible();
+});
+
+Then('I should see the {string} element', async function${isTs ? '(this: any, selector: string)' : '(selector)'} {
+  await expect(this.page.locator(selector)).toBeVisible();
+});
 `;
 }
 
@@ -3341,8 +4392,20 @@ ${tab}${tab}.join('');
 
 function bddWorldTemplate(isTs) {
   if (isTs) {
-    return `import { Browser, BrowserContext, Page, APIResponse } from '@playwright/test';
-import { World as CucumberWorld, IWorldOptions, setWorldConstructor } from '@cucumber/cucumber';
+    return `import { Browser, BrowserContext, Page, APIResponse, chromium } from '@playwright/test';
+import {
+  World as CucumberWorld,
+  IWorldOptions,
+  setWorldConstructor,
+  setDefaultTimeout,
+  BeforeAll,
+  AfterAll,
+  Before,
+  After,
+} from '@cucumber/cucumber';
+
+// Cucumber's default 5s step timeout is too tight for any real browser flow.
+setDefaultTimeout(30 * 1000);
 
 export interface World extends CucumberWorld {
   browser: Browser;
@@ -3350,6 +4413,8 @@ export interface World extends CucumberWorld {
   page: Page;
   apiResponse?: APIResponse;
 }
+
+let sharedBrowser: Browser | null = null;
 
 export class CustomWorld extends CucumberWorld implements World {
   browser!: Browser;
@@ -3363,9 +4428,49 @@ export class CustomWorld extends CucumberWorld implements World {
 }
 
 setWorldConstructor(CustomWorld);
+
+// Launch Chromium once per test run — not once per scenario.
+BeforeAll(async function () {
+  sharedBrowser = await chromium.launch({
+    headless: process.env.HEADED ? false : true,
+  });
+});
+
+AfterAll(async function () {
+  if (sharedBrowser) {
+    await sharedBrowser.close();
+    sharedBrowser = null;
+  }
+});
+
+// Fresh context + page per scenario for isolation, but reuse the browser.
+Before(async function (this: World) {
+  if (!sharedBrowser) throw new Error('Browser not initialised — BeforeAll did not run');
+  this.browser = sharedBrowser;
+  this.context = await sharedBrowser.newContext();
+  this.page = await this.context.newPage();
+});
+
+After(async function (this: World) {
+  if (this.page) await this.page.close().catch(() => {});
+  if (this.context) await this.context.close().catch(() => {});
+});
 `;
   } else {
-    return `const { World, setWorldConstructor } = require('@cucumber/cucumber');
+    return `const { chromium } = require('@playwright/test');
+const {
+  World,
+  setWorldConstructor,
+  setDefaultTimeout,
+  BeforeAll,
+  AfterAll,
+  Before,
+  After,
+} = require('@cucumber/cucumber');
+
+setDefaultTimeout(30 * 1000);
+
+let sharedBrowser = null;
 
 class CustomWorld extends World {
   constructor(options) {
@@ -3379,6 +4484,29 @@ class CustomWorld extends World {
 
 setWorldConstructor(CustomWorld);
 
+BeforeAll(async function () {
+  sharedBrowser = await chromium.launch({ headless: process.env.HEADED ? false : true });
+});
+
+AfterAll(async function () {
+  if (sharedBrowser) {
+    await sharedBrowser.close();
+    sharedBrowser = null;
+  }
+});
+
+Before(async function () {
+  if (!sharedBrowser) throw new Error('Browser not initialised');
+  this.browser = sharedBrowser;
+  this.context = await sharedBrowser.newContext();
+  this.page = await this.context.newPage();
+});
+
+After(async function () {
+  if (this.page) await this.page.close().catch(() => {});
+  if (this.context) await this.context.close().catch(() => {});
+});
+
 module.exports = { CustomWorld };
 `;
   }
@@ -3386,15 +4514,20 @@ module.exports = { CustomWorld };
 
 function bddCucumberConfigTemplate(isTs) {
   const ext = isTs ? 'ts' : 'js';
+  // NOTE: intentionally no `paths` key. cucumber-js v11 *merges* config paths
+  // with CLI feature args (it does not replace), so any `paths` here would
+  // cause `npx cucumber-js features/foo.feature` to still run every feature
+  // in the project. Leaving it unset lets CLI positionals control fully,
+  // and falls back to cucumber-js's default `features/**/*.feature` scan
+  // when no positionals are supplied.
   return `// Cucumber configuration
 module.exports = {
   default: {
-    paths: ['features/**/*.feature'],
     require: [
       'features/step-definitions/**/*.${ext}',
       'features/support/**/*.${ext}'
     ],
-    ${isTs ? "requireModule: ['ts-node/register']," : ''}
+    ${isTs ? "requireModule: ['ts-node/register/transpile-only']," : ''}
     format: [
       'progress',
       'html:reports/cucumber-report.html',
@@ -3402,8 +4535,7 @@ module.exports = {
     ],
     formatOptions: {
       snippetInterface: 'async-await'
-    },
-    publishQuiet: true
+    }
   }
 };
 `;
@@ -3544,14 +4676,14 @@ function playwrightPackageJson({ projectName, language, reports, bddEnabled }) {
   if (isTs) { devDeps['typescript'] = '^5.3.2'; devDeps['@types/node'] = '^20.10.0'; }
   if (reports.some(r => r.toLowerCase() === 'allure')) devDeps['allure-playwright'] = '^2.9.2';
   if (reports.some(r => r.toLowerCase() === 'cucumber')) {
-    devDeps['@cucumber/cucumber'] = '^10.0.0';
+    devDeps['@cucumber/cucumber'] = '^11.0.0';
     devDeps['cucumber-html-reporter'] = '^7.1.1';
     devDeps['multiple-cucumber-html-reporter'] = '^3.6.2';
   }
   
   // BDD/Cucumber dependencies
   if (bddEnabled) {
-    devDeps['@cucumber/cucumber'] = '^10.0.0';
+    devDeps['@cucumber/cucumber'] = '^11.0.0';
     if (isTs) {
       devDeps['ts-node'] = '^10.9.2';
     }
@@ -3627,7 +4759,7 @@ function seleniumPackageJson({ projectName, language, reports }) {
   const deps = { 'selenium-webdriver': '^4.16.0', mocha: '^10.2.0' };
   if (isTs) { deps['typescript'] = '^5.3.2'; deps['ts-node'] = '^10.9.2'; deps['@types/selenium-webdriver'] = '^4.1.21'; deps['@types/mocha'] = '^10.0.6'; }
   if (reports && reports.some(r => r.toLowerCase() === 'cucumber')) {
-    deps['@cucumber/cucumber'] = '^10.0.0';
+    deps['@cucumber/cucumber'] = '^11.0.0';
     deps['cucumber-html-reporter'] = '^7.1.1';
     deps['multiple-cucumber-html-reporter'] = '^3.6.2';
   }
@@ -3671,7 +4803,7 @@ function wdioPackageJson({ projectName, language, reports }) {
   if (isTs) { deps['typescript'] = '^5.3.2'; deps['ts-node'] = '^10.9.2'; }
   if (reports && reports.some(r => r.toLowerCase() === 'cucumber')) {
     deps['@wdio/cucumber-framework'] = '^8.25.0';
-    deps['@cucumber/cucumber'] = '^10.0.0';
+    deps['@cucumber/cucumber'] = '^11.0.0';
     deps['cucumber-html-reporter'] = '^7.1.1';
     deps['multiple-cucumber-html-reporter'] = '^3.6.2';
   }
@@ -12475,4 +13607,4 @@ ${'```'}
 `;
 }
 
-module.exports = { saveProjectConfig, generateProject };
+module.exports = { saveProjectConfig, generateProject, dedupeStepDefinitionsTree, quoteUnquotedStepParametersTree, unstickPageObjectCachesTree };

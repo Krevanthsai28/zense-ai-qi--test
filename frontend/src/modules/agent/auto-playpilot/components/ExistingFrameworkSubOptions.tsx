@@ -468,14 +468,47 @@ export function ExistingFrameworkSubOptions({
                 setDetectedLlmError(data.llmError || null);
                 setLlmAnalysisOpen(Boolean(data.llm));
                 setFrameworkDetected(true);
+
+                // Mirror the detected profile onto the active form fields so
+                // the backend generator (which reads `framework`, `language`,
+                // `bddEnabled` directly) produces output aligned with the
+                // analysis — BDD .feature scenarios, scenario count,
+                // Framework Health and Flow recordings all gate on these
+                // fields.
+                const detectedFw = prettyName(profile.framework) as Framework;
+                const detectedLang = prettyName(profile.language) as Language;
+                const validFrameworks: Framework[] = [
+                  "Playwright",
+                  "Cypress",
+                  "Selenium",
+                  "WebdriverIO",
+                ];
+                const validLanguages: Language[] = [
+                  "TypeScript",
+                  "JavaScript",
+                  "Python",
+                  "Java",
+                  "C#",
+                ];
+                const fwPatch: Partial<ProjectConfig> = {};
+                if (validFrameworks.includes(detectedFw)) {
+                  fwPatch.framework = detectedFw;
+                }
+                if (validLanguages.includes(detectedLang)) {
+                  fwPatch.language = detectedLang;
+                }
+                if (profile.bdd?.enabled === true) {
+                  fwPatch.bddEnabled = true;
+                }
                 set({
                   githubRepoUrl,
                   githubBranch: githubBranch || "main",
                   githubToken,
-                  detectedFramework: prettyName(profile.framework) as Framework,
-                  detectedLanguage: prettyName(profile.language) as Language,
+                  detectedFramework: detectedFw,
+                  detectedLanguage: detectedLang,
                   detectedProfile: JSON.stringify(profile),
                   detectedLlmInsights: data.llm ? JSON.stringify(data.llm) : undefined,
+                  ...fwPatch,
                 });
               } catch (err) {
                 setDetectError(err instanceof Error ? err.message : String(err));

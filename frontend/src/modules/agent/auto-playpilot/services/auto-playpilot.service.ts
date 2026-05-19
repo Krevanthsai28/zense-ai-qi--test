@@ -6,6 +6,11 @@ import type {
   ListProjectsResponse,
   ApplyFix,
   ApplyFixesResponse,
+  DiscoverTestsResponse,
+  ExecutionOptions,
+  StartExecutionResponse,
+  ExecutionDetail,
+  ExecutionHistoryResponse,
 } from "../types";
 import {
   executeAgent,
@@ -93,6 +98,17 @@ export async function saveConfig(
 
   // BDD (Cucumber/Gherkin) support
   if (config.bddEnabled) form.append("bddEnabled", "true");
+
+  // Flow Preview settings (Playwright walk after generation). The whole
+  // config is forwarded as a JSON blob so the backend can persist
+  // `enabled`, `autoStart`, `recordVideo`, `highlightLocators`,
+  // `generateNarrative`, `captureAppSignals`, `autoLogin`, `browser`,
+  // `viewport`, `maxTests`, `maxStepsPerTest`, `maxLlmCalls`, etc. Without
+  // this the backend always sees `recordVideo=false` (and every other
+  // toggle defaulted) regardless of what the user selected in the UI.
+  if (config.flowPreview && Object.keys(config.flowPreview).length > 0) {
+    form.append("flowPreview", JSON.stringify(config.flowPreview));
+  }
 
   // Existing-framework integration: pass detected profile + LLM insights so
   // the backend can re-use the analysis at generation time (skip already
@@ -471,6 +487,27 @@ export async function cancelFlowPreview(
 }
 
 /**
+ * Rewrite a `.feature` file to fix a failing assertion (e.g. the script
+ * asserts an error message that does not match the page's real text).
+ * Backend does a literal first-occurrence replacement, guarded against
+ * path-traversal and ambiguous matches.
+ */
+export async function applyFeatureFix(
+  configId: string,
+  payload: { file: string; oldText: string; newText: string },
+): Promise<{ success: boolean; error?: string; file?: string }> {
+  const res = await fetch(
+    `${BASE_URL}/api/preview/${encodeURIComponent(configId)}/fix-feature`,
+    {
+      method: "POST",
+      headers: { ...getScopeHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  return res.json();
+}
+
+/**
  * Open an SSE connection to the preview job. The callback receives one event
  * per progress tick; returns a cleanup function that closes the connection.
  *
@@ -513,3 +550,178 @@ export function previewArtifactUrl(relUrl: string, ...segments: string[]): strin
 
 // Suppress unused-warning for the imported helper (used implicitly elsewhere).
 void getCurrentPipelineRunId;
+
+// ─── Test Execution Mode ──────────────────────────────────────────────────────
+//
+// Test Execution endpoints don't require LLM credential injection (Playwright
+// is run server-side; no LLM tokens needed), so we call the auto-playpilot
+// upstream directly the same way `listConfigs` / `listProjects` do. Pipeline
+// scope is propagated via `x-project-id` / `x-pipeline-run-id` headers.
+
+function executionScopeHeaders(): Record<string, string> {
+  // Mirror getScopeHeaders() from agentClient without forcing JWT path.
+  const headers: Record<string, string> = {};
+  try {
+    const scope = getScopeHeaders();
+    if (scope["x-project-id"]) headers["x-project-id"] = scope["x-project-id"];
+    if (scope["x-pipeline-run-id"]) headers["x-pipeline-run-id"] = scope["x-pipeline-run-id"];
+  } catch { /* ignore */ }
+  return headers;
+}
+
+/** List runnable tests in the generated project for a configId. */
+export async function discoverTests(configId: string): Promise<DiscoverTestsResponse> {
+  const res = await fetch(`${BASE_URL}/api/test-execution/discover/${encodeURIComponent(configId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...executionScopeHeaders() },
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) throw new Error(`Failed to discover tests: ${res.status}`);
+  return res.json();
+}
+
+/** Clone an external Playwright framework repo and register it as a config. */
+export async function cloneRepository(input: {
+  url: string;
+  branch?: string;
+  token?: string;
+  provider?: "github" | "azuredevops" | "gitlab" | "bitbucket";
+}): Promise<{ success: boolean; configId: string; projectName: string; projectDir: string }> {
+  const res = await fetch(`${BASE_URL}/api/test-execution/clone-repo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    throw new Error(data?.error || `Clone failed: ${res.status}`);
+  }
+  return data;
+}
+
+/**
+ * Upload a framework as a single .zip OR as a folder (multiple files with relative paths).
+ * Pass `zip` for a zip archive, or `files` for a folder selection (input[webkitdirectory]).
+ * For folder mode, callers should set each File's relative path via the `name` argument
+ * (we derive from `webkitRelativePath` here).
+ */
+export async function uploadFrameworkFolder(input: {
+  zip?: File;
+  files?: FileList | File[];
+  projectName?: string;
+}): Promise<{ success: boolean; configId: string; projectName: string; projectDir: string }> {
+  const form = new FormData();
+  if (input.projectName) form.append("projectName", input.projectName);
+  if (input.zip) {
+    form.append("file", input.zip, input.zip.name);
+  } else if (input.files) {
+    const arr = Array.from(input.files);
+    for (const f of arr) {
+      // `webkitRelativePath` (when input has `webkitdirectory`) carries the
+      // relative path within the picked folder. Fall back to the file name.
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+      // Send the relative path as the filename so the server can recreate
+      // the directory layout under the new config.
+      form.append("files", new File([f], rel, { type: f.type }), rel);
+    }
+  } else {
+    throw new Error("Provide either zip or files for upload");
+  }
+  const res = await fetch(`${BASE_URL}/api/test-execution/upload-folder`, {
+    method: "POST",
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    throw new Error(data?.error || `Upload failed: ${res.status}`);
+  }
+  return data;
+}
+
+/** Start a Playwright execution. Returns an executionId; subscribe via streamExecution. */
+export async function startExecution(
+  configId: string,
+  selectedFiles: string[],
+  options?: ExecutionOptions,
+): Promise<StartExecutionResponse> {
+  const res = await fetch(`${BASE_URL}/api/test-execution/run/${encodeURIComponent(configId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...executionScopeHeaders() },
+    body: JSON.stringify({ selectedFiles, options: options ?? {} }),
+  });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`Failed to start execution: ${res.status} ${txt}`);
+  }
+  return res.json();
+}
+
+/** Cancel a running execution (SIGTERM the spawned Playwright process). */
+export async function cancelExecution(configId: string, executionId: string): Promise<{ success: boolean; cancelled: boolean }> {
+  const res = await fetch(
+    `${BASE_URL}/api/test-execution/cancel/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}`,
+    { method: "POST", headers: { "Content-Type": "application/json", ...executionScopeHeaders() }, body: "{}" },
+  );
+  if (!res.ok) throw new Error(`Failed to cancel: ${res.status}`);
+  return res.json();
+}
+
+/** Fetch detail (meta + summary + artifact URLs) for a specific run. */
+export async function getExecutionDetail(configId: string, executionId: string): Promise<ExecutionDetail> {
+  const params = new URLSearchParams();
+  const scope = executionScopeHeaders();
+  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
+  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
+  const qs = params.toString();
+  const res = await fetch(
+    `${BASE_URL}/api/test-execution/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}${qs ? `?${qs}` : ""}`,
+  );
+  if (!res.ok) throw new Error(`Failed to fetch execution detail: ${res.status}`);
+  return res.json();
+}
+
+/** List past runs for this configId (newest first, up to 20 retained). */
+export async function listExecutionHistory(configId: string): Promise<ExecutionHistoryResponse> {
+  const params = new URLSearchParams();
+  const scope = executionScopeHeaders();
+  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
+  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
+  const qs = params.toString();
+  const res = await fetch(
+    `${BASE_URL}/api/test-execution/history/${encodeURIComponent(configId)}${qs ? `?${qs}` : ""}`,
+  );
+  if (!res.ok) throw new Error(`Failed to fetch history: ${res.status}`);
+  return res.json();
+}
+
+/** SSE event source for live progress. Caller should `.close()` when done. */
+export function streamExecution(
+  configId: string,
+  executionId: string,
+): EventSource {
+  const params = new URLSearchParams();
+  const scope = executionScopeHeaders();
+  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
+  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
+  const qs = params.toString();
+  return new EventSource(
+    `${BASE_URL}/api/test-execution/stream/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}${qs ? `?${qs}` : ""}`,
+  );
+}
+
+/** Build a URL for a given artifact (report.html, execution.log, summary.json). */
+export function getExecutionArtifactUrl(
+  configId: string,
+  executionId: string,
+  kind: "report" | "log" | "summary",
+): string {
+  // Plain browser GETs can't carry x-project-id / x-pipeline-run-id headers,
+  // so we must forward pipeline scope as query params or the server falls back
+  // to the wrong (standalone) directory and returns "Execution not found".
+  const params = new URLSearchParams();
+  const scope = executionScopeHeaders();
+  if (scope["x-project-id"]) params.set("projectId", scope["x-project-id"]);
+  if (scope["x-pipeline-run-id"]) params.set("pipelineRunId", scope["x-pipeline-run-id"]);
+  const qs = params.toString();
+  return `${BASE_URL}/api/test-execution/artifact/${encodeURIComponent(configId)}/${encodeURIComponent(executionId)}/${kind}${qs ? `?${qs}` : ""}`;
+}

@@ -1578,9 +1578,10 @@ async function generateFeatureFile(testCase, config) {
     '- Do NOT add data-driven Scenario Outline/Examples unless the test case explicitly contains parameterized data\n' +
     '- Do NOT add API verification scenarios unless the test case explicitly mentions API calls\n' +
     '- Use Given/When/Then/And/But steps with clear, reusable phrasing\n' +
-    '- Add tags that match the test case context (e.g. @smoke, @regression)\n' +
+    '- Tags (e.g. @smoke, @regression) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin and will fail to parse.\n' +
+    '- Any URL, file path, email, or value containing forward slashes ("/"), colons, or special characters MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "https://example.com/login"`. Bare URLs in step text are forbidden.\n' +
     '- Steps should be concrete and map to real UI actions (clicks, fills, navigations)\n' +
-    '- Use the provided Application URL in Background steps\n' +
+    '- Use the provided Application URL in Background steps, wrapped in double quotes\n' +
     '- Each step should be atomic and independently testable\n' +
     '- Stick strictly to the test case content — do not add extra scenarios or embellish\n\n' +
     'OUTPUT FORMAT:\n' +
@@ -1640,9 +1641,10 @@ async function generateFeatureFileMulti(featureName, description, testCases, con
     '- One `Background:` if multiple scenarios share the same starting state (navigation, login etc.).\n' +
     '- One `Scenario:` per supplied test case, in the same order, using the test case Title as the scenario name.\n' +
     '- Each Scenario MUST faithfully reflect ONLY that test case\'s steps — no invented assertions.\n' +
-    '- Add tags (@smoke / @regression / @<area>) as appropriate. Use the Title to choose.\n' +
+    '- Tags (@smoke / @regression / @<area>) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin.\n' +
+    '- Any URL, file path, or value containing forward slashes ("/") MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "https://example.com"`. Bare URLs are forbidden.\n' +
     '- Use Given/When/Then/And consistently. Keep step phrasing reusable across scenarios.\n' +
-    '- Use the provided Application URL in Background steps.\n' +
+    '- Use the provided Application URL in Background steps, wrapped in double quotes.\n' +
     '- Output ONLY valid Gherkin content. No markdown fences, no explanations.';
 
   const userPrompt =
@@ -1680,6 +1682,7 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const appUrl = config.appUrl || 'https://example.com';
   const pageObjects = Array.isArray(extras.pageObjects) ? extras.pageObjects : [];
   const dslTestCase = extras.dslTestCase || null;
+  const commonStepPatterns = Array.isArray(extras.commonStepPatterns) ? extras.commonStepPatterns : [];
 
   const importBlock = pageObjects
     .map(function (po) {
@@ -1708,8 +1711,8 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const pomRules = pageObjects.length > 0
     ? '\n\nPAGE OBJECT MANDATE (NON-NEGOTIABLE):\n' +
       '- Import every Page Object listed below at the top of the file.\n' +
-      '- Declare module-level variables for each Page Object instance.\n' +
-      '- Inside the Before hook, launch the browser and instantiate each Page Object: `<varName> = new <ClassName>(this.page);`.\n' +
+      '- Declare module-level variables for each Page Object instance, INITIALISED to `null` (TypeScript: typed `<ClassName> | null`).\n' +
+      '- DO NOT use a `Before` hook to instantiate Page Objects — instead, at the top of every step body, lazily assign `if (!<varName>) <varName> = new <ClassName>(this.page);` before calling its methods. This avoids any need to import `Before` from `@cucumber/cucumber`.\n' +
       '- Every Given/When/Then step body MUST call a Page Object action method. NEVER use `this.page.locator`, `this.page.getByRole`, `this.page.getByText`, `this.page.getByLabel`, `expect(this.page.*)`, or any direct DOM query.\n' +
       '- For navigation steps, call `<varName>.goto()` on the Page Object that owns the URL (typically the first imported Page Object for the home page).\n' +
       '- For input steps (e.g. "I enter X in the Y field"), match the field name to the appropriate `enter<Name>(value)` method and call it on the right Page Object instance.\n' +
@@ -1725,13 +1728,21 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
     'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
     'REQUIREMENTS:\n' +
     '- Generate step definitions that match ALL Given/When/Then steps in the feature file\n' +
-    '- Use @cucumber/cucumber imports (Given, When, Then, Before, After)\n' +
-    '- Use ' + framework + ' for browser automation inside steps\n' +
-    '- Include Before/After hooks for browser setup/teardown\n' +
-    '- Use the APPLICATION URL (' + appUrl + ') as the base URL — do NOT use example.com or placeholders\n' +
-    '- Use Cucumber expressions with {string}, {int}, {float} parameters\n' +
-    '- Add proper assertions using expect()\n' +
-    '- Make code production-ready and immediately executable' +
+    '- Cucumber import line MUST be EXACTLY: `import { Given, When, Then } from \'@cucumber/cucumber\';` and nothing else from `@cucumber/cucumber`.\n' +
+    '- DO NOT call `Before(...)`, `After(...)`, `BeforeAll(...)`, `AfterAll(...)`, `BeforeStep(...)`, `AfterStep(...)`, `setWorldConstructor(...)`, or `setDefaultTimeout(...)` anywhere in this file. Hooks live in `features/support/world.' + (isTs ? 'ts' : 'js') + '` only. Page Object instantiation must happen INSIDE each step body using `this.page` (lazily on first use), NEVER in a Before hook here.\n' +
+    '- If you absolutely need a hook (you should not), you MUST add its symbol to the cucumber import line — calling `Before(...)` without importing `Before` throws `ReferenceError: Before is not defined` and aborts the entire test run.\n' +
+    '- Use ONLY this import for Playwright primitives: `import { expect } from \'@playwright/test\';` \u2014 NEVER `from \'playwright\'`.\n' +
+    '- DO NOT declare module-level `let browser`, `let page`, `let context`. The shared World already exposes `this.page`, `this.context`, `this.browser`. Use `this.page` inside every step body.\n' +
+    '- Use the APPLICATION URL (' + appUrl + ') as the base URL \u2014 do NOT use example.com or placeholders\n' +
+    '- Use Cucumber expressions with {string}, {int}, {float} parameters AND pass those parameters through to the Page Object call. Example: `When(\'I enter {string} in the username field\', async function (value) { await loginPage.enterUsername(value); });` \u2014 NEVER hard-code values when the step provides a parameter.\n' +
+    '- Step pattern strings (the first argument to Given/When/Then) MUST NEVER contain literal forward slashes (\"/\"), URLs, or file paths. Cucumber-expressions treats \"/\" as an alternation delimiter and will reject patterns like `Given(\'the user navigates to https://example.com\')`. Instead, use a `{string}` placeholder and pass the URL as a parameter: `Given(\'the user navigates to {string}\', async function (url) { ... })`.\n' +
+    '- Add proper assertions using `expect()` from @playwright/test\n' +
+    '- Make code production-ready and immediately executable\n' +
+    '- CRITICAL — DO NOT DEFINE these step patterns. They are ALREADY defined in `common.steps` and redefining them causes a fatal "Ambiguous step" Cucumber error that aborts the entire test run:\n' +
+    (commonStepPatterns.length > 0
+      ? commonStepPatterns.map(function (p) { return '    * `' + p + '`'; }).join('\n') + '\n'
+      : '    * `the user navigates to {string}`\n    * `I navigate to {string}`\n    * `I am on the {string} page`\n    * `I am on the application home page`\n    * `I click the {string} button`\n    * `I click on {string}`\n    * `I enter {string} in the {string} field`\n    * `I wait for {int} seconds`\n    * `I should see {string}`\n    * `I should see the {string} element`\n') +
+    '  If a Gherkin step in the feature file matches one of the patterns above, do NOT emit a Given/When/Then definition for it — `common.steps` already handles it. Only define steps that are UNIQUE to this specific feature.' +
     pomRules + '\n\n' +
     'OUTPUT FORMAT:\n' +
     'Return ONLY the complete step definition file code. No markdown fences, no explanations.';

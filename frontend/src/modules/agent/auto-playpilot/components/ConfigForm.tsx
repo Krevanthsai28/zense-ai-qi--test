@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -21,6 +21,8 @@ import {
   Globe,
   KeyRound,
   ShieldCheck,
+  PenLine,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -42,7 +44,7 @@ import type {
 const MODES: { id: Mode; label: string; description: string; icon: React.ReactNode; disabled?: boolean }[] = [
   {
     id: "framework",
-    label: "Framework Generation",
+    label: "Framework and Script Generation",
     description: "Scaffold a complete test automation framework",
     icon: <Layers className="w-5 h-5" />,
   },
@@ -330,6 +332,73 @@ function prettyName(name?: string): string {
   return map[name.toLowerCase()] ?? name;
 }
 
+// --- Structured test-case selection (mirrors PipelineConfigForm) -------------
+// In standalone mode we parse uploaded JSON files into this shape so the user
+// can review/filter/select before submission. Non-JSON files (xlsx/pdf/docx)
+// remain pass-through — parsing those happens server-side in autopilot.
+
+interface ParsedTestCase {
+  tc_id?: string;
+  test_case_id?: string;
+  test_case_name?: string;
+  title?: string;
+  description?: string;
+  test_type?: string;
+  layer?: string;
+  test_case_layer?: string;
+  automation_hint?: "Yes" | "No" | "Maybe" | string;
+  automated?: string;
+  priority?: string;
+  tags?: string[];
+  preconditions?: string[];
+  test_steps?: Array<{
+    step_number?: number;
+    action?: string;
+    expected_result?: string;
+    test_data?: string;
+  }>;
+  steps?: string[];
+  expected_result?: string;
+}
+
+type AutomationFilter = "all" | "Yes" | "No" | "Maybe" | string;
+type LayerFilter = "all" | string;
+
+function getTestCaseId(tc: ParsedTestCase, index: number): string {
+  return tc.test_case_id || tc.tc_id || `TC-${index + 1}`;
+}
+
+function getTestCaseName(tc: ParsedTestCase): string {
+  return tc.test_case_name || tc.title || tc.description || "Untitled test case";
+}
+
+/** Try to parse a single uploaded file as a CaseGeni-shaped JSON test-case
+ *  collection. Returns [] for anything we can't make sense of — non-JSON files
+ *  (xlsx/pdf/docx) are silently skipped here and remain pass-through. */
+async function parseTestCasesFromFile(file: File): Promise<ParsedTestCase[]> {
+  if (!/\.json$/i.test(file.name)) return [];
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (Array.isArray(data)) return data as ParsedTestCase[];
+    if (data && typeof data === "object") {
+      const candidates = [
+        (data as Record<string, unknown>).test_cases,
+        (data as Record<string, unknown>).testCases,
+        (data as Record<string, unknown>).cases,
+        (data as Record<string, unknown>).items,
+      ];
+      for (const c of candidates) {
+        if (Array.isArray(c)) return c as ParsedTestCase[];
+      }
+    }
+  } catch {
+    // Malformed JSON — fall through to []; the file is still passed through
+    // to the backend, which has its own parser.
+  }
+  return [];
+}
+
 // --- Main Component -----------------------------------------------------------
 
 export function ConfigForm({
@@ -347,6 +416,16 @@ export function ConfigForm({
   const [documentationFiles, setDocumentationFiles] = useState<File[]>([]);
   const [testDataEnabled, setTestDataEnabled] = useState(false);
 
+  // Structured test-case selection (CaseGeni-format JSON only). Mirrors the
+  // pipeline form. State lives only in standalone Test Script mode; ignored
+  // otherwise.
+  const [parsedTestCases, setParsedTestCases] = useState<ParsedTestCase[]>([]);
+  const [selectedTestCases, setSelectedTestCases] = useState<Set<string>>(new Set());
+  const [expandedTestCase, setExpandedTestCase] = useState<string | null>(null);
+  const [automationFilter, setAutomationFilter] = useState<AutomationFilter>("all");
+  const [layerFilter, setLayerFilter] = useState<LayerFilter>("all");
+  const [humanInLoop, setHumanInLoop] = useState(false);
+
   // Filepath mode — send local file paths instead of uploading (DLP workaround)
   const [filePathMode, setFilePathMode] = useState(config.filePathMode ?? false);
   const [testCasePathInput, setTestCasePathInput] = useState("");
@@ -361,8 +440,18 @@ export function ConfigForm({
   const [bddEnabled, setBddEnabled] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Existing Framework state
-  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>("generate");
+  // Keep the local BDD toggle in sync with config.bddEnabled so it reflects
+  // auto-detection performed during framework analysis.
+  useEffect(() => {
+    if (config.bddEnabled !== bddEnabled) {
+      setBddEnabled(Boolean(config.bddEnabled));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.bddEnabled]);
+
+  // Existing Framework state — "Generate New" path has been removed; the
+  // standalone Test Script flow always uses an existing framework.
+  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>("github");
   const [frameworkZipFile, setFrameworkZipFile] = useState<File | null>(null);
   const [githubRepoUrl, setGithubRepoUrl] = useState("");
   const [githubBranch, setGithubBranch] = useState("");
@@ -427,6 +516,101 @@ export function ConfigForm({
     return () => clearTimeout(timer);
   }, [frameworkSource, githubRepoUrl, githubToken, loadGithubBranches]);
 
+  // Parse uploaded JSON test-case files into structured form. Runs whenever
+  // the uploaded set changes; non-JSON files are silently skipped. Selection
+  // is reset to "all" on every successful parse so the user gets a clean
+  // starting point.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!testCaseFiles || testCaseFiles.length === 0) {
+        setParsedTestCases([]);
+        setSelectedTestCases(new Set());
+        return;
+      }
+      const results: ParsedTestCase[] = [];
+      for (const f of testCaseFiles) {
+        const parsed = await parseTestCasesFromFile(f);
+        if (parsed.length) results.push(...parsed);
+      }
+      if (cancelled) return;
+      setParsedTestCases(results);
+      // Pre-select all eligible (automatable) by default.
+      const next = new Set<string>();
+      results.forEach((tc, i) => {
+        const hint = (tc.automation_hint || tc.automated || "").toLowerCase();
+        if (humanInLoop || hint === "yes" || hint === "") {
+          next.add(getTestCaseId(tc, i));
+        }
+      });
+      setSelectedTestCases(next);
+      setExpandedTestCase(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [testCaseFiles, humanInLoop]);
+
+  // Eligible = "Yes" only unless Human-in-Loop is on. Matches PipelineConfigForm.
+  const eligibleTestCases = useMemo(() => {
+    if (humanInLoop) return parsedTestCases;
+    return parsedTestCases.filter((tc) => {
+      const hint = (tc.automation_hint || tc.automated || "").toLowerCase();
+      return hint === "yes" || hint === "";
+    });
+  }, [parsedTestCases, humanInLoop]);
+
+  const automationValues = useMemo(() => {
+    const set = new Set<string>();
+    parsedTestCases.forEach((tc) => {
+      const v = tc.automation_hint || tc.automated;
+      if (v) set.add(String(v));
+    });
+    return Array.from(set);
+  }, [parsedTestCases]);
+
+  const layerValues = useMemo(() => {
+    const set = new Set<string>();
+    parsedTestCases.forEach((tc) => {
+      const v = tc.test_case_layer || tc.layer || tc.test_type;
+      if (v) set.add(String(v));
+    });
+    return Array.from(set);
+  }, [parsedTestCases]);
+
+  const filteredTestCases = useMemo(() => {
+    return eligibleTestCases.filter((tc) => {
+      if (automationFilter !== "all") {
+        const v = tc.automation_hint || tc.automated || "";
+        if (String(v) !== automationFilter) return false;
+      }
+      if (layerFilter !== "all") {
+        const v = tc.test_case_layer || tc.layer || tc.test_type || "";
+        if (String(v) !== layerFilter) return false;
+      }
+      return true;
+    });
+  }, [eligibleTestCases, automationFilter, layerFilter]);
+
+  const toggleTestCaseSelection = (id: string) => {
+    setSelectedTestCases((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllTestCases = () => {
+    if (selectedTestCases.size === filteredTestCases.length && filteredTestCases.length > 0) {
+      setSelectedTestCases(new Set());
+    } else {
+      const next = new Set<string>();
+      filteredTestCases.forEach((tc, i) => next.add(getTestCaseId(tc, i)));
+      setSelectedTestCases(next);
+    }
+  };
+
   const set = (patch: Partial<ProjectConfig>) => onConfigChange({ ...config, ...patch });
 
   // Retry only the LLM enrichment without re-cloning the repo every time would
@@ -472,6 +656,23 @@ export function ConfigForm({
       set({ mode: forcedMode });
     }
   }, [forcedMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Seed `frameworkSource` onto config for test-script mode. The backend gates
+  // the entire existing-framework generation path (BDD .feature scenarios,
+  // featureGroups, frameworkReview, locator health) on `frameworkSource !==
+  // "generate"`. Without this seed the value stays in local state only and
+  // never reaches the backend on first submit. Mirrors PipelineConfigForm.
+  useEffect(() => {
+    const targetMode = forcedMode ?? config.mode;
+    if (
+      targetMode === "test-script" &&
+      !config.frameworkSource &&
+      frameworkSource !== "generate"
+    ) {
+      set({ frameworkSource });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forcedMode, config.mode]);
 
   // When forcedMode is set, derive mode from it directly to avoid render-cycle flicker
   const effectiveMode = forcedMode ?? config.mode;
@@ -568,7 +769,11 @@ export function ConfigForm({
   const canSubmit =
     !disabled &&
     (isTestScript
-      ? config.testTypes.length > 0 && hasTestCaseInput && webUIRequiresMet
+      ? config.testTypes.length > 0 &&
+        hasTestCaseInput &&
+        webUIRequiresMet &&
+        // When structured test cases are detected, require at least one selected.
+        (parsedTestCases.length === 0 || selectedTestCases.size > 0)
       : isFramework
         ? true
         : isCodeConversion
@@ -827,14 +1032,318 @@ export function ConfigForm({
           ) : (
             <UploadZone
               files={testCaseFiles}
-              accept=".txt,.pdf,.doc,.docx,.xlsx,.xls"
+              accept=".txt,.pdf,.doc,.docx,.xlsx,.xls,.json"
               label="Test Case Files"
-              hint="TXT, PDF, DOC, DOCX, XLSX · max 20 MB each"
+              hint="TXT, PDF, DOC, DOCX, XLSX, JSON · max 20 MB each"
               onAdd={(fl) => addFiles(setTestCaseFiles, fl)}
               onRemove={(i) => removeFile(setTestCaseFiles, i)}
               required
               disabled={disabled}
             />
+          )}
+
+          {/* Structured test-case selection — only renders when one or more
+              uploaded JSON files yielded a parseable test-case array. Mirrors
+              the panel used by Auto-PlayPilot in the pipeline view (which is
+              fed by CaseGeni). For non-JSON uploads this stays hidden and the
+              backend parses on its own. */}
+          {isTestScript && parsedTestCases.length > 0 && (
+            <div className="space-y-4 pt-2">
+              {/* Source banner */}
+              <div className="flex items-center justify-between p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center">
+                    <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-emerald-800 dark:text-emerald-200">
+                      Structured test cases detected
+                    </p>
+                    <p className="text-sm text-emerald-600 dark:text-emerald-400">
+                      {eligibleTestCases.length} {humanInLoop ? "total" : "automatable"} test case
+                      {eligibleTestCases.length === 1 ? "" : "s"} ready for script generation
+                      {!humanInLoop && parsedTestCases.length !== eligibleTestCases.length && (
+                        <span className="ml-1 text-emerald-500">
+                          ({parsedTestCases.length - eligibleTestCases.length} non-automatable filtered out)
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-emerald-700/80 dark:text-emerald-300/80">Human in Loop</span>
+                  <button
+                    type="button"
+                    onClick={() => setHumanInLoop((v) => !v)}
+                    disabled={disabled}
+                    className={cn(
+                      "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+                      humanInLoop ? "bg-amber-500" : "bg-muted",
+                      disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform",
+                        humanInLoop ? "translate-x-4" : "translate-x-1",
+                      )}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Automation auto-filter notice */}
+              {!humanInLoop && parsedTestCases.length !== eligibleTestCases.length && (
+                <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+                  <Bot className="w-5 h-5 text-primary" />
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-primary">Auto-Filtering: Automatable Test Cases Only</p>
+                    <p className="text-xs text-muted-foreground">
+                      Only test cases marked as <span className="font-medium">Automation: Yes</span> are eligible for script generation.
+                      <span className="ml-1">
+                        {parsedTestCases.length - eligibleTestCases.length} test case
+                        {parsedTestCases.length - eligibleTestCases.length === 1 ? "" : "s"} with &ldquo;No&rdquo; or &ldquo;Maybe&rdquo; are excluded.
+                      </span>
+                      <span className="ml-1 text-primary/80">Toggle &ldquo;Human in Loop&rdquo; to manually select from all test cases.</span>
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Human-in-loop notice */}
+              {humanInLoop && (
+                <div className="flex items-center gap-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                  <Bot className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Human in the Loop Mode</p>
+                    <p className="text-xs text-amber-600/80 dark:text-amber-400/80">
+                      All test cases are available for manual selection. Review and select the ones you want to generate scripts for.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Selection card */}
+              <div className="rounded-xl border border-border bg-card">
+                <div className="flex flex-col gap-3 p-4 border-b border-border">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-muted-foreground" />
+                      <span className="font-medium">Select Test Cases for Script Generation</span>
+                      {(() => {
+                        // Count selections only within the current
+                        // filtered view so the badge can't exceed the
+                        // visible rows. Total-selected is shown as a
+                        // parenthetical when filters are active.
+                        const filteredIds = filteredTestCases.map((tc, i) => getTestCaseId(tc, i));
+                        const selectedInFiltered = filteredIds.reduce(
+                          (n, id) => n + (selectedTestCases.has(id) ? 1 : 0),
+                          0,
+                        );
+                        const isFiltered = filteredTestCases.length !== eligibleTestCases.length;
+                        return (
+                          <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                            {selectedInFiltered} of {filteredTestCases.length} selected
+                            {isFiltered && (
+                              <span className="ml-1">
+                                ({selectedTestCases.size}/{eligibleTestCases.length} total)
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={toggleAllTestCases} disabled={disabled}>
+                      {(() => {
+                        const filteredIds = filteredTestCases.map((tc, i) => getTestCaseId(tc, i));
+                        const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedTestCases.has(id));
+                        return allFilteredSelected ? "Deselect All" : "Select All";
+                      })()}
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-4 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Automation:</span>
+                      <select
+                        value={automationFilter}
+                        onChange={(e) => setAutomationFilter(e.target.value as AutomationFilter)}
+                        disabled={disabled}
+                        className="text-sm border rounded-md px-2 py-1 bg-background"
+                      >
+                        <option value="all">All</option>
+                        {automationValues.map((val) => (
+                          <option key={val} value={val}>{val}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Type:</span>
+                      <select
+                        value={layerFilter}
+                        onChange={(e) => setLayerFilter(e.target.value as LayerFilter)}
+                        disabled={disabled}
+                        className="text-sm border rounded-md px-2 py-1 bg-background"
+                      >
+                        <option value="all">All</option>
+                        {layerValues.map((val) => (
+                          <option key={val} value={val}>{val}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {(automationFilter !== "all" || layerFilter !== "all") && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setAutomationFilter("all");
+                          setLayerFilter("all");
+                        }}
+                        className="text-xs h-7"
+                        disabled={disabled}
+                      >
+                        Clear Filters
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-[300px] overflow-y-auto divide-y divide-border">
+                  {filteredTestCases.length === 0 ? (
+                    <div className="p-8 text-center text-muted-foreground text-sm">
+                      No test cases match the current filters
+                    </div>
+                  ) : (
+                    filteredTestCases.map((tc, index) => {
+                      const id = getTestCaseId(tc, index);
+                      const automationHint = tc.automation_hint || tc.automated || "";
+                      const testLayer = tc.test_case_layer || tc.layer || tc.test_type || "";
+                      return (
+                        <div key={id} className="hover:bg-muted/50">
+                          <div
+                            className="flex items-start gap-3 p-4 cursor-pointer"
+                            onClick={() => toggleTestCaseSelection(id)}
+                          >
+                            <div
+                              className={cn(
+                                "w-5 h-5 rounded border-2 flex items-center justify-center mt-0.5 shrink-0 transition-colors",
+                                selectedTestCases.has(id)
+                                  ? "bg-primary border-primary"
+                                  : "border-border",
+                              )}
+                            >
+                              {selectedTestCases.has(id) && (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-primary-foreground" />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">
+                                  {tc.test_case_id || tc.tc_id || `TC-${index + 1}`}
+                                </span>
+                                <p className="font-medium truncate">{getTestCaseName(tc)}</p>
+                                {automationHint && (
+                                  <span
+                                    className={cn(
+                                      "text-xs px-2 py-0.5 rounded-full font-medium",
+                                      automationHint.toLowerCase() === "yes" &&
+                                        "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+                                      automationHint.toLowerCase() === "no" &&
+                                        "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+                                      automationHint.toLowerCase() === "maybe" &&
+                                        "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+                                    )}
+                                  >
+                                    Auto: {automationHint}
+                                  </span>
+                                )}
+                                {testLayer && (
+                                  <span
+                                    className={cn(
+                                      "text-xs px-2 py-0.5 rounded-full font-medium",
+                                      testLayer.toUpperCase().includes("API") &&
+                                        "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
+                                      testLayer.toUpperCase().includes("UI") &&
+                                        "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+                                      testLayer.toUpperCase().includes("E2E") &&
+                                        "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
+                                      testLayer.toUpperCase() === "WEB" &&
+                                        "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+                                    )}
+                                  >
+                                    {testLayer}
+                                  </span>
+                                )}
+                              </div>
+                              {tc.description && (
+                                <p className="text-sm text-muted-foreground mt-1 line-clamp-1">
+                                  {tc.description}
+                                </p>
+                              )}
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedTestCase(expandedTestCase === id ? null : id);
+                              }}
+                            >
+                              {expandedTestCase === id ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
+                              )}
+                            </Button>
+                          </div>
+
+                          {expandedTestCase === id && (
+                            <div className="px-12 pb-4 space-y-3">
+                              {(tc.preconditions?.length ?? 0) > 0 && (
+                                <div>
+                                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
+                                    Preconditions
+                                  </p>
+                                  <ul className="list-disc list-inside text-sm text-muted-foreground">
+                                    {tc.preconditions?.map((p, i) => (
+                                      <li key={i}>{p}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                              {(tc.test_steps?.length ?? 0) > 0 && (
+                                <div>
+                                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
+                                    Test Steps
+                                  </p>
+                                  <div className="space-y-2">
+                                    {tc.test_steps?.map((step, i) => (
+                                      <div key={i} className="p-2 rounded bg-muted/50 text-sm">
+                                        <div className="flex gap-2">
+                                          <span className="font-medium text-primary shrink-0">
+                                            Step {step.step_number || i + 1}:
+                                          </span>
+                                          <span>{step.action}</span>
+                                        </div>
+                                        {step.expected_result && (
+                                          <p className="text-muted-foreground mt-1 pl-14">
+                                            <span className="font-medium">Expected:</span> {step.expected_result}
+                                          </p>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Test Data Files with Toggle */}
@@ -931,91 +1440,8 @@ export function ConfigForm({
             </h3>
           </div>
 
-          {/* Two main options: Generate New vs Use Existing */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                setFrameworkSource("generate");
-                set({ frameworkSource: "generate" });
-                setFrameworkDetected(false);
-                setDetectedInfo(null);
-              }}
-              className={cn(
-                "flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left",
-                frameworkSource === "generate"
-                  ? "border-primary bg-primary/5"
-                  : "border-border bg-background hover:border-primary/40",
-              )}
-            >
-              <div className={cn(
-                "p-2 rounded-lg",
-                frameworkSource === "generate" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
-              )}>
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div>
-                <p className={cn(
-                  "text-sm font-medium",
-                  frameworkSource === "generate" ? "text-primary" : "text-foreground"
-                )}>
-                  Generate New
-                </p>
-                <p className="text-[10px] text-muted-foreground">
-                  Create framework + scripts
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                // Default to GitHub when switching to Use Existing
-                const next: FrameworkSource =
-                  frameworkSource === "generate" ? "github" : frameworkSource;
-                setFrameworkSource(next);
-                set({ frameworkSource: next });
-                setFrameworkDetected(false);
-                setDetectedInfo(null);
-              }}
-              className={cn(
-                "flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left",
-                frameworkSource !== "generate"
-                  ? "border-primary bg-primary/5"
-                  : "border-border bg-background hover:border-primary/40",
-              )}
-            >
-              <div
-                className={cn(
-                  "p-2 rounded-lg",
-                  frameworkSource !== "generate"
-                    ? "bg-primary/10 text-primary"
-                    : "bg-muted text-muted-foreground",
-                )}
-              >
-                <FolderArchive className="w-4 h-4" />
-              </div>
-              <div className="flex-1">
-                <p
-                  className={cn(
-                    "text-sm font-medium",
-                    frameworkSource !== "generate"
-                      ? "text-primary"
-                      : "text-foreground",
-                  )}
-                >
-                  Use Existing
-                </p>
-                <p className="text-[10px] text-muted-foreground">
-                  Upload or connect repo
-                </p>
-              </div>
-            </button>
-          </div>
-
-          {/* Existing Framework Sub-options */}
+          {/* Existing Framework Sub-options — "Generate New" toggle was removed;
+              the standalone Test Script flow always points at an existing framework. */}
           {frameworkSource !== "generate" && (
             <div className="space-y-3 pt-3 border-t border-border">
               <div className="flex gap-2">
@@ -1262,14 +1688,49 @@ export function ConfigForm({
                         setDetectedLlmError(data.llmError || null);
                         setLlmAnalysisOpen(Boolean(data.llm));
                         setFrameworkDetected(true);
+
+                        // Mirror the detected profile onto the active form
+                        // fields so the backend generator (which reads
+                        // `framework`, `language`, `bddEnabled` directly)
+                        // produces output aligned with the analysis — BDD
+                        // .feature scenarios, scenario count, Framework
+                        // Health & Flow recordings all gate on these fields.
+                        const detectedFw = prettyName(profile.framework) as Framework;
+                        const detectedLang = prettyName(profile.language) as Language;
+                        const validFrameworks: Framework[] = [
+                          "Playwright",
+                          "Cypress",
+                          "Selenium",
+                          "WebdriverIO",
+                        ];
+                        const validLanguages: Language[] = [
+                          "TypeScript",
+                          "JavaScript",
+                          "Python",
+                          "Java",
+                          "C#",
+                        ];
+                        const fwPatch: Partial<ProjectConfig> = {};
+                        if (validFrameworks.includes(detectedFw)) {
+                          fwPatch.framework = detectedFw;
+                        }
+                        if (validLanguages.includes(detectedLang)) {
+                          fwPatch.language = detectedLang;
+                        }
+                        const bddDetected = profile.bdd?.enabled === true;
+                        if (bddDetected) {
+                          fwPatch.bddEnabled = true;
+                          setBddEnabled(true);
+                        }
                         set({
                           githubRepoUrl,
                           githubBranch: githubBranch || "main",
                           githubToken,
-                          detectedFramework: prettyName(profile.framework),
-                          detectedLanguage: prettyName(profile.language),
+                          detectedFramework: detectedFw,
+                          detectedLanguage: detectedLang,
                           detectedProfile: JSON.stringify(profile),
                           detectedLlmInsights: data.llm ? JSON.stringify(data.llm) : undefined,
+                          ...fwPatch,
                         });
                       } catch (err) {
                         setDetectError(err instanceof Error ? err.message : String(err));
@@ -2298,7 +2759,66 @@ export function ConfigForm({
         className="w-full"
         size="lg"
         disabled={!canSubmit}
-        onClick={() => onSubmit(testCaseFiles, testDataFiles, apiDocFiles)}
+        onClick={() => {
+          // If the user uploaded a structured JSON test-case file, reshape the
+          // selected subset into the same flat JSON shape the pipeline form
+          // produces (pipeline-test-cases.json). This guarantees the backend
+          // parser sees identical input regardless of entry point. Non-JSON
+          // uploads (xlsx/pdf/docx) pass through unchanged for server-side
+          // parsing.
+          let outFiles = testCaseFiles;
+          if (
+            isTestScript &&
+            parsedTestCases.length > 0 &&
+            selectedTestCases.size > 0
+          ) {
+            const subset = parsedTestCases.filter((tc, i) =>
+              selectedTestCases.has(getTestCaseId(tc, i)),
+            );
+            const jsonPayload = subset.map((tc) => {
+              const steps =
+                tc.test_steps
+                  ?.filter((s) => s.action)
+                  .map(
+                    (s) =>
+                      `${s.action}${s.expected_result ? " → Expected: " + s.expected_result : ""}${s.test_data ? " [Data: " + s.test_data + "]" : ""}`,
+                  ) ??
+                tc.steps ??
+                [];
+              return {
+                title: getTestCaseName(tc),
+                test_case_id: tc.tc_id || tc.test_case_id,
+                description: tc.description || getTestCaseName(tc),
+                steps,
+                expected_result:
+                  tc.expected_result ||
+                  tc.test_steps
+                    ?.map((s) => s.expected_result)
+                    .filter(Boolean)
+                    .join("; ") ||
+                  "",
+                preconditions: tc.preconditions || [],
+                layer: tc.test_case_layer || tc.layer || "",
+                priority: tc.priority || "",
+                tags: tc.tags || [],
+              };
+            });
+            const blob = new Blob([JSON.stringify(jsonPayload, null, 2)], {
+              type: "application/json",
+            });
+            const subsetFile = new File([blob], "pipeline-test-cases.json", {
+              type: "application/json",
+            });
+            // Drop the original JSON uploads (they've been re-emitted in the
+            // pipeline-aligned shape); keep any non-JSON uploads for
+            // server-side parsing.
+            outFiles = [
+              ...testCaseFiles.filter((f) => !/\.json$/i.test(f.name)),
+              subsetFile,
+            ];
+          }
+          onSubmit(outFiles, testDataFiles, apiDocFiles);
+        }}
       >
         {isTestScript
           ? "Generate Test Scripts"

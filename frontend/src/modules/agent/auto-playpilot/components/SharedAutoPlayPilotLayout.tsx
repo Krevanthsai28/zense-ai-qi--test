@@ -33,6 +33,7 @@ import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { GenerationResult } from "./GenerationResult";
 import { GenerationProgress } from "./GenerationProgress";
 import { EntityPreviewTable } from "./DataGeniFixturePreview";
+import { derivePushPrefill } from "../utils/push-prefill";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import type { GenerationResult as GenerationResultType } from "../types";
@@ -62,15 +63,18 @@ export function incrementModeCount(mode: Mode) {
 /* ── Breadcrumb labels ────────────────────────────────────────────────────── */
 /** Maps the sub-page mode to the pipeline agent ID stored in localStorage */
 const MODE_PIPELINE_ID: Record<Mode, string> = {
-  framework: "auto-playpilot:framework-scripts",
-  "test-script": "auto-playpilot:test-script",
+  // All script-generation modes share a single unified agent id now.
+  framework: "auto-playpilot",
+  "test-script": "auto-playpilot",
   "code-conversion": "auto-playpilot",
+  "test-execution": "auto-playpilot:execution",
 };
 
 const MODE_LABELS: Record<Mode, string> = {
-  framework: "Framework Generation",
-  "test-script": "Test Script Generation",
+  framework: "Framework and Script Generation",
+  "test-script": "Test Script Generation (Existing Framework)",
   "code-conversion": "Code Conversion",
+  "test-execution": "Test Execution",
 };
 
 /* ── CaseGeni types ───────────────────────────────────────────────────────── */
@@ -666,21 +670,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
               filterDomains={sectorConfig?.kbDomains}
             />
           )}
-          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} pushPrefill={(() => {
-            const fs = config.frameworkSource;
-            // Prefer explicit frameworkSource, but fall back to whichever
-            // repo URL is populated. In pipeline test-script mode the user
-            // may have connected via the Existing Framework form before the
-            // frameworkSource patch propagated, so relying solely on `fs`
-            // misses valid prefills.
-            if (config.githubRepoUrl && (fs === "github" || !fs || fs === "generate")) {
-              return { provider: "github" as const, url: config.githubRepoUrl, branch: config.githubBranch, token: config.githubToken };
-            }
-            if (config.azureRepoUrl && (fs === "azure-devops" || !fs)) {
-              return { provider: "azuredevops" as const, url: config.azureRepoUrl, branch: config.azureBranch, token: config.azureToken };
-            }
-            return undefined;
-          })()} />
+          <GenerationResult result={result} onReset={reset} isViewingResults={isViewingPreviousResults.current} selectedRunId={selectedRunId} pipelineAgentId={pipelineAgentId} pushPrefill={derivePushPrefill(config)} />
         </>
       )}
 
