@@ -254,7 +254,7 @@ export function TestFlowsTab({ configId, appUrl, autoStart }: TestFlowsTabProps)
         total++;
         if (s.status === "success") success++;
         else if (s.status === "error") error++;
-        else if (s.status === "partial") partial++;
+        else if ((s.status as string) === "partial") partial++;
         if (s.assertion?.autoApplied) autoApplied++;
         if (s.featureRewrite) rewritten++;
       }

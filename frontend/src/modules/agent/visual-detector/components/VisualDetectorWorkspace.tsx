@@ -561,10 +561,11 @@ export function VisualDetectorWorkspace() {
       figmaNodeId: nodeId ?? "",
       targetUrl: sample.targetUrl,
     }));
-    if ("httpAuth" in sample && sample.httpAuth) {
+    const auth = "httpAuth" in sample ? (sample as Record<string, unknown>).httpAuth as { username?: string; password?: string } : null;
+    if (auth) {
       setHttpAuthEnabled(true);
-      setHttpAuthUser(sample.httpAuth.username);
-      setHttpAuthPass(sample.httpAuth.password);
+      setHttpAuthUser(auth.username ?? "");
+      setHttpAuthPass(auth.password ?? "");
     } else {
       setHttpAuthEnabled(false);
       setHttpAuthUser("");

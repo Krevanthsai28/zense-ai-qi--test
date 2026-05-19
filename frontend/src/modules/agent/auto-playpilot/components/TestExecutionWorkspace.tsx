@@ -115,7 +115,7 @@ export function TestExecutionWorkspace() {
   const { context: pipelineContext, getInputFromPreviousAgent, getOwnOutput, saveOutput, updateOutput, validateOutput, completePipeline, backUrl, clearContext } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
-  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(getDefaultLLMPickerValue);
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => getDefaultLLMPickerValue() || { providerId: '', model: '', temperature: 0.7 });
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const [kbProjectIds, setKbProjectIds] = useState<string[]>([]);
@@ -1215,7 +1215,7 @@ export function TestExecutionWorkspace() {
           <div className="space-y-2">
             <Button
               onClick={handleRun}
-              disabled={!configId || exec.status === "running"}
+              disabled={!configId || (exec.status as string) === "running"}
               size="lg"
               className="w-full h-12 text-base gap-2 bg-amber-500 hover:bg-amber-600 text-white shadow-md"
             >

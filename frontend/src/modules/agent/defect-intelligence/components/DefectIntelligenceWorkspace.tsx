@@ -105,7 +105,7 @@ export function DefectIntelligenceWorkspace() {
           reports: { html: d.reports?.html ?? "", markdown: d.reports?.markdown ?? "" },
           pattern_analysis: { common_patterns: [], unique_failures: [] },
           raw_analysis: "",
-        } as AnalysisResult);
+        } as unknown as AnalysisResult);
       }
     }
   }, [hydrated, pipelineContext?.viewResults, getOwnOutput, setResult]);

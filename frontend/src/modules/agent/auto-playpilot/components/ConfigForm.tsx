@@ -1445,11 +1445,11 @@ export function ConfigForm({
           {frameworkSource !== "generate" && (
             <div className="space-y-3 pt-3 border-t border-border">
               <div className="flex gap-2">
-                {[
+                {([
                   { id: "upload" as FrameworkSource, label: "Upload ZIP", icon: <Upload className="w-3.5 h-3.5" /> },
                   { id: "github" as FrameworkSource, label: "GitHub", icon: <GitBranch className="w-3.5 h-3.5" /> },
                   { id: "azure-devops" as FrameworkSource, label: "Azure DevOps", icon: <Link2 className="w-3.5 h-3.5" /> },
-                ].map(({ id, label, icon, disabled: optDisabled }) => (
+                ] as const).map(({ id, label, icon, disabled: optDisabled }: { id: FrameworkSource; label: string; icon: React.ReactElement; disabled?: boolean }) => (
                   <button
                     key={id}
                     type="button"
