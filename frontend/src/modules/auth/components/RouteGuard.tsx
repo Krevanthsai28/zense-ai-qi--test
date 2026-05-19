@@ -21,7 +21,7 @@ export function RouteGuard({
   if (isLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-background">
-        <Image src={loadingGif} alt="Loading…" width={160} height={160} unoptimized />
+        <Image src={loadingGif} alt="Loading…" width={160} height={160} unoptimized loading="eager" />
       </div>
     );
   }

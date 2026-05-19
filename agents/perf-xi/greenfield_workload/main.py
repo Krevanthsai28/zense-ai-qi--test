@@ -87,25 +87,27 @@ def run_layer0(
     clf_table.add_column("Value",       style="white",     min_width=35)
     clf_table.add_column("Confidence",  style="dim",       min_width=10)
 
-    clf_table.add_row("Portal Type",   classification["portal_type"],      classification["portal_type_confidence"])
-    clf_table.add_row("Domain",        classification["domain"],            "—")
-    clf_table.add_row("Geography",     classification["geography_display"], "—")
-    clf_table.add_row("Peak Concentration", f"{classification['peak_concentration']:.0%} of daily traffic in peak hour", "—")
-    clf_table.add_row("India API Ceiling", "YES — UIDAI eKYC rate limit applies" if classification["india_api_ceiling"] else "No", "—")
+    clf_table.add_row("Application Type",    classification.get("application_type", "Context-Driven Application"),   "—")
+    clf_table.add_row("Domain (Enterprise)", classification.get("mapped_domain",    "Unknown (Needs Review)"),        "—")
+    clf_table.add_row("Sub-Domain",          classification.get("detected_subdomain", "Unknown / Generic"),           "—")
+    clf_table.add_row("Portal Type",         classification["portal_type"],                                           classification["portal_type_confidence"])
+    clf_table.add_row("Geography",           classification["geography_display"],                                      "—")
+    clf_table.add_row("Peak Concentration",  f"{classification['peak_concentration']:.0%} of daily traffic in peak hour", "—")
+    clf_table.add_row("UIDAI eKYC",          classification.get("uidai_ekyc_applicable", "Not Applicable"),            "—")
 
-    routing_path = (
-        "[green]PATH A — Transactional Application Model[/]"
-        if classification["portal_type"] == "transactional_application"
-        else "[cyan]PATH B — Catalogue / Little's Law Model[/]"
-    )
-    clf_table.add_row("Algorithm Routing", routing_path, "—")
+    routing_display = classification.get("algorithm_routing", "")
+    if "Path A" in routing_display:
+        routing_cell = f"[green]{routing_display}[/]"
+    else:
+        routing_cell = f"[cyan]{routing_display}[/]"
+    clf_table.add_row("Algorithm Routing", routing_cell, "—")
     console.print(clf_table)
     console.print()
 
     # Operational users
     op_users = classification.get("operational_users", [])
     if op_users:
-        op_table = Table(title="Operational User Tier (Algorithm 3B)", show_lines=False, padding=(0, 2))
+        op_table = Table(title="Operational User Tier", show_lines=False, padding=(0, 2))
         op_table.add_column("Role", style="cyan")
         op_table.add_column("Concurrent", justify="right")
         op_table.add_column("Provenance", style="dim")
