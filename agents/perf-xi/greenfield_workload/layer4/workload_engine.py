@@ -789,6 +789,7 @@ class WorkloadEngine:
         if total_split == 0:
             total_split = 100
 
+        backend_calls = DOMAIN_AVG_API_CALLS.get(self._domain, DOMAIN_AVG_API_CALLS["generic"])
         journey_breakdown: List[Dict[str, Any]] = []
         total_applicant_cu = 0.0
 
@@ -797,6 +798,7 @@ class WorkloadEngine:
             session_min = jrn.get("session_min", 8.0)
             journey_apps_per_min = apps_per_min * split
             journey_cu = (journey_apps_per_min * session_min) / 60.0
+            journey_tps = round((journey_apps_per_min / 60.0) * backend_calls, 2)
 
             journey_breakdown.append({
                 "journey":           jrn["name"],
@@ -804,6 +806,7 @@ class WorkloadEngine:
                 "session_min":       session_min,
                 "apps_per_min":      round(journey_apps_per_min, 2),
                 "concurrent_users":  round(journey_cu, 2),
+                "tps":               journey_tps,
                 "sla_tier":          jrn.get("sla_tier", "P2"),
                 "formula":           f"({journey_apps_per_min:.2f} apps/min × {session_min} min) / 60",
             })
@@ -967,6 +970,7 @@ class WorkloadEngine:
         active_journeys = [j for j in domain_funnel if j.get("split_pct", 0) > 0]
         total_split     = sum(j["split_pct"] for j in active_journeys) or 100
 
+        burst_backend_calls = DOMAIN_AVG_API_CALLS.get(self._domain, DOMAIN_AVG_API_CALLS["generic"])
         burst_applicant_cu = 0.0
         journey_burst: List[Dict[str, Any]] = []
         steady_journey_map = {
@@ -980,16 +984,22 @@ class WorkloadEngine:
             b_cu        = (b_apps_min * session_min) / 60.0
             burst_applicant_cu += b_cu
 
-            steady_j_cu = steady_journey_map.get(jrn["name"], {}).get("concurrent_users", 0)
-            flags = self._assign_burst_flags(steady_j_cu, b_cu, 0, 0)  # TPS flags added at master table
+            steady_j  = steady_journey_map.get(jrn["name"], {})
+            steady_j_cu  = steady_j.get("concurrent_users", 0)
+            steady_j_tps = steady_j.get("tps", round((steady_apps_per_min * split / 60.0) * burst_backend_calls, 2))
+            b_tps = round((b_apps_min / 60.0) * burst_backend_calls, 2)
+            flags = self._assign_burst_flags(steady_j_cu, b_cu, steady_j_tps, b_tps)
 
             journey_burst.append({
-                "journey":          jrn["name"],
+                "journey":            jrn["name"],
+                "split_pct":          round(split * 100, 1),
                 "burst_apps_per_min": round(b_apps_min, 2),
-                "burst_cu":         round(b_cu, 2),
-                "steady_cu":        steady_j_cu,
-                "sla_tier":         jrn.get("sla_tier", "P2"),
-                "burst_flags":      flags,
+                "burst_cu":           round(b_cu, 2),
+                "burst_tps":          b_tps,
+                "steady_cu":          steady_j_cu,
+                "steady_tps":         steady_j_tps,
+                "sla_tier":           jrn.get("sla_tier", "P2"),
+                "burst_flags":        flags,
             })
 
         steady_operational_cu = operational_cu.get("total_concurrent", 0)
@@ -1363,6 +1373,7 @@ class WorkloadEngine:
             "domain":              self._domain,
             "geography":           self._geography,
             "geography_tz":        self._domain_classification.get("geography_tz", "UTC"),
+            "geography_display":   self._domain_classification.get("geography_display", self._geography),
             "peak_concentration":  self._peak_concentration(),
             "operational_users":   self._operational_users,
             "india_api_ceiling":   self._india_api_ceiling,

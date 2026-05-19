@@ -95,6 +95,7 @@ async def greenfield_run(
     screen_flows: Optional[UploadFile] = File(None),
     nfr_strategy: Optional[UploadFile] = File(None),
     additional_context: Optional[str] = Form(None),
+    geography: Optional[str] = Form(None),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
@@ -176,6 +177,7 @@ async def greenfield_run(
                 kb_context=kb_context,
                 supplementary_files=supp_files,
                 additional_context=additional_context or "",
+                user_geography=geography or "",
             )
         finally:
             os.chdir(prev_cwd)
@@ -201,6 +203,7 @@ def _run_greenfield_pipeline(
     kb_context: str = "",
     supplementary_files: Optional[List[Any]] = None,
     additional_context: str = "",
+    user_geography: str = "",
 ) -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
     # Store KB context for layer access
@@ -296,6 +299,28 @@ def _run_greenfield_pipeline(
         print(f"[Perf-Xi] Layer 0: portal_type={domain_classification.get('portal_type')}, "
               f"geography={domain_classification.get('geography')}, "
               f"india_api_ceiling={domain_classification.get('india_api_ceiling')}")
+
+        # ── User geography override ────────────────────────────────────────
+        if user_geography and user_geography.strip():
+            _geo_input = user_geography.strip().lower()
+            try:
+                from layer0.domain_classifier import _GEOGRAPHY_SIGNALS  # type: ignore[import]
+                _geo_match = None
+                for _geo in _GEOGRAPHY_SIGNALS:
+                    if _geo_input == _geo["key"] or _geo_input in [k.lower() for k in _geo["keywords"]]:
+                        _geo_match = _geo
+                        break
+                if _geo_match:
+                    domain_classification["geography"]         = _geo_match["key"]
+                    domain_classification["geography_tz"]      = _geo_match["tz"]
+                    domain_classification["geography_display"] = _geo_match["display"]
+                else:
+                    domain_classification["geography"]         = _geo_input.replace(" ", "_")
+                    domain_classification["geography_tz"]      = user_geography.strip()
+                    domain_classification["geography_display"] = user_geography.strip()
+                print(f"[Perf-Xi] Geography overridden by user to: '{domain_classification['geography']}' ({domain_classification.get('geography_display')})")
+            except Exception as _ge:
+                print(f"[Perf-Xi] Geography override failed (non-fatal): {_ge}")
     except Exception as _l0e:
         print(f"[Perf-Xi] Layer 0 classification failed (non-fatal): {_l0e}")
 
