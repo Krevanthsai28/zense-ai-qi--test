@@ -15,6 +15,7 @@ export interface GreenfieldConfig {
   screenFlowsFile?: File;
   nfrStrategyFile?: File;
   additionalContext?: string;
+  geography?: string;
   resetVectorStore: boolean;
   llmProviderId?: string;
   llmModel?: string;
@@ -99,6 +100,7 @@ export interface GreenfieldWorkloadModel {
     domain: string;
     geography: string;
     geography_tz?: string;
+    geography_display?: string;
     peak_concentration: number;
     operational_users?: Array<{ role: string; concurrent: number; provenance?: string }>;
     india_api_ceiling: boolean;

@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, FileUp, Play, RotateCcw, X } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +39,7 @@ export interface GreenfieldRunItem {
 
 interface GreenfieldInputPanelProps {
   onBack: () => void;
-  onRun: (items: GreenfieldRunItem[], additionalContext: string) => void;
+  onRun: (items: GreenfieldRunItem[], additionalContext: string, region: string) => void;
 }
 
 // --- Main Panel --------------------------------------------------------------
@@ -50,6 +51,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   const [uploadedPaths, setUploadedPaths] = useState<Map<DocTypeKey, string>>(new Map());
   const [additionalContext, setAdditionalContext] = useState("");
   const [filePathMode, setFilePathMode] = useState(false);
+  const [region, setRegion] = useState("");
   const fileInputRefs = useRef<Map<DocTypeKey, HTMLInputElement | null>>(new Map());
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -120,7 +122,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
         filePath: filePathMode ? uploadedPaths.get(d.key) : undefined,
       }))
       .filter((item) => item.file || item.filePath);
-    onRun(items, additionalContext.trim());
+    onRun(items, additionalContext.trim(), region.trim());
   };
 
   const handleReset = () => {
@@ -128,6 +130,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
     setUploadedDocs(new Map());
     setUploadedPaths(new Map());
     setAdditionalContext("");
+    setRegion("");
     setFilePathMode(false);
     fileInputRefs.current.forEach((ref) => { if (ref) ref.value = ""; });
   };
@@ -337,6 +340,26 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
             </p>
           </div>
         )}
+
+        <hr className="border-border" />
+
+        {/* Region */}
+        <div className="space-y-2">
+          <Label htmlFor="region" className="text-sm font-medium">
+            Region
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Enter your deployment region or geography. This sets the Geography / Timezone in the workload model.
+          </p>
+          <Input
+            id="region"
+            type="text"
+            placeholder="e.g. India, UK, USA, UAE, Australia…"
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="text-sm"
+          />
+        </div>
 
         <hr className="border-border" />
 

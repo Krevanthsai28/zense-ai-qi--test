@@ -4,7 +4,6 @@ import React, { Fragment, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  BarChart2,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -22,7 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { GreenfieldLoadProfilePanel } from "./GreenfieldLoadProfilePanel";
+
 import type {
   CpmConfidenceScore,
   GreenfieldFlaggedAssumption,
@@ -36,21 +35,16 @@ interface GreenfieldResultsProps {
   onReRun?: (additionalContext: string) => void;
 }
 
-type Tab = "summary" | "scenarios" | "gaps" | "load_profile";
+type Tab = "summary" | "scenarios" | "gaps";
 
 export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
-  const hasJourneyFunnel =
-    (result.explainability.journey_funnel?.length ?? 0) > 0;
   const hasStructuredModel = !!result.workload_model.step0_domain_classification;
 
   const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
     { id: "summary",   label: "Executive Summary", Icon: Sparkles },
     { id: "scenarios", label: "Test Strategy",     Icon: ListChecks },
     { id: "gaps",      label: "Gap Analysis",      Icon: AlertTriangle },
-    ...(hasJourneyFunnel
-      ? [{ id: "load_profile" as Tab, label: "Load Profile", Icon: BarChart2 }]
-      : []),
   ];
 
   return (
@@ -107,12 +101,6 @@ export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
       {tab === "summary"   && <ExecutiveSummary result={result} />}
       {tab === "scenarios" && <TestStrategyView  result={result} />}
       {tab === "gaps"      && <GapAnalysisView   result={result} onReRun={onReRun} />}
-      {tab === "load_profile" && hasJourneyFunnel && (
-        <GreenfieldLoadProfilePanel
-          journeyFunnel={result.explainability.journey_funnel!}
-          systemPeakTps={result.workload_model.tps_bands?.system_tps?.peak}
-        />
-      )}
     </div>
   );
 }
@@ -988,17 +976,35 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const geoLine    = (step0?.geography ?? "generic").padEnd(20);
   const dateLine   = wl.metadata?.model_date ?? new Date().toISOString().slice(0, 10);
 
+  // PATH A — transactional variables
+  const appsPerMinDictRaw = !isPathB ? (step1.apps_per_min as Record<string, unknown> | undefined) : undefined;
+  const appsPerMinVals    = (appsPerMinDictRaw?.apps_per_min as { low?: number; mid?: number; high?: number } | undefined);
+  const appsPerMinMid     = appsPerMinVals?.mid ?? 0;
+  const beCallsPathA      = (step1.backend_calls_per_app as number | undefined) ?? 10;
+  const totalApplicantCU  = step2.total_applicant_cu ?? step2.total_system_cu;
+
   const jTable = journeys.map(j =>
-    `  │ ${j.journey.padEnd(32)} │  ${((j.split_pct ?? 0) * 100).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
+    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
   ).join("\n");
 
-  const calcLog = [
+  const burstSection = [
+    `━━━  BURST / FESTIVE WORKLOAD  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Model   : ${burstModel}  |  Trigger : ${burstTrig}  |  Factor : ${burstMult}×`,
+    `  Steady CU  = ${fmt(steadyCU).padStart(10)}  →  Burst CU  = ${fmt(burstCU).padStart(10)}  (×${burstAmpCU})`,
+    `  Steady TPS = ${steadyTPS.toFixed(3).padStart(10)}  →  Burst TPS = ${burstTPS.toFixed(3).padStart(10)}  (×${burstAmpTPS})`,
+  ];
+
+  const calcLogHeader = [
     `┌─────────────────────────────────────────────────────────────────────────────┐`,
     `│  WORKLOAD MODEL — CALCULATION LOG                                           │`,
     `│  Domain   : ${domainLine}  Path : ${pathLabel.padEnd(30)}  │`,
     `│  Geography: ${geoLine}  Date : ${dateLine}                    │`,
     `└─────────────────────────────────────────────────────────────────────────────┘`,
     ``,
+  ];
+
+  const calcLog = isPathB ? [
+    ...calcLogHeader,
     `━━━  STEP 1 — INCOMING TRAFFIC  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
     `  Source        : Monthly Active Users (MAU)`,
     `  MAU           = ${fmt(mau).padStart(10)}  (BRD / industry default)`,
@@ -1028,10 +1034,31 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
     `  Backend Calls / Txn  = ${beCalls}  (industry default)`,
     `  Total TPS             = ${arrRate.toFixed(4)} × ${beCalls}  =  ${totalTps.toFixed(3)}  TPS`,
     ``,
-    `━━━  BURST / FESTIVE WORKLOAD  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Model   : ${burstModel}  |  Trigger : ${burstTrig}  |  Factor : ${burstMult}×`,
-    `  Steady CU  = ${fmt(steadyCU).padStart(10)}  →  Burst CU  = ${fmt(burstCU).padStart(10)}  (×${burstAmpCU})`,
-    `  Steady TPS = ${steadyTPS.toFixed(3).padStart(10)}  →  Burst TPS = ${burstTPS.toFixed(3).padStart(10)}  (×${burstAmpTPS})`,
+    ...burstSection,
+  ].join("\n") : [
+    ...calcLogHeader,
+    `━━━  STEP 1 — APPLICATION THROUGHPUT (Algorithm 3A)  ━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Source          : Applications / Encounters Per Minute (peak)`,
+    `  Apps/min (peak) = ${fmt(appsPerMinMid).padStart(10)}  (BRD / industry default)`,
+    `  Backend Calls   = ${beCallsPathA.toString().padStart(10)}  calls per application`,
+    ``,
+    `━━━  STEP 2 — JOURNEY CONCURRENT USERS (Algorithm 3A)  ━━━━━━━━━━━━━━━━━━━━━`,
+    `  Formula: Journey CU = (Apps/min × Journey Split%) × Session_min / 60`,
+    `  Total Applicant CU = ${fmt(totalApplicantCU)}`,
+    ``,
+    `  ┌──────────────────────────────────┬──────────┬──────────────┬───────────┐`,
+    `  │ Journey                          │ Funnel % │  Conc. Users │   TPS     │`,
+    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    jTable,
+    `  ├──────────────────────────────────┼──────────┼──────────────┼───────────┤`,
+    `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(totalApplicantCU).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
+    `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
+    ``,
+    `━━━  STEP 3 — BACKEND TPS (Algorithm 3A-TPS)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Backend Calls / App  = ${beCallsPathA}  (domain benchmark)`,
+    `  Total TPS             = (${fmt(appsPerMinMid)} / 60) × ${beCallsPathA}  =  ${totalTps.toFixed(3)}  TPS`,
+    ``,
+    ...burstSection,
   ].join("\n");
 
   return (
@@ -1057,12 +1084,17 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
 
           {/* Input Variables strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { label: "DAU",         value: fmt(dau),           sub: `MAU (${fmt(mau)}) ÷ 30` },
-              { label: "Peak Hour %", value: `${peakPct}%`,      sub: `${fmt(peakUsers)} peak-hour users` },
-              { label: "Avg Session", value: `${sessionMin} min`, sub: `${sessionSec} sec` },
-              { label: "Funnel Split",value: `${journeys.length} Journeys`, sub: "DEFAULT %" },
-            ].map(({ label, value, sub }) => (
+            {(isPathB ? [
+              { label: "DAU",          value: fmt(dau),                sub: `MAU (${fmt(mau)}) ÷ 30` },
+              { label: "Peak Hour %",  value: `${peakPct}%`,           sub: `${fmt(peakUsers)} peak-hour users` },
+              { label: "Avg Session",  value: `${sessionMin} min`,     sub: `${sessionSec} sec` },
+              { label: "Funnel Split", value: `${journeys.length} Journeys`, sub: "DEFAULT %" },
+            ] : [
+              { label: "Apps/min (peak)", value: fmt(appsPerMinMid),        sub: "BRD / industry default" },
+              { label: "Peak Hour %",     value: `${peakPct}%`,             sub: "Industry default / BRD" },
+              { label: "Backend Calls",   value: `${beCallsPathA}`,         sub: "calls per application" },
+              { label: "Funnel Split",    value: `${journeys.length} Journeys`, sub: "DEFAULT %" },
+            ]).map(({ label, value, sub }) => (
               <div key={label} className="rounded-lg border bg-muted/30 px-4 py-3">
                 <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">{label}</div>
                 <div className="text-base font-bold font-mono">{value}</div>
@@ -1729,9 +1761,11 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
 
   if (!step0) return null;
 
-  const ssCU    = step2?.total_system_cu ?? 0;
+  const ssCU         = step2?.total_system_cu ?? 0;
+  const ssApplicantCU = step2?.total_applicant_cu ?? ssCU;
   const ssTPS   = step2?.backend_tps    ?? 0;
-  const burstCU  = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
+  const burstCU          = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
+  const burstApplicantCU  = step3?.burst_applicant_cu ?? burstCU;
   const burstTPS = step3?.burst_tps       ?? 0;
   const burstFactor = step3?.burst_amplification_cu ?? (ssCU > 0 ? +(burstCU / ssCU).toFixed(2) : 0);
   const notices  = confScore?.validation_priority ?? [];
@@ -1781,7 +1815,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
           rows={[
             ["Portal Application Type", <strong key="pt">{step0.portal_type?.replace(/_/g, " ") ?? "—"}</strong>, `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A — Transactional (3A/3B/3C)" : "PATH B — Catalogue / Little's Law"}`],
             ["Domain", <strong key="d">{step0.domain?.replace(/_/g, " ") ?? "—"}</strong>, "Detected from BRD text"],
-            ["Geography / Timezone", <strong key="g">{step0.geography ?? "—"}</strong>, step0.geography_tz ?? "UTC"],
+            ["Geography / Timezone", <strong key="g">{step0.geography_display ?? step0.geography ?? "—"}</strong>, step0.geography_tz ?? "UTC"],
             ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Fraction of daily traffic during peak hour"],
             ["Operational Users",
               (step0.operational_users?.length ?? 0) > 0
@@ -1811,7 +1845,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
                 (j.tps ?? 0).toFixed(2),
                 <SlaBadge key={j.journey} tier={j.sla_tier} />,
               ])}
-              totalRow={["TOTAL", "100%", fmt(ssCU), ssTPS.toFixed(2), "—"]}
+              totalRow={["TOTAL", "100%", fmt(ssApplicantCU), ssTPS.toFixed(2), "—"]}
             />
           </div>
         </CpmSectionCard>
@@ -1865,7 +1899,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
                     {(j.burst_flags ?? []).map((f, fi) => <FlagBadge key={fi} flag={f} />)}
                   </span>,
                 ])}
-                totalRow={["TOTAL", "100%", fmt(burstCU), burstTPS.toFixed(2), "—", ""]}
+                totalRow={["TOTAL", "100%", fmt(burstApplicantCU), burstTPS.toFixed(2), "—", ""]}
               />
             )}
           </div>
@@ -1893,6 +1927,42 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
   const parsedSecs   = parseRSections(result.explainability.executive_summary ?? "");
   // Use structured CPM report when Layer 4 dual-path data is available
   const hasStructuredModel = !!wl.step0_domain_classification;
+
+  // Scripting Priority Matrix — group journey names from step2 by SLA tier
+  const scriptingGroups = (() => {
+    const journeys = result.workload_model.step2_steady_state?.journey_workload ?? [];
+    const g: Record<string, string[]> = {};
+    for (const jw of journeys) {
+      const tier = (jw.sla_tier ?? "P3").toUpperCase();
+      if (!g[tier]) g[tier] = [];
+      g[tier].push(jw.journey);
+    }
+    return g;
+  })();
+  const scriptingTierConfig = [
+    {
+      key: "P1", label: "Must Test", tagline: "Revenue Critical",
+      cardCls: "rounded-lg border border-rose-200 bg-rose-50/50 dark:border-rose-800/60 dark:bg-rose-950/20 p-4",
+      badgeCls: "text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-900/40 dark:text-rose-400 dark:border-rose-800",
+      labelCls: "text-xs font-semibold text-rose-700 dark:text-rose-400",
+      dotCls: "bg-rose-500",
+    },
+    {
+      key: "P2", label: "Should Test", tagline: "Operational",
+      cardCls: "rounded-lg border border-amber-200 bg-amber-50/50 dark:border-amber-800/60 dark:bg-amber-950/20 p-4",
+      badgeCls: "text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200 dark:bg-amber-900/40 dark:text-amber-400 dark:border-amber-800",
+      labelCls: "text-xs font-semibold text-amber-700 dark:text-amber-400",
+      dotCls: "bg-amber-500",
+    },
+    {
+      key: "P3", label: "Nice to Have", tagline: "Informational",
+      cardCls: "rounded-lg border border-slate-200 bg-slate-50/50 dark:border-slate-700/60 dark:bg-slate-900/20 p-4",
+      badgeCls: "text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700",
+      labelCls: "text-xs font-semibold text-slate-600 dark:text-slate-400",
+      dotCls: "bg-slate-400",
+    },
+  ];
+  const activeScriptingTiers = scriptingTierConfig.filter(t => (scriptingGroups[t.key]?.length ?? 0) > 0);
 
   return (
     <div className="space-y-4">
@@ -2096,6 +2166,41 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
           <div className="px-5 py-3">
             <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">Primary Pattern</div>
             <div className="text-sm font-semibold">{result.test_strategy_summary.primary_pattern_basis ?? "-"}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Scripting Priority Matrix */}
+      {activeScriptingTiers.length > 0 && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-3 border-b bg-pink-500/5 flex items-center gap-2">
+            <ListChecks className="w-4 h-4 text-pink-500" />
+            <h3 className="font-semibold text-sm text-pink-700 dark:text-pink-300">Scripting Priority Matrix</h3>
+          </div>
+          <div className={`p-4 grid gap-3 ${
+            activeScriptingTiers.length === 1 ? "grid-cols-1 max-w-sm" :
+            activeScriptingTiers.length === 2 ? "grid-cols-1 md:grid-cols-2" :
+            "grid-cols-1 md:grid-cols-3"
+          }`}>
+            {activeScriptingTiers.map((tier) => (
+              <div key={tier.key} className={tier.cardCls}>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className={tier.badgeCls}>{tier.key}</span>
+                  <div className="leading-tight">
+                    <div className={tier.labelCls}>{tier.label}</div>
+                    <div className="text-[10px] text-muted-foreground">{tier.tagline}</div>
+                  </div>
+                </div>
+                <ul className="space-y-1.5">
+                  {scriptingGroups[tier.key].map((item, i) => (
+                    <li key={i} className="flex items-start gap-2 text-xs text-foreground">
+                      <span className={`mt-1 w-1.5 h-1.5 rounded-full shrink-0 ${tier.dotCls}`} />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
       )}

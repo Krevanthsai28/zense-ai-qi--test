@@ -61,6 +61,7 @@ export function PerfXiWorkspace() {
   // ── Last greenfield run config (for re-run from Assumptions Override) ──────
   const [lastGfItems, setLastGfItems] = useState<GreenfieldRunItem[] | null>(null);
   const [lastGfContext, setLastGfContext] = useState<string>("");
+  const [lastGfRegion, setLastGfRegion] = useState<string>("");
 
   // ── LLM settings (shared across all input stages) ─────────────────────────
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
@@ -155,9 +156,10 @@ export function PerfXiWorkspace() {
 
   // ── Run handlers ───────────────────────────────────────────────────────────
   const handleRunGreenfield = useCallback(
-    async (items: GreenfieldRunItem[], additionalContext: string) => {
+    async (items: GreenfieldRunItem[], additionalContext: string, region: string = "") => {
       setLastGfItems(items);
       setLastGfContext(additionalContext);
+      setLastGfRegion(region);
       setStep("results");
       setMultiGfResults(null);
       setMultiGfActiveTab(0);
@@ -168,6 +170,7 @@ export function PerfXiWorkspace() {
           brdFile: items[0].file,
           brdFilePath: items[0].filePath,
           additionalContext: additionalContext || undefined,
+          geography: region || undefined,
           resetVectorStore: false,
           llmProviderId: llmPicker.providerId,
           llmModel: llmPicker.model,
@@ -186,6 +189,7 @@ export function PerfXiWorkspace() {
               brdFile: item.file,
               brdFilePath: item.filePath,
               additionalContext: additionalContext || undefined,
+              geography: region || undefined,
               resetVectorStore: false,
               llmProviderId: llmPicker.providerId,
               llmModel: llmPicker.model,
@@ -212,9 +216,9 @@ export function PerfXiWorkspace() {
       if (!lastGfItems) return;
       // Merge original context with overrides
       const merged = [lastGfContext, overrideContext].filter(Boolean).join("\n\n");
-      await handleRunGreenfield(lastGfItems, merged);
+      await handleRunGreenfield(lastGfItems, merged, lastGfRegion);
     },
-    [lastGfItems, lastGfContext, handleRunGreenfield],
+    [lastGfItems, lastGfContext, lastGfRegion, handleRunGreenfield],
   );
 
   const handleRunBrownfield = (cfg: Parameters<typeof runBrownfieldFlow>[0]) => {
