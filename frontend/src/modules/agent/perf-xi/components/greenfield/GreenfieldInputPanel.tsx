@@ -9,6 +9,18 @@ import { Input } from "@/components/ui/input";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 
+/** Parse a visitor count string that may carry M / K / B suffixes.
+ *  "5M" → 5_000_000,  "2.8m" → 2_800_000,  "500k" → 500_000,  "1200000" → 1_200_000 */
+function parseVisitorCount(raw: string): number {
+  const cleaned = raw.replace(/,/g, "").trim();
+  const lower = cleaned.toLowerCase();
+  if (!lower) return 0;
+  if (lower.endsWith("b")) return (parseFloat(lower) || 0) * 1_000_000_000;
+  if (lower.endsWith("m")) return (parseFloat(lower) || 0) * 1_000_000;
+  if (lower.endsWith("k")) return (parseFloat(lower) || 0) * 1_000;
+  return parseFloat(lower.replace(/[^0-9.]/g, "")) || 0;
+}
+
 // --- Document type catalogue -------------------------------------------------
 
 type DocTypeKey =
@@ -52,6 +64,8 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   const [additionalContext, setAdditionalContext] = useState("");
   const [filePathMode, setFilePathMode] = useState(false);
   const [region, setRegion] = useState("");
+  const [visitorType, setVisitorType] = useState<"monthly" | "daily">("monthly");
+  const [visitorCount, setVisitorCount] = useState("");
   const fileInputRefs = useRef<Map<DocTypeKey, HTMLInputElement | null>>(new Map());
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -122,7 +136,34 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
         filePath: filePathMode ? uploadedPaths.get(d.key) : undefined,
       }))
       .filter((item) => item.file || item.filePath);
-    onRun(items, additionalContext.trim(), region.trim());
+
+    // Inject visitor volume hint into additionalContext.
+    // BRD-extracted MAU/DAU always takes priority; this is a fallback only.
+    let contextWithVisitors = additionalContext.trim();
+    const num = parseVisitorCount(visitorCount);
+    if (num > 0) {
+      const isMonthly = visitorType === "monthly";
+      const visitorInstruction = [
+        "[USER-PROVIDED VISITOR VOLUME — use only if BRD/FRD does not explicitly state MAU or DAU]",
+        isMonthly
+          ? `Monthly Active Users (MAU) = ${num.toLocaleString()}`
+          : `Daily Active Users (DAU) = ${num.toLocaleString()}`,
+        "Calculation path: PATH B — Little's Law  (N = \u03bb \u00d7 W)",
+        isMonthly
+          ? `  DAU = MAU \u00f7 30 = ${Math.round(num / 30).toLocaleString()}`
+          : `  MAU \u2248 DAU \u00d7 30 = ${Math.round(num * 30).toLocaleString()}`,
+        "  Peak Users = DAU \u00d7 peak_concentration_%",
+        "  Arrival Rate \u03bb = Peak Users \u00f7 3600  (users/sec)",
+        "  N (Concurrent Users) = \u03bb \u00d7 session_duration_sec",
+        "  Backend TPS = \u03bb \u00d7 backend_calls_per_transaction",
+        "Do NOT use Apps/min-based PATH A for this domain — use Little's Law throughout.",
+      ].join("\n");
+      contextWithVisitors = contextWithVisitors
+        ? `${visitorInstruction}\n\n${contextWithVisitors}`
+        : visitorInstruction;
+    }
+
+    onRun(items, contextWithVisitors, region.trim());
   };
 
   const handleReset = () => {
@@ -131,6 +172,8 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
     setUploadedPaths(new Map());
     setAdditionalContext("");
     setRegion("");
+    setVisitorType("monthly");
+    setVisitorCount("");
     setFilePathMode(false);
     fileInputRefs.current.forEach((ref) => { if (ref) ref.value = ""; });
   };
@@ -359,6 +402,59 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
             onChange={(e) => setRegion(e.target.value)}
             className="text-sm"
           />
+        </div>
+
+        <hr className="border-border" />
+
+        {/* Visitor Volume */}
+        <div className="space-y-3">
+          <div>
+            <Label className="text-sm font-medium">
+              Visitor Volume <span className="text-muted-foreground font-normal">(optional)</span>
+            </Label>
+            <p className="text-xs text-muted-foreground mt-1">
+              Used for Little&apos;s Law concurrency (PATH B). If the BRD already contains MAU / DAU,
+              those take priority over this value.
+            </p>
+          </div>
+
+          {/* Radio buttons */}
+          <div className="flex gap-6">
+            {(["monthly", "daily"] as const).map((t) => (
+              <label key={t} className="flex items-center gap-2 cursor-pointer select-none">
+                <span
+                  onClick={() => setVisitorType(t)}
+                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                    visitorType === t ? "border-pink-500" : "border-border"
+                  }`}
+                >
+                  {visitorType === t && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
+                </span>
+                <span className="text-sm" onClick={() => setVisitorType(t)}>
+                  {t === "monthly" ? "Monthly visitors (MAU)" : "Daily visitors (DAU)"}
+                </span>
+              </label>
+            ))}
+          </div>
+
+          {/* Count input with live DAU/MAU preview */}
+          <div className="flex items-center gap-3">
+            <Input
+              type="text"
+              inputMode="numeric"
+              placeholder={visitorType === "monthly" ? "e.g. 2800000 or 2.8M" : "e.g. 91700"}
+              value={visitorCount}
+              onChange={(e) => setVisitorCount(e.target.value)}
+              className="text-sm max-w-xs"
+            />
+            {parseVisitorCount(visitorCount) > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {visitorType === "monthly"
+                  ? `DAU \u2248 ${Math.round(parseVisitorCount(visitorCount) / 30).toLocaleString()}`
+                  : `MAU \u2248 ${Math.round(parseVisitorCount(visitorCount) * 30).toLocaleString()}`}
+              </span>
+            )}
+          </div>
         </div>
 
         <hr className="border-border" />
