@@ -207,6 +207,8 @@ class WorkloadEngine:
         operational_users: Optional[List[Dict[str, Any]]] = None,
         india_api_ceiling: bool = False,
         domain_classification: Optional[Dict[str, Any]] = None,
+        force_path_b: bool = False,
+        visitor_override_mau: int = 0,
     ):
         self.assumptions: List[Dict[str, Any]] = assumption_register.get("assumptions", [])
         self.pattern_report = pattern_report
@@ -218,6 +220,7 @@ class WorkloadEngine:
         self._operational_users: List[Dict[str, Any]] = operational_users or []
         self._india_api_ceiling = india_api_ceiling
         self._domain_classification = domain_classification or {}
+        self._visitor_override_mau: int = visitor_override_mau
 
         from typing import cast as _cast
         _pp_raw = pattern_report.get("primary_pattern")
@@ -225,13 +228,15 @@ class WorkloadEngine:
         self.primary_pattern_id: str = str(_pp.get("pattern_id", "default"))
 
         # Determine routing path
-        self._is_transactional = (
+        # force_path_b=True (set when user provides explicit MAU/DAU) overrides domain-based routing.
+        self._is_transactional = False if force_path_b else (
             portal_type == "transactional_application"
             or domain in TRANSACTIONAL_DOMAINS
         )
         print(
             f"[WORKLOAD ENGINE] domain='{domain}' | portal='{portal_type}' | "
             f"geo='{geography}' | path={'A (Transactional)' if self._is_transactional else 'B (Catalogue)'}"
+            + (" [force_path_b=True]" if force_path_b else "")
         )
 
     # ── Lookup helpers ────────────────────────────────────────────────────────
@@ -299,9 +304,43 @@ class WorkloadEngine:
         # Use domain-specific defaults when no BRD volumetrics were extracted
         _td = DOMAIN_TRAFFIC_DEFAULTS.get(self._domain, DOMAIN_TRAFFIC_DEFAULTS["generic"])
 
-        monthly_lo, monthly_hi = _parse_range(
-            (a_monthly or {}).get("value", _td["monthly"])
+        # ── Determine monthly visitor count (priority order) ──────────────────
+        # 1. BRD-extracted monthly value (high confidence)
+        # 2. Annual BRD value ÷ 12  (common in healthcare: "annually serving 2M patients")
+        # 3. User-provided MAU override from the input panel
+        # 4. Domain benchmark default
+        _monthly_prov = ((a_monthly or {}).get("provenance") or "").upper()
+        _brd_has_monthly = bool(a_monthly) and _monthly_prov in ("BRD", "EXTRACTED", "LLM_EXTRACTED")
+
+        # Annual → monthly conversion (e.g. healthcare BRDs say "2M patients/year")
+        _a_annual = (
+            self._a("annual", "patient")
+            or self._a("annual", "visitor")
+            or self._a("annual", "user")
+            or self._a("yearly", "patient")
+            or self._a("yearly", "visitor")
+            or self._a("yearly", "user")
         )
+
+        if _brd_has_monthly:
+            # Highest priority: explicit monthly from BRD
+            monthly_lo, monthly_hi = _parse_range((a_monthly or {}).get("value", _td["monthly"]))
+        elif _a_annual:
+            # Annual BRD data — divide by 12 to get monthly
+            _ann_lo, _ann_hi = _parse_range((_a_annual or {}).get("value", "0"))
+            if _ann_lo > 0 or _ann_hi > 0:
+                monthly_lo = _ann_lo / 12
+                monthly_hi = _ann_hi / 12
+                print(f"[WORKLOAD ENGINE] Annual→Monthly: {int(_ann_lo):,}–{int(_ann_hi):,} ÷ 12 = {int(monthly_lo):,}–{int(monthly_hi):,}")
+            else:
+                monthly_lo, monthly_hi = _parse_range((a_monthly or {}).get("value", _td["monthly"]))
+        elif self._visitor_override_mau > 0:
+            # User-provided override from the input panel (fallback when BRD lacks volumetrics)
+            monthly_lo = monthly_hi = float(self._visitor_override_mau)
+            print(f"[WORKLOAD ENGINE] User MAU override applied: {self._visitor_override_mau:,}")
+        else:
+            # Domain benchmark default
+            monthly_lo, monthly_hi = _parse_range((a_monthly or {}).get("value", _td["monthly"]))
         peak_pct_lo, peak_pct_hi = _parse_range(
             (a_peak or {}).get("value", _td["peak_pct"])
         )

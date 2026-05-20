@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
+import { ExplainabilityReportView } from "./GreenfieldExplainabilityReport";
 import type {
   CpmConfidenceScore,
   GreenfieldFlaggedAssumption,
@@ -35,16 +36,16 @@ interface GreenfieldResultsProps {
   onReRun?: (additionalContext: string) => void;
 }
 
-type Tab = "summary" | "scenarios" | "gaps";
+type Tab = "summary" | "explainability" | "gaps";
 
 export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
   const hasStructuredModel = !!result.workload_model.step0_domain_classification;
 
   const TABS: Array<{ id: Tab; label: string; Icon: typeof Activity }> = [
-    { id: "summary",   label: "Executive Summary", Icon: Sparkles },
-    { id: "scenarios", label: "Test Strategy",     Icon: ListChecks },
-    { id: "gaps",      label: "Gap Analysis",      Icon: AlertTriangle },
+    { id: "summary",        label: "Executive Summary",    Icon: Sparkles },
+    { id: "gaps",           label: "Gap Analysis",          Icon: AlertTriangle },
+    { id: "explainability", label: "Explainability Report", Icon: FileText },
   ];
 
   return (
@@ -98,9 +99,9 @@ export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
         ))}
       </div>
 
-      {tab === "summary"   && <ExecutiveSummary result={result} />}
-      {tab === "scenarios" && <TestStrategyView  result={result} />}
-      {tab === "gaps"      && <GapAnalysisView   result={result} onReRun={onReRun} />}
+      {tab === "summary"        && <ExecutiveSummary          result={result} />}
+      {tab === "explainability"  && <ExplainabilityReportView  result={result} />}
+      {tab === "gaps"            && <GapAnalysisView           result={result} onReRun={onReRun} />}
     </div>
   );
 }
@@ -963,8 +964,8 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const totalTps   = step2.backend_tps;
   const journeys   = step2.journey_workload ?? [];
   const burstMult  = step3?.burst_multiplier ?? 3;
-  const steadyCU   = step3?.steady_cu ?? step2.total_system_cu;
-  const burstCU    = step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult);
+  const steadyCU   = step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu;
+  const burstCU    = step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult);
   const steadyTPS  = step3?.steady_tps ?? totalTps;
   const burstTPS   = step3?.burst_tps ?? 0;
   const burstModel = step3?.model ?? "FOMO Concurrency";
@@ -1642,15 +1643,45 @@ function TestConfigPanel({ cfg, onChangeDraft, onApply, onReset }: {
   );
 }
 
+function matchScenarioToTarget(
+  scenarios: GreenfieldTestScenario[],
+  testType: string,
+): GreenfieldTestScenario | undefined {
+  const tl = testType.toLowerCase();
+  const keywords = ["baseline", "soak", "endurance", "stress", "spike", "peak", "load", "burst"];
+  const direct = scenarios.find((s) => s.type.toLowerCase() === tl);
+  if (direct) return direct;
+  for (const kw of keywords) {
+    if (tl.includes(kw)) {
+      const found = scenarios.find(
+        (s) => s.type.toLowerCase().includes(kw) || s.name.toLowerCase().includes(kw),
+      );
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 function PerformanceTestTargetsPanel({
   targets,
+  scenarios = [],
 }: {
   targets: NonNullable<GreenfieldResult["workload_model"]["performance_test_targets"]>;
+  scenarios?: GreenfieldTestScenario[];
 }) {
+  const normalizeTarget = (t: typeof targets[number]) => {
+    const isBaseline = t.test_type.toLowerCase().includes("baseline");
+    return {
+      displayType: isBaseline ? "Baseline Load" : t.test_type,
+      durMin: isBaseline ? 60 : t.duration_min,
+    };
+  };
+
   const makeConfigs = (): PerfTestConfig[] =>
     targets.map(t => {
-      const s = deriveRampSplit(t.test_type, t.duration_min);
-      return { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
+      const { displayType, durMin } = normalizeTarget(t);
+      const s = deriveRampSplit(displayType, durMin);
+      return { test_type: displayType, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
     });
 
   const [committed, setCommitted] = useState<PerfTestConfig[]>(makeConfigs);
@@ -1669,8 +1700,9 @@ function PerformanceTestTargetsPanel({
 
   const reset = (i: number) => {
     const t = targets[i];
-    const s = deriveRampSplit(t.test_type, t.duration_min);
-    const def: PerfTestConfig = { test_type: t.test_type, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
+    const { displayType, durMin } = normalizeTarget(t);
+    const s = deriveRampSplit(displayType, durMin);
+    const def: PerfTestConfig = { test_type: displayType, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
     setDrafts(d => { const n = [...d]; n[i] = def; return n; });
     setCommitted(c => { const n = [...c]; n[i] = def; return n; });
   };
@@ -1719,18 +1751,64 @@ function PerformanceTestTargetsPanel({
                       <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
                     </td>
                   </tr>
-                  {isOpen && (
-                    <tr>
-                      <td colSpan={6} className="p-0">
-                        <TestConfigPanel
-                          cfg={drafts[i]}
-                          onChangeDraft={(f, v) => updateDraft(i, f, v)}
-                          onApply={() => apply(i)}
-                          onReset={() => reset(i)}
-                        />
-                      </td>
-                    </tr>
-                  )}
+                  {isOpen && (() => {
+                    const scenario = matchScenarioToTarget(scenarios, committed[i].test_type);
+                    const hasScenarioDetail = scenario && (
+                      scenario.rationale ||
+                      (scenario.entry_criteria?.length ?? 0) > 0 ||
+                      (scenario.exit_criteria?.length ?? 0) > 0
+                    );
+                    return (
+                      <tr>
+                        <td colSpan={6} className="p-0">
+                          <TestConfigPanel
+                            cfg={drafts[i]}
+                            onChangeDraft={(f, v) => updateDraft(i, f, v)}
+                            onApply={() => apply(i)}
+                            onReset={() => reset(i)}
+                          />
+                          {hasScenarioDetail && (
+                            <div className="border-t px-5 py-4 space-y-4 text-xs bg-muted/10">
+                              {scenario!.rationale && (
+                                <div>
+                                  <p className="font-semibold mb-1 text-pink-600 dark:text-pink-400">Rationale</p>
+                                  <p className="text-muted-foreground leading-relaxed">{scenario!.rationale}</p>
+                                </div>
+                              )}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {(scenario!.entry_criteria?.length ?? 0) > 0 && (
+                                  <div>
+                                    <p className="font-semibold mb-2 text-pink-600 dark:text-pink-400">Entry Criteria</p>
+                                    <ul className="space-y-1">
+                                      {scenario!.entry_criteria!.map((c, ci) => (
+                                        <li key={ci} className="flex items-start gap-2 text-muted-foreground">
+                                          <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                          {c}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {(scenario!.exit_criteria?.length ?? 0) > 0 && (
+                                  <div>
+                                    <p className="font-semibold mb-2 text-pink-600 dark:text-pink-400">Exit Criteria</p>
+                                    <ul className="space-y-1">
+                                      {scenario!.exit_criteria!.map((c, ci) => (
+                                        <li key={ci} className="flex items-start gap-2 text-muted-foreground">
+                                          <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                                          {c}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })()}
                 </Fragment>
               );
             })}
@@ -1749,6 +1827,7 @@ function PerformanceTestTargetsPanel({
 // ---------------------------------------------------------------------------
 
 function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
+  const [criticalNoticesOpen, setCriticalNoticesOpen] = useState(false);
   const wl = result.workload_model;
   const step0 = wl.step0_domain_classification;
   const step1 = wl.step1_parameter_block as Record<string, unknown> & { confidence_score?: CpmConfidenceScore };
@@ -1767,7 +1846,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
   const burstCU          = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
   const burstApplicantCU  = step3?.burst_applicant_cu ?? burstCU;
   const burstTPS = step3?.burst_tps       ?? 0;
-  const burstFactor = step3?.burst_amplification_cu ?? (ssCU > 0 ? +(burstCU / ssCU).toFixed(2) : 0);
+  const burstFactor = step3?.burst_amplification_cu ?? (ssApplicantCU > 0 ? +(burstApplicantCU / ssApplicantCU).toFixed(2) : 0);
   const notices  = confScore?.validation_priority ?? [];
 
   return (
@@ -1776,50 +1855,60 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
       {/* ── Critical Notices ── */}
       {(notices.length > 0 || (confScore && confScore.score < 0.70)) && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 overflow-hidden">
-          <div className="px-4 py-3 border-b border-amber-200 dark:border-amber-800 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            <h3 className="font-semibold text-sm text-amber-800 dark:text-amber-300">Critical Notices — Validate Before Procurement</h3>
-          </div>
-          <div className="p-4 space-y-1.5">
-            {notices.map((n: string, i: number) => (
-              <div key={i} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
-                <span className="font-bold mt-0.5 shrink-0">⚠</span>
-                <span><strong>{n}</strong> — parameter sourced from defaults/derived estimate. Validate with business team before infrastructure sizing.</span>
-              </div>
-            ))}
-            {confScore && confScore.score < 0.70 && (
-              <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
-                <span className="font-bold mt-0.5 shrink-0">⚠</span>
-                <span><strong>Confidence Score = {confScore.operating_zone} ({confScore.score.toFixed(3)}/1.00)</strong> — not recommended for infrastructure procurement without validating flagged parameters.</span>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setCriticalNoticesOpen((o) => !o)}
+            className="w-full px-4 py-3 flex items-center gap-2 hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-colors text-left"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <h3 className="font-semibold text-sm text-amber-800 dark:text-amber-300 flex-1">Critical Notices — Validate Before Procurement</h3>
+            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 mr-1">
+              {notices.length + (confScore && confScore.score < 0.70 ? 1 : 0)} item{notices.length + (confScore && confScore.score < 0.70 ? 1 : 0) !== 1 ? "s" : ""}
+            </span>
+            <ChevronDown className={`w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 transition-transform ${criticalNoticesOpen ? "rotate-180" : ""}`} />
+          </button>
+          {criticalNoticesOpen && (
+            <div className="p-4 space-y-1.5 border-t border-amber-200 dark:border-amber-800">
+              {notices.map((n: string, i: number) => (
+                <div key={i} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-bold mt-0.5 shrink-0">⚠</span>
+                  <span><strong>{n}</strong> — parameter sourced from defaults/derived estimate. Validate with business team before infrastructure sizing.</span>
+                </div>
+              ))}
+              {confScore && confScore.score < 0.70 && (
+                <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-bold mt-0.5 shrink-0">⚠</span>
+                  <span><strong>Confidence Score = {confScore.operating_zone} ({confScore.score.toFixed(3)}/1.00)</strong> — not recommended for infrastructure procurement without validating flagged parameters.</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {/* ── KPI Strip ── */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiCard label="SS Concurrent Users"  value={fmt(ssCU)}    />
+        <KpiCard label="SS Concurrent Users"  value={fmt(ssApplicantCU)}    />
         <KpiCard label="SS Backend TPS"        value={ssTPS.toFixed(2)} />
         <KpiCard label="Peak Hour Conc."
           value={`${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`} />
-        <KpiCard label="Burst Conc. Users"    value={fmt(burstCU)}   burst />
+        <KpiCard label="Burst Conc. Users"    value={fmt(burstApplicantCU)}   burst />
         <KpiCard label="Burst Backend TPS"    value={burstTPS.toFixed(2)} burst />
         <KpiCard label="CU Burst Factor"      value={`${burstFactor}×`}   burst />
       </div>
 
       {/* ── Step 0 — Domain & Location Classification ── */}
-      <CpmSectionCard title="Step 0 — Domain & Location Classification">
+      <CpmSectionCard title="Domain & Location Classification">
         <CpmTable
           headers={["Dimension", "Classification", "Routing / Notes"]}
           rows={[
-            ["Portal Application Type", <strong key="pt">{step0.portal_type?.replace(/_/g, " ") ?? "—"}</strong>, `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A — Transactional (3A/3B/3C)" : "PATH B — Catalogue / Little's Law"}`],
-            ["Domain", <strong key="d">{step0.domain?.replace(/_/g, " ") ?? "—"}</strong>, "Detected from BRD text"],
+            ["Portal Application Type", <strong key="pt">{step0.portal_type ? fmtSTitle(step0.portal_type.replace(/_/g, " ")) : "—"}</strong>, `CPM Algorithm ${step0.routing_path?.includes("A") ? "PATH A — Transactional (3A/3B/3C)" : "PATH B — Catalogue / Little's Law"}`],
+            ["Domain", <strong key="d">{step0.domain ? fmtSTitle(step0.domain.replace(/_/g, " ")) : "—"}</strong>, "Detected from BRD text"],
             ["Geography / Timezone", <strong key="g">{step0.geography_display ?? step0.geography ?? "—"}</strong>, step0.geography_tz ?? "UTC"],
             ["Peak Concentration", `${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`, "Fraction of daily traffic during peak hour"],
             ["Operational Users",
               (step0.operational_users?.length ?? 0) > 0
-                ? step0.operational_users!.map((u) => `${u.role}: ${u.concurrent} CU`).join(", ")
+                ? step0.operational_users!.map((u) => `${fmtSTitle(u.role)}: ${u.concurrent} CU`).join(", ")
                 : "None detected",
               "Background agent/admin tier (Algorithm 3B)"],
           ]}
@@ -1831,7 +1920,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
 
       {/* ── Step 2 — Steady-State Workload ── */}
       {step2 && (step2.journey_workload?.length ?? 0) > 0 && (
-        <CpmSectionCard title={`Step 2 — Steady-State Workload (${step0.routing_path ?? ""})`}>
+        <CpmSectionCard title={`Steady-State Workload (${step0.routing_path ?? ""})`}>
           <div className="space-y-3">
             {step2.algorithm && (
               <p className="text-xs text-muted-foreground font-mono bg-muted/20 rounded px-3 py-1.5">{step2.algorithm}</p>
@@ -1853,7 +1942,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
 
       {/* ── Step 3 — Burst / Festive Workload ── */}
       {step3 && (
-        <CpmSectionCard title={`Step 3 — ${step3.burst_trigger ?? "Burst / Festive"} Workload`}>
+        <CpmSectionCard title={`${step3.burst_trigger ?? "Burst / Festive"} Workload`}>
           <div className="space-y-3">
             {step3.model && (
               <div className="rounded-lg bg-[#1a1a2e] text-amber-400 text-xs font-semibold px-4 py-2.5">
@@ -1865,7 +1954,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
               <div className="rounded-lg border bg-card p-4 text-center">
                 <div className="text-2xl font-extrabold text-rose-500">{burstFactor}×</div>
                 <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">
-                  CU Burst Amplification<br />({fmt(ssCU)} → {fmt(burstCU)})
+                  CU Burst Amplification<br />({fmt(ssApplicantCU)} → {fmt(burstApplicantCU)})
                 </div>
               </div>
               <div className="rounded-lg border bg-card p-4 text-center">
@@ -1908,7 +1997,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
 
       {/* ── Performance Test Targets ── */}
       {(targets?.length ?? 0) > 0 && (
-        <PerformanceTestTargetsPanel targets={targets!} />
+        <PerformanceTestTargetsPanel targets={targets!} scenarios={result.test_scenarios} />
       )}
     </div>
   );

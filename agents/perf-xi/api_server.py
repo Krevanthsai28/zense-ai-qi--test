@@ -393,6 +393,67 @@ def _run_greenfield_pipeline(
     assumption_register = assumption_engine.run()
     assumption_engine.save_register(assumption_register)
 
+    # ── User-provided visitor volume override ────────────────────────────────
+    # The frontend injects a structured block into additional_context:
+    #   "Monthly Active Users (MAU) = 5,000,000"  or  "Daily Active Users (DAU) = 166,667"
+    # Parse it here and, when the BRD did NOT provide MAU/DAU explicitly,
+    # override the assumption register and force PATH B (Little's Law) routing.
+    import re as _re_vis
+    _user_mau: int = 0
+    _force_path_b: bool = False
+    if additional_context and additional_context.strip():
+        _mv = _re_vis.search(r"Monthly Active Users \(MAU\) = ([\d,]+)", additional_context)
+        _dv = _re_vis.search(r"Daily Active Users \(DAU\) = ([\d,]+)", additional_context)
+        try:
+            if _mv:
+                _user_mau = int(_mv.group(1).replace(",", ""))
+            elif _dv:
+                _user_mau = int(_dv.group(1).replace(",", "")) * 30
+        except Exception as _pe:
+            print(f"[Perf-Xi] Could not parse visitor count from additional_context: {_pe}")
+
+    if _user_mau > 0:
+        _force_path_b = True
+        _assumptions = assumption_register.get("assumptions", [])
+        _mau_assumption = None
+        _mau_prov = ""
+        for _a in _assumptions:
+            _aname = (_a.get("name") or "").lower()
+            if "monthly" in _aname and ("visitor" in _aname or "user" in _aname or "active" in _aname):
+                _mau_assumption = _a
+                _mau_prov = (_a.get("provenance") or "").upper()
+                break
+
+        # BRD values (high-confidence LLM extraction) take priority over user input
+        _brd_provided = bool(_mau_assumption) and _mau_prov in ("BRD", "EXTRACTED", "LLM_EXTRACTED")
+        if not _brd_provided:
+            if _mau_assumption:
+                _mau_assumption["value"]            = str(_user_mau)
+                _mau_assumption["override_value"]   = str(_user_mau)
+                _mau_assumption["override_applied"] = True
+                _mau_assumption["provenance"]       = "ARCHITECT_OVERRIDE"
+                _mau_assumption["source"]           = "User-provided visitor volume (input panel)"
+                _mau_assumption["confidence"]       = "HIGH"
+            else:
+                # No monthly-visitors assumption exists yet — inject one at the front
+                _assumptions.insert(0, {
+                    "assumption_id": "VOL-001-USER",
+                    "category": "volumetrics",
+                    "name": "Monthly Unique Visitors",
+                    "value": str(_user_mau),
+                    "override_value": str(_user_mau),
+                    "default_value": str(_user_mau),
+                    "unit": "visitors/month",
+                    "source": "User-provided visitor volume (input panel)",
+                    "provenance": "ARCHITECT_OVERRIDE",
+                    "override_applied": True,
+                    "confidence": "HIGH",
+                    "requires_review": False,
+                })
+            print(f"[Perf-Xi] Visitor override applied: MAU={_user_mau:,} — PATH B forced")
+        else:
+            print(f"[Perf-Xi] BRD has MAU (provenance={_mau_prov}); user input ignored (BRD priority)")
+
     # ── Layer 4: Workload Model ─────────────────────────────────────────────
     wl_engine = WorkloadEngine(
         assumption_register, pattern_report,
@@ -404,6 +465,8 @@ def _run_greenfield_pipeline(
         operational_users=domain_classification.get("operational_users", []),
         india_api_ceiling=domain_classification.get("india_api_ceiling", False),
         domain_classification=domain_classification,
+        force_path_b=_force_path_b,
+        visitor_override_mau=_user_mau,
     )
     workload_model = wl_engine.run()
     wl_engine.save_model(workload_model)
