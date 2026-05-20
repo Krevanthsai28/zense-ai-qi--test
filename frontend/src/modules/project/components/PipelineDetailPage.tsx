@@ -272,11 +272,14 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
     const onVis = () => {
       if (document.visibilityState === "visible") void loadData();
     };
+    const onPipelineDataUpdated = () => void loadData();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pipeline-data-updated", onPipelineDataUpdated);
     return () => {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pipeline-data-updated", onPipelineDataUpdated);
     };
   }, [loadData]);
 

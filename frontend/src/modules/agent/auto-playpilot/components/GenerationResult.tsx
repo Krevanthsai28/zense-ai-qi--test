@@ -214,7 +214,7 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
     // Auto-open the Flow Preview tab when the user enabled `flowPreview.autoStart`
     // so the walk kicks off as soon as the generation report appears — no
     // manual "Run Preview" click required.
-    const flowAutoStart = (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview;
+    const flowAutoStart = (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } } | undefined)?.flowPreview;
     if (flowAutoStart?.enabled && flowAutoStart?.autoStart !== false) return "flows";
     return "files";
   });
@@ -988,9 +988,9 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                   generations where no flows can be walked. Accept `url` too
                   for back-compat with older generator output that exposes the
                   app URL under that key. */}
-              {(config as { appUrl?: string; locatorAppUrl?: string; url?: string }).appUrl ||
-              (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).locatorAppUrl ||
-              (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).url ? (
+              {(config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.appUrl ||
+              (config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.locatorAppUrl ||
+              (config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.url ? (
                 <button
                   onClick={() => setFilesTab("flows")}
                   className={cn(
@@ -1121,13 +1121,13 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
                 <TestFlowsTab
                   configId={config.configId}
                   appUrl={
-                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).appUrl ||
-                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).locatorAppUrl ||
-                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string }).url
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.appUrl ||
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.locatorAppUrl ||
+                    (config as { appUrl?: string; locatorAppUrl?: string; url?: string } | undefined)?.url
                   }
                   autoStart={
-                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview?.enabled === true &&
-                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } }).flowPreview?.autoStart !== false
+                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } } | undefined)?.flowPreview?.enabled === true &&
+                    (config as { flowPreview?: { autoStart?: boolean; enabled?: boolean } } | undefined)?.flowPreview?.autoStart !== false
                   }
                 />
               )}

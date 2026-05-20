@@ -1414,6 +1414,9 @@ export function TestExecutionWorkspace() {
                   }
                   validateOutput("auto-playpilot:execution");
                   completePipeline();
+                  try {
+                    sessionStorage.removeItem("pipelineContext");
+                  } catch { /* ignore */ }
                   router.push(backUrl);
                 }}
                 className="gap-2 shrink-0"
