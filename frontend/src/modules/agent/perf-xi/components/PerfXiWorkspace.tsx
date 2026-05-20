@@ -39,10 +39,15 @@ export function PerfXiWorkspace() {
     brownfieldResult,
     scriptLogic,
     scriptResult,
+    scriptFixResult,
+    fixStatus,
+    fixError,
     runGreenfieldFlow,
     runBrownfieldFlow,
     runScriptLogic,
     runScriptBundle,
+    runScriptFix,
+    cancelScriptFix,
     reset,
   } = usePerfXi();
 
@@ -438,7 +443,29 @@ export function PerfXiWorkspace() {
       }
 
       if (mode === "script-automation" && scriptResult) {
-        return <ScriptResults result={scriptResult} />;
+        const handleAnalyseAndFix = (errorLogs: string, envConfig: string, jmxContent?: string) => {
+          runScriptFix({
+            journeyId: scriptResult.journey_id,
+            tool: scriptResult.tool,
+            errorLogs,
+            envConfig,
+            jmxContent,
+            approvedLogic: scriptLogic?.logic as Record<string, unknown> | undefined,
+            llmModel: llmPicker.model,
+            llmTemperature: llmPicker.temperature,
+          });
+        };
+        return (
+          <ScriptResults
+            result={scriptResult}
+            scriptLogic={scriptLogic}
+            onAnalyseAndFix={handleAnalyseAndFix}
+            onCancelFix={cancelScriptFix}
+            fixStatus={fixStatus}
+            fixError={fixError}
+            fixResult={scriptFixResult}
+          />
+        );
       }
     }
 

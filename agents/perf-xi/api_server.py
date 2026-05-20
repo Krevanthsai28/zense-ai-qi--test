@@ -956,6 +956,67 @@ async def script_generate(req: ScriptGenerateRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# SCRIPT AUTOMATION  —  POST /script-automation/fix
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ScriptFixRequest(BaseModel):
+    journey_id: str
+    tool: str
+    error_logs: str
+    env_config: Optional[str] = None
+    approved_logic: Optional[Dict[str, Any]] = None
+    jmx_content: Optional[str] = None
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_temperature: Optional[float] = None
+    llm_endpoint: Optional[str] = None
+
+
+@app.post("/script-automation/fix")
+async def script_fix(req: ScriptFixRequest):
+    """Agent 4: Analyse execution errors, identify root cause, fix logic, regenerate bundle."""
+    logging.info(
+        ">>> /script-automation/fix HIT  journey_id=%s  tool=%s",
+        req.journey_id, req.tool,
+    )
+
+    from script_automation_engine import fix_and_regenerate  # noqa: PLC0415
+
+    llm_cfg = _build_llm_cfg(
+        req.llm_provider, req.llm_model, req.llm_api_key,
+        str(req.llm_temperature) if req.llm_temperature is not None else None,
+        req.llm_endpoint,
+    )
+    if llm_cfg:
+        _apply_llm_env(llm_cfg)
+
+    try:
+        prev_cwd = os.getcwd()
+        result = fix_and_regenerate(
+            journey_id=req.journey_id,
+            tool=req.tool,
+            error_logs=req.error_logs,
+            llm_cfg=llm_cfg,
+            env_config=req.env_config or "",
+            approved_logic=req.approved_logic,
+            jmx_content=req.jmx_content or "",
+        )
+        os.chdir(prev_cwd)
+        logging.info(
+            "    fix_and_regenerate OK  severity=%s  round=%s",
+            result.get("root_cause_severity"), result.get("round"),
+        )
+        return JSONResponse(content=result)
+    except FileNotFoundError as e:
+        logging.error("    FileNotFoundError: %s", e)
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/script-automation/download/{journey_id}/logic")
 async def download_logic_json(journey_id: str):
     """Download the Agent 2 script logic JSON for a given journey."""

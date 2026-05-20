@@ -75,6 +75,7 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
       brownfield: "/brownfield/analyze",
       "script-logic": "/script-automation/logic",
       "script-generate": "/script-automation/generate",
+      "script-fix": "/script-automation/fix",
     },
   },
   "game-xi": {
