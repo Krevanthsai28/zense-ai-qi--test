@@ -270,11 +270,19 @@ if [[ ${#RESTART_SERVICES[@]} -gt 0 ]]; then
   # Deduplicate
   readarray -t UNIQUE_SERVICES < <(printf '%s\n' "${RESTART_SERVICES[@]}" | sort -u)
 
+  # First try to connect to existing PM2 daemon. If pm2 list fails,
+  # the daemon isn't reachable (common when run from a service user).
+  if ! pm2 pid > /dev/null 2>&1 || [[ -z "$(pm2 pid)" ]]; then
+    warn "PM2 daemon not reachable, resurrecting from ecosystem config..."
+    pm2 resurrect 2>&1 | tail -3 || true
+  fi
+
   for svc in "${UNIQUE_SERVICES[@]}"; do
     log "Restarting: $svc"
-    if pm2 restart "$svc" --update-env 2>&1 | grep -q "errored\|not found"; then
-      err "Failed to restart $svc"
-      ((ERRORS++))
+    # Try restart first; if process not found, start it from ecosystem config
+    if ! pm2 restart "$svc" --update-env 2>&1 | grep -qi "online\|restarted"; then
+      warn "$svc not found in PM2, starting from ecosystem.config.js..."
+      pm2 start "$APP_DIR/ecosystem.config.js" --only "$svc" --update-env 2>&1 | tail -3
     fi
   done
 
