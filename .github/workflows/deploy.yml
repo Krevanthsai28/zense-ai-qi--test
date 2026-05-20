@@ -20,45 +20,27 @@ on:
 jobs:
   deploy:
     name: Deploy to Production
-    runs-on: ubuntu-latest
+    # Runs on the self-hosted runner installed on the Azure VM.
+    # The runner makes outbound connections to GitHub — no inbound
+    # ports or VPN access needed from GitHub's side.
+    runs-on: self-hosted
     timeout-minutes: 15
 
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.VM_HOST }}
-          username: ${{ secrets.VM_USER }}
-          key: ${{ secrets.VM_SSH_KEY }}
-          port: ${{ secrets.VM_SSH_PORT || 22 }}
-          script_stop: true
-          command_timeout: 12m
-          script: |
-            cd /opt/zenseai
+      - name: Run deploy script
+        run: |
+          cd /opt/zenseai
 
-            # Determine deploy arguments
-            ARGS=""
-            if [[ "${{ github.event.inputs.force_all }}" == "true" ]]; then
-              ARGS="--all"
-            elif [[ -n "${{ github.event.inputs.deploy_target }}" ]]; then
-              ARGS="--service ${{ github.event.inputs.deploy_target }}"
-            fi
+          # Determine deploy arguments
+          ARGS=""
+          if [[ "${{ github.event.inputs.force_all }}" == "true" ]]; then
+            ARGS="--all"
+          elif [[ -n "${{ github.event.inputs.deploy_target }}" ]]; then
+            ARGS="--service ${{ github.event.inputs.deploy_target }}"
+          fi
 
-            # Run the deploy script
-            bash deploy.sh $ARGS 2>&1 | tee /tmp/deploy-output.log
+          # Run the deploy script
+          bash deploy.sh $ARGS 2>&1 | tee /tmp/deploy-output.log
 
-            # Show final PM2 status
-            pm2 status
-
-      - name: Notify on failure
-        if: failure()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: context.issue?.number || 0,
-              body: `❌ Deployment failed for commit ${context.sha.slice(0, 8)}. Check [workflow run](${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}).`
-            }).catch(() => {});
+          # Show final PM2 status
+          pm2 status
