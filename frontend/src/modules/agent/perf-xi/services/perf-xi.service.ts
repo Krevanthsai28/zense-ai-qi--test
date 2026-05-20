@@ -213,6 +213,55 @@ export async function generateScriptBundle(
   return result.data;
 }
 
+// ─── Script Fix — Agent 4: Analyse errors, fix logic, regenerate bundle ─────────────────
+
+export async function fixAndRegenerateScript(
+  req: import("../types").ScriptFixRequest,
+): Promise<import("../types").ScriptFixResult> {
+  const body: Record<string, unknown> = {
+    journey_id: req.journeyId,
+    tool: req.tool,
+    error_logs: req.errorLogs,
+    env_config: req.envConfig ?? null,
+    approved_logic: req.approvedLogic ?? null,
+    jmx_content: req.jmxContent ?? null,
+  };
+  if (req.llmModel) body.llm_model = req.llmModel;
+  if (req.llmTemperature !== undefined) body.llm_temperature = req.llmTemperature;
+
+  const result = await executeAgent<{
+    root_cause: string;
+    root_cause_severity: string;
+    fix_applied: string[];
+    journey_id: string;
+    tool: string;
+    round: string;
+    files: import("../types").GeneratedFile[];
+    zip_url: string;
+    logic_json_url?: string;
+    generated_at: string;
+  }>({
+    agentCode: "perf-xi",
+    subPath: "script-fix",
+    runId: getCurrentPipelineRunId() ?? undefined,
+    input: body,
+  });
+
+  const d = result.data;
+  return {
+    rootCause: d.root_cause,
+    rootCauseSeverity: (d.root_cause_severity as import("../types").ScriptFixSeverity) ?? "ERROR",
+    fixApplied: Array.isArray(d.fix_applied) ? d.fix_applied : [],
+    journeyId: d.journey_id,
+    tool: d.tool as import("../types").ScriptTool,
+    round: d.round,
+    files: d.files ?? [],
+    zipUrl: d.zip_url,
+    logicJsonUrl: d.logic_json_url,
+    generatedAt: d.generated_at,
+  };
+}
+
 /**
  * Resolve a backend-relative download URL into an absolute URL the
  * browser can fetch directly. Still points at the upstream perf-xi service

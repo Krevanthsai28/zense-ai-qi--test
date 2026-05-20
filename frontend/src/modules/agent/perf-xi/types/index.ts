@@ -577,3 +577,33 @@ export interface PerfXiProgress {
   percent: number;
   log: string[];
 }
+
+// ─── Script Fix (Agent 4: JMX Error Analysis & Regeneration) ───────────────────────────
+
+export interface ScriptFixRequest {
+  journeyId: string;
+  tool: ScriptTool;
+  errorLogs: string;
+  envConfig?: string;
+  approvedLogic?: Record<string, unknown>;
+  jmxContent?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export type ScriptFixSeverity = "ERROR" | "WARNING" | "INFO";
+
+export interface ScriptFixResult {
+  rootCause: string;
+  rootCauseSeverity: ScriptFixSeverity;
+  fixApplied: string[];
+  journeyId: string;
+  tool: ScriptTool;
+  round: string;
+  files: GeneratedFile[];
+  zipUrl: string;
+  logicJsonUrl?: string;
+  generatedAt: string;
+}
+
+export type ScriptFixStatus = "idle" | "running" | "complete" | "error";
