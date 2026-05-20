@@ -17,18 +17,25 @@ on:
         type: boolean
         default: false
 
+# Prevent concurrent deployments
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy to Production
     # Runs on the self-hosted runner installed on the Azure VM.
-    # The runner makes outbound connections to GitHub — no inbound
-    # ports or VPN access needed from GitHub's side.
     runs-on: self-hosted
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Run deploy script
         run: |
+          # Ensure PATH includes node, npm, pm2, python3.11
+          export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$HOME/.local/bin:$PATH"
+          export PM2_HOME="/home/aztimsadm/.pm2"
+
           cd /opt/zenseai
 
           # Determine deploy arguments
