@@ -14,7 +14,7 @@
 set -euo pipefail
 
 APP_DIR="/opt/zenseai"
-BRANCH="development"
+BRANCH="main"
 DEPLOY_LOG="$APP_DIR/.last-deploy.log"
 LAST_COMMIT_FILE="$APP_DIR/.last-deployed-commit"
 
