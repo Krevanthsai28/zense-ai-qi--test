@@ -160,7 +160,7 @@ if [[ "$REBUILD_BACKEND" == true ]]; then
   # Install deps if package.json or lock changed
   if changed_in "backend/package" || [[ "$FORCE_ALL" == true ]]; then
     log "Installing backend dependencies..."
-    npm ci --omit=dev 2>&1 | tail -3
+    npm ci 2>&1 | tail -3
   fi
 
   log "Building..."
