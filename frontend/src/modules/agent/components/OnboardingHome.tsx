@@ -281,7 +281,7 @@ export function OnboardingHome() {
       {/* Agents Section */}
       <div>
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-bold">Select a QI foundry capability</h2>
+          <h2 className="text-2xl font-bold">Select QI foundry capability</h2>
 
           {/* Persona Picker */}
           <button
