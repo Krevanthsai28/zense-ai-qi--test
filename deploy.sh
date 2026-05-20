@@ -185,7 +185,7 @@ if [[ "$REBUILD_FRONTEND" == true ]]; then
 
   if changed_in "frontend/package" || [[ "$FORCE_ALL" == true ]]; then
     log "Installing frontend dependencies..."
-    npm ci --omit=dev 2>&1 | tail -3
+    npm ci 2>&1 | tail -3
   fi
 
   log "Building (this takes a minute)..."
@@ -203,7 +203,7 @@ if [[ "$REBUILD_OTHER_AGENTS" == true ]]; then
 
   if changed_in "agents/other-agents/package" || [[ "$FORCE_ALL" == true ]]; then
     log "Installing other-agents dependencies..."
-    npm ci --omit=dev 2>&1 | tail -3
+    npm ci 2>&1 | tail -3
   fi
 
   log "Building..."
@@ -230,7 +230,7 @@ for agent in "${NODE_AGENTS_CHANGED[@]}"; do
     pkg_path="${agent_dir#$APP_DIR/}/package"
     if echo "$CHANGED_FILES" | grep -q "$pkg_path" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
       log "Installing dependencies for $agent..."
-      npm ci --omit=dev 2>&1 | tail -3
+      npm ci 2>&1 | tail -3
     fi
   fi
 
