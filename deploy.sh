@@ -18,6 +18,11 @@ BRANCH="main"
 DEPLOY_LOG="$APP_DIR/.last-deploy.log"
 LAST_COMMIT_FILE="$APP_DIR/.last-deployed-commit"
 
+# Ensure PM2 uses the correct user's process list (critical when run by
+# GitHub Actions runner service which may run as a different user).
+export PM2_HOME="${PM2_HOME:-/home/aztimsadm/.pm2}"
+export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$PATH"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
