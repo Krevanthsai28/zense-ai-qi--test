@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import ssl
 import time
@@ -11,6 +12,10 @@ from urllib import request, error
 from typing import Any
 
 log = logging.getLogger("game-xi.llm")
+
+# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
+# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
+_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
 
 
 # ── Model context window limits ──────────────────────────────────────────────
@@ -64,7 +69,7 @@ def calculate_dynamic_max_tokens(
     dynamic_max = max(min_tokens, min(dynamic_max, 32_768))
     
     if dynamic_max != default_max:
-        log.info("[DYNAMIC TOKENS] input≈%d, context=%d, default=%d, dynamic=%d",
+        log.info("[DYNAMIC TOKENS] input~%d, context=%d, default=%d, dynamic=%d",
                  input_tokens, context_limit, default_max, dynamic_max)
     return dynamic_max
 
@@ -143,7 +148,11 @@ class LLMClient:
 
     def _post_with_retry(self, url: str, headers: dict, body: dict) -> dict:
         """POST with exponential backoff retry for transient errors."""
-        ctx = ssl.create_default_context(cafile=certifi.where())
+        ctx = (
+            ssl.create_default_context(cafile=certifi.where())
+            if _SSL_VERIFY
+            else ssl._create_unverified_context()
+        )
         data = json.dumps(body).encode("utf-8")
         req = request.Request(url, data=data, headers=headers, method="POST")
         
@@ -272,6 +281,34 @@ class LLMClient:
             log.info("[call#%d] Azure Foundry | model=%s", call_id, self.model)
             try:
                 content = self._chat_azure_foundry(system_prompt, user_prompt)
+                log.info("[call#%d] OK in %.1fs", call_id, time.time() - t0)
+                return self._extract_json(content) if self.use_json_format else content
+            except Exception as exc:
+                log.error("[call#%d] FAILED in %.1fs: %s", call_id, time.time() - t0, exc)
+                raise
+
+        # ── Direct Anthropic Claude (api.anthropic.com) ──
+        if self.provider == "claude":
+            url = f"{self.base_url}/messages"
+            combined_prompt = f"{system_prompt}\n\n{user_prompt}"
+            dynamic_max = self._get_dynamic_max_tokens(combined_prompt)
+            headers = {
+                "Content-Type": "application/json",
+                "x-api-key": self.api_key,
+                "anthropic-version": "2023-06-01",
+            }
+            body_claude: dict = {
+                "model": self.model,
+                "system": system_prompt + ("\n\nIMPORTANT: Your entire response must be valid JSON only, with no markdown fences or extra text." if self.use_json_format else ""),
+                "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": self.temperature,
+                "max_tokens": dynamic_max,
+            }
+            log.info("[call#%d] POST %s | model=%s provider=claude", call_id, url, self.model)
+            try:
+                raw = self._post_with_retry(url, headers, body_claude)
+                parts = [b["text"] for b in raw.get("content", []) if b.get("type") == "text"]
+                content = "\n".join(parts)
                 log.info("[call#%d] OK in %.1fs", call_id, time.time() - t0)
                 return self._extract_json(content) if self.use_json_format else content
             except Exception as exc:

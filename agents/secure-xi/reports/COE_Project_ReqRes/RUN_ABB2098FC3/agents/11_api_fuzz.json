@@ -1,0 +1,227 @@
+{
+  "agent_id": "api_fuzz",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:41:29.532068Z",
+  "finished_at": "2026-05-05T10:44:31.909060Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_1F710483CE7C",
+      "agent_id": "api_fuzz",
+      "title": "JWT Algorithm Confusion Vulnerability",
+      "description": "The application uses HS256 for JWT signing, which is susceptible to algorithm confusion attacks if not properly implemented.  An attacker could potentially manipulate the JWT header to use a different, less secure algorithm.  This could lead to unauthorized access or modification of data.  Upgrade to a more secure algorithm like RS256 or implement robust header validation.",
+      "severity": "critical",
+      "confidence": 0.8,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "cve_ids": [
+        "CVE-2022-23529"
+      ],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "OWASP ASVS 4.0.3 - V4.2.1",
+        "NIST SSDF - PR.AC-11"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Upgrade jsonwebtoken dependency to >=9.0.0 and implement strict JWT header validation to prevent algorithm confusion attacks. Consider using RS256 for enhanced security.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E1203AE4D152",
+      "agent_id": "api_fuzz",
+      "title": "Missing Rate Limiting on Login Endpoint",
+      "description": "The /api/login endpoint lacks server-side rate limiting, making it vulnerable to brute-force attacks.  An attacker could repeatedly attempt login credentials, potentially compromising user accounts. Implement rate limiting to restrict the number of login attempts per IP address.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-287"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - PR.AC-12"
+      ],
+      "evidence_refs": [
+        "story.description_masked",
+        "story.acceptance_criteria"
+      ],
+      "remediation": "Enforce server-side rate limiting on the /api/login endpoint: max 5 failed attempts per IP per 60-second window. Return HTTP 429 with Retry-After header.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_889CB15109FA",
+      "agent_id": "api_fuzz",
+      "title": "Broken Access Control - User Profile Modification",
+      "description": "The application appears to allow modification of user profiles via PUT requests to /api/users/2.  Without proper authorization checks, an attacker could potentially modify another user's profile, leading to data breaches or impersonation. Implement robust access control checks to ensure users can only modify their own profiles.",
+      "severity": "high",
+      "confidence": 0.7,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users/2 PUT",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "OWASP ASVS 4.0.3 - V4.2.1",
+        "NIST SSDF - PR.AC-11"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement access control checks to ensure users can only modify their own profiles. Verify user identity and permissions before allowing profile modifications.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_22FBAE62F58A",
+      "agent_id": "api_fuzz",
+      "title": "Insecure Direct Object Reference (IDOR) - Unknown Endpoint",
+      "description": "The /api/unknown/2 endpoint is accessible without proper authentication or authorization. This could allow an attacker to access sensitive information or perform unauthorized actions. Implement authentication and authorization checks for all endpoints.",
+      "severity": "high",
+      "confidence": 0.6,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/unknown/2",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - PR.AC-11"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement authentication and authorization checks for the /api/unknown/2 endpoint. Ensure users are properly authenticated and authorized before accessing any resources.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_AB3830B55975",
+      "agent_id": "api_fuzz",
+      "title": "Missing Input Validation - Registration",
+      "description": "The registration process lacks proper input validation. An attacker could potentially inject malicious code or data into the registration form, leading to cross-site scripting (XSS) or SQL injection vulnerabilities. Implement robust input validation to sanitize user input.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "input_validation",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/register",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection",
+        "NIST SSDF - PR.AC-13"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement robust input validation to sanitize user input during the registration process. Validate data types, lengths, and formats.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_9C4C365CEA67",
+      "agent_id": "api_fuzz",
+      "title": "Insufficient Logging and Monitoring",
+      "description": "The application lacks sufficient logging and monitoring capabilities. This makes it difficult to detect and respond to security incidents. Implement comprehensive logging and monitoring to track user activity and system events.",
+      "severity": "medium",
+      "confidence": 0.5,
+      "category": "logging",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-348"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST SSDF - PR.AC-14"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement comprehensive logging and monitoring to track user activity and system events.  Include details such as timestamps, user IDs, and actions performed.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_02BFE5F13505",
+      "agent_id": "api_fuzz",
+      "title": "Cross-Site Scripting (XSS) Vulnerability - User Profile",
+      "description": "The user profile page is vulnerable to XSS attacks. An attacker could inject malicious scripts into the profile, which could then be executed by other users. Sanitize user input and encode output to prevent XSS attacks.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "xss",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/users/2",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A02: Broken Authentication",
+        "NIST SSDF - PR.AC-13"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Sanitize user input and encode output to prevent XSS attacks. Implement a Content Security Policy (CSP) to restrict the sources from which scripts can be loaded.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_B3549D2DD7ED",
+      "agent_id": "api_fuzz",
+      "title": "Lack of Secure Configuration",
+      "description": "The application's configuration may not be secure by default.  Sensitive information, such as API keys or database credentials, may be exposed. Review and harden the application's configuration to prevent unauthorized access.",
+      "severity": "low",
+      "confidence": 0.4,
+      "category": "configuration",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-22"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST SSDF - PR.AC-15"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Review and harden the application's configuration. Store sensitive information securely and restrict access to configuration files.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {
+    "scan_mode": "dry_run",
+    "fuzz_requests_sent": 0,
+    "anomalies_detected": 0,
+    "summary": {
+      "total_findings": 8,
+      "critical": 1,
+      "high": 3,
+      "medium": 3,
+      "low": 1
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 8,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

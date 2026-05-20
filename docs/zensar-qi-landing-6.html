@@ -1,0 +1,1486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zensar | Quality Intelligence (QI) | ZenseAI.QI</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+:root {
+  --navy: #0a1628;
+  --blue-900: #0d2847;
+  --blue-700: #1a4a8a;
+  --blue-600: #1e5fad;
+  --blue-500: #2670c4;
+  --blue-400: #4d9cf5;
+  --blue-100: #dceafb;
+  --blue-50: #f0f6fe;
+  --white: #ffffff;
+  --gray-50: #f8f9fb;
+  --gray-100: #eef1f5;
+  --gray-200: #dde2ea;
+  --gray-400: #9ca5b4;
+  --gray-600: #5a6577;
+  --gray-800: #2d3545;
+  --accent-teal: #0fb5ae;
+  --accent-amber: #f59e0b;
+  --accent-coral: #ef6461;
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-body: 'DM Sans', system-ui, sans-serif;
+  --max-w: 1200px;
+  --section-py: 100px;
+}
+
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-body);
+  color: var(--gray-800);
+  background: var(--white);
+  line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.container { max-width: var(--max-w); margin: 0 auto; padding: 0 32px; }
+
+/* ====== NAV ====== */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(255,255,255,0.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--gray-100);
+  transition: box-shadow 0.3s;
+}
+nav.scrolled { box-shadow: 0 2px 24px rgba(10,22,40,0.08); }
+.nav-inner {
+  max-width: var(--max-w); margin: 0 auto; padding: 0 32px;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 68px;
+}
+.nav-logo {
+  font-family: var(--font-body); font-weight: 700; font-size: 22px;
+  color: var(--blue-700); text-decoration: none; letter-spacing: -0.5px;
+}
+.nav-logo span { color: var(--accent-teal); }
+.nav-links { display: flex; gap: 32px; list-style: none; }
+.nav-links a {
+  font-size: 14px; font-weight: 500; color: var(--gray-600);
+  text-decoration: none; transition: color 0.2s; letter-spacing: 0.01em;
+}
+.nav-links a:hover { color: var(--blue-600); }
+.nav-cta {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--blue-600); color: var(--white);
+  font-size: 14px; font-weight: 600; padding: 10px 24px;
+  border-radius: 8px; text-decoration: none;
+  transition: background 0.25s, transform 0.15s;
+}
+.nav-cta:hover { background: var(--blue-700); transform: translateY(-1px); }
+
+.mobile-toggle { display: none; background: none; border: none; cursor: pointer; }
+
+/* ====== HERO ====== */
+.hero {
+  padding: 160px 0 120px;
+  background: linear-gradient(168deg, var(--white) 0%, var(--blue-50) 40%, var(--white) 100%);
+  position: relative; overflow: hidden;
+}
+.hero::before {
+  content: '';
+  position: absolute; top: -200px; right: -200px;
+  width: 700px; height: 700px;
+  background: radial-gradient(circle, rgba(38,112,196,0.06) 0%, transparent 70%);
+  border-radius: 50%;
+}
+.hero::after {
+  content: '';
+  position: absolute; bottom: -100px; left: -100px;
+  width: 400px; height: 400px;
+  background: radial-gradient(circle, rgba(15,181,174,0.05) 0%, transparent 70%);
+  border-radius: 50%;
+}
+.hero .container { position: relative; z-index: 1; }
+.hero-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--blue-100); color: var(--blue-700);
+  font-size: 13px; font-weight: 600; padding: 6px 16px;
+  border-radius: 100px; margin-bottom: 28px;
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
+.hero-badge::before {
+  content: ''; width: 7px; height: 7px;
+  background: var(--accent-teal); border-radius: 50%;
+  animation: pulse-dot 2s infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.4); }
+}
+.hero h1 {
+  font-family: var(--font-display); font-weight: 400;
+  font-size: clamp(42px, 5.5vw, 72px); line-height: 1.08;
+  color: var(--navy); max-width: 780px; margin-bottom: 24px;
+  letter-spacing: -0.02em;
+}
+.hero h1 em {
+  font-style: italic;
+  background: linear-gradient(135deg, var(--blue-600), var(--accent-teal));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.hero-sub {
+  font-size: 19px; color: var(--gray-600); max-width: 560px;
+  line-height: 1.65; margin-bottom: 40px;
+}
+.hero-ctas { display: flex; gap: 16px; flex-wrap: wrap; }
+.btn-primary {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--blue-600); color: var(--white);
+  font-size: 15px; font-weight: 600; padding: 14px 32px;
+  border-radius: 10px; text-decoration: none; border: none; cursor: pointer;
+  transition: all 0.25s;
+}
+.btn-primary:hover { background: var(--blue-700); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(30,95,173,0.25); }
+.btn-secondary {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: transparent; color: var(--blue-600);
+  font-size: 15px; font-weight: 600; padding: 14px 32px;
+  border-radius: 10px; text-decoration: none;
+  border: 1.5px solid var(--blue-200, #b3d1f0);
+  transition: all 0.25s;
+}
+.btn-secondary:hover { background: var(--blue-50); border-color: var(--blue-400); }
+
+.hero-stats {
+  display: flex; gap: 48px; margin-top: 64px;
+  padding-top: 40px; border-top: 1px solid var(--gray-200);
+}
+.hero-stat-num {
+  font-family: var(--font-display); font-size: 40px;
+  color: var(--navy); line-height: 1;
+}
+.hero-stat-label { font-size: 14px; color: var(--gray-400); margin-top: 6px; }
+
+/* ====== EVOLUTION ====== */
+.evolution { padding: var(--section-py) 0; background: var(--white); }
+.section-label {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--accent-teal); margin-bottom: 12px;
+}
+.section-title {
+  font-family: var(--font-display); font-size: clamp(32px, 4vw, 48px);
+  color: var(--navy); line-height: 1.15; max-width: 640px; margin-bottom: 20px;
+}
+.section-desc { font-size: 17px; color: var(--gray-600); max-width: 600px; line-height: 1.7; margin-bottom: 56px; }
+
+/* Combined Evolution + Shift layout */
+.evo-shift-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start;
+}
+.evo-shift-grid .section-title { max-width: 100%; }
+.evo-shift-grid .section-desc { margin-bottom: 32px; }
+
+/* Timeline - compact vertical */
+.evo-timeline { display: flex; flex-direction: column; gap: 0; position: relative; }
+.evo-timeline::before {
+  content: ''; position: absolute; top: 8px; bottom: 8px; left: 11px;
+  width: 2px; background: linear-gradient(180deg, var(--gray-200), var(--blue-400), var(--accent-teal));
+}
+.evo-era {
+  display: flex; gap: 20px; align-items: flex-start; position: relative;
+  padding: 0 0 28px 0;
+}
+.evo-era:last-child { padding-bottom: 0; }
+.evo-dot {
+  width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+  position: relative; z-index: 2; margin-top: 2px;
+}
+.evo-era:nth-child(1) .evo-dot { background: var(--gray-300, #c4c9d4); border: 3px solid var(--white); box-shadow: 0 0 0 2px var(--gray-200); }
+.evo-era:nth-child(2) .evo-dot { background: var(--blue-500); border: 3px solid var(--white); box-shadow: 0 0 0 2px var(--blue-100); }
+.evo-era:nth-child(3) .evo-dot { background: var(--accent-teal); border: 3px solid var(--white); box-shadow: 0 0 0 2px rgba(15,181,174,0.25); }
+.evo-era-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--gray-400); margin-bottom: 2px;
+}
+.evo-era:nth-child(3) .evo-era-label { color: var(--accent-teal); }
+.evo-era h3 {
+  font-family: var(--font-display); font-size: 20px;
+  color: var(--navy); margin-bottom: 2px; line-height: 1.2;
+}
+.evo-mindset {
+  font-size: 13px; color: var(--blue-600); font-weight: 500;
+  font-style: italic; margin-bottom: 4px;
+}
+.evo-desc { font-size: 13px; color: var(--gray-600); line-height: 1.5; }
+
+/* Shift table - compact inline */
+.shift-side { }
+.shift-side .section-label { margin-bottom: 8px; }
+.shift-side .section-title { font-size: clamp(24px, 3vw, 32px); margin-bottom: 24px; }
+.shift-rows { display: flex; flex-direction: column; gap: 12px; }
+.shift-row {
+  display: grid; grid-template-columns: 120px 1fr 1fr; gap: 12px;
+  align-items: center; padding: 12px 16px; border-radius: 10px;
+  background: var(--gray-50); font-size: 14px;
+}
+.shift-dim { font-weight: 600; color: var(--navy); font-size: 13px; }
+.shift-old { color: var(--gray-400); font-size: 13px; text-decoration: line-through; text-decoration-color: var(--gray-200); }
+.shift-new { color: var(--blue-600); font-weight: 600; font-size: 13px; }
+.shift-header {
+  display: grid; grid-template-columns: 120px 1fr 1fr; gap: 12px;
+  padding: 0 16px 8px; font-size: 11px; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--gray-400);
+}
+
+/* ====== PILLARS ====== */
+.pillars {
+  padding: var(--section-py) 0;
+  background: var(--blue-50);
+}
+.pillars-header { text-align: center; margin-bottom: 64px; }
+.pillars-header .section-title { margin-left: auto; margin-right: auto; }
+.pillars-header .section-desc { margin-left: auto; margin-right: auto; }
+
+.pillars-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.pillar-card {
+  background: var(--white); border-radius: 16px; padding: 40px 32px;
+  border: 1px solid var(--gray-100);
+  transition: transform 0.3s, box-shadow 0.3s;
+  position: relative; overflow: hidden;
+}
+.pillar-card:hover { transform: translateY(-4px); box-shadow: 0 16px 48px rgba(10,22,40,0.08); }
+.pillar-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+}
+.pillar-card:nth-child(1)::before { background: var(--blue-700); }
+.pillar-card:nth-child(2)::before { background: var(--blue-500); }
+.pillar-card:nth-child(3)::before { background: var(--accent-teal); }
+
+.pillar-icon {
+  width: 56px; height: 56px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 24px; font-size: 24px;
+}
+.pillar-card:nth-child(1) .pillar-icon { background: rgba(13,40,71,0.08); }
+.pillar-card:nth-child(2) .pillar-icon { background: rgba(38,112,196,0.1); }
+.pillar-card:nth-child(3) .pillar-icon { background: rgba(15,181,174,0.1); }
+
+.pillar-card h3 {
+  font-family: var(--font-display); font-size: 24px;
+  color: var(--navy); margin-bottom: 12px;
+}
+.pillar-card > p {
+  font-size: 15px; color: var(--gray-600); line-height: 1.65; margin-bottom: 24px;
+}
+.pillar-offerings { list-style: none; }
+.pillar-offerings li {
+  font-size: 14px; color: var(--gray-800); padding: 8px 0;
+  border-bottom: 1px solid var(--gray-100);
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.pillar-offerings li:last-child { border-bottom: none; }
+.pillar-offerings li::before {
+  content: '→'; color: var(--blue-500); font-weight: 600; flex-shrink: 0; margin-top: 1px;
+}
+
+/* ====== PLATFORM (ZenseAI.QI) ====== */
+.platform {
+  padding: var(--section-py) 0;
+  background: var(--navy);
+  color: var(--white);
+  position: relative; overflow: hidden;
+}
+.platform::before {
+  content: '';
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background:
+    radial-gradient(ellipse 600px 400px at 20% 80%, rgba(15,181,174,0.08), transparent),
+    radial-gradient(ellipse 500px 500px at 80% 20%, rgba(38,112,196,0.1), transparent);
+}
+.platform .container { position: relative; z-index: 1; }
+.platform .section-title { color: var(--white); }
+.platform .section-desc { color: rgba(255,255,255,0.6); }
+
+.agents-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px;
+  margin-top: 48px;
+}
+.agent-card {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 14px; padding: 28px 24px;
+  transition: background 0.3s, border-color 0.3s;
+}
+.agent-card:hover {
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.15);
+}
+.agent-name {
+  font-family: var(--font-body); font-weight: 700; font-size: 16px;
+  color: var(--white); margin-bottom: 8px;
+}
+.agent-role {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--accent-teal); margin-bottom: 12px;
+}
+.agent-desc { font-size: 13px; color: rgba(255,255,255,0.5); line-height: 1.55; }
+
+/* ====== STLC LIFECYCLE ====== */
+.stlc { padding: var(--section-py) 0; background: var(--white); }
+.stlc-header { text-align: center; margin-bottom: 56px; }
+.stlc-header .section-title { margin-left: auto; margin-right: auto; }
+.stlc-header .section-desc { margin-left: auto; margin-right: auto; }
+
+.stlc-visual {
+  background: var(--gray-50); border-radius: 20px; padding: 48px 32px;
+  margin-bottom: 48px; overflow-x: auto;
+}
+.stlc-pipeline {
+  display: flex; align-items: stretch; gap: 0; min-width: 900px;
+}
+.stlc-stage {
+  flex: 1; text-align: center; position: relative; padding: 0 8px;
+}
+.stlc-stage-bar {
+  height: 56px; border-radius: 10px; display: flex; align-items: center;
+  justify-content: center; font-size: 13px; font-weight: 700; color: var(--white);
+  letter-spacing: 0.01em; position: relative; margin-bottom: 16px;
+}
+.stlc-stage:nth-child(1) .stlc-stage-bar { background: var(--blue-900); }
+.stlc-stage:nth-child(2) .stlc-stage-bar { background: var(--blue-700); }
+.stlc-stage:nth-child(3) .stlc-stage-bar { background: var(--blue-600); }
+.stlc-stage:nth-child(4) .stlc-stage-bar { background: #c0582a; }
+.stlc-stage:nth-child(5) .stlc-stage-bar { background: var(--gray-800); }
+.stlc-stage-bar::after {
+  content: ''; position: absolute; right: -10px; top: 50%; transform: translateY(-50%);
+  border: 10px solid transparent; border-left-color: inherit; z-index: 2;
+}
+.stlc-stage:last-child .stlc-stage-bar::after { display: none; }
+.stlc-agent-tag {
+  display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent-teal);
+  background: rgba(15,181,174,0.08); padding: 3px 10px; border-radius: 6px;
+  margin-bottom: 8px;
+}
+.stlc-ai-gain {
+  font-size: 12px; color: var(--gray-600); line-height: 1.45;
+}
+.stlc-connectors {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 20px; padding: 0 8px; min-width: 900px;
+}
+.stlc-conn {
+  font-size: 11px; font-weight: 600; color: var(--gray-400);
+  text-transform: uppercase; letter-spacing: 0.06em;
+  background: var(--white); padding: 6px 14px; border-radius: 6px;
+  border: 1px solid var(--gray-100);
+}
+
+/* Personas */
+.persona-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px;
+}
+.persona-card {
+  text-align: center; padding: 28px 16px; border-radius: 14px;
+  background: var(--blue-50); border: 1px solid var(--blue-100);
+}
+.persona-icon {
+  width: 52px; height: 52px; border-radius: 50%;
+  background: var(--white); margin: 0 auto 14px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; box-shadow: 0 2px 8px rgba(10,22,40,0.06);
+}
+.persona-card h4 { font-size: 14px; font-weight: 600; color: var(--navy); margin-bottom: 6px; }
+.persona-card p { font-size: 12px; color: var(--gray-600); line-height: 1.45; }
+
+/* ====== KEY OUTCOMES ====== */
+.outcomes {
+  padding: var(--section-py) 0;
+  background: var(--blue-50);
+}
+.outcomes-header { text-align: center; margin-bottom: 56px; }
+.outcomes-header .section-title { margin-left: auto; margin-right: auto; }
+.outcomes-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px;
+}
+.outcome-card {
+  background: var(--white); border-radius: 14px; padding: 36px 28px;
+  text-align: center; border: 1px solid var(--gray-100);
+}
+.outcome-num {
+  font-family: var(--font-display); font-size: 42px; color: var(--blue-600);
+  line-height: 1; margin-bottom: 8px;
+}
+.outcome-label { font-size: 14px; color: var(--gray-600); line-height: 1.45; }
+
+/* ====== DIFFERENTIATORS ====== */
+.differentiators {
+  padding: var(--section-py) 0; background: var(--white);
+}
+.diff-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center;
+}
+.diff-points { display: flex; flex-direction: column; gap: 28px; }
+.diff-point {
+  display: flex; gap: 20px; align-items: flex-start;
+}
+.diff-icon {
+  width: 48px; height: 48px; border-radius: 12px;
+  background: var(--blue-50); display: flex; align-items: center;
+  justify-content: center; flex-shrink: 0; font-size: 20px;
+}
+.diff-point h4 { font-size: 16px; font-weight: 600; color: var(--navy); margin-bottom: 4px; }
+.diff-point p { font-size: 14px; color: var(--gray-600); line-height: 1.55; }
+.diff-visual {
+  background: linear-gradient(135deg, var(--blue-50) 0%, rgba(15,181,174,0.06) 100%);
+  border-radius: 20px; padding: 48px; position: relative;
+}
+.diff-comp-table { width: 100%; }
+.diff-comp-table th, .diff-comp-table td {
+  text-align: left; padding: 14px 16px; font-size: 14px;
+}
+.diff-comp-table th {
+  font-weight: 700; font-size: 12px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--gray-400);
+  border-bottom: 2px solid var(--gray-200);
+}
+.diff-comp-table td { border-bottom: 1px solid var(--gray-100); }
+.diff-comp-table td:nth-child(2) { color: var(--blue-600); font-weight: 600; }
+.diff-comp-table td:nth-child(3) { color: var(--gray-400); }
+.check { color: var(--accent-teal); }
+
+/* ====== CASE STUDIES ====== */
+.case-studies {
+  padding: var(--section-py) 0;
+  background: var(--gray-50);
+}
+.cs-header { margin-bottom: 48px; }
+.cs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+.cs-card {
+  background: var(--white); border-radius: 16px; padding: 36px;
+  border: 1px solid var(--gray-100);
+  transition: transform 0.3s, box-shadow 0.3s;
+  display: flex; flex-direction: column;
+}
+.cs-card:hover { transform: translateY(-3px); box-shadow: 0 12px 36px rgba(10,22,40,0.06); }
+.cs-industry {
+  font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--blue-500); margin-bottom: 12px;
+}
+.cs-card h3 {
+  font-family: var(--font-display); font-size: 22px;
+  color: var(--navy); margin-bottom: 12px; line-height: 1.3;
+}
+.cs-card > p { font-size: 14px; color: var(--gray-600); line-height: 1.6; flex: 1; margin-bottom: 20px; }
+.cs-metric {
+  display: flex; gap: 24px; padding-top: 20px;
+  border-top: 1px solid var(--gray-100);
+}
+.cs-metric-val {
+  font-family: var(--font-display); font-size: 28px; color: var(--accent-teal); line-height: 1;
+}
+.cs-metric-lbl { font-size: 12px; color: var(--gray-400); margin-top: 4px; }
+.cs-link {
+  font-size: 14px; font-weight: 600; color: var(--blue-600);
+  text-decoration: none; margin-top: 16px; display: inline-flex; align-items: center; gap: 6px;
+}
+.cs-link:hover { color: var(--blue-700); }
+
+/* ====== PARTNERS ====== */
+.partners {
+  padding: 60px 0;
+  background: var(--white);
+  border-top: 1px solid var(--gray-100);
+  border-bottom: 1px solid var(--gray-100);
+}
+.partners-inner {
+  text-align: center;
+}
+.partners-label {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--gray-400); margin-bottom: 28px;
+}
+.partners-logos {
+  display: flex; align-items: center; justify-content: center; gap: 48px; flex-wrap: wrap;
+}
+.partner-logo {
+  font-size: 16px; font-weight: 700; color: var(--gray-400);
+  letter-spacing: 0.02em; opacity: 0.6; transition: opacity 0.3s;
+}
+.partner-logo:hover { opacity: 1; }
+
+/* ====== ANALYST RECOGNITION ====== */
+.analysts {
+  padding: var(--section-py) 0; background: var(--blue-50);
+}
+.analysts-header { text-align: center; margin-bottom: 48px; }
+.analysts-header .section-title { margin-left: auto; margin-right: auto; }
+.analysts-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+}
+.analyst-card {
+  background: var(--white); border-radius: 14px; padding: 36px 28px;
+  text-align: center; border: 1px solid var(--gray-100);
+}
+.analyst-badge {
+  width: 72px; height: 72px; border-radius: 50%;
+  background: var(--gray-100); margin: 0 auto 20px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px; color: var(--gray-400);
+}
+.analyst-card h4 { font-size: 16px; font-weight: 600; color: var(--navy); margin-bottom: 8px; }
+.analyst-card p { font-size: 14px; color: var(--gray-600); line-height: 1.5; }
+.analyst-card .year { font-size: 12px; color: var(--gray-400); margin-top: 8px; font-weight: 600; }
+
+/* ====== BLOGS & WHITE PAPERS ====== */
+.resources {
+  padding: var(--section-py) 0; background: var(--white);
+}
+.resources-header { margin-bottom: 48px; }
+.resources-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+}
+.resource-card {
+  border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--gray-100);
+  transition: transform 0.3s, box-shadow 0.3s;
+}
+.resource-card:hover { transform: translateY(-3px); box-shadow: 0 12px 36px rgba(10,22,40,0.06); }
+.resource-thumb {
+  height: 180px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 48px; position: relative;
+}
+.resource-card:nth-child(1) .resource-thumb { background: linear-gradient(135deg, var(--blue-50), rgba(15,181,174,0.08)); }
+.resource-card:nth-child(2) .resource-thumb { background: linear-gradient(135deg, rgba(15,181,174,0.08), var(--blue-50)); }
+.resource-card:nth-child(3) .resource-thumb { background: linear-gradient(135deg, var(--blue-100), var(--blue-50)); }
+.resource-card:nth-child(4) .resource-thumb { background: linear-gradient(135deg, rgba(245,158,11,0.08), var(--blue-50)); }
+.resource-card:nth-child(5) .resource-thumb { background: linear-gradient(135deg, var(--blue-50), rgba(239,100,97,0.08)); }
+.resource-card:nth-child(6) .resource-thumb { background: linear-gradient(135deg, rgba(15,181,174,0.1), var(--blue-50)); }
+.resource-type {
+  position: absolute; top: 14px; left: 14px;
+  font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px;
+}
+.resource-type.blog { background: var(--blue-100); color: var(--blue-700); }
+.resource-type.wp { background: rgba(15,181,174,0.12); color: #087e79; }
+.resource-body { padding: 24px; }
+.resource-card h4 { font-size: 16px; font-weight: 600; color: var(--navy); margin-bottom: 8px; line-height: 1.4; }
+.resource-card .resource-excerpt { font-size: 13px; color: var(--gray-600); line-height: 1.55; }
+.resource-card .resource-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 13px; font-weight: 600; color: var(--blue-600);
+  text-decoration: none; margin-top: 12px;
+}
+
+/* ====== EXPLORE OTHER SERVICES ====== */
+.other-services {
+  padding: var(--section-py) 0;
+  background: var(--gray-50);
+}
+.os-header { margin-bottom: 48px; }
+.os-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.os-card {
+  background: var(--white); border-radius: 14px; padding: 36px 28px;
+  border: 1px solid var(--gray-100); transition: transform 0.3s, box-shadow 0.3s;
+}
+.os-card:hover { transform: translateY(-3px); box-shadow: 0 12px 36px rgba(10,22,40,0.06); }
+.os-icon {
+  width: 52px; height: 52px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 20px; font-size: 24px;
+}
+.os-card:nth-child(1) .os-icon { background: rgba(38,112,196,0.1); }
+.os-card:nth-child(2) .os-icon { background: rgba(15,181,174,0.1); }
+.os-card:nth-child(3) .os-icon { background: rgba(245,158,11,0.1); }
+.os-card h4 { font-size: 17px; font-weight: 600; color: var(--navy); margin-bottom: 10px; }
+.os-card p { font-size: 14px; color: var(--gray-600); line-height: 1.6; }
+.os-card .os-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 600; color: var(--blue-600);
+  text-decoration: none; margin-top: 16px;
+}
+
+/* ====== CTA BAND ====== */
+.cta-band {
+  padding: 80px 0;
+  background: linear-gradient(135deg, var(--blue-900) 0%, var(--navy) 100%);
+  position: relative; overflow: hidden;
+}
+.cta-band::before {
+  content: '';
+  position: absolute; top: -50%; right: -10%; width: 500px; height: 500px;
+  background: radial-gradient(circle, rgba(15,181,174,0.12), transparent 70%);
+  border-radius: 50%;
+}
+.cta-band .container {
+  position: relative; z-index: 1;
+  text-align: center;
+}
+.cta-band h2 {
+  font-family: var(--font-display); font-size: clamp(28px, 3.5vw, 44px);
+  color: var(--white); margin-bottom: 16px;
+}
+.cta-band p {
+  font-size: 17px; color: rgba(255,255,255,0.6); margin-bottom: 36px; max-width: 520px;
+  margin-left: auto; margin-right: auto;
+}
+.cta-band-actions { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.btn-white {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--white); color: var(--blue-700);
+  font-size: 15px; font-weight: 600; padding: 14px 32px;
+  border-radius: 10px; text-decoration: none;
+  transition: all 0.25s;
+}
+.btn-white:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.15); }
+.btn-outline-white {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: transparent; color: var(--white);
+  font-size: 15px; font-weight: 600; padding: 14px 32px;
+  border-radius: 10px; text-decoration: none;
+  border: 1.5px solid rgba(255,255,255,0.25);
+  transition: all 0.25s;
+}
+.btn-outline-white:hover { border-color: rgba(255,255,255,0.5); background: rgba(255,255,255,0.05); }
+
+/* ====== FOOTER ====== */
+footer {
+  padding: 56px 0 32px;
+  background: var(--navy); color: rgba(255,255,255,0.5);
+}
+.footer-top {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding-bottom: 36px; border-bottom: 1px solid rgba(255,255,255,0.06);
+  flex-wrap: wrap; gap: 32px;
+}
+.footer-brand .nav-logo { color: var(--white); }
+.footer-brand p { font-size: 14px; max-width: 280px; margin-top: 10px; line-height: 1.55; }
+.footer-cols { display: flex; gap: 64px; }
+.footer-col h5 {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: rgba(255,255,255,0.35); margin-bottom: 16px;
+}
+.footer-col a {
+  display: block; font-size: 14px; color: rgba(255,255,255,0.5);
+  text-decoration: none; margin-bottom: 10px; transition: color 0.2s;
+}
+.footer-col a:hover { color: var(--white); }
+.footer-bottom {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-top: 28px; font-size: 13px; flex-wrap: wrap; gap: 12px;
+}
+
+/* ====== RESPONSIVE ====== */
+@media (max-width: 1024px) {
+  .pillars-grid, .os-grid, .analysts-grid, .resources-grid { grid-template-columns: repeat(2, 1fr); }
+  .diff-grid, .evo-shift-grid { grid-template-columns: 1fr; }
+  .persona-grid { grid-template-columns: repeat(2, 1fr); }
+  .evo-dot { margin: 0; flex-shrink: 0; margin-top: 4px; }
+}
+@media (max-width: 768px) {
+  :root { --section-py: 64px; }
+  .nav-links { display: none; }
+  .mobile-toggle { display: block; }
+  .hero { padding: 120px 0 80px; }
+  .hero-stats { gap: 24px; flex-wrap: wrap; }
+  .pillars-grid, .cs-grid, .os-grid, .analysts-grid, .resources-grid { grid-template-columns: 1fr; }
+  .agents-grid { grid-template-columns: repeat(2, 1fr); }
+  .footer-cols { gap: 36px; }
+  .hero h1 { font-size: 36px; }
+  .shift-row { grid-template-columns: 1fr; gap: 4px; }
+  .shift-header { display: none; }
+}
+@media (max-width: 480px) {
+  .agents-grid { grid-template-columns: 1fr; }
+  .cs-metric { flex-wrap: wrap; }
+  .footer-cols { flex-direction: column; gap: 24px; }
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav id="navbar">
+  <div class="nav-inner">
+    <a href="#" class="nav-logo">Zensar<span>.</span></a>
+    <ul class="nav-links">
+      <li><a href="#evolution">Why QI</a></li>
+      <li><a href="#pillars">Service Pillars</a></li>
+      <li><a href="#platform">ZenseAI.QI</a></li>
+      <li><a href="#case-studies">Case Studies</a></li>
+      <li><a href="#resources">Insights</a></li>
+    </ul>
+    <a href="#cta" class="nav-cta">Talk to an Expert</a>
+    <button class="mobile-toggle" onclick="document.querySelector('.nav-links').classList.toggle('show')" aria-label="Menu">
+      <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-badge">Introducing ZenseAI.QI</div>
+    <h1>Quality isn't a checkpoint. <em>It's intelligence.</em></h1>
+    <p class="hero-sub">The era of reactive testing is over. Zensar's Quality Intelligence practice brings predictive, AI-driven, and autonomous evaluation to every layer of your software delivery, turning quality from a gatekeeper into a growth engine.</p>
+    <div class="hero-ctas">
+      <a href="#cta" class="btn-primary">Talk to an Expert →</a>
+      <a href="#pillars" class="btn-secondary">Explore Our Services</a>
+    </div>
+    <div class="hero-stats">
+      <div>
+        <div class="hero-stat-num">20+</div>
+        <div class="hero-stat-label">Years of QA Experience</div>
+      </div>
+      <div>
+        <div class="hero-stat-num">100+</div>
+        <div class="hero-stat-label">QI Consultants & Architects</div>
+      </div>
+      <div>
+        <div class="hero-stat-num">200+</div>
+        <div class="hero-stat-label">Proofs of Value Delivered</div>
+      </div>
+      <div>
+        <div class="hero-stat-num">10+</div>
+        <div class="hero-stat-label">Partnerships with Leading QI Platforms</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- EVOLUTION + THE SHIFT -->
+<section class="evolution" id="evolution">
+  <div class="container">
+    <div class="section-label">Why Quality Intelligence</div>
+    <h2 class="section-title">Quality has evolved. Has your approach kept up?</h2>
+    <div class="evo-shift-grid">
+      <!-- Left: Timeline -->
+      <div>
+        <p class="section-desc" style="margin-bottom:28px;">Three eras. One trajectory: from reactive checking to predictive, business-aligned evaluation.</p>
+        <div class="evo-timeline">
+          <div class="evo-era">
+            <div class="evo-dot"></div>
+            <div>
+              <div class="evo-era-label">1970s–2010 · QA</div>
+              <h3>Quality Assurance</h3>
+              <p class="evo-mindset">"Did we build what was expected?"</p>
+              <p class="evo-desc">Reactive, manual, isolated. Defects found late. Quality was a gate at the end of the line.</p>
+            </div>
+          </div>
+          <div class="evo-era">
+            <div class="evo-dot"></div>
+            <div>
+              <div class="evo-era-label">2010–2020 · QE</div>
+              <h3>Quality Engineering</h3>
+              <p class="evo-mindset">"Did we build it right?"</p>
+              <p class="evo-desc">Proactive, embedded, CI/CD-enabled. Shift-left, but still script-based, brittle, and tied to technical metrics.</p>
+            </div>
+          </div>
+          <div class="evo-era">
+            <div class="evo-dot"></div>
+            <div>
+              <div class="evo-era-label">2020s → Now · QI</div>
+              <h3>Quality Intelligence</h3>
+              <p class="evo-mindset">"Does it achieve the business outcome?"</p>
+              <p class="evo-desc">Predictive, self-healing, AI-driven, and autonomous. Quality aligned to revenue and customer experience.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Right: The Shift -->
+      <div class="shift-side">
+        <div class="section-label">The Shift</div>
+        <h3 class="section-title" style="font-size:clamp(22px,2.5vw,30px); margin-bottom:20px;">What changes when quality becomes intelligent</h3>
+        <div class="shift-header">
+          <span></span>
+          <span>Before</span>
+          <span>With Zensar QI</span>
+        </div>
+        <div class="shift-rows">
+          <div class="shift-row">
+            <span class="shift-dim">Defects</span>
+            <span class="shift-old">Post-development</span>
+            <span class="shift-new">Pre-development & Predictive</span>
+          </div>
+          <div class="shift-row">
+            <span class="shift-dim">Coverage</span>
+            <span class="shift-old">Functional only</span>
+            <span class="shift-new">Chaos, Cognitive & Production</span>
+          </div>
+          <div class="shift-row">
+            <span class="shift-dim">Automation</span>
+            <span class="shift-old">Script-based & Brittle</span>
+            <span class="shift-new">AI-driven & Self-healing</span>
+          </div>
+          <div class="shift-row">
+            <span class="shift-dim">KPIs</span>
+            <span class="shift-old">Technical Metrics</span>
+            <span class="shift-new">Business Outcomes</span>
+          </div>
+          <div class="shift-row">
+            <span class="shift-dim">Platforms</span>
+            <span class="shift-old">Locked-in Stacks</span>
+            <span class="shift-new">Zero-dependency Ecosystem</span>
+          </div>
+          <div class="shift-row">
+            <span class="shift-dim">Engagement</span>
+            <span class="shift-old">Rigid Models</span>
+            <span class="shift-new">Highly Flexible</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- THREE SERVICE PILLARS -->
+<section class="pillars" id="pillars">
+  <div class="container">
+    <div class="pillars-header">
+      <div class="section-label">Our Service Pillars</div>
+      <h2 class="section-title">Three pillars. One intelligent quality ecosystem.</h2>
+      <p class="section-desc">Each pillar addresses a distinct dimension of the quality lifecycle: strategic guidance, intelligent automation, and specialised domain coverage.</p>
+    </div>
+    <div class="pillars-grid">
+      <!-- Advisory -->
+      <div class="pillar-card">
+        <div class="pillar-icon">⚙️</div>
+        <h3>Advisory</h3>
+        <p>Expert-led guidance to define, structure, and accelerate your quality transformation, grounded in real-world engineering maturity.</p>
+        <ul class="pillar-offerings">
+          <li>Comprehensive QE Maturity Assessments</li>
+          <li>Quality Engineering Strategy & Transformation Roadmaps</li>
+          <li>Proofs of Concept / Proofs of Value</li>
+          <li>Establishment of Testing Centres of Excellence</li>
+        </ul>
+      </div>
+      <!-- Agentic Automation -->
+      <div class="pillar-card">
+        <div class="pillar-icon">🤖</div>
+        <h3>Agentic Automation</h3>
+        <p>AI-augmented agents that plan, generate, execute, and heal, continuously accelerating quality across your SDLC.</p>
+        <ul class="pillar-offerings">
+          <li>Generative AI-driven Test Design & Acceleration</li>
+          <li>Self-Healing Automation</li>
+          <li>Continuous Testing at Scale</li>
+          <li>Advanced Test Data Management</li>
+          <li>Predictive AI for Quality Insights</li>
+        </ul>
+      </div>
+      <!-- Specialized AI -->
+      <div class="pillar-card">
+        <div class="pillar-icon">🔬</div>
+        <h3>Specialized AI</h3>
+        <p>Domain-specific and technology-specific quality capabilities, from validating AI systems themselves to testing across complex SaaS landscapes.</p>
+        <ul class="pillar-offerings">
+          <li>Experience-Driven Testing</li>
+          <li>Industry-Aligned Testing (BFSI, Retail, Healthcare, Hi-Tech)</li>
+          <li>Environment & Infrastructure Testing</li>
+          <li>SaaS Platform Testing (120+ technologies)</li>
+          <li>Quality Engineering for AI Systems</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ZenseAI.QI PLATFORM & AGENTS -->
+<section class="platform" id="platform">
+  <div class="container">
+    <div class="section-label" style="color: var(--accent-teal);">The ZenseAI.QI Platform</div>
+    <h2 class="section-title">Expert agents stationed across the entire testing lifecycle</h2>
+    <p class="section-desc">Purpose-built AI agents, each specialised for a stage of the testing lifecycle, working within a unified orchestration layer to plan, generate, execute, and analyse across Dev, QA, and UAT environments.</p>
+    <div class="agents-grid">
+      <div class="agent-card">
+        <div class="agent-role">Requirements Analysis</div>
+        <div class="agent-name">DeepSpeci</div>
+        <div class="agent-desc">Pre-grooming, automated user story analysis, and acceptance criteria cleanup. 20-30% fewer requirement defects.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Test Design & Automation</div>
+        <div class="agent-name">CaseGeni</div>
+        <div class="agent-desc">GenAI-driven test case generation and script automation. 2x faster script generation, 80%+ in-sprint automation.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Test Data Management</div>
+        <div class="agent-name">DataGeni</div>
+        <div class="agent-desc">Intelligent synthetic data creation, masking, and on-demand provisioning. 75%+ script success rate from right data availability.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Test Execution</div>
+        <div class="agent-name">Auto-PlayPilot</div>
+        <div class="agent-desc">Autonomous UI change detection and self-healing scripts. 90% re-run effort reduction, 60% fewer execution failures.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Insights & Reporting</div>
+        <div class="agent-name">Insights360</div>
+        <div class="agent-desc">AI-driven root cause analysis, ticket classification, sentiment analysis, and predictive quality risk assessment.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Performance Engineering</div>
+        <div class="agent-name">Perf-Xi</div>
+        <div class="agent-desc">AI-driven anomaly detection and realistic workload modelling. 3x faster scripting, 60% true user behaviour simulation.</div>
+      </div>
+      <div class="agent-card">
+        <div class="agent-role">Security Engineering</div>
+        <div class="agent-name">Secure-Xi</div>
+        <div class="agent-desc">AI-driven threat modelling and vulnerability detection embedded in the delivery pipeline. 30-40% faster security cycles.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- AI-LED STLC + PERSONAS -->
+<section class="stlc" id="stlc">
+  <div class="container">
+    <div class="stlc-header">
+      <div class="section-label">AI Across the Lifecycle</div>
+      <h2 class="section-title">Intelligence at every stage of the STLC</h2>
+      <p class="section-desc">Every phase of the STLC carries critical decision points where quality gaps compound and delivery risk escalates. We embed AI-led intelligence at each of these junctures to improve defect detection, elevate coverage, and accelerate release confidence.</p>
+    </div>
+
+    <!-- STLC Pipeline Visual -->
+    <div class="stlc-visual">
+      <div class="stlc-pipeline">
+        <div class="stlc-stage">
+          <div class="stlc-stage-bar">Requirements Analysis</div>
+          <div class="stlc-agent-tag">DeepSpeci</div>
+          <div class="stlc-ai-gain">Automated story analysis, acceptance criteria cleanup, ambiguity detection</div>
+        </div>
+        <div class="stlc-stage">
+          <div class="stlc-stage-bar">Test Design & Automation</div>
+          <div class="stlc-agent-tag">CaseGeni</div>
+          <div class="stlc-ai-gain">GenAI test case generation, 2x faster scripting, 80%+ in-sprint coverage</div>
+        </div>
+        <div class="stlc-stage">
+          <div class="stlc-stage-bar">Test Data Management</div>
+          <div class="stlc-agent-tag">DataGeni</div>
+          <div class="stlc-ai-gain">Synthetic data generation, intelligent masking, on-demand provisioning</div>
+        </div>
+        <div class="stlc-stage">
+          <div class="stlc-stage-bar">Execution & Validation</div>
+          <div class="stlc-agent-tag">Auto-PlayPilot</div>
+          <div class="stlc-ai-gain">Self-healing scripts, zero-touch pipelines, AI baseline comparison</div>
+        </div>
+        <div class="stlc-stage">
+          <div class="stlc-stage-bar">Insights & Reporting</div>
+          <div class="stlc-agent-tag">Insights360</div>
+          <div class="stlc-ai-gain">Root cause analysis, predictive risk, persona-based production metrics</div>
+        </div>
+      </div>
+      <div class="stlc-connectors">
+        <span class="stlc-conn">CI/CD Integration</span>
+        <span class="stlc-conn">Test Management</span>
+        <span class="stlc-conn">Defect Management</span>
+        <span class="stlc-conn">Environments</span>
+      </div>
+    </div>
+
+    <!-- Personas -->
+    <div class="section-label" style="text-align:center;">Who Benefits</div>
+    <h3 class="section-title" style="text-align:center; margin: 8px auto 32px; font-size: clamp(24px,3vw,32px);">Designed for every quality stakeholder</h3>
+    <div class="persona-grid">
+      <div class="persona-card">
+        <div class="persona-icon">👤</div>
+        <h4>Product Owner</h4>
+        <p>Faster, more reliable releases with predictive quality insights tied directly to business outcomes</p>
+      </div>
+      <div class="persona-card">
+        <div class="persona-icon">⚙️</div>
+        <h4>Automation Engineer</h4>
+        <p>AI-assisted script generation, self-healing frameworks, and intelligent data provisioning</p>
+      </div>
+      <div class="persona-card">
+        <div class="persona-icon">🔒</div>
+        <h4>Security Engineer</h4>
+        <p>Embedded threat modelling, vulnerability detection, and compliance validation in the pipeline</p>
+      </div>
+      <div class="persona-card">
+        <div class="persona-icon">📊</div>
+        <h4>Performance Engineer</h4>
+        <p>AI-driven workload modelling, anomaly detection, and realistic user behaviour simulation</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- KEY OUTCOMES -->
+<section class="outcomes">
+  <div class="container">
+    <div class="outcomes-header">
+      <div class="section-label">Proven Outcomes</div>
+      <h2 class="section-title">Numbers that move the needle</h2>
+      <!-- Value delivery bridge SVG -->
+      <div style="margin: 24px auto 0; max-width: 600px;">
+        <svg viewBox="0 0 600 80" xmlns="http://www.w3.org/2000/svg" style="width:100%;">
+          <defs>
+            <linearGradient id="gVal" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#1e5fad"/>
+              <stop offset="50%" stop-color="#0fb5ae"/>
+              <stop offset="100%" stop-color="#0fb5ae"/>
+            </linearGradient>
+          </defs>
+          <!-- Flow line -->
+          <line x1="40" y1="40" x2="560" y2="40" stroke="url(#gVal)" stroke-width="3" stroke-linecap="round"/>
+          <!-- Nodes -->
+          <circle cx="40" cy="40" r="14" fill="#1e5fad"/>
+          <text x="40" y="43" text-anchor="middle" fill="#fff" font-family="DM Sans, sans-serif" font-size="8" font-weight="700">Plan</text>
+          <circle cx="170" cy="40" r="14" fill="#2670c4"/>
+          <text x="170" y="43" text-anchor="middle" fill="#fff" font-family="DM Sans, sans-serif" font-size="8" font-weight="700">Build</text>
+          <circle cx="300" cy="40" r="14" fill="#0fb5ae"/>
+          <text x="300" y="43" text-anchor="middle" fill="#fff" font-family="DM Sans, sans-serif" font-size="8" font-weight="700">Test</text>
+          <circle cx="430" cy="40" r="14" fill="#0fb5ae"/>
+          <text x="430" y="43" text-anchor="middle" fill="#fff" font-family="DM Sans, sans-serif" font-size="8" font-weight="700">Ship</text>
+          <circle cx="560" cy="40" r="14" fill="#0d2847"/>
+          <text x="560" y="43" text-anchor="middle" fill="#fff" font-family="DM Sans, sans-serif" font-size="7" font-weight="700">Value</text>
+          <!-- Labels -->
+          <text x="40" y="70" text-anchor="middle" fill="#9ca5b4" font-family="DM Sans, sans-serif" font-size="9">DeepSpeci</text>
+          <text x="170" y="70" text-anchor="middle" fill="#9ca5b4" font-family="DM Sans, sans-serif" font-size="9">CaseGeni</text>
+          <text x="300" y="70" text-anchor="middle" fill="#9ca5b4" font-family="DM Sans, sans-serif" font-size="9">Auto-PlayPilot</text>
+          <text x="430" y="70" text-anchor="middle" fill="#9ca5b4" font-family="DM Sans, sans-serif" font-size="9">Insights360</text>
+          <text x="560" y="70" text-anchor="middle" fill="#9ca5b4" font-family="DM Sans, sans-serif" font-size="9">Business ROI</text>
+          <!-- Arrow heads -->
+          <polygon points="555,36 555,44 565,40" fill="#0d2847"/>
+        </svg>
+      </div>
+    </div>
+    <div class="outcomes-grid">
+      <div class="outcome-card">
+        <div class="outcome-num">>90%</div>
+        <div class="outcome-label">Release Success Rate</div>
+      </div>
+      <div class="outcome-card">
+        <div class="outcome-num">>90%</div>
+        <div class="outcome-label">Defect Removal Efficiency</div>
+      </div>
+      <div class="outcome-card">
+        <div class="outcome-num">100%</div>
+        <div class="outcome-label">Regression Automation Coverage</div>
+      </div>
+      <div class="outcome-card">
+        <div class="outcome-num">28%</div>
+        <div class="outcome-label">Cycle Time Reduction</div>
+      </div>
+      <div class="outcome-card">
+        <div class="outcome-num">60%</div>
+        <div class="outcome-label">Effort Savings</div>
+      </div>
+      <div class="outcome-card">
+        <div class="outcome-num">90%</div>
+        <div class="outcome-label">Re-run Effort Reduction</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DIFFERENTIATORS -->
+<section class="differentiators">
+  <div class="container">
+    <div class="diff-grid">
+      <div>
+        <div class="section-label">Why Zensar</div>
+        <h2 class="section-title">Built different. Engineered to deliver.</h2>
+        <p class="section-desc">Not another testing vendor. A quality intelligence partner with deep domain expertise and a zero-lock-in approach to enterprise quality.</p>
+        <div class="diff-points">
+          <div class="diff-point">
+            <div class="diff-icon">🔓</div>
+            <div>
+              <h4>Zero-dependency Ecosystem</h4>
+              <p>We augment your existing toolsets (Jira, Playwright, Jenkins, and more) rather than locking you into proprietary stacks.</p>
+            </div>
+          </div>
+          <div class="diff-point">
+            <div class="diff-icon">🤝</div>
+            <div>
+              <h4>Flexible Engagement Models</h4>
+              <p>Client-managed variable capacity, jointly-managed risk-reward outcomes, or fully Zensar-managed fixed-scope delivery. Your choice.</p>
+            </div>
+          </div>
+          <div class="diff-point">
+            <div class="diff-icon">🚀</div>
+            <div>
+              <h4>Automation-First Strategy</h4>
+              <p>Every engagement starts with automation as the default. API-level validation, service virtualisation for fast E2E simulation, and reusable component libraries that compound speed over time.</p>
+            </div>
+          </div>
+          <div class="diff-point">
+            <div class="diff-icon">🏦</div>
+            <div>
+              <h4>Deep Domain Experience</h4>
+              <p>Pre-built regression packs, accelerators, and business process test libraries for BFSI, Retail, Healthcare, and Hi-Tech. Not generic testing; context-aware quality.</p>
+            </div>
+          </div>
+          <div class="diff-point">
+            <div class="diff-icon">💰</div>
+            <div>
+              <h4>Competitive Pricing</h4>
+              <p>Premium capability without premium pricing. Outcome-based models that tie our value to yours.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="diff-visual">
+        <table class="diff-comp-table">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Zensar QI</th>
+              <th>Legacy Platforms</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Platform Lock-in</td>
+              <td><span class="check">✓</span> Zero dependency</td>
+              <td>Proprietary stacks</td>
+            </tr>
+            <tr>
+              <td>Engagement</td>
+              <td><span class="check">✓</span> Highly flexible</td>
+              <td>Rigid models</td>
+            </tr>
+            <tr>
+              <td>Pricing</td>
+              <td><span class="check">✓</span> Competitive</td>
+              <td>Premium</td>
+            </tr>
+            <tr>
+              <td>AI Integration</td>
+              <td><span class="check">✓</span> Native & agentic</td>
+              <td>Bolt-on</td>
+            </tr>
+            <tr>
+              <td>Domain Depth</td>
+              <td><span class="check">✓</span> BFSI, Retail, Healthcare, Hi-Tech accelerators</td>
+              <td>Generic frameworks</td>
+            </tr>
+            <tr>
+              <td>Automation Maturity</td>
+              <td><span class="check">✓</span> Automation-first, self-healing</td>
+              <td>Script-dependent</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CASE STUDIES -->
+<section class="case-studies" id="case-studies">
+  <div class="container">
+    <div class="cs-header">
+      <div class="section-label">Case Studies</div>
+      <h2 class="section-title">Real outcomes. Real clients.</h2>
+      <p class="section-desc">How organisations across industries are unlocking measurable value with Quality Intelligence.</p>
+    </div>
+    <div class="cs-grid">
+      <div class="cs-card">
+        <div class="cs-industry">Banking & Financial Services</div>
+        <h3>TCoE Transformation for a Major South African Bank</h3>
+        <p>Established a Testing Centre of Excellence that consolidated fragmented quality practices into a unified, AI-augmented delivery model, driving significant cost and efficiency improvements across the bank's technology portfolio.</p>
+        <div class="cs-metric">
+          <div>
+            <div class="cs-metric-val">40%</div>
+            <div class="cs-metric-lbl">Cost Savings</div>
+          </div>
+          <div>
+            <div class="cs-metric-val">↑</div>
+            <div class="cs-metric-lbl">Efficiency Gains</div>
+          </div>
+        </div>
+        <a href="#" class="cs-link">Read Full Case Study →</a>
+      </div>
+      <div class="cs-card">
+        <div class="cs-industry">Telecommunications</div>
+        <h3>AI-Led Quality Transformation for a Major US Network Provider</h3>
+        <p>Deployed ZenseAI.QI to transform the testing lifecycle with AI-driven automation, predictive analytics, and self-healing scripts, resulting in dramatic efficiency gains across release cycles.</p>
+        <div class="cs-metric">
+          <div>
+            <div class="cs-metric-val">65%</div>
+            <div class="cs-metric-lbl">Efficiency Uplift</div>
+          </div>
+          <div>
+            <div class="cs-metric-val">AI</div>
+            <div class="cs-metric-lbl">Transformation</div>
+          </div>
+        </div>
+        <a href="#" class="cs-link">Read Full Case Study →</a>
+      </div>
+      <div class="cs-card">
+        <div class="cs-industry">Insurance</div>
+        <h3>Playwright Migration for a Leading Insurance Provider</h3>
+        <p>Migrated the client's legacy automation framework to Playwright, modernising the test infrastructure and dramatically reducing testing effort while improving coverage and reliability.</p>
+        <div class="cs-metric">
+          <div>
+            <div class="cs-metric-val">55%</div>
+            <div class="cs-metric-lbl">Reduction in Testing Effort</div>
+          </div>
+        </div>
+        <a href="#" class="cs-link">Read Full Case Study →</a>
+      </div>
+      <div class="cs-card">
+        <div class="cs-industry">Retail</div>
+        <h3>Low-Code / No-Code Adoption for a US Retailer</h3>
+        <p>Implemented a low-code/no-code automation strategy that democratised test creation across teams, reducing dependency on specialised scripting skills while cutting effort and cost in half.</p>
+        <div class="cs-metric">
+          <div>
+            <div class="cs-metric-val">50%</div>
+            <div class="cs-metric-lbl">Effort & Cost Reduction</div>
+          </div>
+        </div>
+        <a href="#" class="cs-link">Read Full Case Study →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PARTNERS -->
+<section class="partners">
+  <div class="container">
+    <div class="partners-inner">
+      <div class="partners-label">Our Partner Ecosystem</div>
+      <div class="partners-logos">
+        <span class="partner-logo">TestSigma</span>
+        <span class="partner-logo">Opkey</span>
+        <span class="partner-logo">Sauce Labs</span>
+        <span class="partner-logo">LambdaTest</span>
+        <span class="partner-logo">Tricentis</span>
+        <span class="partner-logo">AccelQ</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ANALYST RECOGNITION -->
+<section class="analysts" id="analysts">
+  <div class="container">
+    <div class="analysts-header">
+      <div class="section-label">Recognition</div>
+      <h2 class="section-title">Analyst Recognition</h2>
+    </div>
+    <div class="analysts-grid">
+      <div class="analyst-card">
+        <div class="analyst-badge">★</div>
+        <h4>Positioned in Gartner® Magic Quadrant™</h4>
+        <p>Recognised for Application Testing Services across key capability dimensions.</p>
+        <div class="year">Placeholder | Year</div>
+      </div>
+      <div class="analyst-card">
+        <div class="analyst-badge">◆</div>
+        <h4>ISG Provider Lens™</h4>
+        <p>Recognised as a strong performer in Next-Gen Quality Engineering services.</p>
+        <div class="year">Placeholder | Year</div>
+      </div>
+      <div class="analyst-card">
+        <div class="analyst-badge">▲</div>
+        <h4>Everest Group PEAK Matrix®</h4>
+        <p>Assessed for Quality Engineering capabilities with strong year-on-year growth.</p>
+        <div class="year">Placeholder | Year</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BLOGS & WHITE PAPERS -->
+<section class="resources" id="resources">
+  <div class="container">
+    <div class="resources-header">
+      <div class="section-label">Insights</div>
+      <h2 class="section-title">Ideas shaping the future of quality</h2>
+      <p class="section-desc">Research, frameworks, and field perspectives from our QI Leaders, AI Architects, and Quality Engineering practitioners.</p>
+    </div>
+    <div class="resources-grid">
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📄
+          <span class="resource-type wp">White Paper</span>
+        </div>
+        <div class="resource-body">
+          <h4>Domain-Driven Testing Powered by Dynamic RAGs</h4>
+          <p class="resource-excerpt">How retrieval-augmented generation is reshaping test intelligence, making domain context available at the point of test design, not after.</p>
+          <a href="#" class="resource-link">Download →</a>
+        </div>
+      </div>
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📄
+          <span class="resource-type wp">White Paper</span>
+        </div>
+        <div class="resource-body">
+          <h4>Evaluation-Driven Testing: From Pass/Fail to Continuous Assessment</h4>
+          <p class="resource-excerpt">Moving beyond binary test outcomes toward continuous, context-aware evaluation of system behaviour and business alignment.</p>
+          <a href="#" class="resource-link">Download →</a>
+        </div>
+      </div>
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📄
+          <span class="resource-type wp">White Paper</span>
+        </div>
+        <div class="resource-body">
+          <h4>The Next Frontier: Graph-Driven Testing Intelligence for BFSI</h4>
+          <p class="resource-excerpt">Leveraging knowledge graphs and graph-based reasoning to navigate complex BFSI process chains and uncover hidden risk paths.</p>
+          <a href="#" class="resource-link">Download →</a>
+        </div>
+      </div>
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📄
+          <span class="resource-type wp">White Paper</span>
+        </div>
+        <div class="resource-body">
+          <h4>AI-Driven Test Data Management: Synthetic, Secure, On-Demand</h4>
+          <p class="resource-excerpt">How intelligent data provisioning eliminates bottlenecks, ensures compliance, and fuels reliable test execution at scale.</p>
+          <a href="#" class="resource-link">Download →</a>
+        </div>
+      </div>
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📄
+          <span class="resource-type wp">White Paper</span>
+        </div>
+        <div class="resource-body">
+          <h4>QE for AI: Validating the Safety, Fairness, and Robustness of Enterprise AI</h4>
+          <p class="resource-excerpt">A framework for bias detection, adversarial testing, model validation, and smart interaction testing for production AI systems.</p>
+          <a href="#" class="resource-link">Download →</a>
+        </div>
+      </div>
+      <div class="resource-card">
+        <div class="resource-thumb">
+          📝
+          <span class="resource-type blog">Blog</span>
+        </div>
+        <div class="resource-body">
+          <h4>Self-Healing Scripts: How Agentic AI Is Ending Test Maintenance</h4>
+          <p class="resource-excerpt">Inside Auto-PlayPilot and how autonomous UI change detection reduces re-run effort by 90%.</p>
+          <a href="#" class="resource-link">Read →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- EXPLORE OTHER SERVICES -->
+<section class="other-services">
+  <div class="container">
+    <div class="os-header">
+      <div class="section-label">Explore More</div>
+      <h2 class="section-title">Our other services</h2>
+      <p class="section-desc">Quality Intelligence is one dimension of how Zensar helps enterprises transform. Explore our broader capabilities.</p>
+    </div>
+    <div class="os-grid">
+      <div class="os-card">
+        <div class="os-icon">🧠</div>
+        <h4>Data & AI Services</h4>
+        <p>AI-led innovation, responsible AI solutions, data engineering, and advanced analytics for business optimisation. From data strategy to production ML, intelligence at every layer.</p>
+        <a href="#" class="os-link">Learn more →</a>
+      </div>
+      <div class="os-card">
+        <div class="os-icon">☁️</div>
+        <h4>Cloud, Infrastructure & Security</h4>
+        <p>Cloud consulting, hybrid cloud setup, managed services, and digital workplace solutions. Building the operational backbone for modern enterprise: secure, scalable, efficient.</p>
+        <a href="#" class="os-link">Learn more →</a>
+      </div>
+      <div class="os-card">
+        <div class="os-icon">⚡</div>
+        <h4>Application Services</h4>
+        <p>Application development, modernisation (including SaaS migration), and maintenance. Enhancing performance, user experience, and time-to-value across your application portfolio.</p>
+        <a href="#" class="os-link">Learn more →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA BAND -->
+<section class="cta-band" id="cta">
+  <div class="container">
+    <h2>Ready to make quality intelligent?</h2>
+    <p>Whether you are starting your QI journey or looking to accelerate an existing transformation, our quality and AI experts are ready to help.</p>
+    <div class="cta-band-actions">
+      <a href="#" class="btn-white">Talk to an Expert →</a>
+      <a href="#" class="btn-outline-white">Request a Demo</a>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a href="#" class="nav-logo">Zensar<span>.</span></a>
+        <p>Driving business impact through technology services, digital solutions, and Quality Intelligence.</p>
+      </div>
+      <div class="footer-cols">
+        <div class="footer-col">
+          <h5>QI Services</h5>
+          <a href="#pillars">Advisory</a>
+          <a href="#pillars">Agentic Automation</a>
+          <a href="#pillars">Specialized AI</a>
+          <a href="#platform">ZenseAI.QI Platform</a>
+        </div>
+        <div class="footer-col">
+          <h5>Resources</h5>
+          <a href="#case-studies">Case Studies</a>
+          <a href="#resources">Blogs</a>
+          <a href="#resources">White Papers</a>
+          <a href="#analysts">Analyst Recognition</a>
+        </div>
+        <div class="footer-col">
+          <h5>Company</h5>
+          <a href="#">About Zensar</a>
+          <a href="#">Careers</a>
+          <a href="#">Contact Us</a>
+          <a href="#">Privacy Policy</a>
+        </div>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 Zensar Technologies. All rights reserved.</span>
+      <span>Part of the RPG Group</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Nav scroll effect
+const nav = document.getElementById('navbar');
+window.addEventListener('scroll', () => {
+  nav.classList.toggle('scrolled', window.scrollY > 20);
+});
+
+// Smooth scroll for anchor links
+document.querySelectorAll('a[href^="#"]').forEach(link => {
+  link.addEventListener('click', e => {
+    const target = document.querySelector(link.getAttribute('href'));
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+});
+
+// Simple fade-in on scroll
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      entry.target.style.opacity = '1';
+      entry.target.style.transform = 'translateY(0)';
+    }
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+
+document.querySelectorAll('.pillar-card, .agent-card, .cs-card, .outcome-card, .resource-card, .os-card, .analyst-card, .evo-era, .diff-point').forEach(el => {
+  el.style.opacity = '0';
+  el.style.transform = 'translateY(24px)';
+  el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+  observer.observe(el);
+});
+</script>
+
+</body>
+</html>

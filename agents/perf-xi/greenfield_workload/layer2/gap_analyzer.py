@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Any, Dict, Optional
 from config.settings import OUTPUT_DIR, EXTRACTION_CATEGORIES
 
 
@@ -87,7 +88,7 @@ def _recommend_action(quality: str, category: str) -> str:
         )
 
 
-def analyze_gaps(extraction_results: Dict[str, Dict]) -> Dict:
+def analyze_gaps(extraction_results: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """
     Run completeness validation across all extraction categories.
 
@@ -146,10 +147,11 @@ def analyze_gaps(extraction_results: Dict[str, Dict]) -> Dict:
     return gap_report
 
 
-def save_gap_report(gap_report: Dict) -> str:
+def save_gap_report(gap_report: Dict[str, Any], output_dir: Optional[str] = None) -> str:
     """Save gap report to output directory."""
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    filepath = os.path.join(OUTPUT_DIR, "gap_analysis.json")
+    _out = output_dir or OUTPUT_DIR
+    os.makedirs(_out, exist_ok=True)
+    filepath = os.path.join(_out, "gap_analysis.json")
     with open(filepath, "w", encoding="utf-8") as f:
         json.dump(gap_report, f, indent=2, ensure_ascii=False)
     return filepath

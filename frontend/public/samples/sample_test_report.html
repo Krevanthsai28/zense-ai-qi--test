@@ -1,227 +1,350 @@
-<!-- filename: sample-test-execution-report.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Sample Test Automation Execution Report</title>
+  <title>E-Commerce Platform - Test Automation Execution Report</title>
   <style>
-    body {
-      font-family: Arial, sans-serif;
-      margin: 20px;
-      background-color: #f7f7f7;
-    }
-    h1 {
-      text-align: center;
-      color: #333333;
-    }
-    .summary {
-      margin-bottom: 20px;
-      padding: 10px 15px;
-      background-color: #ffffff;
-      border: 1px solid #dddddd;
-      border-radius: 4px;
-    }
-    .summary-item {
-      margin: 5px 0;
-    }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 12px;
-      font-size: 12px;
-      color: #ffffff;
-    }
-    .badge-pass {
-      background-color: #28a745;
-    }
-    .badge-fail {
-      background-color: #dc3545;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background-color: #ffffff;
-    }
-    th, td {
-      border: 1px solid #dddddd;
-      padding: 8px;
-      font-size: 14px;
-      vertical-align: top;
-    }
-    th {
-      background-color: #f0f0f0;
-      text-align: left;
-    }
-    .status-pass {
-      color: #28a745;
-      font-weight: bold;
-    }
-    .status-fail {
-      color: #dc3545;
-      font-weight: bold;
-    }
-    .stacktrace {
-      background-color: #1e1e1e;
-      color: #f1f1f1;
-      padding: 8px;
-      font-family: Consolas, "Courier New", monospace;
-      font-size: 12px;
-      white-space: pre-wrap;
-      border-radius: 4px;
-      overflow-x: auto;
-    }
-    .test-group {
-      font-weight: bold;
-      color: #555555;
-    }
+    body { font-family: Arial, sans-serif; margin: 20px; background-color: #f7f7f7; }
+    h1 { text-align: center; color: #333333; }
+    .summary { margin-bottom: 20px; padding: 10px 15px; background-color: #fff; border: 1px solid #ddd; border-radius: 4px; }
+    .summary-item { margin: 5px 0; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; color: #fff; }
+    .badge-pass { background-color: #28a745; }
+    .badge-fail { background-color: #dc3545; }
+    .badge-skip { background-color: #6c757d; }
+    table { width: 100%; border-collapse: collapse; background-color: #fff; }
+    th, td { border: 1px solid #ddd; padding: 8px; font-size: 14px; vertical-align: top; }
+    th { background-color: #f0f0f0; text-align: left; }
+    .status-pass { color: #28a745; font-weight: bold; }
+    .status-fail { color: #dc3545; font-weight: bold; }
+    .status-skip { color: #6c757d; font-weight: bold; }
+    .stacktrace { background-color: #1e1e1e; color: #f1f1f1; padding: 8px; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; border-radius: 4px; }
+    .test-group { font-weight: bold; color: #555; }
   </style>
 </head>
 <body>
-  <h1>Sample Test Automation Execution Report</h1>
-
+  <h1>E-Commerce Platform &mdash; Test Automation Execution Report</h1>
   <div class="summary">
-    <div class="summary-item"><strong>Execution ID:</strong> build-2026.04.03-001</div>
-    <div class="summary-item"><strong>Start Time:</strong> 2026-04-03 22:40:13</div>
-    <div class="summary-item"><strong>End Time:</strong> 2026-04-03 22:45:55</div>
-    <div class="summary-item"><strong>Total Tests:</strong> 6</div>
+    <div class="summary-item"><strong>Execution ID:</strong> build-2026.04.25-007</div>
+    <div class="summary-item"><strong>Environment:</strong> staging-us-east-1</div>
+    <div class="summary-item"><strong>Start Time:</strong> 2026-04-25 14:30:10</div>
+    <div class="summary-item"><strong>End Time:</strong> 2026-04-25 14:58:42</div>
+    <div class="summary-item"><strong>Total Tests:</strong> 31</div>
     <div class="summary-item">
-      <span class="badge badge-pass">Passed: 2</span>
-      &nbsp;
-      <span class="badge badge-fail">Failed: 4</span>
+      <span class="badge badge-pass">Passed: 10</span>
+      <span class="badge badge-fail">Failed: 19</span>
+      <span class="badge badge-skip">Skipped: 2</span>
     </div>
   </div>
-
   <table>
     <thead>
-      <tr>
-        <th>#</th>
-        <th>Test Name</th>
-        <th>Group / Category</th>
-        <th>Status</th>
-        <th>Duration (s)</th>
-        <th>Failure Details (if any)</th>
-      </tr>
+      <tr><th>#</th><th>Test Name</th><th>Group / Category</th><th>Status</th><th>Duration (s)</th><th>Failure Details</th></tr>
     </thead>
     <tbody>
-      <!-- PASS 1 -->
       <tr>
         <td>1</td>
-        <td>testUserLoginWithValidCredentials</td>
-        <td><span class="test-group">Smoke / Authentication</span></td>
-        <td class="status-pass">PASS</td>
-        <td>3.214</td>
-        <td>–</td>
-      </tr>
-
-      <!-- PASS 2 -->
-      <tr>
-        <td>2</td>
-        <td>testAddItemToCart</td>
-        <td><span class="test-group">Regression / Checkout</span></td>
-        <td class="status-pass">PASS</td>
-        <td>2.879</td>
-        <td>–</td>
-      </tr>
-
-      <!-- FAIL 1 -->
-      <tr>
-        <td>3</td>
         <td>testUserLoginWithInvalidPassword</td>
         <td><span class="test-group">Smoke / Authentication</span></td>
         <td class="status-fail">FAIL</td>
         <td>1.542</td>
         <td>
-          <strong>AssertionError:</strong> Expected error message 'Invalid username or password' but found 'Something went wrong'.<br /><br />
-          <div class="stacktrace">
-org.opentest4j.AssertionFailedError: Expected error message 'Invalid username or password' but found 'Something went wrong'
-    at com.example.tests.LoginTests.testUserLoginWithInvalidPassword(LoginTests.java:57)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
-    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
-    at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:136)
-    at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
-    at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
-    at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
-    at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:107)
-    at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:114)
-    at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:86)
-          </div>
+          <strong>AssertionError:</strong>  Expected error message 'Invalid username or password' but found 'Something went wrong'.
+          <div class="stacktrace">org.opentest4j.AssertionFailedError at LoginTests.java:57</div>
         </td>
       </tr>
-
-      <!-- FAIL 2 -->
       <tr>
-        <td>4</td>
-        <td>testCheckoutWithExpiredCard</td>
-        <td><span class="test-group">Regression / Payments</span></td>
-        <td class="status-fail">FAIL</td>
-        <td>4.913</td>
-        <td>
-          <strong>TimeoutException:</strong> Payment gateway did not respond within 30 seconds.<br /><br />
-          <div class="stacktrace">
-org.openqa.selenium.TimeoutException: Expected condition failed: waiting for visibility of element located by By.id: paymentConfirmation (tried for 30 second(s) with 500 milliseconds interval)
-    at org.openqa.selenium.support.ui.FluentWait.timeoutException(FluentWait.java:304)
-    at org.openqa.selenium.support.ui.FluentWait.until(FluentWait.java:272)
-    at com.example.pages.CheckoutPage.waitForPaymentConfirmation(CheckoutPage.java:143)
-    at com.example.tests.PaymentTests.testCheckoutWithExpiredCard(PaymentTests.java:88)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
-    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
-    at org.testng.internal.MethodInvocationHelper.invokeMethod(MethodInvocationHelper.java:133)
-    at org.testng.internal.Invoker.invokeMethod(Invoker.java:584)
-    at org.testng.internal.Invoker.invokeTestMethod(Invoker.java:719)
-    at org.testng.internal.Invoker.invokeTestMethods(Invoker.java:989)
-          </div>
-        </td>
-      </tr>
-
-      <!-- FAIL 3 -->
-      <tr>
-        <td>5</td>
+        <td>2</td>
         <td>testSearchResultsSortingByPrice</td>
         <td><span class="test-group">Functional / Search</span></td>
         <td class="status-fail">FAIL</td>
         <td>2.131</td>
         <td>
-          <strong>AssertionError:</strong> Products are not sorted in ascending order of price.<br /><br />
-          <div class="stacktrace">
-org.opentest4j.AssertionFailedError: Expected product prices to be sorted ascending but found [9.99, 5.49, 7.00]
-    at com.example.tests.SearchTests.assertSortedAscending(SearchTests.java:112)
-    at com.example.tests.SearchTests.testSearchResultsSortingByPrice(SearchTests.java:83)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
-    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
-    at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
-    at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
-    at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
-    at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
-    at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
-          </div>
+          <strong>AssertionError:</strong>  Products not sorted ascending by price. Found [9.99, 5.49, 7.00].
+          <div class="stacktrace">org.opentest4j.AssertionFailedError at SearchTests.java:112</div>
         </td>
       </tr>
-
-      <!-- FAIL 4 -->
       <tr>
-        <td>6</td>
+        <td>3</td>
         <td>testOrderHistoryPageLoad</td>
         <td><span class="test-group">Smoke / Orders</span></td>
         <td class="status-fail">FAIL</td>
         <td>0.987</td>
         <td>
-          <strong>NullPointerException:</strong> userId was null while loading order history.<br /><br />
-          <div class="stacktrace">
-java.lang.NullPointerException: Cannot invoke "String.trim()" because "userId" is null
-    at com.example.services.OrderService.getOrdersForUser(OrderService.java:52)
-    at com.example.controllers.OrderController.getOrderHistory(OrderController.java:37)
-    at com.example.tests.OrderTests.testOrderHistoryPageLoad(OrderTests.java:61)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
-    at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
-    at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
-    at org.springframework.test.context.junit4.SpringJUnit4ClassRunner.runChild(SpringJUnit4ClassRunner.java:251)
-    at org.springframework.test.context.junit4.SpringJUnit4ClassRunner.runChild(SpringJUnit4ClassRunner.java:97)
-    at org.junit.runners.ParentRunner$3.run(ParentRunner.java:290)
-          </div>
+          <strong>NullPointerException:</strong>  userId was null while loading order history.
+          <div class="stacktrace">java.lang.NullPointerException: Cannot invoke String.trim() because userId is null at OrderService.java:52</div>
         </td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>testCouponCodeApplyDiscount</td>
+        <td><span class="test-group">Functional / Promotions</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>1.876</td>
+        <td>
+          <strong>AssertionError:</strong>  Expected total $42.50 after 15% coupon but got $50.00. Discount not applied.
+          <div class="stacktrace">org.opentest4j.AssertionFailedError: expected 42.50 but was 50.00 at PromotionTests.java:94</div>
+        </td>
+      </tr>
+      <tr>
+        <td>5</td>
+        <td>testInventoryServiceSyncAfterPurchase</td>
+        <td><span class="test-group">Integration / Inventory API</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>5.320</td>
+        <td>
+          <strong>HTTP 502 Bad Gateway:</strong>  Inventory micro-service returned 502 during stock decrement call.
+          <div class="stacktrace">ServiceUnavailableException: POST /api/v2/inventory/decrement returned HTTP 502 at InventoryClient.java:78</div>
+        </td>
+      </tr>
+      <tr>
+        <td>6</td>
+        <td>testPaymentGatewayRefundAPI</td>
+        <td><span class="test-group">Integration / Payments API</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>8.102</td>
+        <td>
+          <strong>HTTP 500 Internal Server Error:</strong>  Refund endpoint returned 500 for order ORD-88421.
+          <div class="stacktrace">ApiException: POST /api/v1/payments/refund returned HTTP 500 - refund processor unavailable at PaymentClient.java:112</div>
+        </td>
+      </tr>
+      <tr>
+        <td>7</td>
+        <td>testShippingRateCalculationAPI</td>
+        <td><span class="test-group">Integration / Shipping API</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>3.410</td>
+        <td>
+          <strong>AssertionError:</strong>  Expected shipping rate $12.99 but API returned $0.00. Third-party service empty response.
+          <div class="stacktrace">AssertionFailedError: expected 12.99 but was 0.00 at ShippingApiTests.java:53</div>
+        </td>
+      </tr>
+      <tr>
+        <td>8</td>
+        <td>testProductImageCarouselNavigation</td>
+        <td><span class="test-group">UI / Product Display</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>2.560</td>
+        <td>
+          <strong>ElementNotInteractableException:</strong>  Carousel next button overlapped by promotional banner overlay.
+          <div class="stacktrace">ElementNotInteractableException: Element carousel-next not clickable at (890,420) at ProductUITests.java:78</div>
+        </td>
+      </tr>
+      <tr>
+        <td>9</td>
+        <td>testMobileResponsiveCheckoutLayout</td>
+        <td><span class="test-group">UI / Responsive Design</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>3.200</td>
+        <td>
+          <strong>AssertionError:</strong>  Checkout button not visible on mobile viewport 375x667. CTA hidden below fold.
+          <div class="stacktrace">AssertionFailedError: Expected checkout button visible but isDisplayed()=false at ResponsiveTests.java:44</div>
+        </td>
+      </tr>
+      <tr>
+        <td>10</td>
+        <td>testUserProfileEmailValidation</td>
+        <td><span class="test-group">Functional / Data Validation</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>0.890</td>
+        <td>
+          <strong>AssertionError:</strong>  Invalid email user@@domain..com was accepted. Validation regex not enforced.
+          <div class="stacktrace">AssertionFailedError: Expected validation error but form submitted with invalid email at ValidationTests.java:36</div>
+        </td>
+      </tr>
+      <tr>
+        <td>11</td>
+        <td>testProductPricePrecisionInDB</td>
+        <td><span class="test-group">Data Integrity / Database</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>1.230</td>
+        <td>
+          <strong>AssertionError:</strong>  SKU-9921 price stored as $19.9 instead of $19.90. DECIMAL(10,2) precision lost.
+          <div class="stacktrace">AssertionFailedError: expected 19.90 but was 19.9 at DataIntegrityTests.java:61</div>
+        </td>
+      </tr>
+      <tr>
+        <td>12</td>
+        <td>testAdminPanelAccessByRegularUser</td>
+        <td><span class="test-group">Security / Authorization</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>1.100</td>
+        <td>
+          <strong>AssertionError:</strong>  Regular user accessed /admin/dashboard (HTTP 200). Expected 403 Forbidden.
+          <div class="stacktrace">AssertionFailedError: Expected HTTP 403 but got 200 for GET /admin/dashboard with role=VIEWER at SecurityTests.java:42</div>
+        </td>
+      </tr>
+      <tr>
+        <td>13</td>
+        <td>testSessionTokenExpirationEnforcement</td>
+        <td><span class="test-group">Security / Session Management</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>2.450</td>
+        <td>
+          <strong>AssertionError:</strong>  Expired JWT token still accepted. API returned 200 instead of 401.
+          <div class="stacktrace">AssertionFailedError: Expected 401 for expired token but got 200 at AuthTests.java:88</div>
+        </td>
+      </tr>
+      <tr>
+        <td>14</td>
+        <td>testCheckoutWithExpiredCard</td>
+        <td><span class="test-group">Regression / Payments</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>31.013</td>
+        <td>
+          <strong>TimeoutException:</strong>  Payment gateway did not respond within 30 seconds.
+          <div class="stacktrace">TimeoutException: waiting for paymentConfirmation element, tried 30s at PaymentTests.java:88</div>
+        </td>
+      </tr>
+      <tr>
+        <td>15</td>
+        <td>testProductCatalogPageLoadTime</td>
+        <td><span class="test-group">Performance / Page Load</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>12.340</td>
+        <td>
+          <strong>PerformanceThresholdExceeded:</strong>  Catalog page loaded in 11.8s, exceeding 3s SLA. Full table scan on product_catalog.
+          <div class="stacktrace">PerformanceException: Page load 11800ms exceeded 3000ms threshold at PerformanceTests.java:33</div>
+        </td>
+      </tr>
+      <tr>
+        <td>16</td>
+        <td>testSearchAutocompleteResponseTime</td>
+        <td><span class="test-group">Performance / Search</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>6.780</td>
+        <td>
+          <strong>PerformanceThresholdExceeded:</strong>  Autocomplete API responded in 5200ms, exceeding 500ms SLA. Elasticsearch index stale.
+          <div class="stacktrace">PerformanceException: API response 5200ms exceeded 500ms threshold at PerformanceTests.java:51</div>
+        </td>
+      </tr>
+      <tr>
+        <td>17</td>
+        <td>testEmailNotificationServiceConfig</td>
+        <td><span class="test-group">Config / Notifications</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>0.450</td>
+        <td>
+          <strong>ConfigurationException:</strong>  SMTP_HOST not set in staging environment. Email service init failed.
+          <div class="stacktrace">ConfigurationException: Required property SMTP_HOST not set at EmailService.java:28</div>
+        </td>
+      </tr>
+      <tr>
+        <td>18</td>
+        <td>testFeatureFlagNewCheckoutEnabled</td>
+        <td><span class="test-group">Config / Feature Flags</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>0.320</td>
+        <td>
+          <strong>AssertionError:</strong>  Feature flag new_checkout_v2 expected ON but was OFF. LaunchDarkly config mismatch.
+          <div class="stacktrace">AssertionFailedError: Expected new_checkout_v2=true but was false at FeatureFlagTests.java:37</div>
+        </td>
+      </tr>
+      <tr>
+        <td>19</td>
+        <td>testCDNAssetDeliveryForProductImages</td>
+        <td><span class="test-group">Infrastructure / CDN</span></td>
+        <td class="status-fail">FAIL</td>
+        <td>10.200</td>
+        <td>
+          <strong>ConnectionTimeoutException:</strong>  CDN endpoint cdn.example.com unreachable. 504 Gateway Timeout.
+          <div class="stacktrace">ConnectException: Connection timed out cdn.example.com:443 at InfraTests.java:55</div>
+        </td>
+      </tr>
+      <tr>
+        <td>20</td>
+        <td>testUserLoginWithValidCredentials</td>
+        <td><span class="test-group">Smoke / Authentication</span></td>
+        <td class="status-pass">PASS</td>
+        <td>3.214</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>21</td>
+        <td>testAddItemToCart</td>
+        <td><span class="test-group">Regression / Checkout</span></td>
+        <td class="status-pass">PASS</td>
+        <td>2.879</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>22</td>
+        <td>testRemoveItemFromCart</td>
+        <td><span class="test-group">Regression / Checkout</span></td>
+        <td class="status-pass">PASS</td>
+        <td>1.910</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>23</td>
+        <td>testUserRegistrationHappyPath</td>
+        <td><span class="test-group">Smoke / Registration</span></td>
+        <td class="status-pass">PASS</td>
+        <td>4.110</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>24</td>
+        <td>testProductDetailPageRender</td>
+        <td><span class="test-group">UI / Product Display</span></td>
+        <td class="status-pass">PASS</td>
+        <td>1.560</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>25</td>
+        <td>testWishlistAddAndRemove</td>
+        <td><span class="test-group">Functional / Wishlist</span></td>
+        <td class="status-pass">PASS</td>
+        <td>2.340</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>26</td>
+        <td>testOrderConfirmationEmailSent</td>
+        <td><span class="test-group">Integration / Notifications</span></td>
+        <td class="status-pass">PASS</td>
+        <td>3.780</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>27</td>
+        <td>testPasswordResetFlow</td>
+        <td><span class="test-group">Functional / Authentication</span></td>
+        <td class="status-pass">PASS</td>
+        <td>2.670</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>28</td>
+        <td>testBreadcrumbNavigationOnCategoryPage</td>
+        <td><span class="test-group">UI / Navigation</span></td>
+        <td class="status-pass">PASS</td>
+        <td>1.230</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>29</td>
+        <td>testDatabaseConnectionPoolHealth</td>
+        <td><span class="test-group">Infrastructure / Database</span></td>
+        <td class="status-pass">PASS</td>
+        <td>0.560</td>
+        <td>&ndash;</td>
+      </tr>
+      <tr>
+        <td>30</td>
+        <td>testLoyaltyPointsAccrual</td>
+        <td><span class="test-group">Functional / Loyalty</span></td>
+        <td class="status-skip">SKIP</td>
+        <td>&ndash;</td>
+        <td>Skipped: Loyalty module disabled in staging.</td>
+      </tr>
+      <tr>
+        <td>31</td>
+        <td>testMultiCurrencyCheckout</td>
+        <td><span class="test-group">Functional / Payments</span></td>
+        <td class="status-skip">SKIP</td>
+        <td>&ndash;</td>
+        <td>Skipped: Multi-currency feature flag not enabled.</td>
       </tr>
     </tbody>
   </table>

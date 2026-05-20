@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Bot, MessageSquare, Flame, Wind, Zap, Cpu, Layers, Check, ChevronDown, ChevronUp, Binary } from "lucide-react";
 
 type ModelDef = { id: string; label: string };
 
@@ -104,16 +104,96 @@ export const AZURE_FAMILIES: FamilyDef[] = [
       { id: "command-r",      label: "Command R" },
     ],
   },
+  {
+    id: "embedding",
+    label: "Embedding Models",
+    shortLabel: "Embeddings",
+    colorClass: "bg-teal-600",
+    Icon: Binary,
+    models: [
+      { id: "text-embedding-3-small",  label: "Text Embedding 3 Small" },
+      { id: "text-embedding-3-large",  label: "Text Embedding 3 Large" },
+      { id: "text-embedding-ada-002",  label: "Text Embedding Ada 002" },
+      { id: "cohere-embed-v3-english", label: "Cohere Embed V3 English" },
+      { id: "cohere-embed-v3-multilingual", label: "Cohere Embed V3 Multilingual" },
+    ],
+  },
 ];
+
+/** A discovered model from the Azure API */
+export interface DiscoveredModel {
+  id: string;
+  model: string;
+  model_type: string;
+  provider: string;
+}
 
 interface AzureModelFamilyPickerProps {
   selected: string[];
   onChange: (selected: string[]) => void;
+  /** When set, only show families/models whose IDs are in this list */
+  deployedOnly?: string[];
+  /** When set, build families dynamically from discovered models instead of hardcoded catalog */
+  discoveredModels?: DiscoveredModel[];
 }
 
-export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyPickerProps) {
+/** Map a provider name to a family config */
+const PROVIDER_FAMILY_META: Record<string, { colorClass: string; Icon: React.ComponentType<{ className?: string }> }> = {
+  openai:    { colorClass: "bg-emerald-600", Icon: Bot },
+  anthropic: { colorClass: "bg-orange-500",  Icon: MessageSquare },
+  meta:      { colorClass: "bg-blue-600",    Icon: Flame },
+  mistral:   { colorClass: "bg-violet-600",  Icon: Wind },
+  xai:       { colorClass: "bg-slate-700",   Icon: Zap },
+  deepseek:  { colorClass: "bg-sky-600",     Icon: Cpu },
+  cohere:    { colorClass: "bg-pink-600",    Icon: Layers },
+  embedding: { colorClass: "bg-teal-600",    Icon: Binary },
+};
+
+function buildDynamicFamilies(models: DiscoveredModel[]): FamilyDef[] {
+  const groups: Record<string, { label: string; models: ModelDef[] }> = {};
+  for (const m of models) {
+    // Group by provider, with embeddings as separate group
+    const isEmbed = m.model_type === "embeddings" || /embed/i.test(m.id);
+    const groupKey = isEmbed ? "embedding" : (m.provider || "other").toLowerCase();
+    if (!groups[groupKey]) {
+      const label = isEmbed ? "Embedding Models" : (m.provider || "Other");
+      groups[groupKey] = { label, models: [] };
+    }
+    groups[groupKey].models.push({ id: m.id, label: m.model || m.id });
+  }
+  return Object.entries(groups).map(([key, g]) => {
+    const meta = PROVIDER_FAMILY_META[key] || { colorClass: "bg-gray-600", Icon: Cpu };
+    return {
+      id: key,
+      label: g.label,
+      shortLabel: g.label.split(" ")[0],
+      colorClass: meta.colorClass,
+      Icon: meta.Icon,
+      models: g.models,
+    };
+  });
+}
+
+export function AzureModelFamilyPicker({ selected, onChange, deployedOnly, discoveredModels }: AzureModelFamilyPickerProps) {
+  // If we have discovered models, build families dynamically from them
+  // Otherwise fall back to the hardcoded catalog
+  const families = discoveredModels && discoveredModels.length > 0
+    ? buildDynamicFamilies(
+        deployedOnly
+          ? discoveredModels.filter((m) => deployedOnly.includes(m.id))
+          : discoveredModels
+      )
+    : deployedOnly
+      ? AZURE_FAMILIES
+          .map((f) => ({
+            ...f,
+            models: f.models.filter((m) => deployedOnly.includes(m.id)),
+          }))
+          .filter((f) => f.models.length > 0)
+      : AZURE_FAMILIES;
+
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(AZURE_FAMILIES.map((f) => [f.id, true]))
+    () => Object.fromEntries(families.map((f) => [f.id, !!deployedOnly]))
   );
 
   const toggleModel = (modelId: string) => {
@@ -139,7 +219,7 @@ export function AzureModelFamilyPicker({ selected, onChange }: AzureModelFamilyP
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {AZURE_FAMILIES.map((family) => {
+      {families.map((family) => {
         const ids = family.models.map((m) => m.id);
         const count = ids.filter((id) => selected.includes(id)).length;
         const allOn = count === ids.length;

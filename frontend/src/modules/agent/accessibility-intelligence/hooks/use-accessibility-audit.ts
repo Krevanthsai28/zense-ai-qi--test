@@ -12,6 +12,10 @@ export interface UseAccessibilityAuditReturn {
   run: (input: AccessibilityInput) => Promise<void>;
   cancel: () => void;
   reset: () => void;
+  /** Hydrate report directly (e.g., from a saved pipeline run). */
+  setReport: (report: AuditReport | null) => void;
+  /** Force-set status (e.g., to "complete" when restoring a saved run). */
+  setStatus: (status: AuditStatus) => void;
 }
 
 const INITIAL_PROGRESS: AuditProgress = {
@@ -94,5 +98,7 @@ export function useAccessibilityAudit(): UseAccessibilityAuditReturn {
     run,
     cancel,
     reset,
+    setReport,
+    setStatus,
   };
 }

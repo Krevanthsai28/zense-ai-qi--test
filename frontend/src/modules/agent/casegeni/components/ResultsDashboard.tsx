@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Send, ArrowRight, CheckCircle, CheckCircle2 } from "lucide-react";
+import { Send, ArrowRight, CheckCircle, CheckCircle2, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CaseGeniResult } from "../types";
@@ -10,11 +10,23 @@ import { TestCasesTable } from "./TestCasesTable";
 import { TraceabilityPanel } from "./TraceabilityPanel";
 import { DashboardPanel } from "./DashboardPanel";
 import { ExportPanel } from "./ExportPanel";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
+import { resolveAgentRoute, getNextAgentInPipeline, getAgentDisplayName } from "@/modules/project/utils/agent-routes";
 
 interface ResultsDashboardProps {
   result: CaseGeniResult;
   selectedRunId?: string | null;  // Current run being viewed (for historical run support)
+  // KB panel props
+  providerId?: string;
+  filterDomains?: string[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  fetchProjects?: () => Promise<any[]>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  createProject?: (...args: any[]) => Promise<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  bulkSave?: (...args: any[]) => Promise<any>;
 }
 
 type Tab = "dashboard" | "tests" | "traceability" | "export";
@@ -26,11 +38,22 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "export", label: "Export" },
 ];
 
-export function ResultsDashboard({ result, selectedRunId }: ResultsDashboardProps) {
+export function ResultsDashboard({ result, selectedRunId, providerId, filterDomains, fetchProjects, createProject, bulkSave }: ResultsDashboardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
-  const { context: pipelineContext, validateOutput, backUrl } = usePipelineContext();
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const { manifest } = result;
+
+  const kbEnabled = !!(fetchProjects && createProject && bulkSave);
+
+  const kbItems: KBSaveItem[] = result.test_cases?.map((tc) => ({
+    title: tc.title || tc.test_case_id || "Test Case",
+    content: JSON.stringify(tc, null, 2),
+    content_type: "test_case",
+    external_id: tc.test_case_id,
+    metadata: { domain: tc.domain ?? "" },
+  })) ?? [];
 
   return (
     <div className="space-y-4">
@@ -79,27 +102,60 @@ export function ResultsDashboard({ result, selectedRunId }: ResultsDashboardProp
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-0 border-b border-border">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
-            )}
-          >
-            {tab.label}
-            {tab.id === "tests" && (
-              <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
-                {result.test_cases.length}
-              </span>
-            )}
-          </button>
-        ))}
+      <div className="flex items-center justify-between border-b border-border">
+        <div className="flex gap-0">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+                activeTab === tab.id
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/30",
+              )}
+            >
+              {tab.label}
+              {tab.id === "tests" && (
+                <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
+                  {result.test_cases.length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Save to KB button — top-right of tab bar */}
+        {kbEnabled && result.test_cases?.length > 0 && (
+          <div className="pb-1 pr-1">
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to Knowledge Base"}
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* Save to KB Panel — renders above tab content */}
+      {showSaveToKB && kbEnabled && (
+        <SharedSaveToKBPanel
+          items={kbItems}
+          agentSource="casegeni"
+          providerId={providerId}
+          domain={result.manifest?.domain_analysis?.primary_domain ?? ""}
+          itemLabel="test cases"
+          fetchProjects={fetchProjects!}
+          createProject={createProject!}
+          bulkSave={bulkSave!}
+          onClose={() => setShowSaveToKB(false)}
+          filterDomains={filterDomains}
+        />
+      )}
 
       {/* Tab content */}
       <div>
@@ -132,79 +188,90 @@ export function ResultsDashboard({ result, selectedRunId }: ResultsDashboardProp
                   Back to Pipeline
                 </Button>
               </>
-            ) : pipelineContext.pipelineAgentIds?.includes("auto-playpilot") ? (
-              // Next agent (auto-playpilot) IS in pipeline - show continue option
-              <>
-                <div>
-                  <h3 className="font-medium text-primary">
-                    {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : "Ready for Test Script Generation?"}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    {pipelineContext.humanInLoop
-                      ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to Auto-PlayPilot when ready.`
-                      : `Validate these ${result.test_cases.length} test cases and send them to Auto-PlayPilot to generate automated test scripts.`
-                    }
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {pipelineContext.humanInLoop && (
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        validateOutput("casegeni", selectedRunId ?? undefined);
-                        router.push(backUrl);
-                      }}
-                      className="gap-2"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      Save & Return to Project
-                    </Button>
-                  )}
+            ) : (() => {
+              // Find the next agent in the pipeline (whatever it is)
+              const nextId = getNextAgentInPipeline(
+                pipelineContext.pipelineAgentIds,
+                "casegeni",
+              );
+              if (nextId) {
+                const nextName = getAgentDisplayName(nextId);
+                return (
+                  <>
+                    <div>
+                      <h3 className="font-medium text-primary">
+                        {pipelineContext.humanInLoop ? "Review Complete - Ready for Next Step" : `Ready for ${nextName}?`}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mt-0.5">
+                        {pipelineContext.humanInLoop
+                          ? `You've reviewed ${result.test_cases.length} test cases. Validate and continue to ${nextName} when ready.`
+                          : `Validate these ${result.test_cases.length} test cases and send them to ${nextName}.`
+                        }
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {pipelineContext.humanInLoop && (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            validateOutput("casegeni", selectedRunId ?? undefined);
+                            router.push(backUrl);
+                          }}
+                          className="gap-2"
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          Save & Return to Project
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => {
+                          validateOutput("casegeni", selectedRunId ?? undefined);
+                          sessionStorage.setItem("pipelineContext", JSON.stringify({
+                            projectId: pipelineContext.projectId,
+                            projectName: pipelineContext.projectName,
+                            pipelineId: pipelineContext.pipelineId,
+                            pipelineName: pipelineContext.pipelineName,
+                            humanInLoop: pipelineContext.humanInLoop,
+                            pipelineRunId: pipelineContext.pipelineRunId,
+                            previousRunId: selectedRunId ?? undefined,
+                            pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                          }));
+                          router.push(resolveAgentRoute(nextId));
+                        }}
+                        className="gap-2"
+                      >
+                        <Send className="w-4 h-4" />
+                        Validate & Continue to {nextName}
+                        <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </>
+                );
+              }
+              // No next agent — this is the last agent
+              return (
+                <>
+                  <div>
+                    <h3 className="font-medium text-primary">Pipeline Complete!</h3>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      You&apos;ve reviewed {result.test_cases.length} test cases. Mark as complete and return to your project.
+                    </p>
+                  </div>
                   <Button
                     onClick={() => {
                       validateOutput("casegeni", selectedRunId ?? undefined);
-                      sessionStorage.setItem("pipelineContext", JSON.stringify({
-                        projectId: pipelineContext.projectId,
-                        projectName: pipelineContext.projectName,
-                        pipelineId: pipelineContext.pipelineId,
-                        pipelineName: pipelineContext.pipelineName,
-                        humanInLoop: pipelineContext.humanInLoop,
-                        pipelineRunId: pipelineContext.pipelineRunId,
-                        previousRunId: selectedRunId ?? undefined,
-                        pipelineAgentIds: pipelineContext.pipelineAgentIds,
-                      }));
-                      router.push("/agents/auto-playpilot");
+                      completePipeline();
+                      router.push(backUrl);
                     }}
-                    className="gap-2"
+                    className="gap-2 shrink-0"
                   >
-                    <Send className="w-4 h-4" />
-                    Validate & Continue to Auto-PlayPilot
+                    <CheckCircle2 className="w-4 h-4" />
+                    Mark Complete
                     <ArrowRight className="w-4 h-4" />
                   </Button>
-                </div>
-              </>
-            ) : (
-              // auto-playpilot is NOT in pipeline - this is the last agent, show Mark Complete
-              <>
-                <div>
-                  <h3 className="font-medium text-primary">Pipeline Complete!</h3>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    You&apos;ve reviewed {result.test_cases.length} test cases. Mark as complete and return to your project.
-                  </p>
-                </div>
-                <Button
-                  onClick={() => {
-                    validateOutput("casegeni", selectedRunId ?? undefined);
-                    router.push(backUrl);
-                  }}
-                  className="gap-2 shrink-0"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Mark Complete
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              </>
-            )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

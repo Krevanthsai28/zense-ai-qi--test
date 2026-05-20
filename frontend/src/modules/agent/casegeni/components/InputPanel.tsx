@@ -3,10 +3,12 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
 import type { GenerateConfig } from "../types";
 import { DomainSamplePicker } from "@/modules/agent/components/DomainSamplePicker";
 import { CASEGENI_DOMAIN_SAMPLES } from "../sample-stories";
+import { useSector } from "@/modules/sector";
 
 interface InputPanelProps {
   config: GenerateConfig;
@@ -26,12 +28,14 @@ const ALL_EXECUTION_TAGS = ["Smoke", "E2E", "Integration", "Regression", "UAT", 
 
 export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipelineAvailable, onUsePipelineInput }: InputPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("text");
+  const { sectorConfig } = useSector();
   const [textInput, setTextInput] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileText, setFileText] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [showSamplePicker, setShowSamplePicker] = useState(false);
+  const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeText = activeTab === "text" ? textInput : fileText;
@@ -132,6 +136,7 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
         open={showSamplePicker}
         onOpenChange={setShowSamplePicker}
         samples={CASEGENI_DOMAIN_SAMPLES}
+        domainFilter={sectorConfig?.domains}
         onSelect={(story) => {
           setTextInput(story);
           setActiveTab("text");
@@ -153,56 +158,96 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
 
       {/* Tab: File */}
       {activeTab === "file" && (
-        <div
-          className={cn(
-            "relative flex flex-col items-center justify-center min-h-[260px] rounded-xl border-2 border-dashed transition-colors cursor-pointer",
-            isDragging
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-primary/40 bg-card",
-          )}
-          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".txt,.md,.json,.docx"
-            className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }}
-          />
-          {fileName ? (
-            <div className="flex flex-col items-center gap-3">
-              <FileText className="w-10 h-10 text-primary" />
-              <p className="text-sm font-medium">{fileName}</p>
-              <p className="text-xs text-muted-foreground">
-                {fileText.length.toLocaleString()} characters extracted
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setFileName(null);
-                  setFileText("");
-                  if (fileInputRef.current) fileInputRef.current.value = "";
-                }}
-                className="text-muted-foreground"
-              >
-                <X className="w-3 h-3 mr-1" />
-                Remove
-              </Button>
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <FilePathModeToggle enabled={filePathMode} onToggle={setFilePathMode} disabled={disabled} />
+          </div>
+          {filePathMode ? (
+            <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+              <FilePathInput
+                onFileLoaded={(file) => readFile(file)}
+                placeholder="/path/to/user_stories.md"
+                buttonLabel="Load"
+                disabled={disabled}
+              />
+              {fileName && (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm truncate">{fileName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {fileText.length.toLocaleString()} characters extracted
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFileName(null);
+                      setFileText("");
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="text-muted-foreground hover:text-destructive transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 text-center px-8">
-              <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
-                <Upload className="w-6 h-6 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Drop a file or click to browse</p>
-                <p className="text-xs text-muted-foreground mt-1">TXT, MD, JSON, DOCX</p>
-              </div>
+            <div
+              className={cn(
+                "relative flex flex-col items-center justify-center min-h-[260px] rounded-xl border-2 border-dashed transition-colors cursor-pointer",
+                isDragging
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:border-primary/40 bg-card",
+              )}
+              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.md,.json,.docx"
+                className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }}
+              />
+              {fileName ? (
+                <div className="flex flex-col items-center gap-3">
+                  <FileText className="w-10 h-10 text-primary" />
+                  <p className="text-sm font-medium">{fileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {fileText.length.toLocaleString()} characters extracted
+                  </p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFileName(null);
+                      setFileText("");
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="text-muted-foreground"
+                  >
+                    <X className="w-3 h-3 mr-1" />
+                    Remove
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 text-center px-8">
+                  <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Upload className="w-6 h-6 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">Drop a file or click to browse</p>
+                    <p className="text-xs text-muted-foreground mt-1">TXT, MD, JSON, DOCX</p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

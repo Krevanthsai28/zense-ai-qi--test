@@ -296,14 +296,91 @@ class A4ScenarioDerivation(AgentBase):
 
             try:
                 payload = client.generate_json(system, user_msg)
-                raw = payload.get("scenario_blueprints", [])
-                if not isinstance(raw, list):
+                # LLM may return a bare list instead of {"scenario_blueprints": [...]}
+                if isinstance(payload, list):
+                    raw = payload
+                elif isinstance(payload, dict):
+                    # Try common key variants the LLM might use
+                    raw = (
+                        payload.get("scenario_blueprints")
+                        or payload.get("scenarios")
+                        or payload.get("blueprints")
+                        or payload.get("results")
+                        or []
+                    )
+                    # If dict has exactly one key whose value is a list, use that
+                    if not raw and len(payload) == 1:
+                        only_val = next(iter(payload.values()))
+                        if isinstance(only_val, list):
+                            raw = only_val
+                    if not raw:
+                        print(f"[CaseGeni] A4 DEBUG payload for {story_id}/{req['ac_id']}: type={type(payload).__name__} keys={list(payload.keys())[:10]} snippet={str(payload)[:300]}")
+                else:
+                    print(f"[CaseGeni] A4 DEBUG unexpected payload type for {story_id}/{req['ac_id']}: {type(payload).__name__} snippet={str(payload)[:300]}")
                     raw = []
+                if not isinstance(raw, list):
+                    raw = [raw] if isinstance(raw, dict) else []
+                # Filter out non-dict items; attempt to parse stringified JSON objects
+                raw_before_filter = len(raw)
+                parsed_raw = []
+                for item in raw:
+                    if isinstance(item, dict):
+                        parsed_raw.append(item)
+                    elif isinstance(item, str):
+                        # LLM sometimes returns JSON objects as strings within the array
+                        try:
+                            parsed = json.loads(item)
+                            if isinstance(parsed, dict):
+                                parsed_raw.append(parsed)
+                            elif isinstance(parsed, list):
+                                parsed_raw.extend(p for p in parsed if isinstance(p, dict))
+                        except (json.JSONDecodeError, ValueError):
+                            pass
+                raw = parsed_raw
+                if not raw and raw_before_filter > 0:
+                    # Log the actual types of the original items for debugging
+                    sample_info = [(type(x).__name__, str(x)[:80]) for x in (payload.get("scenario_blueprints") or payload if isinstance(payload, list) else [])[:2]]
+                    print(f"[CaseGeni] A4 DEBUG all {raw_before_filter} items filtered out for {story_id}/{req['ac_id']} samples={sample_info}")
             except Exception as exc:
-                # Propagate the LLM error immediately — no offline fallback.
-                # The LLMClient already applied exponential-backoff retries for
-                # transient 429/5xx errors before raising here.
-                raise RuntimeError(f"LLM failed for {req['story_id']}/{req['ac_id']}: {exc}") from exc
+                # Per-AC resilience: if one AC fails, fall back to offline derivation
+                # for that AC and continue processing the rest.
+                print(f"[CaseGeni] A4 LLM error on {story_id}/{req['ac_id']}: {exc} — using offline fallback for this AC.")
+                offline_bps = self._derive_for_requirement(req, domain_context, selected_layers, selected_test_types)
+                for bp in offline_bps:
+                    bp.setdefault("story_id", story_id)
+                    bp.setdefault("story_title", req["story_title"])
+                    bp.setdefault("ac_id", req["ac_id"])
+                    bp.setdefault("ac_text", req["text"])
+                    bp.setdefault("domain", domain_context["primary_domain"])
+                    bp.setdefault("module", module)
+                    bp.setdefault("submodule", submodule)
+                all_blueprints.extend(offline_bps)
+                completed += 1
+                if progress_callback:
+                    progress_callback(completed, total, f"A4 {completed}/{total}: {req['ac_id']} (offline)")
+                if completed < total:
+                    time.sleep(0.8)
+                continue
+
+            # If LLM returned 0 usable blueprints, fall back to offline for this AC
+            if not raw:
+                print(f"[CaseGeni] A4 LLM returned 0 blueprints for {story_id}/{req['ac_id']} — using offline fallback for this AC.")
+                offline_bps = self._derive_for_requirement(req, domain_context, selected_layers, selected_test_types)
+                for bp in offline_bps:
+                    bp.setdefault("story_id", story_id)
+                    bp.setdefault("story_title", req["story_title"])
+                    bp.setdefault("ac_id", req["ac_id"])
+                    bp.setdefault("ac_text", req["text"])
+                    bp.setdefault("domain", domain_context["primary_domain"])
+                    bp.setdefault("module", module)
+                    bp.setdefault("submodule", submodule)
+                all_blueprints.extend(offline_bps)
+                completed += 1
+                if progress_callback:
+                    progress_callback(completed, total, f"A4 {completed}/{total}: {req['ac_id']} (offline)")
+                if completed < total:
+                    time.sleep(0.8)
+                continue
 
             for bp in raw:
                 bp.setdefault("story_id", story_id)

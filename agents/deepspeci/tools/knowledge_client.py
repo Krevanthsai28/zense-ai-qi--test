@@ -46,16 +46,10 @@ class KnowledgeBaseClient:
         """
         Search the Knowledge Base for relevant content.
 
-        Args:
-            query: Search query text
-            project_id: Project to search in (default: "global" for shared knowledge)
-            limit: Maximum number of results to return
-            search_mode: "hybrid", "vector", or "keyword"
-            content_types: Filter by content types (e.g., ["standard", "template", "best_practice"])
-            min_score: Minimum relevance score threshold
-
-        Returns:
-            Dict with 'items' list containing matched knowledge items
+        Uses hybrid `/api/search` directly because the smart-retrieve
+        rerank/intent stage was filtering project-scoped chunks down to
+        zero in practice. Hybrid search reliably returns project chunks
+        (matches what CaseGeni / payments-rail do).
         """
         try:
             payload = {
@@ -73,10 +67,83 @@ class KnowledgeBaseClient:
                 json=payload,
             )
             response.raise_for_status()
-            return response.json()
+            data = response.json() or {}
+            # Normalize: /api/search may return 'items', 'results', or 'chunks'.
+            items = data.get("items") or data.get("results") or data.get("chunks") or []
+            # Map fields to the shape downstream callers expect.
+            norm = [
+                {
+                    "title": it.get("title") or it.get("source") or it.get("document") or "",
+                    "content": it.get("content") or it.get("text") or it.get("chunk") or "",
+                    "agent_source": it.get("agent_source", ""),
+                    "content_type": it.get("content_type", ""),
+                    "similarity_score": it.get("score") or it.get("similarity_score") or 0,
+                    "external_id": it.get("external_id", ""),
+                    "external_url": it.get("external_url", ""),
+                    "metadata": it.get("metadata", {}),
+                }
+                for it in items
+                if isinstance(it, dict)
+            ]
+            print(
+                f"[KnowledgeBaseClient] /api/search project={project_id!r} "
+                f"query={query[:60]!r} returned {len(norm)} item(s)"
+            )
+            return {"items": norm}
         except Exception as e:
-            print(f"[KnowledgeBaseClient] Search failed: {e}")
+            print(f"[KnowledgeBaseClient] Search failed (project={project_id!r}): {e}")
             return {"items": [], "error": str(e)}
+
+    def smart_search(
+        self,
+        query: str,
+        project_id: str = "global",
+        limit: int = 5,
+        page_context: str = "deepspeci",
+        rag_mode: str = "balanced",
+    ) -> Dict[str, Any]:
+        """
+        Dynamic RAG search via /api/smart-retrieve.
+        Returns result with 'items' key mapped from 'sources' for backward compatibility.
+        """
+        try:
+            payload = {
+                "query": query,
+                "project_id": project_id,
+                "limit": limit,
+                "page_context": page_context,
+                "rag_mode": rag_mode,
+                "include_global": True,
+            }
+            response = self._get_client().post(
+                f"{self.base_url}/api/smart-retrieve",
+                json=payload,
+            )
+            if response.status_code == 200:
+                data = response.json()
+                # Map 'sources' to 'items' for backward compatibility
+                items = [
+                    {
+                        "title": s.get("title", ""),
+                        "content": s.get("content", ""),
+                        "agent_source": s.get("agent_source", ""),
+                        "content_type": s.get("content_type", ""),
+                        "similarity_score": s.get("relevance_score", s.get("similarity_score", 0)),
+                        "external_id": s.get("external_id", ""),
+                        "external_url": s.get("external_url", ""),
+                        "metadata": s.get("metadata", {}),
+                    }
+                    for s in data.get("sources", [])
+                ]
+                return {
+                    "items": items,
+                    "intent": data.get("intent", ""),
+                    "rewritten_query": data.get("rewritten_query"),
+                    "pipeline_ms": data.get("pipeline_ms", 0),
+                }
+            return {"items": []}
+        except Exception:
+            return {"items": []}
 
     def get_standards_for_domain(
         self,

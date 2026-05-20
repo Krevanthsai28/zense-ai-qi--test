@@ -35,9 +35,12 @@ def route_after_threshold_check(state: DeepSpecState):
     
     Logic (config-driven):
     - If _pipeline_failed: END immediately (fail-fast)
-    - If score >= threshold: END (quality target achieved)
-    - If score < threshold AND attempts < max: CONTINUE (retry refinement)
-    - If score < threshold AND attempts >= max: END (max attempts reached)
+    - If gate_compliance_score >= threshold: END (quality target achieved)
+    - If gate_compliance_score < threshold AND attempts < max: CONTINUE (retry refinement)
+    - If gate_compliance_score < threshold AND attempts >= max: END (max attempts reached)
+    
+    NOTE: Uses gate_compliance_score (not blended overall_quality_score) to match
+    check_threshold_node logic. Blended score can mask unmet gate compliance.
     """
     # Fail-fast: if refinement failed, stop immediately
     if state.get("_pipeline_failed"):
@@ -49,36 +52,69 @@ def route_after_threshold_check(state: DeepSpecState):
     threshold = state.get("gate_compliance_threshold", ref_config.get("default_threshold", 80))
     max_attempts = state.get("max_refinement_attempts", ref_config.get("max_attempts", 2))
     current_attempt = state.get("current_refinement_attempt", 0)
-    overall_score = state.get("overall_quality_score", 0.0)
+    gate_compliance_score = state.get("gate_compliance_score") or state.get("overall_quality_score", 0.0)
     
-    threshold_met = overall_score >= threshold
+    threshold_met = gate_compliance_score >= threshold
     max_reached = current_attempt >= max_attempts
-    
-    print(f"[Workflow Router] Score: {overall_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts}")
-    
+    # No-improvement short-circuit: if a refinement attempt has already run and
+    # produced no measurable gain, retrying with the same prompts/inputs will
+    # almost certainly waste another LLM round-trip. We compare the latest
+    # blended post-score against the initial blended pre-score baseline.
+    improvement_score = float(state.get("improvement_score") or 0.0)
+    no_improvement = current_attempt >= 1 and improvement_score <= 0.5
+
+    print(f"[Workflow Router] Gate Compliance: {gate_compliance_score:.1f}% | Threshold: {threshold}% | Attempt: {current_attempt}/{max_attempts} | Improvement: {improvement_score:+.1f}")
+
     if threshold_met:
-        print(f"[Workflow Router] => END_PIPELINE (threshold met: {overall_score:.1f}% >= {threshold}%)")
+        print(f"[Workflow Router] => END_PIPELINE (threshold met: {gate_compliance_score:.1f}% >= {threshold}%)")
         return "end_pipeline"
     elif max_reached:
         print(f"[Workflow Router] => END_PIPELINE (max attempts reached: {current_attempt} >= {max_attempts})")
         return "end_pipeline"
+    elif no_improvement:
+        print(f"[Workflow Router] => END_PIPELINE (no improvement after attempt {current_attempt}: delta={improvement_score:+.1f} <= 0.5 — further retries unlikely to help)")
+        return "end_pipeline"
     else:
-        print(f"[Workflow Router] => CONTINUE_REFINEMENT (score {overall_score:.1f}% < threshold {threshold}%)")
+        print(f"[Workflow Router] => CONTINUE_REFINEMENT (gate compliance {gate_compliance_score:.1f}% < threshold {threshold}%)")
         return "continue_refinement"
 
 def _parallel_quality_analysis(state: DeepSpecState) -> dict:
     """Run NLP preprocess + ambiguity + conflict + testability in parallel."""
     import concurrent.futures
     import time
-    from llm.model_adapter import get_azure_config, set_azure_config, get_frontend_model, get_frontend_temperature, set_frontend_model
+    from llm.model_adapter import (
+        get_azure_config,
+        set_azure_config,
+        get_frontend_model,
+        get_frontend_temperature,
+        set_frontend_model,
+        get_eval_model,
+        get_eval_temperature,
+        get_eval_provider,
+        get_eval_api_key,
+        get_eval_endpoint,
+        set_eval_model,
+        set_google_provider,
+    )
 
     stories = state.get("user_stories", [])
     domain = state.get("domain", "General software")
 
     # Capture thread-local config from main thread to pass to workers
+    from llm.model_adapter import get_active_provider, set_openai_config
+    from llm.google_client import _effective_api_key as _get_google_key, set_google_api_key
+    from llm.openai_client import _effective_api_key as _get_openai_key
     azure_cfg = get_azure_config()
     frontend_model = get_frontend_model()
     frontend_temp = get_frontend_temperature()
+    eval_model = get_eval_model()
+    eval_temp = get_eval_temperature()
+    eval_provider = get_eval_provider()
+    eval_api_key = get_eval_api_key()
+    eval_endpoint = get_eval_endpoint()
+    active_provider = get_active_provider()
+    google_api_key = _get_google_key() if active_provider == "google" else ""
+    openai_api_key = _get_openai_key() if active_provider == "openai" else ""
 
     def _with_config(fn, *args):
         """Wrapper that sets thread-local config before running the function."""
@@ -89,8 +125,23 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
                 api_key=azure_cfg.get("api_key"),
                 provider="azure_foundry",
             )
+        # Re-apply OpenAI config in worker thread
+        elif active_provider == "openai" and openai_api_key:
+            set_openai_config(openai_api_key)
+        elif active_provider == "google":
+            set_google_provider()
+            if google_api_key:
+                set_google_api_key(google_api_key)
         if frontend_model:
             set_frontend_model(frontend_model, temperature=frontend_temp)
+        if eval_model:
+            set_eval_model(
+                eval_model,
+                temperature=eval_temp,
+                provider=eval_provider,
+                api_key=eval_api_key,
+                endpoint=eval_endpoint,
+            )
         return fn(*args)
 
     t0 = time.time()
@@ -116,8 +167,19 @@ def _parallel_quality_analysis(state: DeepSpecState) -> dict:
                 except concurrent.futures.TimeoutError:
                     print(f"   Parallel {key} TIMEOUT (60s)")
                     results[key] = {} if key == "nlp_preprocess" else []
+                except concurrent.futures.CancelledError as e:
+                    print(f"   Parallel {key} cancelled: {e}")
+                    results[key] = {} if key == "nlp_preprocess" else []
                 except Exception as e:
-                    print(f"   Parallel {key} failed: {e}")
+                    # Log the full exception type and message for debugging
+                    exc_type = type(e).__name__
+                    exc_msg = str(e)
+                    print(f"   Parallel {key} failed [{exc_type}]: {exc_msg}")
+                    # If it's a gRPC error, log more detail
+                    import traceback
+                    if "InvalidArgument" in exc_type or "grpc" in exc_msg.lower():
+                        print(f"   [DEBUG] Full traceback for {key}:")
+                        traceback.print_exc()
                     results[key] = {} if key == "nlp_preprocess" else []
         except concurrent.futures.TimeoutError:
             print(f"   [parallel_quality] OVERALL TIMEOUT (180s) — some tasks did not complete")

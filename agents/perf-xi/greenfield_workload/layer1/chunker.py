@@ -22,6 +22,11 @@ class Chunk:
     document_id: str
     document_name: str
     char_count: int
+    # --- domain isolation fields (required for strict retrieval) ---
+    run_id: str = ""          # UUID of the current pipeline run
+    domain: str = "unknown"   # detected domain of this run's document
+    source_type: str = "current_run"  # "current_run" | "domain_knowledge" | "benchmark"
+    current_run_flag: int = 1  # 1 = belongs to current run, 0 = historical/reusable
 
     def to_metadata(self) -> dict:
         """Convert to metadata dict for ChromaDB."""
@@ -33,10 +38,19 @@ class Chunk:
             "document_id": self.document_id,
             "document_name": self.document_name,
             "char_count": self.char_count,
+            # domain isolation
+            "run_id": self.run_id,
+            "domain": self.domain,
+            "source_type": self.source_type,
+            "current_run_flag": self.current_run_flag,
         }
 
 
-def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
+def chunk_sections(
+    sections: List[DocumentSection],
+    run_id: str = "",
+    domain: str = "unknown",
+) -> List[Chunk]:
     """
     Hybrid chunking strategy:
     1. Section-level chunks — full section text (for broad context queries)
@@ -58,7 +72,7 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
         if len(content) <= SECTION_CHUNK_SIZE:
             chunk_counter += 1
             chunks.append(Chunk(
-                chunk_id=f"{section.document_id}_sec_{chunk_counter:04d}",
+                chunk_id=f"{run_id}_{section.document_id}_sec_{chunk_counter:04d}",
                 text=f"[Section: {section.heading}]\n{content}",
                 chunk_type="section",
                 heading=section.heading,
@@ -67,6 +81,10 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                 document_id=section.document_id,
                 document_name=section.document_name,
                 char_count=len(content),
+                run_id=run_id,
+                domain=domain,
+                source_type="current_run",
+                current_run_flag=1,
             ))
         else:
             # Split large sections into SECTION_CHUNK_SIZE parts
@@ -76,7 +94,7 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                     continue
                 chunk_counter += 1
                 chunks.append(Chunk(
-                    chunk_id=f"{section.document_id}_sec_{chunk_counter:04d}",
+                    chunk_id=f"{run_id}_{section.document_id}_sec_{chunk_counter:04d}",
                     text=f"[Section: {section.heading}]\n{part}",
                     chunk_type="section",
                     heading=section.heading,
@@ -85,6 +103,10 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                     document_id=section.document_id,
                     document_name=section.document_name,
                     char_count=len(part),
+                    run_id=run_id,
+                    domain=domain,
+                    source_type="current_run",
+                    current_run_flag=1,
                 ))
 
         # --- PARAGRAPH-LEVEL CHUNKS ---
@@ -101,7 +123,7 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                 if current_para_text:
                     chunk_counter += 1
                     chunks.append(Chunk(
-                        chunk_id=f"{section.document_id}_para_{chunk_counter:04d}",
+                        chunk_id=f"{run_id}_{section.document_id}_para_{chunk_counter:04d}",
                         text=f"[Section: {section.heading}]\n{current_para_text}",
                         chunk_type="paragraph",
                         heading=section.heading,
@@ -110,6 +132,10 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                         document_id=section.document_id,
                         document_name=section.document_name,
                         char_count=len(current_para_text),
+                        run_id=run_id,
+                        domain=domain,
+                        source_type="current_run",
+                        current_run_flag=1,
                     ))
                 current_para_text = para
             else:
@@ -122,7 +148,7 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
         if current_para_text and len(current_para_text.strip()) > 30:
             chunk_counter += 1
             chunks.append(Chunk(
-                chunk_id=f"{section.document_id}_para_{chunk_counter:04d}",
+                chunk_id=f"{run_id}_{section.document_id}_para_{chunk_counter:04d}",
                 text=f"[Section: {section.heading}]\n{current_para_text}",
                 chunk_type="paragraph",
                 heading=section.heading,
@@ -131,6 +157,10 @@ def chunk_sections(sections: List[DocumentSection]) -> List[Chunk]:
                 document_id=section.document_id,
                 document_name=section.document_name,
                 char_count=len(current_para_text),
+                run_id=run_id,
+                domain=domain,
+                source_type="current_run",
+                current_run_flag=1,
             ))
 
     return chunks

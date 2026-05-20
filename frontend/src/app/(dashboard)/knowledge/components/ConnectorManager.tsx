@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from 'sonner';
 import {
   Plus,
   RefreshCw,
@@ -89,6 +90,7 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
       setConnectors(data);
     } catch (error) {
       console.error('Failed to load connectors:', error);
+      toast.error('Failed to load connectors', { description: 'Knowledge service may be unavailable.' });
     } finally {
       setLoading(false);
     }
@@ -159,8 +161,17 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
                 <ConnectorCard
                   key={connector.id}
                   connector={connector}
-                  onSync={() => syncConnector(connector.id).then(loadConnectors)}
-                  onDelete={() => deleteConnector(connector.id).then(loadConnectors)}
+                  onSync={() => {
+                    toast.info('Syncing connector...', { description: connector.name });
+                    syncConnector(connector.id)
+                      .then(() => { toast.success('Sync complete', { description: connector.name }); loadConnectors(); })
+                      .catch(() => toast.error('Sync failed', { description: connector.name }));
+                  }}
+                  onDelete={() => {
+                    deleteConnector(connector.id)
+                      .then(() => { toast.success('Connector deleted', { description: connector.name }); loadConnectors(); })
+                      .catch(() => toast.error('Failed to delete connector'));
+                  }}
                 />
               ))}
             </div>
@@ -280,9 +291,11 @@ function AddConnectorDialog({
         name,
         credentials,
       });
+      toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
       onCreated();
     } catch (error) {
       console.error('Failed to create connector:', error);
+      toast.error('Failed to create connector', { description: error instanceof Error ? error.message : 'Please try again.' });
     } finally {
       setCreating(false);
     }
@@ -390,26 +403,40 @@ function FileUploadPanel({ projectId }: { projectId: string }) {
 
     for (const file of files) {
       try {
-        await uploadFile(projectId, file);
-        newResults.push({ file: file.name, success: true, message: 'Uploaded successfully' });
+        const result = await uploadFile(projectId, file);
+        let msg = `Indexed ${result.chunksStored} chunk${result.chunksStored !== 1 ? 's' : ''} for search`;
+        if (result.chunksSkipped > 0) msg += ` (${result.chunksSkipped} duplicate${result.chunksSkipped !== 1 ? 's' : ''} skipped)`;
+        newResults.push({ file: file.name, success: true, message: msg });
       } catch (error) {
-        newResults.push({ file: file.name, success: false, message: String(error) });
+        newResults.push({ file: file.name, success: false, message: error instanceof Error ? error.message : String(error) });
       }
     }
+    setFiles([]);
 
     setResults(newResults);
-    setFiles([]);
     setUploading(false);
+
+    const successCount = newResults.filter(r => r.success).length;
+    const failCount = newResults.filter(r => !r.success).length;
+    if (failCount > 0 && successCount === 0) {
+      toast.error('Upload failed', { description: newResults.find(r => !r.success)?.message });
+    } else if (failCount > 0) {
+      toast.warning(`${successCount} uploaded, ${failCount} failed`, { description: 'Check results below for details.' });
+    } else {
+      toast.success(`${successCount} file${successCount !== 1 ? 's' : ''} uploaded`, { description: 'Documents chunked and indexed for search.' });
+    }
   }
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Upload Files</CardTitle>
-        <CardDescription>
-          Upload documents to extract and index into the knowledge base.
-          Supports PDF, DOCX, Excel, Markdown, and text files.
-        </CardDescription>
+        <div>
+          <CardTitle>Upload Files</CardTitle>
+          <CardDescription>
+            Upload documents to extract and index into the knowledge base.
+            Supports PDF, DOCX, Excel, Markdown, and text files.
+          </CardDescription>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div

@@ -4,10 +4,10 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, GitBranch, Save, Loader2, CheckCircle2, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { PipelineBuilder } from "./PipelineBuilder";
 import type { PipelineAgent } from "../types";
-import { getProject, createPipeline } from "../services/project.service";
-import { logActivity } from "../services/activity.service";
+import { getProjectAsync, createPipelineAsync } from "../services/project.service";
 
 interface NewPipelineFormProps {
   projectId: string;
@@ -23,32 +23,50 @@ export function NewPipelineForm({ projectId }: NewPipelineFormProps) {
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   useEffect(() => {
-    const p = getProject(projectId);
-    if (p) setProjectName(p.name);
+    let cancelled = false;
+    getProjectAsync(projectId)
+      .then((p) => {
+        if (!cancelled && p) setProjectName(p.name);
+      })
+      .catch(() => {
+        /* ignore — header just shows empty name */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
 
   const handleSave = async () => {
-    if (!pipelineName.trim()) return;
+    if (!pipelineName.trim()) {
+      toast.error("Pipeline name is required");
+      return;
+    }
+    if (pipelineName.trim().length < 3) {
+      toast.error("Pipeline name must be at least 3 characters");
+      return;
+    }
+    if (agents.length === 0) {
+      toast.error("Add at least one capability to the pipeline");
+      return;
+    }
     setIsSaving(true);
     try {
-      await new Promise((r) => setTimeout(r, 600));
-      const pipeline = createPipeline(projectId, {
+      const pipeline = await createPipelineAsync(projectId, {
         name: pipelineName.trim(),
         description: description.trim() || undefined,
         agents,
+        humanInLoop: true,
       });
-      if (pipeline) {
-        logActivity(projectId, {
-          type: "pipeline_created",
-          pipelineId: pipeline.id,
-          pipelineName: pipeline.name,
-          description: `Pipeline "${pipeline.name}" created with ${agents.length} capabilit${agents.length !== 1 ? "ies" : "y"}`,
-        });
-        setSaveSuccess(true);
-        await new Promise((r) => setTimeout(r, 400));
-        router.push(`/projects/${projectId}/pipelines/${pipeline.id}`);
-      }
-    } catch {
+      toast.success("Pipeline created", {
+        description: `"${pipeline.name}" with ${agents.length} capabilities`,
+      });
+      setSaveSuccess(true);
+      await new Promise((r) => setTimeout(r, 400));
+      router.push(`/projects/${projectId}/pipelines/${pipeline.id}`);
+    } catch (err) {
+      toast.error("Failed to create pipeline", {
+        description: err instanceof Error ? err.message : String(err),
+      });
       setIsSaving(false);
     }
   };

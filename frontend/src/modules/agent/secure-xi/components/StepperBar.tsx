@@ -4,13 +4,13 @@ import { Check } from "lucide-react";
 import type { WizardStep } from "../types";
 
 const STEPS: Array<{ id: WizardStep; label: string }> = [
-  { id: "capabilities", label: "Select Capabilities" },
+  { id: "agents", label: "Select Agents" },
   { id: "configure", label: "Configure" },
   { id: "review", label: "Review & Run" },
   { id: "results", label: "Results" },
 ];
 
-const STEP_ORDER: WizardStep[] = ["capabilities", "configure", "review", "results"];
+const STEP_ORDER: WizardStep[] = ["agents", "configure", "review", "results"];
 
 interface StepperBarProps {
   current: WizardStep;

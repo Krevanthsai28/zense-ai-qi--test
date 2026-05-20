@@ -17,11 +17,13 @@ from agents.acceptance_criteria_agent import generate_acceptance_criteria
 from agents.nlp_preprocess import run_nlp_preprocess
 from agents.quality_gate_orchestrator import run_all_gates
 from agents.golden_checklist_evaluator import evaluate_golden_checklist, compute_checklist_adjustment
+from agents.llm_judge import evaluate_llm_confidence
 from tools.traceability import PipelineTrace
 from tools.knowledge_client import retrieve_knowledge_context
 from config.gate_config import (
     get_refinement_config,
     get_golden_checklist_config,
+    get_scoring_blend_config,
     compute_status,
 )
 
@@ -101,7 +103,7 @@ def normalize_story(story) -> dict:
     normalized.setdefault("title", "")
     normalized.setdefault("description", "")
 
-    # Ensure acceptance_criteria is always a list
+    # Ensure acceptance_criteria is always a list of individual AC strings
     ac = normalized.get("acceptance_criteria")
     if ac is None:
         normalized["acceptance_criteria"] = []
@@ -109,6 +111,23 @@ def normalize_story(story) -> dict:
         normalized["acceptance_criteria"] = [line.strip() for line in ac.split("\n") if line.strip()]
     elif not isinstance(ac, list):
         normalized["acceptance_criteria"] = [str(ac)]
+
+    # Post-process: split any list items that contain multiple ACs concatenated together
+    # e.g. 'AC1: Given..., "AC2: Given...' or items joined by '","'
+    import re as _ac_re
+    split_acs = []
+    for item in normalized["acceptance_criteria"]:
+        if not isinstance(item, str):
+            split_acs.append(str(item))
+            continue
+        # Detect concatenated ACs: split on patterns like '","AC' or '", "AC' or newline-separated
+        # Also handle cases where ACs are joined with '","' (JSON-like artifact)
+        parts = _ac_re.split(r'(?:"\s*,\s*"|(?<=\.)\s*(?=AC\d+:))', item)
+        for part in parts:
+            cleaned = part.strip().strip('"').strip()
+            if cleaned:
+                split_acs.append(cleaned)
+    normalized["acceptance_criteria"] = split_acs
 
     return normalized
 
@@ -189,7 +208,7 @@ class DeepSpecState(TypedDict):
     overall_quality_score: float    # gate-only weighted score (0-100)
 
     # Separated scores (post_score ≠ gate_compliance_score ≠ checklist_score)
-    post_score: float               # Overall quality (blended: 70% LLM penalty + 30% gate)
+    post_score: float               # Overall quality (blended: 40% penalty + 20% LLM-judge + 30% gate + 10% checklist)
     gate_compliance_score: float    # Gate-only weighted score (selected gates only)
     checklist_score: float          # Golden checklist score (0-100)
 
@@ -216,11 +235,22 @@ class DeepSpecState(TypedDict):
     # Golden Checklist evaluation results
     golden_checklist_result: dict     # Result from golden_checklist_evaluator
 
+    # LLM-as-a-Judge confidence score (optional secondary signal)
+    llm_judge_result: dict            # Result from llm_judge.evaluate_llm_confidence
+
     # Traceability data for frontend
     traceability: dict                # Aggregated improvements, issues, reasoning
 
     # Fail-fast flag: set when refinement produces invalid/empty output
     _pipeline_failed: bool
+
+    # Knowledge Base settings (forwarded from /process/stream request)
+    # NOTE: these MUST be declared on the TypedDict — LangGraph filters out
+    # any keys in the initial state that aren't part of the schema, which
+    # caused kb_project_ids to silently revert to ['global'] in retrieve_context_node.
+    kb_project_ids: list
+    kb_enabled: bool
+    sector_hint: str
 
 
 # ── Core pipeline nodes ──────────────────────────────────────────
@@ -249,16 +279,22 @@ def classify_and_detect_node(state: DeepSpecState):
     t0 = time.time()
     text = state.get("extracted_text", "")
 
+    sector_hint = state.get("sector_hint", "")
+
     # ── Fast deterministic pre-check for user stories ────────────
     from agents.story_parser import is_user_story_document
     if is_user_story_document(text):
-        print("-> Document classified as User Stories (deterministic — no LLM call)")
-        # Use keyword-based domain detection instead of defaulting to General software
-        from agents.domain_detector import detect_domain_by_keywords
-        kw_domain, kw_confidence = detect_domain_by_keywords(text)
-        # Use keyword domain if we have any reasonable signal (lowered from 0.1 to 0.15)
-        domain = kw_domain if kw_confidence >= 0.15 else "General software"
-        print(f"   [Domain] Keyword domain for user stories: {domain} (confidence={kw_confidence:.2f})")
+        print("-> Document classified as User Stories (deterministic)")
+        if sector_hint:
+            # Use LLM with sector-scoped candidates for accurate domain detection
+            from agents.domain_detector import resolve_domain_with_sector
+            domain = resolve_domain_with_sector("", 0.0, sector_hint, text)
+        else:
+            # No sector hint — fall back to keyword detection
+            from agents.domain_detector import detect_domain_by_keywords
+            kw_domain, kw_confidence = detect_domain_by_keywords(text)
+            domain = kw_domain if kw_confidence >= 0.15 else "General software"
+        print(f"   [Domain] Domain for user stories: {domain} (sector={sector_hint or 'none'})")
         _log_timing("classify_and_detect (deterministic)", t0)
         return {
             "document_type": "User stories",
@@ -267,10 +303,14 @@ def classify_and_detect_node(state: DeepSpecState):
 
     print("-> Classifying Document & Detecting Domain (combined)...")
     result = classify_and_detect_domain(text)
+    domain = result.get("domain", "General software")
+    if sector_hint:
+        from agents.domain_detector import resolve_domain_with_sector
+        domain = resolve_domain_with_sector(domain, 0.0, sector_hint, text)
     _log_timing("classify_and_detect", t0)
     return {
         "document_type": result.get("document_type", "Other"),
-        "domain": result.get("domain", "General software"),
+        "domain": domain,
     }
 
 def store_embeddings_node(state: DeepSpecState):
@@ -813,7 +853,7 @@ def post_refinement_gates_node(state: DeepSpecState):
         print(f"   [GoldenChecklist] Pre score: {gc_result.get('checklist_score', 0)}/100")
         print(f"   [GoldenChecklist] Post score: {gc_result_post.get('checklist_score', 0)}/100 (adjustment: {gc_adjustment:+.1f})")
 
-    # ── Blended scoring: 60% penalty model + 30% gates + 10% golden checklist ──
+    # ── Blended scoring: 40% penalty + 20% LLM-judge + 30% gates + 10% checklist ──
     # Pre-scores are STATIC from the first attempt — they never change on retries.
     # Post-scores are recalculated on each attempt using the refined stories.
     llm_pre_raw = state.get("llm_pre_score") or 0
@@ -829,8 +869,60 @@ def post_refinement_gates_node(state: DeepSpecState):
     pre_checklist_score = gc_result.get("checklist_score", 0) if gc_result else 0
     post_checklist_score = gc_result_post.get("checklist_score", 0) if gc_result_post else pre_checklist_score
 
-    blended_pre = round(0.6 * llm_pre_raw + 0.3 * pre_gate_score + 0.1 * pre_checklist_score, 1)
-    blended_post = round(0.6 * llm_post_raw + 0.3 * post_gate_score + 0.1 * post_checklist_score, 1)
+    # ── LLM-as-a-Judge confidence (optional secondary signal) ────
+    blend_cfg = get_scoring_blend_config()
+    w_penalty = blend_cfg["penalty_weight"]
+    w_judge = blend_cfg["llm_judge_weight"]
+    w_gates = blend_cfg["gates_weight"]
+    w_checklist = blend_cfg["checklist_weight"]
+    judge_enabled = blend_cfg.get("llm_judge_enabled", True)
+
+    # Run LLM judge on post-refinement stories (and cache pre-judge from state)
+    pre_judge_score = None
+    post_judge_score = None
+    llm_judge_result_post = None
+
+    if judge_enabled:
+        # Pre-judge: use cached result from first analysis, or run now
+        pre_judge_result = state.get("llm_judge_result")
+        if pre_judge_result and pre_judge_result.get("success"):
+            pre_judge_score = pre_judge_result["confidence_score"]
+        else:
+            # First time — evaluate original stories
+            original_stories = state.get("stories", [])
+            pre_judge_result = evaluate_llm_confidence(original_stories, domain)
+            pre_judge_score = pre_judge_result.get("confidence_score")
+
+        # Post-judge: always evaluate refined stories
+        llm_judge_result_post = evaluate_llm_confidence(stories, domain)
+        post_judge_score = llm_judge_result_post.get("confidence_score")
+
+    # Determine effective weights (fallback if judge unavailable)
+    if pre_judge_score is None or post_judge_score is None:
+        # Redistribute judge weight: 60% to penalty, 40% to gates
+        fallback = blend_cfg.get("fallback_redistribution", {"penalty": 0.60, "gates": 0.40})
+        w_penalty_eff = w_penalty + w_judge * fallback["penalty"]
+        w_gates_eff = w_gates + w_judge * fallback["gates"]
+        w_judge_eff = 0.0
+        pre_judge_val = 0.0
+        post_judge_val = 0.0
+        print(f"   [LLM-Judge] Unavailable — redistributing weight (penalty={w_penalty_eff:.0%}, gates={w_gates_eff:.0%})")
+    else:
+        w_penalty_eff = w_penalty
+        w_gates_eff = w_gates
+        w_judge_eff = w_judge
+        pre_judge_val = pre_judge_score
+        post_judge_val = post_judge_score
+        print(f"   [LLM-Judge] Pre={pre_judge_score}, Post={post_judge_score}")
+
+    blended_pre = round(
+        w_penalty_eff * llm_pre_raw + w_judge_eff * pre_judge_val +
+        w_gates_eff * pre_gate_score + w_checklist * pre_checklist_score, 1
+    )
+    blended_post = round(
+        w_penalty_eff * llm_post_raw + w_judge_eff * post_judge_val +
+        w_gates_eff * post_gate_score + w_checklist * post_checklist_score, 1
+    )
 
     # Clamp blended scores to valid range
     blended_pre = max(0.0, min(100.0, blended_pre))
@@ -976,7 +1068,7 @@ def post_refinement_gates_node(state: DeepSpecState):
     print(f"   [Score] Penalty model: pre={llm_pre_raw}, post={llm_post_raw}")
     print(f"   [Score] Gate scores: pre={pre_gate_score}, post={post_gate_score}")
     print(f"   [Score] Checklist scores: pre={pre_checklist_score}, post={post_checklist_score} (adjustment={gc_adjustment:+.1f})")
-    print(f"   [Score] Blended (60% penalty + 30% gates + 10% checklist): pre={blended_pre}, post={blended_post} (delta={improvement}, {improvement_pct}%)")
+    print(f"   [Score] Blended (40% penalty + 20% LLM-judge + 30% gates + 10% checklist): pre={blended_pre}, post={blended_post} (delta={improvement}, {improvement_pct}%)")
     print(f"   [Score] Overall status: {overall_status} (threshold={threshold})")
     print(f"   [Score] Gate compliance: {'PASSED' if compliance_passed else 'BLOCKED by ' + ', '.join(blocking)}")
     # Per-gate pre/post comparison log
@@ -1056,6 +1148,8 @@ def post_refinement_gates_node(state: DeepSpecState):
         "post_score": final_post_score,
         "gate_compliance_score": final_gate_compliance_score,
         "checklist_score": final_checklist_score,
+        # LLM-as-a-Judge result (for traceability and frontend display)
+        "llm_judge_result": llm_judge_result_post if llm_judge_result_post else state.get("llm_judge_result"),
         # Keep the original golden_checklist_result from first validation
         # Pre-scores should remain static across all retry attempts
         "golden_checklist_result": gc_result,  # Always preserve original pre-refinement checklist
@@ -2027,19 +2121,19 @@ def check_threshold_node(state: DeepSpecState):
     gate_compliance_score_val = state.get("gate_compliance_score", 0.0)
     early_stop = ref_config.get("early_stop", True)
     
-    # Refinement loop control: uses blended overall_quality_score.
-    # Blended score prevents premature loop exit when few gates fire.
+    # Refinement loop control: uses gate_compliance_score to determine retry.
+    # We must check gate compliance (not blended) because blended can mask
+    # when individual gate compliance hasn't met the threshold.
+    gate_threshold_met = gate_compliance_score_val >= threshold
     blended_threshold_met = overall_score >= threshold
     max_reached = current_attempt >= max_attempts
-    should_retry = not blended_threshold_met and not max_reached
     
-    # Early stop: if blended threshold met and early_stop enabled, always stop
-    if blended_threshold_met and early_stop:
+    # Retry when gate compliance not met AND attempts remain
+    should_retry = not gate_threshold_met and not max_reached
+    
+    # Early stop: if gate compliance met and early_stop enabled, stop
+    if gate_threshold_met and early_stop:
         should_retry = False
-    
-    # Gate compliance evaluation: uses gate-only score (not blended).
-    # This is what gets reported to the frontend as "Gate Compliance Target".
-    gate_threshold_met = gate_compliance_score_val >= threshold
     can_regenerate = not gate_threshold_met
     gate_status = compute_status(gate_compliance_score_val, threshold)
     
@@ -2052,7 +2146,7 @@ def check_threshold_node(state: DeepSpecState):
     print(f"   - Gate Status: {gate_status}")
     
     if blended_threshold_met:
-        _emit_progress(f"✓ Quality threshold met! Blended: {overall_score:.0f}% >= {threshold}% | Gate Compliance: {gate_compliance_score_val:.0f}%", 100)
+        _emit_progress(f"[OK] Quality threshold met! Blended: {overall_score:.0f}% >= {threshold}% | Gate Compliance: {gate_compliance_score_val:.0f}%", 100)
         print(f"   => STOPPING: Blended threshold {threshold}% achieved with score {overall_score:.1f}%")
     elif max_reached:
         _emit_progress(f"⚠ Max attempts reached ({current_attempt}/{max_attempts}). Gate Compliance: {gate_compliance_score_val:.0f}% vs {threshold}%", 100)

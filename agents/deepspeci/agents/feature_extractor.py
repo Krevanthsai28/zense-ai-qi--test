@@ -94,13 +94,20 @@ Return ONLY a JSON object:
 Document Section:
 {chunk}
 """
-    response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "feature_extraction", "json_mode": True})
-    try:
-        data = parse_json_response(response_text)
-        return data.get("features", [])
-    except Exception as e:
-        print(f"Feature extraction chunk parse error: {e}")
-        return []
+    # Retry logic for transient LLM failures
+    for attempt in range(2):
+        try:
+            response_text = generate_response(prompt, model_config={"temperature": 0.1, "task": "feature_extraction", "json_mode": True})
+            data = parse_json_response(response_text)
+            return data.get("features", [])
+        except Exception as e:
+            exc_type = type(e).__name__
+            if attempt == 0 and "InvalidArgument" in exc_type:
+                print(f"   [RETRY] Feature extraction failed with {exc_type}: {e} — retrying (attempt 2/2)")
+                continue
+            print(f"Feature extraction error ({exc_type}): {e}")
+            return []
+    return []
 
 
 def _deduplicate_features(features: list) -> list:
@@ -143,6 +150,19 @@ def extract_features(text: str, domain: str) -> list:
     # Chunk the BRD and extract from each chunk in parallel
     from tools.document_processing import chunk_text
     import concurrent.futures
+    from llm.model_adapter import (
+        get_azure_config, set_azure_config, get_active_provider,
+        get_frontend_model, get_frontend_temperature, set_frontend_model,
+        set_openai_config,
+    )
+    from llm.openai_client import _effective_api_key as _get_openai_key
+
+    # Capture thread-local LLM config from the calling thread
+    _azure_cfg = get_azure_config()
+    _active_provider = get_active_provider()
+    _openai_key = _get_openai_key() if _active_provider == "openai" else ""
+    _fe_model = get_frontend_model()
+    _fe_temp = get_frontend_temperature()
 
     chunks = chunk_text(text, chunk_size=_CHUNK_SIZE, chunk_overlap=_CHUNK_OVERLAP)
     # Cap to avoid excessive LLM calls on very large docs
@@ -161,20 +181,41 @@ def extract_features(text: str, domain: str) -> list:
                 relevant.append(h)
         return relevant
 
+    def _with_llm_config(fn, *args):
+        if _azure_cfg.get("endpoint"):
+            set_azure_config(endpoint=_azure_cfg["endpoint"], api_key=_azure_cfg.get("api_key"), provider="azure_foundry")
+        elif _active_provider == "openai" and _openai_key:
+            set_openai_config(_openai_key)
+        if _fe_model:
+            set_frontend_model(_fe_model, temperature=_fe_temp)
+        return fn(*args)
+
     all_features = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(chunks), 3)) as executor:
         futures = {
-            executor.submit(_extract_features_from_chunk, c, domain, _hints_for_chunk(c)): i
+            executor.submit(_with_llm_config, _extract_features_from_chunk, c, domain, _hints_for_chunk(c)): i
             for i, c in enumerate(chunks)
         }
         for future in concurrent.futures.as_completed(futures):
             idx = futures[future]
             try:
-                feats = future.result()
+                feats = future.result(timeout=60)
                 print(f"   Chunk {idx+1}/{len(chunks)}: extracted {len(feats)} features")
                 all_features.extend(feats)
+            except concurrent.futures.TimeoutError:
+                print(f"   Chunk {idx+1}/{len(chunks)} TIMEOUT (60s) — skipping this chunk")
+            except concurrent.futures.CancelledError as e:
+                print(f"   Chunk {idx+1}/{len(chunks)} cancelled: {e}")
             except Exception as e:
-                print(f"   Chunk {idx+1} failed: {e}")
+                # Log the exception type for debugging gRPC errors
+                exc_type = type(e).__name__
+                exc_msg = str(e)
+                print(f"   Chunk {idx+1}/{len(chunks)} failed [{exc_type}]: {exc_msg}")
+                # If it's a gRPC error, log debug info but continue
+                if "InvalidArgument" in exc_type or "grpc" in exc_msg.lower():
+                    import traceback
+                    print(f"   [DEBUG] Full traceback for chunk {idx+1}:")
+                    traceback.print_exc()
 
     deduped = _deduplicate_features(all_features)
     print(f"   Total unique features after merge: {len(deduped)}")

@@ -13,6 +13,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   X,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,40 +34,72 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import type { UserStory, KnowledgeBase, StoryApprovalStatus } from "../types";
+import type { UserStory, KnowledgeBase, StoryApprovalStatus, ACApprovals } from "../types";
 import {
   fetchKBProjects,
-  createKBProject,
-  bulkSaveToKB,
   type KBBulkSaveItem,
 } from "../services/deepspeci.service";
+import { createKBProject, bulkSaveKBItems } from "@/lib/kbClient";
+import { useSector } from "@/modules/sector";
 
-// Domain options matching Knowledge Service
+// Domain options — restricted to the 4 supported sectors
 const DOMAIN_OPTIONS = [
-  { value: "global", label: "Global" },
-  { value: "bfsi", label: "BFSI (Banking/Finance)" },
-  { value: "healthcare", label: "Healthcare" },
-  { value: "retail", label: "Retail" },
-  { value: "tmt", label: "TMT (Tech/Media/Telecom)" },
-  { value: "manufacturing", label: "Manufacturing" },
-  { value: "energy", label: "Energy" },
-  { value: "government", label: "Government" },
-  { value: "other", label: "Other" },
+  { value: "bfsi", label: "BFSI (Banking, Financial Services & Insurance)" },
+  { value: "mcs", label: "MCS (Manufacturing, Consumer & Services)" },
+  { value: "tmt", label: "TMT (Technology, Media & Telecom)" },
+  { value: "hls", label: "HLS (Healthcare & Life Sciences)" },
 ];
+
+const DOMAIN_LABELS: Record<string, string> = {
+  bfsi: "BFSI (Banking, Financial Services & Insurance)",
+  mcs: "MCS (Manufacturing, Consumer & Services)",
+  tmt: "TMT (Technology, Media & Telecom)",
+  hls: "HLS (Healthcare & Life Sciences)",
+};
+
+// Map any kbDomain slug back to a sector DOMAIN_OPTION value
+const KB_DOMAIN_TO_SECTOR: Record<string, string> = {
+  bfsi: "bfsi",
+  retail: "mcs",
+  manufacturing: "mcs",
+  healthcare: "hls",
+  tmt: "tmt",
+};
+
+function resolveSectorDomain(filterDomains?: string[]): string {
+  if (!filterDomains) return "bfsi";
+  for (const d of filterDomains) {
+    const mapped = KB_DOMAIN_TO_SECTOR[d.toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return "bfsi";
+}
 
 interface SaveToKBPanelProps {
   stories: UserStory[];
   domain?: string;
+  providerId?: string;
   onStoryApprovalChange?: (storyId: string, status: StoryApprovalStatus) => void;
   onClose?: () => void;
+  /** Only show KBs whose domain is in this list (sector filtering) */
+  filterDomains?: string[];
+  /** AC-level thumbs up/down approvals */
+  acApprovals?: ACApprovals;
 }
 
 export function SaveToKBPanel({
   stories,
   domain = "other",
+  providerId,
   onStoryApprovalChange,
   onClose,
+  filterDomains,
+  acApprovals,
 }: SaveToKBPanelProps) {
+  const { sectorConfig } = useSector();
+  // Active sector takes priority over filterDomains mapping or prop
+  const effectiveDomain = sectorConfig?.id || resolveSectorDomain(filterDomains);
+
   const [projects, setProjects] = useState<KnowledgeBase[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [loading, setLoading] = useState(false);
@@ -75,6 +108,7 @@ export function SaveToKBPanel({
     success: boolean;
     message: string;
     created?: number;
+    updated?: number;
     skipped?: number;
   } | null>(null);
 
@@ -83,9 +117,17 @@ export function SaveToKBPanel({
   const [newKBName, setNewKBName] = useState("");
   const [newKBId, setNewKBId] = useState("");
   const [newKBDescription, setNewKBDescription] = useState("");
-  const [newKBDomain, setNewKBDomain] = useState(domain);
+  // Default domain to the active sector's domain option
+  const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Track user-created project IDs so they're never filtered out
+  const [userCreatedIds, setUserCreatedIds] = useState<Set<string>>(new Set());
+
+  // Keep domain in sync when sector changes
+  useEffect(() => {
+    setNewKBDomain(effectiveDomain);
+  }, [effectiveDomain]);
 
   // Count approved stories
   const approvedStories = stories.filter((s) => s.approval_status === "approved");
@@ -97,14 +139,24 @@ export function SaveToKBPanel({
     loadProjects();
   }, []);
 
-  const loadProjects = async () => {
+  const loadProjects = async (alwaysIncludeIds?: Set<string>) => {
     setLoadingProjects(true);
     try {
-      const kbs = await fetchKBProjects();
+      let kbs = await fetchKBProjects();
+      // Filter by sector domains if specified, but always include user-created projects
+      const includeIds = alwaysIncludeIds ?? userCreatedIds;
+      if (filterDomains && filterDomains.length > 0) {
+        kbs = kbs.filter(kb => {
+          const id = kb.external_id || kb.id;
+          if (includeIds.has(id)) return true; // always show user-created
+          const d = (kb.domain || 'other').toLowerCase();
+          return filterDomains.some(fd => fd.toLowerCase() === d);
+        });
+      }
       setProjects(kbs);
       // Auto-select first project if available
       if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].id);
+        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
       }
     } catch (err) {
       console.error("Failed to load KB projects:", err);
@@ -136,25 +188,29 @@ export function SaveToKBPanel({
     setCreateError("");
 
     try {
-      const result = await createKBProject({
+      await createKBProject({
         external_id: newKBId.trim(),
         name: newKBName.trim(),
         description: newKBDescription.trim() || undefined,
         domain: newKBDomain,
       });
 
-      if (result.success) {
-        // Refresh projects list
-        await loadProjects();
+      {
+        // Track this ID so it bypasses sector domain filtering
+        const createdId = newKBId.trim();
+        const newCreatedIds = new Set(userCreatedIds).add(createdId);
+        setUserCreatedIds(newCreatedIds);
+        // Refresh projects list, passing updated IDs to avoid stale closure
+        await loadProjects(newCreatedIds);
         // Select the new project
-        setSelectedProjectId(newKBId.trim());
+        setSelectedProjectId(createdId);
         // Close dialog
         setShowCreateDialog(false);
         // Reset form
         setNewKBName("");
         setNewKBId("");
         setNewKBDescription("");
-        setNewKBDomain(domain);
+        setNewKBDomain(effectiveDomain);
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create Knowledge Base");
@@ -196,20 +252,34 @@ export function SaveToKBPanel({
 
     try {
       // Format stories as KB items
-      const items: KBBulkSaveItem[] = storiesToSave.map((story) => ({
-        title: story.title,
-        content: formatStoryContent(story),
-        content_type: "user_story",
-        external_id: story.story_id,
-        metadata: {
-          story_id: story.story_id,
-          description: story.description,
-          acceptance_criteria_count: story.acceptance_criteria?.length || 0,
-          domain: domain,
-        },
-      }));
+      const items: KBBulkSaveItem[] = storiesToSave.map((story) => {
+        const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
+        const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
+        const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
+                             (rejectedIndices && rejectedIndices.length > 0);
+        const effectiveACCount = hasAnyReview
+          ? (approvedIndices?.length || 0)
+          : (story.acceptance_criteria?.length || 0);
 
-      const result = await bulkSaveToKB({
+        return {
+          title: story.title,
+          content: formatStoryContent(story),
+          content_type: "user_story" as const,
+          external_id: story.story_id,
+          metadata: {
+            story_id: story.story_id,
+            description: story.description,
+            acceptance_criteria_count: effectiveACCount,
+            total_acceptance_criteria: story.acceptance_criteria?.length || 0,
+            approved_ac_indices: approvedIndices || [],
+            domain: domain,
+          },
+        };
+      });
+
+      // Embedding integration is resolved server-side by the Node backend's
+      // /api/kb/items/bulk endpoint — no API keys flow through the browser.
+      const result = await bulkSaveKBItems({
         project_id: selectedProjectId,
         agent_source: "deepspeci",
         items,
@@ -221,6 +291,7 @@ export function SaveToKBPanel({
           success: true,
           message: `Successfully saved to Knowledge Base`,
           created: result.items_created,
+          updated: result.items_updated,
           skipped: result.items_skipped,
         });
       } else {
@@ -240,6 +311,7 @@ export function SaveToKBPanel({
   };
 
   // Format story as readable content for KB
+  // Only include thumbs-up ACs when AC approvals exist; include all if no review done
   const formatStoryContent = (story: UserStory): string => {
     const lines: string[] = [];
     lines.push(`# ${story.title}`);
@@ -248,10 +320,23 @@ export function SaveToKBPanel({
     lines.push(story.description);
     lines.push("");
     if (story.acceptance_criteria?.length > 0) {
-      lines.push("## Acceptance Criteria");
-      story.acceptance_criteria.forEach((ac, i) => {
-        lines.push(`${i + 1}. ${ac}`);
-      });
+      const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
+      const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
+      const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
+                           (rejectedIndices && rejectedIndices.length > 0);
+
+      // Filter ACs: if user reviewed, only include approved ones;
+      // if no review at all, include everything
+      const filteredACs = hasAnyReview
+        ? story.acceptance_criteria.filter((_, i) => approvedIndices?.includes(i))
+        : story.acceptance_criteria;
+
+      if (filteredACs.length > 0) {
+        lines.push("## Acceptance Criteria");
+        filteredACs.forEach((ac, i) => {
+          lines.push(`${i + 1}. ${ac}`);
+        });
+      }
     }
     return lines.join("\n");
   };
@@ -323,12 +408,12 @@ export function SaveToKBPanel({
             onValueChange={setSelectedProjectId}
             disabled={loadingProjects}
           >
-            <SelectTrigger className="flex-1">
+            <SelectTrigger className="flex-1 [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:text-left">
               <SelectValue placeholder={loadingProjects ? "Loading..." : "Select a Knowledge Base"} />
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
+                <SelectItem key={project.id} value={project.external_id || project.id}>
                   <div className="flex items-center gap-2">
                     <span>{project.name}</span>
                     <span className="text-xs text-muted-foreground">
@@ -369,7 +454,7 @@ export function SaveToKBPanel({
             <p>{saveResult.message}</p>
             {saveResult.created !== undefined && (
               <p className="text-xs mt-1">
-                Created: {saveResult.created} | Skipped (duplicates): {saveResult.skipped}
+                Created: {saveResult.created}{saveResult.updated ? ` | Updated: ${saveResult.updated}` : ""} | Unchanged: {saveResult.skipped}
               </p>
             )}
           </div>
@@ -407,7 +492,7 @@ export function SaveToKBPanel({
           <DialogHeader>
             <DialogTitle>Create New Knowledge Base</DialogTitle>
             <DialogDescription>
-              Create a new Knowledge Base to store and organize your approved user stories.
+              Create a new knowledge base to organize domain-specific knowledge. Select a sector domain (BFSI, MCS, TMT or HLS).
             </DialogDescription>
           </DialogHeader>
 
@@ -437,18 +522,26 @@ export function SaveToKBPanel({
 
             <div className="space-y-2">
               <Label htmlFor="kb-domain">Domain</Label>
-              <Select value={newKBDomain} onValueChange={setNewKBDomain}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {sectorConfig ? (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/50">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{DOMAIN_LABELS[newKBDomain] ?? newKBDomain}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">(Auto-set by sector)</span>
+                </div>
+              ) : (
+                <Select value={newKBDomain} onValueChange={setNewKBDomain}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DOMAIN_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-2">

@@ -1,11 +1,14 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { RotateCcw, Accessibility, Sparkles, ChevronDown, Settings2, FileText, Brain, Database, ArrowLeft, FolderOpen, CheckCircle2, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue, LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { useSector } from "@/modules/sector";
 import { useAccessibilityAudit } from "../hooks/use-accessibility-audit";
 import { StepperBar } from "./StepperBar";
 import { ConfigPanel } from "./ConfigPanel";
@@ -14,9 +17,11 @@ import { ReviewPanel } from "./ReviewPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { AuditDashboard } from "./AuditDashboard";
 import { getAgentIcon } from "../../agent-icons";
-import { fetchKBProjects } from "../services/accessibility.service";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/accessibility.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { cn } from "@/lib/utils";
-import type { AccessibilityInput, WizardStep } from "../types";
+import type { AccessibilityInput, AuditReport, WizardStep } from "../types";
 import { DEFAULT_INPUT } from "../types";
 
 const SAMPLE_INPUT: AccessibilityInput = {
@@ -32,11 +37,20 @@ const SAMPLE_INPUT: AccessibilityInput = {
   waitTime: 1500,
   viewportWidth: 1280,
   viewportHeight: 720,
+  useAICrawl: false,
 };
 
 export function AccessibilityWorkspace() {
-  const { status, progress, report, error, run, cancel, reset: resetAudit } = useAccessibilityAudit();
+  const { sectorConfig } = useSector();
+  const router = useRouter();
+  const { status, progress, report, error, run, cancel, reset: resetAudit, setReport, setStatus } = useAccessibilityAudit();
   const { Icon, gradient } = getAgentIcon("accessibility-intelligence");
+
+  // Pipeline context (only set when navigated to from a project pipeline)
+  const { context: pipelineContext, backUrl, clearContext, getOwnOutput, getRunHistory, saveOutput, validateOutput } = usePipelineContext();
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const hasLoadedViewResults = useRef(false);
+  const hasSavedResult = useRef(false);
 
   // Wizard state
   const [step, setStep] = useState<WizardStep>("config");
@@ -52,6 +66,7 @@ export function AccessibilityWorkspace() {
   // Knowledge Base state
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
 
   // Close popovers when clicking outside
@@ -60,13 +75,52 @@ export function AccessibilityWorkspace() {
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setShowSettings(false);
       }
-      if (knowledgeRef.current && !knowledgeRef.current.contains(event.target as Node)) {
-        setShowKnowledgePanel(false);
-      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  // View saved results when launched with viewResults flag (from pipeline detail page)
+  useEffect(() => {
+    if (pipelineContext?.viewResults && !hasLoadedViewResults.current) {
+      hasLoadedViewResults.current = true;
+      hasSavedResult.current = true; // Prevent auto-save treating restored data as new run
+      const history = getRunHistory("accessibility-intelligence");
+      const targetRunId = pipelineContext.selectedRunId;
+      const target = targetRunId
+        ? history.find((r) => r.runId === targetRunId) ?? null
+        : getOwnOutput("accessibility-intelligence");
+      if (target?.data) {
+        setReport(target.data as AuditReport);
+        setStatus("complete");
+        setSelectedRunId(target.runId || null);
+        setStep("results");
+      }
+    }
+  }, [pipelineContext?.viewResults, pipelineContext?.selectedRunId, getOwnOutput, getRunHistory, setReport, setStatus]);
+
+  // Auto-save the audit report to pipeline data on completion
+  useEffect(() => {
+    if (status === "complete" && report && pipelineContext && !hasSavedResult.current) {
+      hasSavedResult.current = true;
+      const runId = saveOutput("accessibility-intelligence", report, false);
+      if (runId) setSelectedRunId(runId);
+    }
+  }, [status, report, pipelineContext, saveOutput]);
+
+  // Reset save flag when starting a new audit
+  useEffect(() => {
+    if (status === "running") {
+      hasSavedResult.current = false;
+    }
+  }, [status]);
+
+  const handleBackToProject = useCallback(() => {
+    if (pipelineContext) {
+      clearContext();
+      router.push(backUrl);
+    }
+  }, [pipelineContext, clearContext, router, backUrl]);
 
   const resetAll = useCallback(() => {
     resetAudit();
@@ -86,8 +140,9 @@ export function AccessibilityWorkspace() {
       llm_provider: llmPicker.providerId,
       llm_model: llmPicker.model,
       llm_temperature: llmPicker.temperature,
+      kb_project_ids: selectedKBIds,
     });
-  }, [form, llmPicker, run]);
+  }, [form, llmPicker, run, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(
     (target: WizardStep) => {
@@ -99,6 +154,31 @@ export function AccessibilityWorkspace() {
 
   return (
     <div className="space-y-6">
+      {/* Pipeline Context Banner */}
+      {pipelineContext && (
+        <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleBackToProject}
+            className="gap-2 text-primary hover:text-primary/80 hover:bg-primary/10"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Project
+          </Button>
+          <div className="h-4 w-px bg-border" />
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <FolderOpen className="w-4 h-4" />
+            <span>{pipelineContext.projectName}</span>
+          </div>
+          {pipelineContext.viewResults && (
+            <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+              Viewing saved run
+            </span>
+          )}
+        </div>
+      )}
+
       {/* LLM Configuration Warning */}
       <LLMConfigWarning />
 
@@ -151,23 +231,26 @@ export function AccessibilityWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment accessibility analysis with domain-specific guidelines.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment accessibility analysis with domain-specific guidelines.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings: editable dropdown on idle, read-only label otherwise */}
@@ -182,7 +265,7 @@ export function AccessibilityWorkspace() {
                 }}
                 className="gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
                 <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
                 <ChevronDown className="w-3 h-3" />
               </Button>
@@ -228,6 +311,17 @@ export function AccessibilityWorkspace() {
           )}
 
           {/* Start Over - when not in idle config state */}
+          {status === "complete" && report && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error" || step !== "config") && (
             <Button
               variant="outline"
@@ -288,7 +382,73 @@ export function AccessibilityWorkspace() {
               <ProgressDisplay status={status} progress={progress} error={error} onCancel={resetAll} />
             )}
             {status === "complete" && report && (
-              <AuditDashboard report={report} onReset={resetAll} />
+              <>
+                {showSaveToKB && (
+                  <SharedSaveToKBPanel
+                    items={[{
+                      title: "Accessibility Audit Report",
+                      content: JSON.stringify(report, null, 2),
+                      content_type: "accessibility_issue",
+                      external_id: `audit-${Date.now()}`,
+                    }]}
+                    agentSource="accessibility"
+                    providerId={llmPicker.providerId}
+                    itemLabel="audit findings"
+                    fetchProjects={fetchKBProjects}
+                    createProject={createKBProject}
+                    bulkSave={bulkSaveKBItems}
+                    onClose={() => setShowSaveToKB(false)}
+                    filterDomains={sectorConfig?.kbDomains}
+                  />
+                )}
+                <AuditDashboard report={report} onReset={resetAll} />
+
+                {/* Pipeline: Validate & Mark Complete (Accessibility is a leaf agent — no downstream) */}
+                {pipelineContext && (
+                  <div className="mt-6 p-4 rounded-xl border-2 border-primary/30 bg-primary/5">
+                    <div className="flex items-center justify-between gap-4">
+                      {pipelineContext.viewResults && pipelineContext.isLatestRun === false ? (
+                        <>
+                          <div>
+                            <h3 className="font-medium text-muted-foreground">Historical Run</h3>
+                            <p className="text-sm text-muted-foreground mt-0.5">
+                              This is a previous accessibility audit. Return to the pipeline to start a new run.
+                            </p>
+                          </div>
+                          <Button
+                            variant="outline"
+                            onClick={handleBackToProject}
+                            className="gap-2 shrink-0"
+                          >
+                            <ArrowRight className="w-4 h-4" />
+                            Back to Pipeline
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <h3 className="font-medium text-primary">Audit Complete</h3>
+                            <p className="text-sm text-muted-foreground mt-0.5">
+                              {report.summary.totalViolations} violation{report.summary.totalViolations === 1 ? "" : "s"} found across {report.summary.totalPages} page{report.summary.totalPages === 1 ? "" : "s"}. Validate this run and return to the project.
+                            </p>
+                          </div>
+                          <Button
+                            onClick={() => {
+                              validateOutput("accessibility-intelligence", selectedRunId ?? undefined);
+                              router.push(backUrl);
+                            }}
+                            className="gap-2 shrink-0"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Validate &amp; Mark Complete
+                            <ArrowRight className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}

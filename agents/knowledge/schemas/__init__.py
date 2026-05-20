@@ -25,6 +25,9 @@ from .knowledge import (
     # Search
     SearchRequest, SearchResponse,
     
+    # Feedback
+    FeedbackRequest, FeedbackStatsItem, FeedbackStatsResponse,
+    
     # Projects
     ProjectCreate, ProjectResponse, ProjectStats,
     

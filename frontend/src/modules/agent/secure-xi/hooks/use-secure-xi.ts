@@ -14,18 +14,25 @@ export interface UseSecureXiReturn {
   progress: ProgressState;
   result: PipelineReport | null;
   error: string | null;
-  run: (input: SecureXiInput, selectedAgents?: string[], options?: { providerId?: string; model?: string; temperature?: number }) => Promise<void>;
+  run: (
+    input: SecureXiInput,
+    selectedAgents?: string[],
+    options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
+  ) => Promise<void>;
   reset: () => void;
 }
 
 // Simulated progress stages (backend is synchronous, no SSE)
 const STAGES: Array<{ stage: string; percent: number }> = [
-  { stage: "discovering_assets", percent: 10 },
-  { stage: "threat_modeling", percent: 22 },
-  { stage: "sast_dast", percent: 34 },
-  { stage: "api_testing", percent: 46 },
-  { stage: "fuzzing", percent: 58 },
-  { stage: "cve_analysis", percent: 70 },
+  { stage: "discovering_assets", percent: 8 },
+  { stage: "threat_modeling", percent: 16 },
+  { stage: "sast_dast", percent: 24 },
+  { stage: "api_testing", percent: 32 },
+  { stage: "fuzzing", percent: 40 },
+  { stage: "cve_analysis", percent: 48 },
+  { stage: "recon", percent: 56 },
+  { stage: "scanning", percent: 64 },
+  { stage: "findings_analysis", percent: 74 },
   { stage: "security_strategy", percent: 82 },
   { stage: "remediation", percent: 92 },
 ];
@@ -36,7 +43,11 @@ export function useSecureXi(): UseSecureXiReturn {
   const [result, setResult] = useState<PipelineReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = useCallback(async (input: SecureXiInput, selectedAgents?: string[], options?: { providerId?: string; model?: string; temperature?: number }) => {
+  const run = useCallback(async (
+    input: SecureXiInput,
+    selectedAgents?: string[],
+    options?: { model?: string; temperature?: number; kbProjectIds?: string[] },
+  ) => {
     setError(null);
     setResult(null);
     setProgress({ stage: "discovering_assets", percent: 5 });

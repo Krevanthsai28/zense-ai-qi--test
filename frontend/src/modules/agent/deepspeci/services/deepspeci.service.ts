@@ -8,21 +8,18 @@ import type {
   KBProject,
   SSEEvent,
 } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import {
+  listKBProjects,
+  createKBProject as createKBProjectBackend,
+  bulkSaveKBItems as bulkSaveKBItemsBackend,
+} from "@/lib/kbClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
 
-// Map frontend provider IDs to backend provider strings
-const PROVIDER_MAP: Record<string, string> = {
-  "azure-foundry": "azure_foundry",
-  "gemini": "google",
-  "google-gemini": "google",
-  "openai": "openai",
-  "claude": "openai",  // Claude via OpenAI-compatible API
-  "llama": "ollama",
-  "mistral": "ollama",
-};
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -35,9 +32,15 @@ export interface StreamCallbacks {
 }
 
 /**
- * Opens a POST SSE stream to /process/stream.
- * Returns an AbortController — call `.abort()` to cancel the fetch.
- * For user-visible cancellation, call cancelAnalysis(taskId) instead.
+ * Stream DeepSpeci analysis through the Node backend (which injects the
+ * tenant's LLM credentials server-side). Frontend sends only the user-facing
+ * configuration — model choice, temperature, gate thresholds, KB settings.
+ *
+ * Requires an active pipeline run (the workspace must have set
+ * `sessionStorage.pipelineContext` before navigating in). Falls back to a
+ * console error if no run is available.
+ *
+ * Returns an AbortController — `.abort()` cancels the upstream fetch.
  */
 export function streamAnalysis(
   text: string,
@@ -47,98 +50,52 @@ export function streamAnalysis(
   const controller = new AbortController();
 
   (async () => {
+    const runId = getCurrentPipelineRunId();
+
+    const requestBody: Record<string, unknown> = {
+      text,
+      llm_temperature: config?.llm_temperature ?? 1.0,
+      gate_compliance_threshold: config?.gate_compliance_threshold ?? 80,
+      max_refinement_attempts: config?.max_refinement_attempts ?? 2,
+      kb_enabled: config?.kb_enabled ?? false,
+      kb_project_ids: config?.kb_project_ids ?? [],
+    };
+    if (config?.llm_model) requestBody.llm_model = config.llm_model;
+    if (config?.sector_hint) requestBody.sector_hint = config.sector_hint;
+
     try {
-      // Get LLM config — prefer the user's selected provider, fall back to default
-      const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-        ?? getDefaultLLMConfig();
-      const isAzure = llmConfig?.providerId === "azure-foundry";
-      const mappedProvider = llmConfig?.providerId 
-        ? (PROVIDER_MAP[llmConfig.providerId] ?? llmConfig.providerId) 
-        : "google";
-
-      const requestBody = {
-        text,
-        llm_model: config?.llm_model ?? llmConfig?.model ?? "gemini-2.5-flash",
-        llm_temperature: config?.llm_temperature ?? 1.0,
-        llm_api_key: llmConfig?.apiKey ?? "",
-        llm_provider: mappedProvider,
-        gate_compliance_threshold: config?.gate_compliance_threshold ?? 80,
-        max_refinement_attempts: config?.max_refinement_attempts ?? 2,
-        // Knowledge Base settings - supports multiple KB selection
-        kb_enabled: config?.kb_enabled ?? false,
-        kb_project_ids: config?.kb_project_ids ?? [],
-        // Azure AI Foundry — add endpoint when provider is azure
-        ...(isAzure && llmConfig?.endpoint && {
-          llm_endpoint: llmConfig.endpoint,
-        }),
-      };
-      
-      console.log("[DeepSpeci] Sending config:", {
-        gate_compliance_threshold: requestBody.gate_compliance_threshold,
-        max_refinement_attempts: requestBody.max_refinement_attempts,
-        llm_model: requestBody.llm_model,
-        llm_temperature: requestBody.llm_temperature,
-        kb_project_ids: requestBody.kb_project_ids,
-      });
-      
-      const response = await fetch(`${BASE_URL}/process/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+      await streamAgent({
+        agentCode: "deepspeci",
+        input: requestBody,
+        runId: runId ?? undefined,
         signal: controller.signal,
-      });
-
-      if (!response.ok || !response.body) {
-        callbacks.onError(`Server error: ${response.status}`);
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-
-          try {
-            const event = JSON.parse(raw) as SSEEvent;
-            switch (event.event) {
-              case "started":
-                callbacks.onStarted(event.task_id);
-                break;
-              case "progress":
-                callbacks.onProgress(event.stage, event.percent);
-                break;
-              case "complete":
-                callbacks.onComplete(event.result);
-                break;
-              case "error":
-                callbacks.onError(event.detail);
-                break;
-              case "cancelled":
-                callbacks.onCancelled();
-                break;
-            }
-          } catch {
-            // skip malformed lines
+        onEvent: (ev) => {
+          // The backend forwards upstream SSE verbatim. DeepSpeci uses an
+          // `{ event: "...", ... }` JSON envelope under the `data:` field.
+          const payload = ev.data as SSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress":
+              callbacks.onProgress(payload.stage, payload.percent);
+              break;
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
           }
-        }
-      }
+        },
+      });
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
-      callbacks.onError(
-        err instanceof Error ? err.message : "Connection failed",
-      );
+      callbacks.onError(err instanceof Error ? err.message : "Connection failed");
     }
   })();
 
@@ -148,7 +105,7 @@ export function streamAnalysis(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(`${BASE_URL}/process/cancel?task_id=${encodeURIComponent(taskId)}`, {
+  await fetch(`${API_BASE_URL}/agents/deepspeci/cancel?task_id=${encodeURIComponent(taskId)}`, {
     method: "POST",
   });
 }
@@ -156,7 +113,7 @@ export async function cancelAnalysis(taskId: string): Promise<void> {
 // ─── Health / Models ─────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string; ollama: string }> {
-  const res = await fetch(`${BASE_URL}/health`);
+  const res = await fetch(`${API_BASE_URL}/agents/deepspeci/health`);
   return res.json();
 }
 
@@ -189,28 +146,7 @@ export async function pushToJira(
   return res.json();
 }
 
-// ─── Knowledge Base ───────────────────────────────────────────────────────────
-
-/**
- * Fetch available Knowledge Base projects from DeepSpeci backend
- * (which proxies to the Knowledge service)
- */
-export async function fetchKBProjects(): Promise<KBProject[]> {
-  try {
-    const res = await fetch(`${BASE_URL}/kb/projects`);
-    if (!res.ok) {
-      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
-      return [];
-    }
-    const data = await res.json();
-    return data.projects ?? [];
-  } catch (err) {
-    console.warn("[KB] Failed to fetch projects:", err);
-    return [];
-  }
-}
-
-// ─── Knowledge Base Save Operations ───────────────────────────────────────────
+// ─── Knowledge Base (routed through common backend via kbClient) ─────────────
 
 export interface KBCreateProjectRequest {
   external_id: string;
@@ -238,57 +174,66 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
 export interface KBBulkSaveResponse {
   success: boolean;
   project_id: string;
   items_created: number;
+  items_updated: number;
   items_skipped: number;
   errors: string[];
 }
 
 /**
- * Create a new Knowledge Base project
+ * Fetch available Knowledge Base projects via the common backend.
+ */
+export async function fetchKBProjects(): Promise<KBProject[]> {
+  try {
+    return await listKBProjects() as KBProject[];
+  } catch (err) {
+    console.warn("[KB] Failed to fetch projects:", err);
+    return [];
+  }
+}
+
+/**
+ * Create a new Knowledge Base project via the common backend.
  */
 export async function createKBProject(
-  request: KBCreateProjectRequest
+  request: KBCreateProjectRequest,
 ): Promise<KBCreateProjectResponse> {
-  const res = await fetch(`${BASE_URL}/kb/projects`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
-  });
-  
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ detail: "Failed to create project" }));
-    throw new Error(error.detail || `Failed to create project: ${res.status}`);
-  }
-  
-  return res.json();
+  const project = await createKBProjectBackend(request);
+  return { success: true, project: project as KBProject };
 }
 
 /**
  * Bulk save items (user stories, etc.) to a Knowledge Base project
+ * via the common backend. The backend injects embedding credentials.
  */
 export async function bulkSaveToKB(
-  request: KBBulkSaveRequest
+  request: KBBulkSaveRequest,
 ): Promise<KBBulkSaveResponse> {
-  const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      project_id: request.project_id,
-      agent_source: request.agent_source ?? "deepspeci",
-      items: request.items,
-      skip_duplicates: request.skip_duplicates ?? true,
-    }),
+  const result = await bulkSaveKBItemsBackend({
+    project_id: request.project_id,
+    agent_source: request.agent_source ?? "deepspeci",
+    items: request.items,
+    skip_duplicates: request.skip_duplicates ?? true,
   });
-  
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ detail: "Failed to save items" }));
-    throw new Error(error.detail || `Failed to save items: ${res.status}`);
-  }
-  
-  return res.json();
+  return {
+    success: result.success,
+    project_id: result.project_id ?? request.project_id,
+    items_created: result.items_created ?? 0,
+    items_updated: result.items_updated ?? 0,
+    items_skipped: result.items_skipped ?? 0,
+    errors: result.errors ?? [],
+  };
 }

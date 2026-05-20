@@ -1,0 +1,167 @@
+{
+  "agent_id": "findings_analysis",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:44:32.968698Z",
+  "finished_at": "2026-05-05T10:46:48.744324Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_9AA8F7F2FFA8",
+      "agent_id": "findings_analysis",
+      "title": "Missing Server-Side Rate Limiting on Login Endpoint",
+      "description": "The /api/login endpoint lacks server-side rate limiting, making it vulnerable to brute-force attacks.  Without rate limiting, an attacker can repeatedly attempt login credentials, potentially compromising user accounts. Implementing rate limiting will significantly reduce the risk of unauthorized access.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-798"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - AC-1",
+        "OWASP ASVS 4.0.3 - V3.1"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement server-side rate limiting on the /api/login endpoint, allowing a maximum of 5 failed attempts per IP address within a 60-second window.  Return an HTTP 429 response with a Retry-After header to inform clients of the rate limit.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E82C478F42DF",
+      "agent_id": "findings_analysis",
+      "title": "JWT Signing with HS256 and Short Expiration",
+      "description": "The application uses HS256 for JWT signing, which is vulnerable to key compromise.  Furthermore, the short token expiration time (10 minutes) increases the risk of token theft and replay attacks.  Employing asymmetric signing (RS256) and longer expiration times with refresh tokens are recommended.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-916",
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - AC-2",
+        "OWASP ASVS 4.0.3 - V4.2"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Migrate JWT signing to RS256 using a secure key management system.  Increase the JWT expiration time to 24 hours and implement refresh tokens for extended sessions. Store the secret key in a secrets manager.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_D7BB343A5AE4",
+      "agent_id": "findings_analysis",
+      "title": "Insufficient Input Validation on User Data",
+      "description": "The application may be vulnerable to injection attacks if user-supplied data is not properly validated before being used in database queries or other sensitive operations.  This could lead to unauthorized data access or modification.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "input_validation",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/users",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-88"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection",
+        "NIST SSDF - IM-1"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement robust input validation and sanitization for all user-supplied data.  Use parameterized queries or prepared statements to prevent SQL injection attacks.  Validate data types, lengths, and formats.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_7DE139264823",
+      "agent_id": "findings_analysis",
+      "title": "Potential Business Logic Vulnerability - User Enumeration",
+      "description": "The API may allow for user enumeration through error messages or predictable response patterns.  This can help attackers identify valid usernames and potentially compromise accounts.  Ensure consistent and generic error messages are returned.",
+      "severity": "low",
+      "confidence": 0.6,
+      "category": "business_logic",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-203"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - AC-3"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Review API responses for any information that could be used to enumerate users.  Implement generic error messages and avoid revealing specific user details in error responses.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_A19C11F80A35",
+      "agent_id": "findings_analysis",
+      "title": "Missing Protection Against Cross-Site Scripting (XSS)",
+      "description": "The application may be vulnerable to XSS attacks if user-supplied data is displayed without proper sanitization.  This could allow attackers to inject malicious scripts into the application, potentially stealing user credentials or redirecting users to malicious websites.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "xss",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/users",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A02: Broken Authentication",
+        "NIST SSDF - IM-2"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement robust output encoding and sanitization to prevent XSS attacks.  Use a Content Security Policy (CSP) to restrict the sources of scripts that can be executed in the browser.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {
+    "real_scan_findings": [],
+    "dedup_stats": {
+      "total_raw": 0,
+      "total_deduplicated": 0,
+      "removed": 0
+    },
+    "by_severity": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 0,
+      "LOW": 0,
+      "INFO": 0
+    },
+    "summary": {
+      "total_findings": 0,
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 5,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

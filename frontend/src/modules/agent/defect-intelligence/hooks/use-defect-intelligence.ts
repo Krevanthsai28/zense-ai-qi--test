@@ -2,99 +2,102 @@
 
 import { useCallback, useRef, useState } from "react";
 import {
-  analyse,
+  cancelAnalysis,
   readFileAsDefectFile,
+  streamAnalyze,
+  autoIngestToKB,
 } from "../services/defect-intelligence.service";
-import type { AnalysisStatus, AnalyseResponse, AnalysisConfig } from "../types";
+import type { AnalysisStatus, AnalysisResult, AnalysisConfig } from "../types";
 
 export interface ProgressState {
   stage: string;
   percent: number;
+  detail?: string;
 }
 
 export interface UseDefectIntelligenceReturn {
   status: AnalysisStatus;
   progress: ProgressState;
-  result: AnalyseResponse | null;
+  result: AnalysisResult | null;
   error: string | null;
   run: (files: File[], config?: AnalysisConfig) => Promise<void>;
   cancel: () => void;
   reset: () => void;
+  setResult: (result: AnalysisResult | null) => void;
 }
 
 export function useDefectIntelligence(): UseDefectIntelligenceReturn {
   const [status, setStatus] = useState<AnalysisStatus>("idle");
   const [progress, setProgress] = useState<ProgressState>({ stage: "", percent: 0 });
-  const [result, setResult] = useState<AnalyseResponse | null>(null);
+  const [result, setResultState] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const cancelledRef = useRef(false);
+
+  const taskIdRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const run = useCallback(async (files: File[], config?: AnalysisConfig) => {
-    cancelledRef.current = false;
+    // Abort any existing run
+    abortControllerRef.current?.abort();
+    taskIdRef.current = null;
+
     setError(null);
-    setResult(null);
-    setProgress({ stage: "reading_reports", percent: 0 });
+    setResultState(null);
+    setProgress({ stage: "Reading files\u2026", percent: 0 });
     setStatus("running");
 
     try {
-      // Simulate progress stages since the API doesn't support SSE yet
-      const stages = [
-        { stage: "reading_reports", percent: 10 },
-        { stage: "parsing_data", percent: 25 },
-        { stage: "clustering_failures", percent: 40 },
-        { stage: "analyzing_patterns", percent: 55 },
-        { stage: "root_cause_analysis", percent: 70 },
-        { stage: "remediation", percent: 85 },
-      ];
-
-      // Start progress simulation
-      let stageIndex = 0;
-      const progressInterval = setInterval(() => {
-        if (cancelledRef.current) {
-          clearInterval(progressInterval);
-          return;
-        }
-        if (stageIndex < stages.length) {
-          setProgress(stages[stageIndex]);
-          stageIndex++;
-        }
-      }, 1500);
-
+      // Read files first
       const defectFiles = await Promise.all(files.map(readFileAsDefectFile));
-      
-      if (cancelledRef.current) {
-        clearInterval(progressInterval);
-        return;
-      }
 
-      const response = await analyse(defectFiles, config);
-      clearInterval(progressInterval);
-
-      if (cancelledRef.current) return;
-
-      setProgress({ stage: "generating_report", percent: 100 });
-      setResult(response);
-      setStatus("complete");
+      // Start SSE stream
+      abortControllerRef.current = streamAnalyze(defectFiles, config, {
+        onStarted(taskId) {
+          taskIdRef.current = taskId;
+        },
+        onProgress(stage, percent, detail) {
+          setProgress({ stage, percent, detail });
+        },
+        onComplete(res) {
+          setResultState(res);
+          setStatus("complete");
+          // Auto-ingest defect patterns to Knowledge Base (fire and forget)
+          autoIngestToKB(res).catch(() => {});
+        },
+        onError(detail) {
+          setError(detail);
+          setStatus("error");
+        },
+        onCancelled() {
+          setStatus("cancelled");
+        },
+      });
     } catch (err: unknown) {
-      if (!cancelledRef.current) {
-        setError(err instanceof Error ? err.message : "Analysis failed");
-        setStatus("error");
-      }
+      setError(err instanceof Error ? err.message : "Failed to read files");
+      setStatus("error");
     }
   }, []);
 
-  const cancel = useCallback(() => {
-    cancelledRef.current = true;
-    setStatus("idle");
-    setProgress({ stage: "", percent: 0 });
+  const cancel = useCallback(async () => {
+    if (taskIdRef.current) {
+      await cancelAnalysis(taskIdRef.current).catch(() => {});
+    }
+    abortControllerRef.current?.abort();
+    setStatus("cancelled");
   }, []);
 
   const reset = useCallback(() => {
+    abortControllerRef.current?.abort();
+    taskIdRef.current = null;
     setStatus("idle");
     setProgress({ stage: "", percent: 0 });
-    setResult(null);
+    setResultState(null);
     setError(null);
   }, []);
 
-  return { status, progress, result, error, run, cancel, reset };
+  const setResult = useCallback((res: AnalysisResult | null) => {
+    setResultState(res);
+    if (res) setStatus("complete");
+  }, []);
+
+  return { status, progress, result, error, run, cancel, reset, setResult };
 }

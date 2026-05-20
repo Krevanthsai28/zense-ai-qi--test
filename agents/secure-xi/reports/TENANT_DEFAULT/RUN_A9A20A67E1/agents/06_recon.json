@@ -1,0 +1,225 @@
+{
+  "agent_id": "recon",
+  "run_id": "RUN_A9A20A67E1",
+  "status": "completed",
+  "started_at": "2026-05-05T07:25:31.500483Z",
+  "finished_at": "2026-05-05T07:29:54.328836Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_2049DE937594",
+      "agent_id": "recon",
+      "title": "Insufficient Rate Limiting on Login Endpoint",
+      "description": "The login endpoint (/api/login) is subject to rate limiting of 5 attempts per IP per minute. This is a basic mitigation but may not be sufficient to prevent brute-force attacks, especially given the public nature of the demo environment.  Consider implementing more robust rate limiting strategies, such as account lockout or CAPTCHA challenges.",
+      "severity": "medium",
+      "confidence": 0.9,
+      "category": "access-control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "400",
+        "299"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "NIST SSDF - AC-11"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Implement adaptive rate limiting based on user behavior and threat intelligence.  Consider CAPTCHA or account lockout mechanisms for repeated failed login attempts.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_FF8B2E47BBC5",
+      "agent_id": "recon",
+      "title": "Potential BOLA (Broken Object Level Authorization) Vulnerability",
+      "description": "The acceptance criteria mandates prevention of leaking other users' data from the /api/users/:id endpoint.  If the application doesn't properly enforce object-level authorization, a malicious user might be able to retrieve data for other users by manipulating the user ID parameter.  Thorough authorization checks are crucial.",
+      "severity": "high",
+      "confidence": 0.8,
+      "category": "access-control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/users/2",
+      "cwe_ids": [
+        "133"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "OWASP ASVS 4.0.3 - V3.1"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Implement robust object-level authorization checks on the /api/users/:id endpoint.  Verify that the authenticated user has permission to access the requested resource before returning any data.  Use a consistent authorization framework across all API endpoints.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E4387C526323",
+      "agent_id": "recon",
+      "title": "Missing HTTPS Enforcement",
+      "description": "While the acceptance criteria requires redirection of HTTP requests to HTTPS, the current configuration might not enforce this.  This leaves the API vulnerable to eavesdropping and man-in-the-middle attacks.  Ensure that all API traffic is encrypted using HTTPS.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "transport-layer-protection",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3 - V1.1"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Configure the web server to redirect all HTTP requests to HTTPS.  Enforce HTTPS-only connections by disabling HTTP support entirely.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_A644106CA553",
+      "agent_id": "recon",
+      "title": "JWT Token Expiration Time Too Short",
+      "description": "JWT tokens expire after only 10 minutes. While this reduces the window of opportunity for token reuse, it can also lead to frequent user authentication prompts and a degraded user experience.  Evaluate the trade-offs between security and usability when setting token expiration times.",
+      "severity": "low",
+      "confidence": 0.7,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "599"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection",
+        "OWASP ASVS 4.0.3 - V4.2"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Review the token expiration time and consider increasing it to a more reasonable value, while still maintaining adequate security. Implement token refresh mechanisms to minimize user disruption.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_EDBB63D7AAFD",
+      "agent_id": "recon",
+      "title": "Potential for Password Exposure in Logs",
+      "description": "The acceptance criteria explicitly prohibits passwords from appearing in logs.  However, if the application's logging mechanism is not properly configured, passwords could be inadvertently logged, creating a significant security risk.  Implement secure logging practices and sanitize sensitive data before logging.",
+      "severity": "critical",
+      "confidence": 0.8,
+      "category": "logging",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "201"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST SSDF - AC-13"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Implement secure logging practices.  Sanitize all input data before logging, ensuring that passwords and other sensitive information are masked or redacted.  Regularly review log configurations to prevent accidental exposure of sensitive data.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_4649B9AEDDBC",
+      "agent_id": "recon",
+      "title": "CORS Policy Needs Restriction",
+      "description": "The acceptance criteria mandates restricting allowed origins in the CORS policy to registered clients only.  A permissive CORS policy can allow unauthorized cross-origin requests, potentially leading to cross-site scripting (XSS) attacks or data leakage.  Tighten the CORS policy to allow only trusted origins.",
+      "severity": "medium",
+      "confidence": 0.9,
+      "category": "access-control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "1046"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Access Control",
+        "OWASP ASVS 4.0.3 - V3.2"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Configure the CORS policy to allow only requests from registered client domains.  Avoid using wildcard origins (*).",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_F766C8D9A6C6",
+      "agent_id": "recon",
+      "title": "Error Handling - Returning 500 for Invalid JWT",
+      "description": "The acceptance criteria requires returning a 401 status code for invalid JWT tokens, not a 500. Returning a 500 can expose internal server details and potentially aid attackers in understanding the application's internals. Ensure proper error handling and return appropriate HTTP status codes.",
+      "severity": "medium",
+      "confidence": 0.9,
+      "category": "error-handling",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "448"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A02: Cryptographic Failures"
+      ],
+      "evidence_refs": [
+        "acceptance_criteria_masked"
+      ],
+      "remediation": "Update the application's error handling logic to return a 401 status code when an invalid JWT token is presented.  Avoid exposing internal server details in error responses.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {
+    "endpoint_inventory": {
+      "https://reqres.in/api/login": {
+        "method": "POST",
+        "description": "Login endpoint",
+        "risk_score": 0.7
+      },
+      "https://reqres.in/api/users/2": {
+        "method": "GET",
+        "description": "Retrieve user profile by ID",
+        "risk_score": 0.8
+      },
+      "https://reqres.in/api/users": {
+        "method": "GET",
+        "description": "Retrieve list of users",
+        "risk_score": 0.6
+      },
+      "https://reqres.in/api/register": {
+        "method": "POST",
+        "description": "Register new user",
+        "risk_score": 0.7
+      },
+      "https://reqres.in/api/users/2 (PUT - update)": {
+        "method": "PUT",
+        "description": "Update user profile by ID",
+        "risk_score": 0.8
+      },
+      "https://reqres.in/api/users/2 (DELETE)": {
+        "method": "DELETE",
+        "description": "Delete user profile by ID",
+        "risk_score": 0.9
+      }
+    },
+    "summary": {
+      "total_findings": 7,
+      "total_endpoints": 6,
+      "alive": 1
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 7,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

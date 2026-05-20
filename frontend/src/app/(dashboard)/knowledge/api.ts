@@ -1,5 +1,10 @@
 /**
- * ZenseAI.QI Knowledge Base - API Client
+ * ZenseAI.QI Knowledge Base — API Client
+ *
+ * All KB operations go through the ZenseAI.QI backend proxy
+ * (`/api/kb/proxy/...` for JSON, `/api/kb/upload-proxy/...` for multipart).
+ * The backend injects the tenant's embedding integration server-side, so the
+ * browser never sends raw embedding API keys.
  */
 
 import type {
@@ -8,7 +13,6 @@ import type {
   Connector,
   CreateConnectorRequest,
   SyncResponse,
-  KnowledgeItem,
   RetrieveRequest,
   RetrieveResponse,
   SearchRequest,
@@ -23,16 +27,53 @@ import type {
   ContentType,
 } from './types';
 
-const KB_BASE_URL = process.env.NEXT_PUBLIC_KB_URL || 'http://localhost:8009';
+const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
+const TOKEN_STORAGE_KEY = 'zenseai_api_token';
+
+function getApiBaseUrl(): string {
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
+}
+
+function getAuthToken(): string | null {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored && stored.length > 0) return stored;
+    } catch {
+      // ignore
+    }
+  }
+  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
+  if (envToken && envToken.length > 0) return envToken;
+  return null;
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getAuthToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
+/** Backend proxy URL for an upstream KB path (drops the upstream `/api/` prefix). */
+function proxyUrl(upstreamPath: string): string {
+  // Upstream paths in this file are like `/api/projects/`. The backend proxy
+  // accepts the path without the leading `/api/`.
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${getApiBaseUrl()}/kb/proxy/${stripped}`;
+}
+
+function uploadProxyUrl(upstreamPath: string): string {
+  const stripped = upstreamPath.replace(/^\/api\//, '');
+  return `${getApiBaseUrl()}/kb/upload-proxy/${stripped}`;
+}
 
 // ── Helper Functions ──────────────────────────────────────────────
 
-// Convert snake_case to camelCase
 function snakeToCamel(str: string): string {
   return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
 }
 
-// Transform object keys from snake_case to camelCase
 function transformKeys<T>(obj: unknown): T {
   if (obj === null || obj === undefined) return obj as T;
   if (Array.isArray(obj)) {
@@ -52,20 +93,19 @@ async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const url = `${KB_BASE_URL}${endpoint}`;
-  
+  const url = proxyUrl(endpoint);
   try {
     const response = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
       ...options,
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        ...(options.headers as Record<string, string> | undefined),
+      }),
     });
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
-      throw new Error(error.detail || `HTTP ${response.status}`);
+      throw new Error(error.detail || error.message || `HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -161,24 +201,47 @@ export async function testConnection(
 
 // ── File Upload ───────────────────────────────────────────────────
 
+export interface UploadResult {
+  success: boolean;
+  externalId: string;
+  title: string;
+  contentType: string;
+  contentLength: number;
+  chunksStored: number;
+  chunksSkipped: number;
+  totalChunks: number;
+}
+
 export async function uploadFile(
   projectId: string,
   file: File
-): Promise<{ success: boolean; externalId: string; title: string }> {
+): Promise<UploadResult> {
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch(`${KB_BASE_URL}/api/connectors/upload/${projectId}`, {
+  // Embedding integration is appended server-side; the browser sends only the file.
+  const response = await fetch(uploadProxyUrl(`/api/connectors/upload/${projectId}`), {
     method: 'POST',
+    headers: authHeaders(),
     body: formData,
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
-    throw new Error(error.detail);
+    throw new Error(error.detail || error.message);
   }
 
-  return response.json();
+  const data = await response.json();
+  return {
+    success: data.success,
+    externalId: data.external_id,
+    title: data.title,
+    contentType: data.content_type,
+    contentLength: data.content_length,
+    chunksStored: data.chunks_stored ?? 0,
+    chunksSkipped: data.chunks_skipped ?? 0,
+    totalChunks: data.total_chunks ?? 1,
+  };
 }
 
 // ── URL Crawl ─────────────────────────────────────────────────────
@@ -387,6 +450,44 @@ export async function listItems(
   };
 }
 
+// ── Delete Item ───────────────────────────────────────────────────
+
+export async function deleteItem(
+  projectId: string,
+  itemId: string,
+): Promise<{ status: string; item_id: string; project_id: string }> {
+  return fetchApi(`/api/items/${projectId}/${itemId}`, { method: 'DELETE' });
+}
+
+// ── RAG Feedback ───────────────────────────────────────────────────
+
+export async function submitFeedback(data: {
+  itemId: string;
+  projectId: string;
+  query: string;
+  isPositive: boolean;
+  agentSource?: string;
+}): Promise<{ status: string; feedbackId: string }> {
+  return fetchApi('/api/feedback', {
+    method: 'POST',
+    body: JSON.stringify({
+      item_id: data.itemId,
+      project_id: data.projectId,
+      query: data.query,
+      is_positive: data.isPositive,
+      agent_source: data.agentSource,
+    }),
+  });
+}
+
+export async function getFeedbackStats(
+  projectId: string,
+  itemIds?: string[],
+): Promise<import('./types').FeedbackStatsResponse> {
+  const params = itemIds?.length ? `?item_ids=${itemIds.join(',')}` : '';
+  return fetchApi(`/api/feedback/stats/${projectId}${params}`);
+}
+
 // ── Traceability ──────────────────────────────────────────────────
 
 export async function getTraceLinks(
@@ -456,4 +557,7 @@ export const knowledgeApi = {
   getCoverageMetrics,
   getCoverageGaps,
   getImpactAnalysis,
+  // Feedback
+  submitFeedback,
+  getFeedbackStats,
 };

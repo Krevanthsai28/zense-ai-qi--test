@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Asset Discovery | SecureXi</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #F1F5F9; color: #1E293B; font-size: 14px; line-height: 1.6;
+}
+.top-bar {
+  background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 100%);
+  color: white; padding: 14px 28px; display: flex; align-items: center;
+  gap: 14px; box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+}
+.top-bar .logo { font-size: 22px; font-weight: 800; letter-spacing: 1px; }
+.top-bar .subtitle { font-size: 12px; color: #94A3B8; }
+.top-bar .run-id { margin-left:auto; font-size: 11px; color: #CBD5E1;
+  background: rgba(255,255,255,0.1); padding: 4px 10px; border-radius: 6px; }
+.page { max-width: 1320px; margin: 0 auto; padding: 24px; }
+.card {
+  background: white; border-radius: 10px; padding: 20px 24px;
+  margin-bottom: 18px; box-shadow: 0 1px 6px rgba(15,23,42,0.06);
+  border: 1px solid #E2E8F0;
+}
+.card h2 { font-size: 15px; font-weight: 700; color: #0F172A;
+  border-bottom: 2px solid #E2E8F0; padding-bottom: 8px; margin-bottom: 14px; }
+.card h3 { font-size: 13px; font-weight: 600; color: #334155; margin: 12px 0 8px; }
+.stats-bar { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.stat-chip {
+  background: white; border: 1px solid #E2E8F0; border-radius: 8px;
+  padding: 12px 18px; flex: 1; min-width: 120px; text-align: center;
+  box-shadow: 0 1px 4px rgba(15,23,42,0.05);
+}
+.stat-chip .val { font-size: 26px; font-weight: 800; color: #0F172A; }
+.stat-chip .lbl { font-size: 11px; color: #64748B; text-transform: uppercase;
+  letter-spacing: 0.5px; margin-top: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead th { background: #F8FAFC; color: #374151; font-weight: 700;
+  padding: 9px 12px; border-bottom: 2px solid #E2E8F0; text-align: left;
+  white-space: nowrap; }
+tbody tr { border-bottom: 1px solid #F1F5F9; }
+tbody tr:hover { background: #F8FAFC; }
+tbody td { padding: 8px 12px; vertical-align: top; }
+.mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
+details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+details > summary:hover { color: #2563EB; }
+.nav-ribbon {
+  background: white; border-bottom: 1px solid #E2E8F0;
+  padding: 8px 28px; display: flex; gap: 8px; flex-wrap: wrap;
+  font-size: 12px;
+}
+.nav-ribbon a {
+  color: #2563EB; text-decoration: none; padding: 3px 10px;
+  border-radius: 6px; border: 1px solid #BFDBFE;
+}
+.nav-ribbon a:hover { background: #EFF6FF; }
+.dl-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.dl-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600;
+  text-decoration: none; border: 1px solid;
+}
+.dl-btn.json { color: #0369A1; border-color: #7DD3FC; background: #F0F9FF; }
+.dl-btn.md   { color: #065F46; border-color: #6EE7B7; background: #ECFDF5; }
+.dl-btn.html { color: #6D28D9; border-color: #C4B5FD; background: #F5F3FF; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 12px;
+  background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;
+  padding: 12px; max-height: 300px; overflow-y: auto; }
+.search-bar { padding: 8px 12px; border: 1px solid #CBD5E1; border-radius: 7px;
+  font-size: 13px; width: 280px; margin-bottom: 12px; }
+@media print {
+  .top-bar, .nav-ribbon { break-after: avoid; }
+  .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+  .dl-row, .search-bar { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="top-bar">
+  <div>
+    <div class="logo">🔒 SecureXi</div>
+    <div class="subtitle">Enterprise Security Testing Platform</div>
+  </div>
+  <div class="run-id">RUN: RUN_95F029D34C</div>
+</div>
+<div class="nav-ribbon">
+  <strong style="color:#374151;margin-right:4px;">Reports:</strong>
+  <a href="../summary.html">🏠 Summary</a>
+  <a href="../findings_register.html">📋 Findings</a>
+  <a href="../remediation_board.html">🎫 Remediation</a>
+  <a href="../security_test_strategy.html">🛡️ Strategy</a>
+  <a href="../security_test_plan.html">📑 Test Plan</a>
+  <a href="01_asset_discovery.html" style="">🗺️ Asset Discovery</a>
+  <a href="02_sast_dast_orchestration.html" style="">🔍 SAST / DAST Orchestration</a>
+  <a href="05_dependency_cve_analysis.html" style="">📦 Dependency CVE Analysis</a>
+  <a href="07_threat_modeling.html" style="">⚠️ Threat Modeling</a>
+  <a href="13_security_strategy.html" style="">📋 Security Strategy</a>
+  <a href="14_remediation_dashboarding.html" style="">🎫 Remediation Dashboarding</a>
+</div>
+<div class="page">
+
+<div class="card" style="border-left:4px solid #2563EB;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+    <div>
+      <h1 style="font-size:20px;font-weight:800;color:#0F172A;">
+        🗺️ Asset Discovery
+      </h1>
+      <p style="color:#64748B;font-size:12px;margin-top:4px;">
+        Agent 01 of 6
+        &nbsp;|&nbsp; Run: <span class='mono'>RUN_95F029D34C</span>
+        &nbsp;|&nbsp; Tenant: COE Project ReqRes
+      </p>
+    </div>
+    <span style='background:#DCFCE7;color:#16A34A;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;'>Completed</span>
+  </div>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-chip">
+    <div class="val">6</div>
+    <div class="lbl">FINDINGS</div>
+  </div>
+  <div class="stat-chip"><div class="val" style="color:#C2410C">2</div><div class="lbl">HIGH</div></div><div class="stat-chip"><div class="val" style="color:#B45309">3</div><div class="lbl">MEDIUM</div></div><div class="stat-chip"><div class="val" style="color:#166534">1</div><div class="lbl">LOW</div></div>
+  <div class="stat-chip">
+    <div class="val" style="font-size:18px;">N/A</div>
+    <div class="lbl">DURATION</div>
+  </div>
+  <div class="stat-chip">
+    <div class="val" style="font-size:14px;">llm</div>
+    <div class="lbl">CONTENT SOURCE</div>
+  </div>
+</div>
+<div class='dl-row'><a class='dl-btn json' href='01_asset_discovery.json'>⬇ Download JSON</a><a class='dl-btn md' href='01_asset_discovery.md'>📝 Download Markdown</a></div><div class='card'><h2>🔎 Findings from this Agent</h2><table>
+<thead><tr><th>ID</th><th>Severity</th><th>Category</th><th>Title / Description</th><th>Remediation</th><th>CWE</th></tr></thead>
+<tbody><tr><td class='mono' style='font-size:11px;'>FDG_C95A06C2E9A1</td><td><span style='background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>HIGH</span></td><td>Internet Exposure</td><td><strong>Internet Exposure Risk - Lack of Rate Limiting</strong><br/><span style='color:#64748B;font-size:12px;'>The login and user retrieval endpoints are directly exposed to the internet without rate limiting, increasing the risk of brute-force attacks and denial-of-service. Without adequate rate limiting, att…</span></td><td style='font-size:12px;'>Implement rate limiting on the /api/login and /api/users/2 endpoints. Consider using a WAF with rate limiting capabilities or implementing custom rate limiting …</td><td class='mono' style='font-size:11px;'>CWE-284</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_4ADC7E13C261</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>Authentication</td><td><strong>Missing Authentication Controls on Sensitive Paths</strong><br/><span style='color:#64748B;font-size:12px;'>While JWT tokens are used, input validation on the `/api/users/2` endpoint could be improved.  Without thorough input validation, a malicious actor can potentially craft parameters to bypass the expec…</span></td><td style='font-size:12px;'>Implement robust input validation for all parameters accepted by the `/api/users/2` endpoint. Ensure that the application properly sanitizes and validates any u…</td><td class='mono' style='font-size:11px;'>CWE-306</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_CB8F2695AE78</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>Trust Boundary</td><td><strong>Trust Boundary Violation - Lack of Mutual TLS</strong><br/><span style='color:#64748B;font-size:12px;'>Communication between the AuthService and UserService does not utilize mutual TLS, leaving the connection susceptible to eavesdropping and man-in-the-middle attacks. Enforcing mutual TLS would ensure …</span></td><td style='font-size:12px;'>Implement mutual TLS for communication between the AuthService and UserService. This requires configuring both services with appropriate certificates and updati…</td><td class='mono' style='font-size:11px;'>CWE-602</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_7929D15ED412</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>Endpoint Discovery</td><td><strong>Endpoint Enumeration Risk</strong><br/><span style='color:#64748B;font-size:12px;'>The endpoint inventory is incomplete, specifically lacking documentation for the Public Demo Environment beyond its name.  This increases the likelihood that attackers can discover and exploit undocum…</span></td><td style='font-size:12px;'>Thoroughly document all endpoints within the application, including the Public Demo Environment. Maintain an updated API inventory and perform regular endpoint …</td><td class='mono' style='font-size:11px;'>CWE-200</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_C44831D7FC76</td><td><span style='background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>HIGH</span></td><td>Authentication</td><td><strong>Missing Rate Limiting on Authentication Endpoints</strong><br/><span style='color:#64748B;font-size:12px;'>The `/api/login` endpoint is vulnerable to brute-force attacks due to the absence of rate limiting. Without effective rate limiting, attackers can rapidly attempt to compromise user credentials, poten…</span></td><td style='font-size:12px;'>Implement rate limiting on the `/api/login` endpoint. This can be achieved by using a reverse proxy with rate limiting capabilities or by implementing custom ra…</td><td class='mono' style='font-size:11px;'>CWE-799</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_F6E322AD53D9</td><td><span style='background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>LOW</span></td><td>Authentication</td><td><strong>Token Expiration Time Too Short</strong><br/><span style='color:#64748B;font-size:12px;'>The JWT token expiration time is set to only 10 minutes. This short expiration window could force users to re-authenticate frequently, potentially disrupting workflow and creating user frustration.</span></td><td style='font-size:12px;'>Review the token expiration time and consider increasing it to a more reasonable duration (e.g., 30 minutes or 1 hour) while balancing security and user experie…</td><td class='mono' style='font-size:11px;'>CWE-284</td></tr>
+</tbody>
+</table></div>
+</div>
+<div style="text-align:center;padding:20px;font-size:11px;color:#94A3B8;">
+  Generated by SecureXi on 2026-05-05 09:29 UTC
+  &nbsp;|&nbsp; Run ID: RUN_95F029D34C
+</div>
+</body>
+</html>

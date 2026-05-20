@@ -1,0 +1,220 @@
+{
+  "agent_id": "zap_scan",
+  "run_id": "RUN_A9A20A67E1",
+  "status": "completed",
+  "started_at": "2026-05-05T07:34:06.868069Z",
+  "finished_at": "2026-05-05T07:38:26.669665Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_741C03B60D09",
+      "agent_id": "zap_scan",
+      "title": "Insufficient Rate Limiting on Login Endpoint",
+      "description": "The login endpoint (/api/login) is subject to rate limiting, but the specified limit of 5 attempts per IP per minute may be insufficient to prevent brute-force attacks. Attackers could potentially bypass this limit with distributed attacks or by rapidly cycling through IP addresses. Stronger rate limiting and account lockout mechanisms are needed.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-738"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_API_Security_Top_10-2023-A01",
+        "NIST_SSDF-PR.AC-11"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[5]"
+      ],
+      "remediation": "Implement more robust rate limiting with adaptive thresholds based on historical attack patterns. Consider implementing account lockout mechanisms after a certain number of failed login attempts.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_F74C3C0C1E7A",
+      "agent_id": "zap_scan",
+      "title": "JWT Token Expiration Time Too Short",
+      "description": "The JWT token expiration time is set to 10 minutes. While this reduces the window of opportunity for token reuse, it can also lead to user frustration and increased server load due to frequent re-authentication requests. A longer, but still reasonably short, expiration time should be considered, along with refresh token mechanisms.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-594"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_ASVS_4.0.3-V4.2",
+        "NIST_SSDF-PR.AC-01"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[0]"
+      ],
+      "remediation": "Increase the JWT token expiration time to a more user-friendly value (e.g., 30 minutes or 1 hour) and implement refresh tokens to allow users to maintain their session without constant re-authentication.  Consider a sliding expiration window.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_97C45CBD6627",
+      "agent_id": "zap_scan",
+      "title": "Potential BOLA (Boolean-based Out-of-Bounds Access) Vulnerability in User Profile Retrieval",
+      "description": "The user profile retrieval endpoint (/api/users/:id) must not leak data belonging to other users.  The acceptance criteria explicitly mentions preventing BOLA.  Careful validation of user IDs and access controls are required to prevent unauthorized data exposure.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users/2",
+      "cwe_ids": [
+        "CWE-863"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_API_Security_Top_10-2023-A02",
+        "NIST_SSDF-PR.AC-12"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[6]"
+      ],
+      "remediation": "Implement strict access controls on the /api/users/:id endpoint to ensure that users can only access their own profile data.  Thoroughly validate user IDs against a whitelist or other secure mechanism.  Consider using object-level authorization (OLA).",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_C204FC1AF21C",
+      "agent_id": "zap_scan",
+      "title": "Missing CORS Policy Enforcement",
+      "description": "The API lacks explicit CORS policy enforcement. This could allow cross-origin requests from unauthorized domains, potentially leading to cross-site scripting (XSS) attacks or other malicious activities. A strict CORS policy should be implemented to restrict access to registered clients only.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-1046"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_ASVS_4.0.3-V4.3",
+        "NIST_SSDF-PR.AC-08"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[7]"
+      ],
+      "remediation": "Configure CORS headers to restrict access to authorized origins only.  Implement a whitelist of allowed origins and carefully validate any client-side requests.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_BBFFF352F8DE",
+      "agent_id": "zap_scan",
+      "title": "HTTP Requests Not Redirected to HTTPS",
+      "description": "The API does not enforce HTTPS; HTTP requests are not redirected to HTTPS. This exposes sensitive data transmitted between the client and server to eavesdropping and man-in-the-middle attacks. All HTTP requests should be redirected to HTTPS.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "confidentiality",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_ASVS_4.0.3-V4.1",
+        "NIST_SSDF-PR.AC-03"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[8]"
+      ],
+      "remediation": "Implement a redirect from HTTP to HTTPS on all endpoints. Configure the server to enforce HTTPS only.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_59CD153E5427",
+      "agent_id": "zap_scan",
+      "title": "Error Handling Returning Sensitive Information",
+      "description": "Invalid JWT tokens should return a 401 status code, not a 500. Returning a 500 status code can leak internal server information and potentially assist attackers in understanding the API's implementation.",
+      "severity": "low",
+      "confidence": 0.7,
+      "category": "confidentiality",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-203"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_API_Security_Top_10-2023-A05",
+        "NIST_SSDF-PR.AC-07"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[9]"
+      ],
+      "remediation": "Ensure that error responses return appropriate HTTP status codes (e.g., 401 for unauthorized access) and avoid leaking sensitive information in error messages.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_1676D25EEAB0",
+      "agent_id": "zap_scan",
+      "title": "Lack of Input Validation on Registration Endpoint",
+      "description": "The registration endpoint (/api/register) likely lacks sufficient input validation. This could lead to vulnerabilities such as SQL injection, cross-site scripting (XSS), or command injection if user-supplied data is not properly sanitized before being used in database queries or other operations.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "input_validation",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/register",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-79",
+        "CWE-89"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP_API_Security_Top_10-2023-A03",
+        "NIST_SSDF-PR.AC-04"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement robust input validation on all fields of the registration endpoint. Use parameterized queries or prepared statements to prevent SQL injection. Sanitize user input to prevent XSS attacks.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_740F2ACC96B0",
+      "agent_id": "zap_scan",
+      "title": "Logging and Monitoring Practices Need Review",
+      "description": "The acceptance criteria does not mention logging or monitoring.  Proper logging and monitoring are essential for detecting and responding to security incidents.  Implement comprehensive logging and monitoring to track API usage, errors, and suspicious activity.",
+      "severity": "low",
+      "confidence": 0.5,
+      "category": "monitoring",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST_SSDF-PR.AC-15"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement robust logging and monitoring to track API usage, errors, and suspicious activity.  Establish alerting mechanisms to notify administrators of potential security incidents.",
+      "needs_human_review": true
+    }
+  ],
+  "outputs": {
+    "scan_mode": "dry_run",
+    "alerts_count": 0,
+    "summary": {
+      "total_findings": 8,
+      "critical": 0,
+      "high": 2,
+      "medium": 4,
+      "low": 2
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 8,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

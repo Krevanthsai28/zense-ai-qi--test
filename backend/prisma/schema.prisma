@@ -1,0 +1,646 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Tenant ───────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users         User[]
+  agents        TenantAgent[]
+  sectors       TenantSector[]
+  executions    Execution[]
+  sessions      Session[]
+  projects      Project[]
+  pipelines     Pipeline[]
+  activities    ProjectActivity[]
+  pipelineRuns  PipelineRun[]
+  agentOutputs  AgentOutput[]
+  llmConfigs    TenantLLMConfig[]
+  sourceConfigs TenantSourceConfig[]
+
+  // Visual Detector
+  visualDetectorRuns          VisualDetectorRun[]
+  visualDetectorIgnoreRegions VisualDetectorIgnoreRegion[]
+  visualDetectorSnapshots     VisualDetectorSnapshot[]
+
+  @@map("tenants")
+}
+
+// ─── User ─────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(uuid())
+  tenantId     String    @map("tenant_id")
+  email        String    @unique
+  name         String
+  passwordHash String?   @map("password_hash")
+  role         UserRole  @default(VIEWER)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant            Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  executions        Execution[]
+  ownedProjects     Project[]
+  activities        ProjectActivity[]
+  configuredLLMs    TenantLLMConfig[]
+  configuredSources TenantSourceConfig[]
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+// ─── Session ──────────────────────────────────────────────
+
+model Session {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  tenantId   String    @map("tenant_id")
+  userAgent  String?   @map("user_agent")
+  ipAddress  String?   @map("ip_address")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@index([tenantId])
+  @@map("sessions")
+}
+
+// ─── RefreshToken ─────────────────────────────────────────
+
+model RefreshToken {
+  id                  String    @id @default(uuid())
+  sessionId           String    @map("session_id")
+  userId              String    @map("user_id")
+  tokenHash           String    @unique @map("token_hash")
+  expiresAt           DateTime  @map("expires_at")
+  revokedAt           DateTime? @map("revoked_at")
+  replacedByTokenHash String?   @map("replaced_by_token_hash")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+// ─── Agent (master list of all AI agents) ─────────────────
+
+model Agent {
+  id          String         @id @default(uuid())
+  code        String         @unique // kebab-case, e.g. "deepspeci"
+  name        String
+  description String?
+  version     String         @default("1.0.0")
+  baseUrlEnv  String?        @map("base_url_env") // env var holding upstream URL
+  transport   AgentTransport @default(HTTP)
+  isActive    Boolean        @default(true) @map("is_active")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  tenants        TenantAgent[]
+  executions     Execution[]
+  pipelineAgents PipelineAgent[]
+  agentOutputs   AgentOutput[]
+
+  @@map("agents")
+}
+
+// ─── TenantAgent (which agents are enabled per tenant) ────
+
+model TenantAgent {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  agentId   String   @map("agent_id")
+  isEnabled Boolean  @default(true) @map("is_enabled")
+  config    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, agentId])
+  @@map("tenant_agents")
+}
+
+// ─── Execution ────────────────────────────────────────────
+
+model Execution {
+  id        String          @id @default(uuid())
+  tenantId  String          @map("tenant_id")
+  agentId   String          @map("agent_id")
+  userId    String?         @map("user_id")
+  input     Json
+  output    Json?
+  status    ExecutionStatus @default(PENDING)
+  error     String?
+  startedAt DateTime?       @map("started_at")
+  endedAt   DateTime?       @map("ended_at")
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([agentId])
+  @@index([status])
+  @@index([userId])
+  @@map("executions")
+}
+
+// ─── Sector (master list of industry verticals) ───────────
+
+model Sector {
+  id          String   @id @default(uuid())
+  code        String   @unique // kebab-case, e.g. "banking-finance"
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenants  TenantSector[]
+  projects Project[]
+
+  @@map("sectors")
+}
+
+// ─── TenantSector (which sectors are enabled per tenant) ──
+
+model TenantSector {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  sectorId  String   @map("sector_id")
+  isEnabled Boolean  @default(true) @map("is_enabled")
+  config    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sector Sector @relation(fields: [sectorId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sectorId])
+  @@map("tenant_sectors")
+}
+
+// ─── Project ──────────────────────────────────────────────
+
+model Project {
+  id                    String        @id @default(uuid())
+  tenantId              String        @map("tenant_id")
+  sectorId              String        @map("sector_id")
+  ownerId               String?       @map("owner_id")
+  name                  String
+  description           String?
+  status                ProjectStatus @default(ACTIVE)
+  humanInLoop           Boolean       @default(false) @map("human_in_loop")
+  nextPipelineRunNumber Int           @default(1) @map("next_pipeline_run_number")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sector       Sector            @relation(fields: [sectorId], references: [id], onDelete: Restrict)
+  owner        User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  pipelines    Pipeline[]
+  activities   ProjectActivity[]
+  pipelineRuns PipelineRun[]
+  agentOutputs AgentOutput[]
+
+  @@index([tenantId])
+  @@index([sectorId])
+  @@index([tenantId, sectorId])
+  @@index([ownerId])
+  @@map("projects")
+}
+
+// ─── Pipeline ─────────────────────────────────────────────
+
+model Pipeline {
+  id          String         @id @default(uuid())
+  projectId   String         @map("project_id")
+  tenantId    String         @map("tenant_id")
+  name        String
+  description String?
+  status      PipelineStatus @default(DRAFT)
+  humanInLoop Boolean        @default(true) @map("human_in_loop")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agents       PipelineAgent[]
+  activities   ProjectActivity[]
+  pipelineRuns PipelineRun[]
+
+  @@index([projectId])
+  @@index([tenantId])
+  @@map("pipelines")
+}
+
+// ─── PipelineAgent ────────────────────────────────────────
+
+model PipelineAgent {
+  id         String   @id @default(uuid())
+  pipelineId String   @map("pipeline_id")
+  agentId    String   @map("agent_id")
+  agentCode  String?  @map("agent_code") // original code including sub-path (e.g. "auto-playpilot:framework-scripts")
+  position   Int
+  configured Boolean  @default(false)
+  config     Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  agent    Agent    @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@unique([pipelineId, position])
+  @@index([pipelineId])
+  @@index([agentId])
+  @@map("pipeline_agents")
+}
+
+// ─── ProjectActivity ──────────────────────────────────────
+
+model ProjectActivity {
+  id           String       @id @default(uuid())
+  projectId    String       @map("project_id")
+  tenantId     String       @map("tenant_id")
+  userId       String?      @map("user_id")
+  type         ActivityType
+  pipelineId   String?      @map("pipeline_id")
+  pipelineName String?      @map("pipeline_name")
+  agentCode    String?      @map("agent_code") // kebab-case slug, denormalized
+  agentName    String?      @map("agent_name")
+  description  String
+  metadata     Json?
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pipeline Pipeline? @relation(fields: [pipelineId], references: [id], onDelete: SetNull)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([tenantId])
+  @@index([createdAt])
+  @@map("project_activities")
+}
+
+// ─── PipelineRun ──────────────────────────────────────────
+
+model PipelineRun {
+  id            String            @id @default(uuid())
+  tenantId      String            @map("tenant_id")
+  projectId     String            @map("project_id")
+  pipelineId    String?           @map("pipeline_id")
+  runNumber     Int               @map("run_number") // sequential per project: 1, 2, 3 …
+  runCode       String            @map("run_code")   // "PIP001", "PIP002" — display
+  status        PipelineRunStatus @default(IN_PROGRESS)
+  startedAt     DateTime          @default(now()) @map("started_at")
+  completedAt   DateTime?         @map("completed_at")
+  agentSnapshot Json?             @map("agent_snapshot") // [{agentCode,agentName,position}]
+  triggeredBy   String?           @map("triggered_by")   // userId
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pipeline Pipeline?     @relation(fields: [pipelineId], references: [id], onDelete: SetNull)
+  outputs  AgentOutput[]
+
+  @@unique([projectId, runNumber])
+  @@index([tenantId])
+  @@index([projectId])
+  @@index([projectId, status])
+  @@index([pipelineId])
+  @@map("pipeline_runs")
+}
+
+// ─── AgentOutput ──────────────────────────────────────────
+
+model AgentOutput {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  projectId     String   @map("project_id")
+  pipelineRunId String   @map("pipeline_run_id")
+  agentId       String   @map("agent_id")
+  agentCode     String   @map("agent_code") // denormalized
+  data          Json
+  validated     Boolean  @default(false)
+  validatedAt   DateTime? @map("validated_at")
+  validatedBy   String?  @map("validated_by") // userId
+  errorMessage  String?  @map("error_message")
+  durationMs    Int?     @map("duration_ms")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pipelineRun PipelineRun @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+  agent       Agent       @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([projectId])
+  @@index([pipelineRunId])
+  @@index([projectId, agentId, createdAt(sort: Desc)])
+  @@map("agent_outputs")
+}
+
+// ─── LLMProvider (master list) ────────────────────────────
+
+model LLMProvider {
+  id               String   @id @default(uuid())
+  code             String   @unique // kebab-case, e.g. "google", "azure-foundry"
+  name             String
+  description      String?
+  supportedModels  Json     @map("supported_models") // string[]
+  defaultModel     String?  @map("default_model")
+  requiresEndpoint Boolean  @default(false) @map("requires_endpoint")
+  supportsEmbeddings Boolean @default(false) @map("supports_embeddings")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenantConfigs TenantLLMConfig[]
+
+  @@map("llm_providers")
+}
+
+// ─── TenantLLMConfig (per-tenant LLM provider config) ─────
+
+model TenantLLMConfig {
+  id                  String   @id @default(uuid())
+  tenantId            String   @map("tenant_id")
+  providerId          String   @map("provider_id")
+  isEnabled           Boolean  @default(true) @map("is_enabled")
+  isDefault           Boolean  @default(false) @map("is_default")
+  isEvaluationDefault Boolean  @default(false) @map("is_evaluation_default")
+  apiKeyEncrypted     String   @map("api_key_encrypted") // versioned (v1:iv:tag:ct)
+  apiKeyHint          String   @map("api_key_hint") // masked plaintext, e.g. "sk-A••••••••cd12"
+  model               String?
+  endpoint            String?  // Azure-style endpoint URL
+  selectedModels      Json?    @map("selected_models") // string[]
+  embeddingModel      String?  @map("embedding_model")
+  embeddingEndpoint   String?  @map("embedding_endpoint")
+  evaluationModel     String?  @map("evaluation_model")
+  configuredBy        String?  @map("configured_by") // userId
+  configuredAt        DateTime @default(now()) @map("configured_at")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  provider       LLMProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  configuredByUser User?     @relation(fields: [configuredBy], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, providerId])
+  @@index([tenantId])
+  @@index([tenantId, isDefault])
+  @@index([tenantId, isEvaluationDefault])
+  @@map("tenant_llm_configs")
+}
+
+// ─── SourceProvider (master list) ─────────────────────────
+
+model SourceProvider {
+  id              String         @id @default(uuid())
+  code            String         @unique // kebab-case, e.g. "jira", "github"
+  name            String
+  description     String?
+  category        SourceCategory
+  authMethod      AuthMethod     @default(TOKEN) @map("auth_method")
+  requiresBaseUrl Boolean        @default(false) @map("requires_base_url")
+  requiresEmail   Boolean        @default(false) @map("requires_email")
+  isActive        Boolean        @default(true) @map("is_active")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  tenantConfigs TenantSourceConfig[]
+
+  @@map("source_providers")
+}
+
+// ─── TenantSourceConfig (per-tenant source config) ────────
+
+model TenantSourceConfig {
+  id                String   @id @default(uuid())
+  tenantId          String   @map("tenant_id")
+  providerId        String   @map("provider_id")
+  isEnabled         Boolean  @default(true) @map("is_enabled")
+  email             String?  // for Jira-style email+token auth
+  apiTokenEncrypted String   @map("api_token_encrypted")
+  apiTokenHint      String   @map("api_token_hint") // masked plaintext for display
+  baseUrl           String?  @map("base_url")
+  extraConfig       Json?    @map("extra_config")
+  configuredBy      String?  @map("configured_by") // userId
+  configuredAt      DateTime @default(now()) @map("configured_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  provider         SourceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  configuredByUser User?          @relation(fields: [configuredBy], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, providerId])
+  @@index([tenantId])
+  @@map("tenant_source_configs")
+}
+
+// ─── Visual Detector: Run records ─────────────────────────
+
+model VisualDetectorRun {
+  id              String                    @id @default(uuid())
+  tenantId        String                    @map("tenant_id")
+  projectId       String?                   @map("project_id")
+  pipelineRunId   String?                   @map("pipeline_run_id")
+  userId          String?                   @map("user_id")
+  label           String?
+  status          VisualDetectorRunStatus   @default(QUEUED)
+
+  // Input
+  figmaFileKey    String   @map("figma_file_key")
+  figmaNodeId     String   @map("figma_node_id")
+  targetUrl       String   @map("target_url")
+  deviceProfile   String   @default("desktop") @map("device_profile")
+  mobileMode      String?  @map("mobile_mode")
+  cloudPlatform   String?  @map("cloud_platform")
+  cloudDeviceId   String?  @map("cloud_device_id")
+  cloudBrowser    String?  @map("cloud_browser")
+
+  // Baseline
+  baselineJsonPath  String?  @map("baseline_json_path")
+  baselineImagePath String?  @map("baseline_image_path")
+  baselineCacheHit  Boolean  @default(false) @map("baseline_cache_hit")
+
+  // Execution
+  startedAt       DateTime? @map("started_at")
+  endedAt         DateTime? @map("ended_at")
+  exitCode        Int?      @map("exit_code")
+
+  // Summary
+  result          String?
+  totalTests      Int?      @map("total_tests")
+  passedTests     Int?      @map("passed_tests")
+  failedTests     Int?      @map("failed_tests")
+  durationMs      Int?      @map("duration_ms")
+
+  // Artifacts (paths relative to storage/)
+  reportDir       String?   @map("report_dir")
+  htmlReportPath  String?   @map("html_report_path")
+
+  // AI Analysis (full JSON result)
+  analysisResult  Json?     @map("analysis_result")
+
+  error           String?
+
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("visual_detector_runs")
+}
+
+// ─── Visual Detector: Ignore regions (per Figma page) ─────
+
+model VisualDetectorIgnoreRegion {
+  id              String   @id @default(uuid())
+  tenantId        String   @map("tenant_id")
+  figmaFileKey    String   @map("figma_file_key")
+  figmaNodeId     String   @map("figma_node_id")
+  x               Float
+  y               Float
+  width           Float
+  height          Float
+  label           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, figmaFileKey, figmaNodeId])
+  @@map("visual_detector_ignore_regions")
+}
+
+// ─── Visual Detector: Baseline snapshots ──────────────────
+
+model VisualDetectorSnapshot {
+  id              String    @id @default(uuid())
+  tenantId        String    @map("tenant_id")
+  figmaFileKey    String    @map("figma_file_key")
+  figmaNodeId     String    @map("figma_node_id")
+  versionId       String    @map("version_id")
+  imagePath       String    @map("image_path")
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  reviewedAt      DateTime? @map("reviewed_at")
+  reviewedBy      String?   @map("reviewed_by")
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, figmaFileKey, figmaNodeId])
+  @@map("visual_detector_snapshots")
+}
+
+enum VisualDetectorRunStatus {
+  QUEUED
+  RUNNING
+  ANALYSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// ─── Enums ────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  TESTER
+  VIEWER
+}
+
+enum AgentTransport {
+  HTTP
+  SSE
+  MCP
+}
+
+enum ExecutionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  DRAFT
+}
+
+enum PipelineStatus {
+  ACTIVE
+  ARCHIVED
+  DRAFT
+}
+
+enum ActivityType {
+  PROJECT_CREATED
+  PROJECT_UPDATED
+  PIPELINE_CREATED
+  PIPELINE_UPDATED
+  PIPELINE_RUN_STARTED
+  PIPELINE_RUN_COMPLETED
+  AGENT_EXECUTED
+  AGENT_VALIDATED
+}
+
+enum PipelineRunStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+  SUPERSEDED
+}
+
+enum SourceCategory {
+  PROJECT_PLANNER
+  TESTING
+  CICD
+  VCS
+  DESIGN_TOOL
+  CLOUD_DEVICE
+}
+
+enum AuthMethod {
+  TOKEN
+  OAUTH
+  BASIC
+}

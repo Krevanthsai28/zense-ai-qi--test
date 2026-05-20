@@ -1,0 +1,25 @@
+# ZenseAI Knowledge Base - Podman Compose
+# Usage: podman-compose up -d  (or: podman compose up -d)
+
+services:
+  knowledge-db:
+    image: docker.io/pgvector/pgvector:pg16
+    container_name: zenseai-knowledge-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zenseai
+      POSTGRES_PASSWORD: zenseai_secure_password
+      POSTGRES_DB: zenseai_knowledge
+    ports:
+      - "5433:5432"
+    volumes:
+      - knowledge_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zenseai -d zenseai_knowledge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  knowledge_data:
+    name: zenseai-knowledge-data

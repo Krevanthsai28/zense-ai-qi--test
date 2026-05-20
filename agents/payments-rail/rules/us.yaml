@@ -1,0 +1,186 @@
+# United States — Payments Rail Rules
+# ─────────────────────────────────────
+# Encodes scheme + regulatory + operational rules for US payment rails used
+# by the Payments Rail QE agent. Source references are guidance citations
+# only — verify against the live NACHA / Fed / FFIEC publications before
+# relying on these in a production setting.
+
+region: US
+region_name: United States
+currency: USD
+currency_symbol: $
+regulators:
+  - id: FederalReserve
+    name: Federal Reserve System
+    role: Central bank, FedNow operator, Fedwire operator
+  - id: NACHA
+    name: NACHA
+    role: ACH rule-maker
+  - id: OFAC
+    name: Office of Foreign Assets Control
+    role: Sanctions screening authority
+  - id: FinCEN
+    name: Financial Crimes Enforcement Network
+    role: BSA / AML reporting authority
+  - id: CFPB
+    name: Consumer Financial Protection Bureau
+    role: Reg E / consumer protection
+
+schemes:
+  ACH:
+    name: Automated Clearing House
+    settlement: T+0 (same-day) / T+1 / T+2
+    same_day_cutoffs_et:
+      - "10:30"
+      - "14:45"
+      - "16:45"
+    message_format: NACHA
+    operator: Federal Reserve / The Clearing House (EPN)
+    reg_e_dispute_days: 60
+    max_amount_usd_same_day: 1000000
+  FedNow:
+    name: FedNow Service
+    settlement: Real-time (< 20 seconds)
+    operating_hours: 24x7x365
+    message_format: pacs.008 (ISO 20022)
+    operator: Federal Reserve
+    max_amount_usd: 500000
+    sla_seconds: 20
+  RTP:
+    name: Real-Time Payments (The Clearing House)
+    settlement: Real-time (< 15 seconds)
+    operating_hours: 24x7x365
+    message_format: pacs.008 (ISO 20022)
+    operator: The Clearing House
+    max_amount_usd: 1000000
+    sla_seconds: 15
+  Wire:
+    name: Fedwire Funds Service
+    settlement: Real-time gross settlement
+    operating_hours: "Mon–Fri 21:00 prior day – 19:00 ET"
+    message_format: Fedwire / ISO 20022 (post-migration)
+    operator: Federal Reserve
+    max_amount_usd: 9999999999.99
+
+compliance_packs:
+  - id: OFAC
+    name: OFAC SDN Screening
+    applies_to: [all]
+    citations:
+      - "31 CFR Part 500 et seq. — OFAC Regulations"
+      - "OFAC SDN List & Consolidated Sanctions List"
+  - id: BSA
+    name: Bank Secrecy Act / AML
+    applies_to: [all]
+    citations:
+      - "31 USC §5311 et seq."
+      - "31 CFR Chapter X — FinCEN regulations"
+  - id: RegE
+    name: Regulation E (Electronic Fund Transfers)
+    applies_to: [consumer]
+    citations:
+      - "12 CFR Part 1005 — Regulation E"
+  - id: RegCC
+    name: Regulation CC (Availability of Funds)
+    applies_to: [consumer_deposits]
+    citations:
+      - "12 CFR Part 229"
+  - id: NACHA_Rules
+    name: NACHA Operating Rules
+    applies_to: [ACH]
+    citations:
+      - "NACHA Operating Rules & Guidelines (current edition)"
+
+mandatory_checks:
+  - id: OFAC_screening
+    description: Originator + beneficiary screened against OFAC SDN list before debit
+    severity: blocker
+    pack: OFAC
+  - id: BSA_AML_threshold_usd_10000
+    description: Cash + structured-cash equivalents ≥ $10,000 trigger CTR filing
+    severity: blocker
+    pack: BSA
+  - id: Reg_E_disclosure
+    description: Initial Reg E disclosure presented and acknowledged before first EFT
+    severity: blocker
+    pack: RegE
+    applies_to: [consumer]
+  - id: duplicate_payment_detection
+    description: Idempotency key replay must return the original outcome, not duplicate
+    severity: blocker
+  - id: nacha_routing_validation
+    description: 9-digit ABA routing number must pass check-digit validation
+    severity: blocker
+    pack: NACHA_Rules
+  - id: sufficient_balance
+    description: Available balance must cover principal + fees + holds
+    severity: blocker
+
+thresholds:
+  - id: ctr_filing_threshold_usd
+    name: Currency Transaction Report (CTR) threshold
+    value: 10000
+    currency: USD
+    direction: gte
+    description: Cash transactions > $10,000 in a business day require FinCEN Form 112
+    pack: BSA
+  - id: sar_filing_min_usd
+    name: Suspicious Activity Report (SAR) minimum
+    value: 5000
+    currency: USD
+    direction: gte
+    description: SAR required for suspicious activity ≥ $5,000 (or any value at bank's discretion)
+    pack: BSA
+  - id: reg_e_provisional_credit_days
+    name: Reg E provisional-credit deadline
+    value: 10
+    currency: business_days
+    direction: lte
+    description: Provisional credit within 10 business days of error notice
+    pack: RegE
+  - id: reg_e_investigation_days
+    name: Reg E investigation deadline
+    value: 45
+    currency: business_days
+    direction: lte
+    description: Investigation must complete within 45 days (90 for new accounts / POS / foreign)
+    pack: RegE
+
+cut_offs:
+  - { scheme: ACH,  day: weekday, same_day_last_et: "16:45" }
+  - { scheme: ACH,  day: saturday, same_day_last_et: null, note: "ACH does not settle Sat/Sun/holidays" }
+  - { scheme: Wire, day: weekday, last_et: "19:00" }
+
+federal_holidays_2026:
+  - { date: "2026-01-01", name: "New Year's Day" }
+  - { date: "2026-01-19", name: "Martin Luther King Jr. Day" }
+  - { date: "2026-02-16", name: "Presidents' Day" }
+  - { date: "2026-05-25", name: "Memorial Day" }
+  - { date: "2026-06-19", name: "Juneteenth" }
+  - { date: "2026-07-03", name: "Independence Day (observed)" }
+  - { date: "2026-09-07", name: "Labor Day" }
+  - { date: "2026-10-12", name: "Columbus Day" }
+  - { date: "2026-11-11", name: "Veterans Day" }
+  - { date: "2026-11-26", name: "Thanksgiving" }
+  - { date: "2026-12-25", name: "Christmas Day" }
+
+message_format_constraints:
+  - id: "pacs.008.CdtrAgt.BIC"
+    format: pacs.008
+    field: CdtrAgt.FinInstnId.BICFI
+    rule: Valid ISO 9362 BIC for credit institution
+  - id: "pacs.008.IntrBkSttlmAmt.Ccy"
+    format: pacs.008
+    field: IntrBkSttlmAmt@Ccy
+    rule: Currency code must be USD for domestic settlement
+  - id: "NACHA.routing_number"
+    format: NACHA
+    field: ABA routing number
+    rule: 9 digits, MOD-10 check-digit validation per ABA spec
+
+operational:
+  retry_policy:
+    max_retries: 3
+    backoff_seconds: [5, 15, 60]
+  beneficiary_bank_timeout_seconds: 30
+  fednow_target_settlement_seconds: 20

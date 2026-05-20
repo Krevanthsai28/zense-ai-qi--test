@@ -1,5 +1,6 @@
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { RouteGuard } from "@/modules/auth/components/RouteGuard";
+import { Toaster } from "sonner";
 
 export default function DashboardGroupLayout({
   children,
@@ -9,6 +10,7 @@ export default function DashboardGroupLayout({
   return (
     <RouteGuard>
       <DashboardLayout>{children}</DashboardLayout>
+      <Toaster position="top-right" richColors closeButton />
     </RouteGuard>
   );
 }

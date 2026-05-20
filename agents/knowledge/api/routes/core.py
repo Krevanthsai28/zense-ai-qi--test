@@ -12,12 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db import get_db, Project, KnowledgeItem, KnowledgeRelationship, AgentSource, ContentType
+from db import get_db, Project, KnowledgeItem, KnowledgeRelationship, RAGFeedback, AgentSource, ContentType
 from schemas import (
     HealthResponse, IngestRequest, IngestResponse,
     RetrieveRequest, RetrieveResponse, RetrieveItem,
     SearchRequest, SearchResponse, SearchModeEnum,
     AgentSourceEnum, ContentTypeEnum, IntegrationConfig,
+    FeedbackRequest, FeedbackStatsItem, FeedbackStatsResponse,
 )
 from core.config import settings
 from core.embeddings import (
@@ -219,8 +220,23 @@ async def retrieve_content(
             detail=f"Project '{request.project_id}' not found"
         )
     
-    # Generate query embedding
-    query_embedding = await embedding_service.embed_query(request.query)
+    # Generate query embedding (use integration override if provided)
+    if request.integration:
+        set_embedding_config(
+            provider=request.integration.embedding_provider.value if request.integration.embedding_provider else None,
+            azure_endpoint=request.integration.azure_endpoint,
+            azure_api_key=request.integration.azure_api_key,
+            azure_model=request.integration.azure_model,
+            google_api_key=request.integration.google_api_key,
+            google_model=request.integration.google_model,
+            ollama_host=request.integration.ollama_host,
+            ollama_model=request.integration.ollama_model,
+        )
+    try:
+        query_embedding = await embedding_service.embed_query(request.query)
+    finally:
+        if request.integration:
+            clear_embedding_config()
     
     # Build query with vector similarity
     # Using pgvector's <=> operator for cosine distance
@@ -310,26 +326,44 @@ async def search_content(
         items = []
         min_score = request.filters.min_score if request.filters else 0.3
         
+        # Get feedback scores for this project to boost/penalize results
+        feedback_scores = {}
+        if request.project_id:
+            project_result = await db.execute(
+                select(Project).where(Project.external_id == request.project_id)
+            )
+            proj = project_result.scalar_one_or_none()
+            if proj:
+                feedback_scores = await _get_feedback_scores(db, proj.id)
+        
         if request.search_mode == SearchModeEnum.KEYWORD:
-            # Full-text search using tsvector
             items = await _keyword_search(db, request)
             items = _filter_by_relevance(items, min_score)
-        
+
         elif request.search_mode == SearchModeEnum.VECTOR:
-            # Pure vector search
-            items = await _vector_search(db, request, embedding_service)
-            items = _filter_by_relevance(items, min_score)
-        
+            try:
+                items = await _vector_search(db, request, embedding_service)
+                items = _filter_by_relevance(items, min_score)
+            except Exception as e:
+                print(f"[Search] Vector search failed, falling back to keyword: {e}")
+                items = await _keyword_search(db, request)
+                items = _filter_by_relevance(items, min_score)
+
         else:  # HYBRID
-            # Combine both approaches
-            vector_items = await _vector_search(db, request, embedding_service)
+            try:
+                vector_items = await _vector_search(db, request, embedding_service)
+            except Exception as e:
+                print(f"[Search] Vector search failed in hybrid mode, using keyword only: {e}")
+                vector_items = []
             keyword_items = await _keyword_search(db, request)
-            
-            # Merge results with weighted scoring and filter by min_score
             items = _merge_search_results(
                 vector_items, keyword_items,
                 min_combined_score=min_score
             )
+        
+        # Apply feedback boost/penalty
+        if feedback_scores:
+            items = _apply_feedback_boost(items, feedback_scores)
         
         return SearchResponse(
             success=True,
@@ -341,6 +375,210 @@ async def search_content(
     finally:
         # Clear per-request config
         clear_embedding_config()
+
+
+# ── Analytics ──────────────────────────────────────────────────────
+
+@router.get("/analytics/kb-growth/{project_id}", tags=["Analytics"])
+async def kb_growth(
+    project_id: str,
+    days: int = 30,
+    db: AsyncSession = Depends(get_db),
+):
+    """Get KB item creation counts grouped by day for time-series charts."""
+    from datetime import timedelta
+
+    result = await db.execute(
+        select(Project).where(Project.external_id == project_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+
+    rows = (await db.execute(
+        select(
+            func.date_trunc('day', KnowledgeItem.created_at).label("day"),
+            func.count().label("cnt"),
+        )
+        .where(
+            KnowledgeItem.project_id == project.id,
+            KnowledgeItem.created_at >= cutoff,
+        )
+        .group_by("day")
+        .order_by("day")
+    )).all()
+
+    points = []
+    cumulative = 0
+    for day, cnt in rows:
+        cumulative += cnt
+        points.append({
+            "date": day.strftime("%Y-%m-%d") if hasattr(day, "strftime") else str(day)[:10],
+            "count": cnt,
+            "cumulative": cumulative,
+        })
+
+    return {"project_id": project_id, "days": days, "points": points}
+
+
+# ── RAG Feedback ───────────────────────────────────────────────────
+
+@router.post("/feedback", tags=["Feedback"])
+async def submit_feedback(
+    request: FeedbackRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Submit thumbs-up/down feedback on a retrieved KB item."""
+    import uuid as _uuid
+
+    # Resolve project
+    result = await db.execute(
+        select(Project).where(Project.external_id == request.project_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project '{request.project_id}' not found")
+
+    try:
+        item_uuid = _uuid.UUID(request.item_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid item ID")
+
+    # Verify item exists
+    result = await db.execute(
+        select(KnowledgeItem).where(
+            KnowledgeItem.id == item_uuid,
+            KnowledgeItem.project_id == project.id,
+        )
+    )
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    feedback = RAGFeedback(
+        item_id=item_uuid,
+        project_id=project.id,
+        query=request.query,
+        is_positive=request.is_positive,
+        agent_source=AgentSource(request.agent_source.value) if request.agent_source else None,
+    )
+    db.add(feedback)
+    await db.commit()
+
+    return {"status": "ok", "feedback_id": str(feedback.id)}
+
+
+@router.get("/feedback/stats/{project_id}", response_model=FeedbackStatsResponse, tags=["Feedback"])
+async def get_feedback_stats(
+    project_id: str,
+    item_ids: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Get aggregated feedback stats for items.
+    
+    Optionally filter by comma-separated item_ids.
+    """
+    result = await db.execute(
+        select(Project).where(Project.external_id == project_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+
+    query = (
+        select(
+            RAGFeedback.item_id,
+            func.count().filter(RAGFeedback.is_positive == True).label("thumbs_up"),
+            func.count().filter(RAGFeedback.is_positive == False).label("thumbs_down"),
+        )
+        .where(RAGFeedback.project_id == project.id)
+        .group_by(RAGFeedback.item_id)
+    )
+
+    if item_ids:
+        import uuid as _uuid
+        ids = [_uuid.UUID(i.strip()) for i in item_ids.split(",") if i.strip()]
+        query = query.where(RAGFeedback.item_id.in_(ids))
+
+    result = await db.execute(query)
+    rows = result.all()
+
+    stats = []
+    total = 0
+    for item_id, up, down in rows:
+        stats.append(FeedbackStatsItem(
+            item_id=str(item_id),
+            thumbs_up=up,
+            thumbs_down=down,
+            net_score=up - down,
+        ))
+        total += up + down
+
+    return FeedbackStatsResponse(
+        project_id=project_id,
+        items=stats,
+        total_feedback=total,
+    )
+
+
+async def _get_feedback_scores(db: AsyncSession, project_id) -> dict:
+    """Get net feedback scores (up - down) for all items in a project.
+    
+    Returns dict mapping item_id (str) → net_score (int).
+    """
+    query = (
+        select(
+            RAGFeedback.item_id,
+            func.count().filter(RAGFeedback.is_positive == True).label("thumbs_up"),
+            func.count().filter(RAGFeedback.is_positive == False).label("thumbs_down"),
+        )
+        .where(RAGFeedback.project_id == project_id)
+        .group_by(RAGFeedback.item_id)
+    )
+    result = await db.execute(query)
+    return {str(row[0]): row[1] - row[2] for row in result.all()}
+
+
+# ── Delete Item ────────────────────────────────────────────────────
+
+@router.delete("/items/{project_id}/{item_id}", tags=["Core"])
+async def delete_item(
+    project_id: str,
+    item_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a single knowledge item by ID."""
+    import uuid as _uuid
+
+    # Get project
+    result = await db.execute(
+        select(Project).where(Project.external_id == project_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+
+    # Get item
+    try:
+        item_uuid = _uuid.UUID(item_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid item ID format")
+
+    result = await db.execute(
+        select(KnowledgeItem).where(
+            KnowledgeItem.id == item_uuid,
+            KnowledgeItem.project_id == project.id,
+        )
+    )
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found")
+
+    await db.delete(item)
+    await db.commit()
+
+    return {"status": "deleted", "item_id": item_id, "project_id": project_id}
 
 
 # ── List Items ─────────────────────────────────────────────────────
@@ -414,7 +652,7 @@ async def list_items(
         response_items.append(RetrieveItem(
             id=item.id,
             title=item.title,
-            content=item.content[:500] + "..." if len(item.content) > 500 else item.content,
+            content=item.content,
             content_type=ContentTypeEnum(item.content_type.value),
             agent_source=AgentSourceEnum(item.agent_source.value),
             external_id=item.external_id,
@@ -654,3 +892,24 @@ def _merge_search_results(
             result.append(item)
     
     return result
+
+
+def _apply_feedback_boost(
+    items: List[RetrieveItem],
+    feedback_scores: dict,
+    boost_per_point: float = 0.02,
+    max_boost: float = 0.15,
+) -> List[RetrieveItem]:
+    """Apply feedback-based score boost/penalty to search results.
+    
+    Each net positive feedback point adds boost_per_point to the score (capped at max_boost).
+    Negative net scores penalize similarly. Re-sorts by adjusted score.
+    """
+    for item in items:
+        net = feedback_scores.get(str(item.id), 0)
+        if net != 0:
+            adjustment = max(-max_boost, min(max_boost, net * boost_per_point))
+            item.similarity_score = max(0.0, (item.similarity_score or 0) + adjustment)
+    
+    items.sort(key=lambda x: x.similarity_score or 0, reverse=True)
+    return items

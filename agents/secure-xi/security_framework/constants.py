@@ -23,6 +23,12 @@ AGENT_ORDER = [
     "api_vulnerability_testing",
     "fuzzing_pentest_automation",
     "dependency_cve_analysis",
+    "recon",
+    "zap_scan",
+    "nuclei_scan",
+    "burp_scan",
+    "api_fuzz",
+    "findings_analysis",
     "security_strategy",
     "remediation_dashboarding",
 ]

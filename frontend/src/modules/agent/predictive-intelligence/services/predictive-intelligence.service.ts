@@ -3,10 +3,9 @@ import type {
   PredictiveFileRole,
   PredictiveRequest,
   PredictiveResponse,
+  LLMConfig,
 } from "../types";
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
+import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 // ─── File reading ─────────────────────────────────────────────────────────────
 
@@ -30,16 +29,35 @@ export async function readAsPredictiveFile(
 
 // ─── Analyse ──────────────────────────────────────────────────────────────────
 
-export async function analyse(req: PredictiveRequest): Promise<PredictiveResponse> {
-  const res = await fetch(`${BASE_URL}/api/predictive-intelligence`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
+/**
+ * Run the predictive-intelligence agent through the Node backend.
+ * The browser sends only model/temperature; the backend resolves and
+ * injects the tenant's LLM credentials server-side.
+ */
+export async function analyse(
+  req: PredictiveRequest,
+  config?: LLMConfig,
+): Promise<PredictiveResponse> {
+  const body: Record<string, unknown> = {
+    ...req,
+    temperature: config?.llm_temperature ?? 0.3,
+  };
+  if (config?.llm_model) body.modelName = config.llm_model;
+
+  const result = await executeAgent<PredictiveResponse | { success: false; error: string }>({
+    agentCode: "predictive-intelligence",
+    input: body,
+    runId: getCurrentPipelineRunId() ?? undefined,
   });
 
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Analysis failed: ${res.status}`);
+  const data = result.data;
+  if (
+    data &&
+    typeof data === "object" &&
+    "success" in data &&
+    (data as { success: unknown }).success === false
+  ) {
+    throw new Error((data as { error?: string }).error ?? "Analysis failed");
   }
   return data as PredictiveResponse;
 }

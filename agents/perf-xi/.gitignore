@@ -145,3 +145,16 @@ cython_debug/
 .codspeed/
 Thumbs.db
 .idea/
+
+workspace/
+
+# ChromaDB vector store cache (runtime-generated, not source code)
+greenfield_workload/models/chromadb/
+greenfield_workload/models/
+
+# Timestamped output folders (runtime-generated results)
+greenfield_workload/output/
+
+# SQLite databases (runtime state)
+*.sqlite3
+*.sqlite3-journal

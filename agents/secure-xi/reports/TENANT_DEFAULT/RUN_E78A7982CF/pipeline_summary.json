@@ -1,0 +1,403 @@
+{
+  "run_id": "RUN_E78A7982CF",
+  "tenant_id": "TENANT_DEFAULT",
+  "run_status": "success",
+  "total_findings": 7,
+  "findings_by_severity": {
+    "critical": 0,
+    "high": 2,
+    "medium": 4,
+    "low": 1,
+    "info": 0
+  },
+  "failed_agents": [],
+  "duration_seconds": 579.64,
+  "started_at": "2026-05-05 08:39:13.260641+00:00",
+  "finished_at": "2026-05-05 08:48:52.904961+00:00",
+  "llm_provider": "openai_compatible",
+  "llm_model": "gemma3:12b",
+  "agents": [
+    {
+      "agent_id": "asset_discovery",
+      "status": "completed",
+      "findings_count": 6,
+      "attempts": 1,
+      "error": ""
+    },
+    {
+      "agent_id": "dependency_cve_analysis",
+      "status": "completed",
+      "findings_count": 0,
+      "attempts": 1,
+      "error": ""
+    },
+    {
+      "agent_id": "threat_modeling",
+      "status": "completed",
+      "findings_count": 0,
+      "attempts": 1,
+      "error": ""
+    },
+    {
+      "agent_id": "remediation_dashboarding",
+      "status": "completed",
+      "findings_count": 1,
+      "attempts": 1,
+      "error": ""
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "FDG_3E383718A701",
+      "agent_id": "asset_discovery",
+      "title": "Internet Exposure Risk - Lack of WAF",
+      "description": "The application is directly exposed to the internet without a Web Application Firewall (WAF). This increases the risk of common web attacks like SQL injection, cross-site scripting (XSS), and remote code execution.  The use of reqres.in as a demo backend further exacerbates this risk.",
+      "severity": "high",
+      "confidence": 0.8,
+      "category": "Internet Exposure",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-80"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A1: Broken Access Control",
+        "NIST SSDF - PR.AC.01"
+      ],
+      "evidence_refs": [
+        "artifact.internet_exposed",
+        "story.acceptance_criteria_masked[7]"
+      ],
+      "remediation": "Implement a WAF with rulesets to protect against common web attacks.  Consider moving the application to a more secure hosting environment.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_0655FE200EB2",
+      "agent_id": "asset_discovery",
+      "title": "Missing Authentication Controls on Sensitive Paths",
+      "description": "The PUT and DELETE endpoints for user updates (/api/users/2 (PUT - update), /api/users/2 (DELETE)) are accessible without proper authentication or authorization checks. This allows unauthorized users to modify or delete user data.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "Authentication",
+      "asset_token": "UserDemoService",
+      "endpoint_token": "https://reqres.in/api/users/2 (PUT - update)",
+      "cwe_ids": [
+        "CWE-306",
+        "CWE-862"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A3: Injection",
+        "OWASP ASVS 4.0.3 - V3.1"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[1]"
+      ],
+      "remediation": "Implement robust authentication and authorization checks on all sensitive endpoints.  Enforce role-based access control (RBAC) to restrict access based on user roles.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_5535B9B54E34",
+      "agent_id": "asset_discovery",
+      "title": "Trust Boundary Violation - Lack of Input Validation",
+      "description": "The application lacks input validation on the user update endpoints. This could lead to injection vulnerabilities or data corruption if malicious data is submitted.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "Trust Boundary",
+      "asset_token": "UserDemoService",
+      "endpoint_token": "https://reqres.in/api/users/2 (PUT - update)",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-602"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A3: Injection",
+        "NIST SSDF - PR.AC.03"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[5]"
+      ],
+      "remediation": "Implement strict input validation on all user-supplied data.  Use parameterized queries or prepared statements to prevent SQL injection.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_AF02A777CD64",
+      "agent_id": "asset_discovery",
+      "title": "Endpoint Enumeration Risk - Public API",
+      "description": "The API endpoints are publicly accessible, which allows attackers to easily discover and enumerate available endpoints. This information can be used to map the application's attack surface and identify potential vulnerabilities.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "Information Disclosure",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A1: Broken Access Control"
+      ],
+      "evidence_refs": [
+        "artifact.internet_exposed"
+      ],
+      "remediation": "Implement endpoint discovery controls, such as rate limiting or authentication requirements for endpoint discovery.  Consider using a more restrictive access control model.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_F220CB3F842F",
+      "agent_id": "asset_discovery",
+      "title": "Rate Limiting Missing",
+      "description": "The API lacks rate limiting, which could lead to denial-of-service (DoS) attacks or brute-force attempts.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "Availability",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-404"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A5: Broken Access Control"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement rate limiting on all API endpoints to prevent abuse and ensure availability.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E0C45F5CC27C",
+      "agent_id": "asset_discovery",
+      "title": "JWT Provider Configuration",
+      "description": "The JWT provider configuration details are not visible, potentially leading to misconfiguration and vulnerabilities.",
+      "severity": "low",
+      "confidence": 0.5,
+      "category": "Configuration",
+      "asset_token": "JWTProvider",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-326"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3 - V4.1"
+      ],
+      "evidence_refs": [],
+      "remediation": "Review and document the JWT provider configuration to ensure it is secure and properly configured.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_137D451C60AA",
+      "agent_id": "remediation_dashboarding",
+      "title": "High-severity remediation ownership not explicit",
+      "description": "Critical/high remediation items exist but no clear owner was detected in story context.",
+      "severity": "medium",
+      "confidence": 0.74,
+      "category": "remediation_governance",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST_SSDF_PO.4"
+      ],
+      "evidence_refs": [
+        "high_priority_tickets=2"
+      ],
+      "remediation": "Assign owner and due date in ticketing system before release checkpoint.",
+      "needs_human_review": false
+    }
+  ],
+  "remediation_backlog": [
+    {
+      "ticket_key": "SEC-1001",
+      "title": "Implement a Web Application Firewall (WAF)",
+      "severity": "high",
+      "sla_target": "72h",
+      "priority_label": "P1",
+      "owner_role": "DevSecOps",
+      "effort_hours": 24,
+      "affected_components": [
+        "Public API endpoints"
+      ],
+      "remediation_steps": [
+        "Select a suitable WAF solution (e.g., AWS WAF, Cloudflare, ModSecurity).",
+        "Configure the WAF with OWASP ModSecurity Core Rule Set and custom rules.",
+        "Deploy the WAF in front of the application.",
+        "Test the WAF configuration to ensure it blocks common web attacks (e.g., XSS, SQLi)."
+      ],
+      "verification_steps": [
+        "Run automated security scans against the application with the WAF enabled.",
+        "Manually test for common web vulnerabilities."
+      ],
+      "standards_addressed": [
+        "OWASP Top 10",
+        "NIST SSDF"
+      ],
+      "epic_link": "Security Pipeline & Tooling",
+      "linked_findings": [
+        "FDG_3E383718A701"
+      ]
+    },
+    {
+      "ticket_key": "SEC-1002",
+      "title": "Implement Authentication and Authorization Controls",
+      "severity": "high",
+      "sla_target": "72h",
+      "priority_label": "P1",
+      "owner_role": "Backend Dev",
+      "effort_hours": 32,
+      "affected_components": [
+        "/api/login",
+        "/api/profile",
+        "/admin/*"
+      ],
+      "remediation_steps": [
+        "Implement multi-factor authentication (MFA) for all users.",
+        "Enforce role-based access control (RBAC) using a centralized authorization service.",
+        "Implement strong password policies and enforce regular password changes.",
+        "Review and update authentication logic to prevent bypass vulnerabilities."
+      ],
+      "verification_steps": [
+        "Attempt to access sensitive endpoints without proper authentication.",
+        "Verify RBAC enforcement by testing different user roles."
+      ],
+      "standards_addressed": [
+        "OWASP Top 10",
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "epic_link": "Authentication Hardening",
+      "linked_findings": [
+        "FDG_0655FE200EB2"
+      ]
+    },
+    {
+      "ticket_key": "SEC-1003",
+      "title": "Implement Input Validation and Sanitization",
+      "severity": "medium",
+      "sla_target": "14d",
+      "priority_label": "P2",
+      "owner_role": "Backend Dev",
+      "effort_hours": 16,
+      "affected_components": [
+        "All API endpoints accepting user input"
+      ],
+      "remediation_steps": [
+        "Implement input validation on all user-supplied data using whitelisting.",
+        "Sanitize user input to remove potentially malicious characters.",
+        "Use parameterized queries or prepared statements to prevent SQL injection.",
+        "Implement server-side validation to prevent client-side bypass."
+      ],
+      "verification_steps": [
+        "Attempt to inject malicious input into various fields.",
+        "Review code for proper input validation and sanitization."
+      ],
+      "standards_addressed": [
+        "OWASP Top 10",
+        "CWE-20",
+        "CWE-79",
+        "NIST SSDF"
+      ],
+      "epic_link": "API Authorization Controls",
+      "linked_findings": [
+        "FDG_5535B9B54E34"
+      ]
+    },
+    {
+      "ticket_key": "SEC-1004",
+      "title": "Implement Endpoint Discovery Controls",
+      "severity": "medium",
+      "sla_target": "14d",
+      "priority_label": "P2",
+      "owner_role": "Backend Dev",
+      "effort_hours": 8,
+      "affected_components": [
+        "Public API endpoints"
+      ],
+      "remediation_steps": [
+        "Implement rate limiting on API endpoints to prevent brute-force discovery.",
+        "Require authentication for endpoint discovery requests.",
+        "Document available endpoints and deprecate unused endpoints.",
+        "Implement a security group to restrict access to the API."
+      ],
+      "verification_steps": [
+        "Attempt to discover endpoints without authentication.",
+        "Verify rate limiting effectiveness."
+      ],
+      "standards_addressed": [
+        "OWASP API Security Top 10",
+        "NIST SSDF"
+      ],
+      "epic_link": "API Authorization Controls",
+      "linked_findings": [
+        "FDG_AF02A777CD64"
+      ]
+    },
+    {
+      "ticket_key": "SEC-1005",
+      "title": "Implement Rate Limiting on API Endpoints",
+      "severity": "medium",
+      "sla_target": "14d",
+      "priority_label": "P2",
+      "owner_role": "Backend Dev",
+      "effort_hours": 8,
+      "affected_components": [
+        "/api/login",
+        "/api/register",
+        "/api/reset-password"
+      ],
+      "remediation_steps": [
+        "Implement rate limiting middleware in the Node.js/Express application.",
+        "Configure rate limits based on endpoint sensitivity and expected traffic.",
+        "Implement a mechanism to track and enforce rate limits.",
+        "Return appropriate HTTP status codes (e.g., 429 Too Many Requests) when rate limits are exceeded."
+      ],
+      "verification_steps": [
+        "Send excessive requests to a rate-limited endpoint and verify the 429 response.",
+        "Monitor rate limit metrics."
+      ],
+      "standards_addressed": [
+        "OWASP API Security Top 10",
+        "NIST SSDF"
+      ],
+      "epic_link": "API Authorization Controls",
+      "linked_findings": [
+        "FDG_F220CB3F842F"
+      ]
+    },
+    {
+      "ticket_key": "SEC-1006",
+      "title": "Review and Secure JWT Provider Configuration",
+      "severity": "low",
+      "sla_target": "30d",
+      "priority_label": "P3",
+      "owner_role": "Architect",
+      "effort_hours": 4,
+      "affected_components": [
+        "Authentication service"
+      ],
+      "remediation_steps": [
+        "Review the JWT provider configuration for any insecure settings.",
+        "Ensure the JWT secret key is securely stored and rotated regularly.",
+        "Verify the JWT expiration time is appropriate.",
+        "Implement JWT signature verification."
+      ],
+      "verification_steps": [
+        "Review configuration files and logs.",
+        "Test JWT validation."
+      ],
+      "standards_addressed": [
+        "OWASP ASVS 4.0.3",
+        "CWE-918"
+      ],
+      "epic_link": "Authentication Hardening",
+      "linked_findings": [
+        "FDG_E0C45F5CC27C"
+      ]
+    }
+  ],
+  "exported_at": "2026-05-05T08:48:52.914214+00:00"
+}

@@ -1,32 +1,33 @@
-import type { AnalyseRequest, AnalyseResponse, DefectFile, DefectFileType, AnalysisConfig } from "../types";
-import { getLLMConfigForProvider, getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
+import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent, TestCaseDetail } from "../types";
+import { getConnectedSources } from "@/modules/integrations/services/integration.service";
+import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
-  process.env.NEXT_PUBLIC_OTHER_AGENTS_URL ?? "http://localhost:8003";
+  process.env.NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL ?? "http://localhost:8011";
 
-// ─── LLM Model mapping (for display names) ───────────────────────────────────
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
-const MODEL_NAME_MAP: Record<string, string> = {
-  "gemini-2.5-flash": "Gemini Flash",
-  "gemini-2.5-pro": "Gemini Pro",
-  "gemini-2.5-flash-lite": "Gemini Flash Lite",
-  "gemini-2.0-flash": "Gemini 2.0 Flash",
-  "gemini-2.0-flash-lite": "Gemini 2.0 Flash Lite",
-  // Azure models - pass model name directly
-  "gpt-4o": "GPT-4o",
-  "claude-sonnet-4-20250514": "Claude Sonnet 4",
-  "claude-opus-4-20250514": "Claude Opus 4",
-};
+const TOKEN_STORAGE_KEY = "zenseai_api_token";
 
-// ─── File → DefectFile conversion ────────────────────────────────────────────
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) headers["Authorization"] = `Bearer ${stored}`;
+    } catch { /* ignore */ }
+  }
+  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
+    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+  }
+  return headers;
+}
+
+// ─── File helpers ─────────────────────────────────────────────────────────────
 
 const EXT_TYPE_MAP: Record<string, DefectFileType> = {
-  xlsx: "excel",
-  xls: "excel",
-  html: "html",
-  htm: "html",
-  csv: "csv",
-  pdf: "pdf",
+  xlsx: "excel", xls: "excel", html: "html", htm: "html", csv: "csv", pdf: "pdf",
 };
 
 export function getFileType(file: File): DefectFileType | null {
@@ -37,140 +38,441 @@ export function getFileType(file: File): DefectFileType | null {
 export async function readFileAsDefectFile(file: File): Promise<DefectFile> {
   const type = getFileType(file);
   if (!type) throw new Error(`Unsupported file type: ${file.name}`);
-
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-
     if (type === "excel" || type === "pdf") {
-      // Binary — send as base64 data URL
-      reader.onload = (e) => {
-        resolve({
-          name: file.name,
-          type,
-          content: e.target?.result as string,
-          size: file.size,
-        });
-      };
+      reader.onload = (e) => resolve({ name: file.name, type, content: e.target?.result as string, size: file.size });
       reader.readAsDataURL(file);
     } else {
-      // Text — send raw content
-      reader.onload = (e) => {
-        resolve({
-          name: file.name,
-          type,
-          content: e.target?.result as string,
-          size: file.size,
-        });
-      };
+      reader.onload = (e) => resolve({ name: file.name, type, content: e.target?.result as string, size: file.size });
       reader.readAsText(file);
     }
-
     reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
   });
 }
 
-// ─── Analyse ──────────────────────────────────────────────────────────────────
+// ─── SSE Stream ───────────────────────────────────────────────────────────────
 
-export async function analyse(
+export interface StreamCallbacks {
+  onStarted: (taskId: string) => void;
+  onProgress: (stage: string, percent: number, detail?: string) => void;
+  onComplete: (result: AnalysisResult) => void;
+  onError: (detail: string) => void;
+  onCancelled: () => void;
+}
+
+/**
+ * Stream defect-intelligence analysis through the Node backend.
+ * The backend resolves and injects the tenant's LLM credentials
+ * server-side. Requires an active pipeline run.
+ */
+export function streamAnalyze(
   files: DefectFile[],
-  config?: AnalysisConfig
-): Promise<AnalyseResponse> {
-  // Resolve LLM config from provider ID
-  const llmConfig = (config?.providerId ? getLLMConfigForProvider(config.providerId) : null)
-    ?? getDefaultLLMConfig();
-  const isAzure = llmConfig?.providerId === "azure-foundry";
+  config: AnalysisConfig | undefined,
+  callbacks: StreamCallbacks,
+): AbortController {
+  const controller = new AbortController();
 
-  // Use either the configured model name or map to display name for Gemini
-  const modelName = config?.llm_model 
-    ? (MODEL_NAME_MAP[config.llm_model] ?? config.llm_model)
-    : (llmConfig?.model ? (MODEL_NAME_MAP[llmConfig.model] ?? llmConfig.model) : "Gemini Flash");
+  (async () => {
+    const runId = getCurrentPipelineRunId();
 
-  const req: AnalyseRequest & { llm_provider?: string; llm_api_key?: string; llm_endpoint?: string } = {
-    files,
-    modelName,
-    temperature: config?.llm_temperature ?? 0.3,
-    // Add LLM credentials for Azure or other providers
-    ...(isAzure && {
-      llm_provider: "azure_foundry",
-      llm_api_key: llmConfig?.apiKey,
-      llm_endpoint: llmConfig?.endpoint,
-    }),
-    ...(!isAzure && llmConfig?.providerId && {
-      llm_provider: llmConfig.providerId,
-      llm_api_key: llmConfig?.apiKey,
-    }),
-  };
+    const requestBody: Record<string, unknown> = {
+      files,
+      llm_temperature: config?.llm_temperature ?? 0.3,
+      kb_enabled: config?.kb_enabled ?? false,
+      kb_project_ids: config?.kb_project_ids ?? [],
+    };
+    if (config?.llm_model) requestBody.llm_model = config.llm_model;
 
-  console.log("[Defect-Intelligence] Analysis config:", {
-    llm_provider: req.llm_provider,
-    modelName: req.modelName,
-    temperature: req.temperature,
-    hasApiKey: !!req.llm_api_key,
-  });
+    try {
+      await streamAgent({
+        agentCode: "defect-intelligence",
+        input: requestBody,
+        runId: runId ?? undefined,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          const payload = ev.data as SSEEvent | null;
+          if (!payload || typeof payload !== "object" || !("event" in payload)) return;
+          switch (payload.event) {
+            case "started":
+              callbacks.onStarted(payload.task_id);
+              break;
+            case "progress":
+              callbacks.onProgress(payload.stage, payload.percent, payload.detail);
+              break;
+            case "complete":
+              callbacks.onComplete(payload.result);
+              break;
+            case "error":
+              callbacks.onError(payload.detail);
+              break;
+            case "cancelled":
+              callbacks.onCancelled();
+              break;
+          }
+        },
+      });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      callbacks.onError(err instanceof Error ? err.message : "Connection failed");
+    }
+  })();
 
-  const res = await fetch(`${BASE_URL}/api/defect-intelligence`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-  });
+  return controller;
+}
 
-  const data = await res.json();
+// ─── Cancel ──────────────────────────────────────────────────────────────────
 
-  if (!res.ok || !data.success) {
-    throw new Error(data.error ?? `Analysis failed: ${res.status}`);
-  }
-
-  // Backend returns structured data at root level, transform to expected format
-  // Extract structured analysis fields from the flat response
-  // Map backend field names to frontend expected names
-  const issueCategories = (data.issueCategories || []).map((cat: any) => ({
-    category: cat.category || 'Unknown',
-    count: cat.count || 0,
-    percentage: cat.percentOfFailures ?? cat.percentage ?? 0, // Backend uses percentOfFailures
-    description: cat.primaryRootCause || cat.description || '',
-  }));
-
-  // Map failure clusters with defensive defaults
-  const failureClusters = (data.failureClusters || []).map((cluster: any, idx: number) => ({
-    id: cluster.id || `cluster-${idx}`,
-    label: cluster.label || 'Unknown Cluster',
-    count: cluster.count ?? 0,
-    rootCause: cluster.rootCause || '',
-    category: cluster.category || '',
-    issueCategory: cluster.issueCategory || 'Uncategorized',
-    testCases: cluster.testCases || [],
-    suggestedFix: cluster.suggestedFix || '',
-    examples: cluster.examples || [],
-    impactLevel: cluster.impactLevel || 'Medium',
-    percentOfFailures: cluster.percentOfFailures ?? 0,
-    percentOfTotal: cluster.percentOfTotal ?? 0,
-  }));
-
-  const response: AnalyseResponse = {
-    success: data.success,
-    htmlReport: data.htmlReport || '',
-    markdownReport: data.markdownReport || '',
-    savedFiles: data.savedFiles,
-    // Extract structured analysis if present
-    analysis: data.summary ? {
-      summary: data.summary,
-      issueCategories,
-      failureClusters,
-      errorPatterns: data.errorPatterns || [],
-      moduleHotspots: data.moduleHotspots || [],
-      keyTakeaways: data.keyTakeaways || { primaryFailureModes: [], systemicAnalysis: '', qualityRiskHotspots: '' },
-      recommendations: data.recommendations || { quickWins: [], sprintFocus: [], mediumTerm: [] },
-      priorityMatrix: data.priorityMatrix || { critical: [], high: [], medium: [], ongoing: [] },
-    } : undefined,
-  };
-
-  return response;
+export async function cancelAnalysis(taskId: string): Promise<void> {
+  await fetch(
+    `${API_BASE_URL}/agents/defect-intelligence/cancel?task_id=${encodeURIComponent(taskId)}`,
+    { method: "POST" },
+  );
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${BASE_URL}/api/health`);
-  if (!res.ok) throw new Error("Other-agents service unreachable");
+  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`);
+  if (!res.ok) throw new Error("Defect Intelligence service unreachable");
   return res.json();
+}
+
+// ─── Knowledge Base ──────────────────────────────────────────────────────────
+
+interface KBProject {
+  id: string;
+  name: string;
+  external_id?: string;
+  description?: string;
+  domain?: string;
+  document_count?: number;
+}
+
+/**
+ * Fetch KB projects via the backend (which forwards to the upstream KB).
+ */
+export async function fetchKBProjects(): Promise<KBProject[]> {
+  try {
+    const list = await import("@/lib/kbClient").then((m) => m.listKBProjects());
+    return list as KBProject[];
+  } catch {
+    return [];
+  }
+}
+
+export async function createKBProject(params: {
+  external_id: string;
+  name: string;
+  description?: string;
+  domain?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    await import("@/lib/kbClient").then((m) => m.createKBProject(params));
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed" };
+  }
+}
+
+/**
+ * Bulk-save items to the KB via the backend. The backend resolves the tenant's
+ * embedding integration server-side — no `integration` field is sent from the
+ * browser anymore.
+ */
+export async function bulkSaveToKB(request: {
+  project_id: string;
+  agent_source?: string;
+  items: { title: string; content: string; content_type?: string; metadata?: Record<string, unknown> }[];
+  skip_duplicates?: boolean;
+}): Promise<{ success: boolean; created?: number; skipped?: number; error?: string }> {
+  try {
+    const { bulkSaveKBItems } = await import("@/lib/kbClient");
+    const data = await bulkSaveKBItems({
+      project_id: request.project_id,
+      agent_source: request.agent_source ?? "defect_intelligence",
+      items: request.items,
+      skip_duplicates: request.skip_duplicates ?? true,
+    });
+    return {
+      success: data.success,
+      created: data.items_created,
+      skipped: data.items_skipped,
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed" };
+  }
+}
+
+// ─── KB Feedback ─────────────────────────────────────────────────────────────
+
+export async function submitKBFeedback(params: {
+  item_id: string;
+  project_id: string;
+  query: string;
+  is_positive: boolean;
+}): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/kb/proxy/feedback/`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ ...params, agent_source: "defect_intelligence" }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// ─── Auto-ingest defect patterns to KB ───────────────────────────────────────
+
+export async function autoIngestToKB(
+  result: AnalysisResult,
+  projectId?: string,
+): Promise<{ success: boolean; created?: number; error?: string }> {
+  const targetProject = projectId || "defect-intelligence-patterns";
+
+  // Ensure project exists
+  await createKBProject({
+    external_id: targetProject,
+    name: "Defect Intelligence — Lessons Learned",
+    description: "Auto-ingested defect patterns, root causes, and recommended fixes from Defect Intelligence analysis.",
+    domain: "global",
+  });
+
+  const items: { title: string; content: string; content_type: string; metadata: Record<string, unknown> }[] = [];
+
+  // Ingest each cluster as a "lesson learned"
+  for (const cluster of result.clusters ?? []) {
+    if (!cluster.name || !cluster.root_cause) continue;
+    items.push({
+      title: `Defect Pattern: ${cluster.name}`,
+      content: [
+        `## Root Cause\n${cluster.root_cause}`,
+        `## Category\n${cluster.category}`,
+        `## Severity\n${cluster.severity}`,
+        `## Affected Tests\n${cluster.affected_count} test cases`,
+        `## Recommended Fix\n${cluster.recommended_fix || "None"}`,
+        `## Affected Test Cases\n${cluster.affected_test_cases.slice(0, 10).map((tc: string | TestCaseDetail) => typeof tc === "string" ? tc : tc.name || JSON.stringify(tc)).join("\n")}`,
+      ].join("\n\n"),
+      content_type: "documentation",
+      metadata: {
+        source: "defect-intelligence",
+        type: "defect_pattern",
+        severity: cluster.severity,
+        category: cluster.category,
+        affected_count: cluster.affected_count,
+      },
+    });
+  }
+
+  // Ingest recurring error signatures
+  for (const sig of result.pattern_analysis?.recurring_signatures ?? []) {
+    items.push({
+      title: `Recurring Error Signature`,
+      content: sig,
+      content_type: "documentation",
+      metadata: { source: "defect-intelligence", type: "error_signature" },
+    });
+  }
+
+  // Ingest systemic weaknesses
+  for (const weakness of result.pattern_analysis?.systemic_weaknesses ?? []) {
+    items.push({
+      title: `Systemic Weakness`,
+      content: weakness,
+      content_type: "documentation",
+      metadata: { source: "defect-intelligence", type: "systemic_weakness" },
+    });
+  }
+
+  // Ingest recommendations
+  const allRecs = [
+    ...(result.recommendations?.quick_wins ?? []).map(r => `[Quick Win] ${r}`),
+    ...(result.recommendations?.sprint_focus ?? []).map(r => `[Sprint Focus] ${r}`),
+    ...(result.recommendations?.medium_term ?? []).map(r => `[Medium Term] ${r}`),
+  ];
+  if (allRecs.length > 0) {
+    items.push({
+      title: "Remediation Recommendations",
+      content: allRecs.join("\n\n"),
+      content_type: "documentation",
+      metadata: { source: "defect-intelligence", type: "recommendations" },
+    });
+  }
+
+  if (items.length === 0) return { success: true, created: 0 };
+
+  // Embedding integration is now resolved server-side by the backend's
+  // /api/kb/items/bulk endpoint — no API keys flow through the browser.
+  return bulkSaveToKB({
+    project_id: targetProject,
+    agent_source: "defect_intelligence",
+    items,
+    skip_duplicates: true,
+  });
+}
+
+// ─── Defect Template / Export ────────────────────────────────────────────────
+
+export interface DefectTicket {
+  summary: string;
+  description: string;
+  priority: string;
+  labels: string[];
+  component: string;
+  affectedTests: string[];
+}
+
+export function buildDefectTicket(cluster: {
+  label?: string;
+  name?: string;
+  rootCause?: string;
+  root_cause?: string;
+  suggestedFix?: string;
+  recommended_fix?: string;
+  impactLevel?: string;
+  severity?: string;
+  issueCategory?: string;
+  category?: string;
+  count?: number;
+  affected_count?: number;
+  testCases?: { name: string }[];
+  affected_test_cases?: string[];
+}): DefectTicket {
+  const name = cluster.label || cluster.name || "Unknown Cluster";
+  const rootCause = cluster.rootCause || cluster.root_cause || "Not identified";
+  const fix = cluster.suggestedFix || cluster.recommended_fix || "No fix suggested";
+  const severity = cluster.impactLevel || cluster.severity || "Medium";
+  const category = cluster.issueCategory || cluster.category || "Uncategorized";
+  const count = cluster.count ?? cluster.affected_count ?? 0;
+  const tests = cluster.testCases?.map(t => t.name) ?? cluster.affected_test_cases ?? [];
+
+  const priorityMap: Record<string, string> = {
+    critical: "Highest", high: "High", medium: "Medium", low: "Low",
+  };
+
+  return {
+    summary: `[Defect Intelligence] ${name}`,
+    description: [
+      `h2. Root Cause Analysis`,
+      rootCause,
+      ``,
+      `h2. AI-Suggested Fix`,
+      fix,
+      ``,
+      `h2. Details`,
+      `* *Category:* ${category}`,
+      `* *Severity:* ${severity}`,
+      `* *Affected Tests:* ${count}`,
+      ``,
+      tests.length > 0 ? `h2. Affected Test Cases\n${tests.slice(0, 20).map(t => `* ${t}`).join("\n")}` : "",
+      ``,
+      `_Generated by ZenseAI.QI — Defect Intelligence_`,
+    ].filter(Boolean).join("\n"),
+    priority: priorityMap[severity.toLowerCase()] || "Medium",
+    labels: ["defect-intelligence", "ai-generated", category.toLowerCase().replace(/\s+/g, "-")],
+    component: category,
+    affectedTests: tests,
+  };
+}
+
+export function copyDefectToClipboard(cluster: Parameters<typeof buildDefectTicket>[0]): void {
+  const ticket = buildDefectTicket(cluster);
+  const text = [
+    `Summary: ${ticket.summary}`,
+    `Priority: ${ticket.priority}`,
+    `Labels: ${ticket.labels.join(", ")}`,
+    `Component: ${ticket.component}`,
+    ``,
+    `--- Description ---`,
+    ticket.description,
+  ].join("\n");
+  navigator.clipboard.writeText(text);
+}
+
+export function exportAllDefectsAsCSV(
+  clusters: Parameters<typeof buildDefectTicket>[0][],
+): void {
+  const header = "Summary,Priority,Labels,Component,Description";
+  const rows = clusters.map((c) => {
+    const t = buildDefectTicket(c);
+    const esc = (s: string) => `"${s.replace(/"/g, '""').replace(/\n/g, "\\n")}"`;
+    return [esc(t.summary), esc(t.priority), esc(t.labels.join(";")), esc(t.component), esc(t.description)].join(",");
+  });
+  const csv = [header, ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `defect-intelligence-defects-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function exportAllDefectsAsJSON(
+  clusters: Parameters<typeof buildDefectTicket>[0][],
+): void {
+  const tickets = clusters.map(buildDefectTicket);
+  const json = JSON.stringify({ defects: tickets, exported_at: new Date().toISOString(), source: "ZenseAI.QI — Defect Intelligence" }, null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `defect-intelligence-defects-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── Jira Integration ────────────────────────────────────────────────────────
+
+export function getJiraConfig(): { baseUrl: string; email: string; apiToken: string; projectKey: string } | null {
+  try {
+    const sources = getConnectedSources();
+    const jira = sources.find(s => s.id === "jira");
+    if (!jira || !jira.email || !jira.apiTokenMasked) return null;
+    // Read actual token from localStorage
+    const raw = localStorage.getItem("zenseai_source_api_tokens");
+    const tokens: Record<string, string> = raw ? JSON.parse(raw) : {};
+    const token = tokens["jira"];
+    if (!token) return null;
+    return {
+      baseUrl: (jira as unknown as Record<string, unknown>).baseUrl as string || "",
+      email: jira.email,
+      apiToken: token,
+      projectKey: (jira as unknown as Record<string, unknown>).projectKey as string || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function pushDefectToJira(
+  cluster: Parameters<typeof buildDefectTicket>[0],
+  projectKey?: string,
+): Promise<{ success: boolean; key?: string; url?: string; error?: string }> {
+  // Try to use the DeepSpeci Jira proxy (port 8000) since it has the Jira integration
+  const DEEPSPECI_URL = process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
+  const ticket = buildDefectTicket(cluster);
+  try {
+    const res = await fetch(`${DEEPSPECI_URL}/jira/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "CREATE",
+        project_key: projectKey || "",
+        summary: ticket.summary,
+        description: ticket.description,
+        issue_type: "Bug",
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      return { success: false, error: `Jira push failed: ${err}` };
+    }
+    const data = await res.json();
+    return { success: true, key: data.key, url: data.url };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Jira connection failed" };
+  }
 }

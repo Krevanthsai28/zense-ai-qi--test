@@ -58,6 +58,8 @@ class GenerateRequest(BaseModel):
     llm_temperature: Optional[float] = None
     llm_provider: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Sector hint from frontend (e.g. 'bfsi', 'mcs', 'hls', 'tmt')
+    sector_hint: Optional[str] = None
     # Knowledge Base settings
     kb_enabled: bool = True
     kb_project_ids: List[str] = ["global"]
@@ -121,10 +123,10 @@ def _build_llm_config(req: GenerateRequest) -> dict:
       3. Frontend-provided API key with Google Gemini
       4. Backend .env Google API key
     Raises ValueError if no LLM API key is available."""
-    llm_provider = os.getenv("LLM_PROVIDER", "google").lower()
+    llm_provider = os.getenv("LLM_PROVIDER", "google").lower().replace("-", "_")
 
     # ── Azure AI Foundry (services.ai.azure.com) — routes by model family ──
-    effective_azure_provider = req.llm_provider or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
+    effective_azure_provider = (req.llm_provider or "").lower().replace("-", "_") or (llm_provider if llm_provider in ("azure", "azure_foundry") else None)
     if effective_azure_provider == "azure_foundry":
         endpoint = (req.llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "")
         api_key = (req.llm_api_key or "").strip() or os.getenv("AZURE_OPENAI_API_KEY", "")
@@ -205,6 +207,55 @@ def _build_llm_config(req: GenerateRequest) -> dict:
             "auth_value": auth_value,
             "token_key": token_key,
             "temperature": req.llm_temperature if req.llm_temperature is not None else 1.0,
+            "max_tokens": 16384,
+            "use_json_format": True,
+        }
+
+    # ── OpenAI (api.openai.com) ──
+    if req.llm_provider == "openai":
+        api_key = (req.llm_api_key or "").strip() or os.getenv("OPENAI_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "OpenAI API key not configured. Please add an API key in the "
+                "Integrations page (OpenAI provider) or set OPENAI_API_KEY in agents/.env."
+            )
+        model = _normalize_model_name((req.llm_model or "").strip() or "gpt-4o")
+        model_lower = model.lower()
+        is_reasoning = any(x in model_lower for x in ("o1", "o3", "o4-mini", "o1-mini", "o3-mini"))
+        uses_completion_tokens = is_reasoning or "gpt-5." in model_lower
+        token_key = "max_completion_tokens" if uses_completion_tokens else "max_tokens"
+        temperature = req.llm_temperature if req.llm_temperature is not None else 1.0
+        print(f"[CaseGeni] Using OpenAI: model={model}, token_key={token_key}")
+        return {
+            "provider": "openai",
+            "model": model,
+            "api_key": api_key,
+            "base_url": "https://api.openai.com/v1",
+            "temperature": temperature,
+            "max_tokens": 16384,
+            "token_key": token_key,
+            "use_json_format": True,
+            "auth_header": "Authorization",
+            "auth_value": f"Bearer {api_key}",
+        }
+
+    # ── Anthropic Claude (api.anthropic.com) ──
+    if req.llm_provider in ("claude", "anthropic"):
+        api_key = (req.llm_api_key or "").strip() or os.getenv("ANTHROPIC_API_KEY", "") or os.getenv("CLAUDE_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "Anthropic API key not configured. Please add an API key in the "
+                "Integrations page (Claude provider) or set ANTHROPIC_API_KEY in agents/.env."
+            )
+        model = (req.llm_model or "").strip() or "claude-sonnet-4-20250514"
+        temperature = req.llm_temperature if req.llm_temperature is not None else 1.0
+        print(f"[CaseGeni] Using Anthropic Claude: model={model}")
+        return {
+            "provider": "claude",
+            "model": model,
+            "api_key": api_key,
+            "base_url": "https://api.anthropic.com/v1",
+            "temperature": temperature,
             "max_tokens": 16384,
             "use_json_format": True,
         }
@@ -353,7 +404,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         # A2 — pass project_state into domain_context so A4 can access it
         a2 = A2DomainApp(base_dir)
         domain_analysis = a2.execute(
-            req.text, state["project_state"], state["state_driven_focus"])
+            req.text, state["project_state"], state["state_driven_focus"],
+            sector_hint=req.sector_hint or "",
+            llm_config=llm_config)
         state["domain_analysis"] = {
             **domain_analysis,
             "project_state": state["project_state"],  # A4 new code reads this
@@ -379,8 +432,8 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 execution_mode=execution_mode,
                 llm_config=llm_config,
             )
-        except RuntimeError as a4_exc:
-            # Primary model overloaded — try fallback model before going fully offline.
+        except (RuntimeError, ValueError) as a4_exc:
+            # Primary model failed — try fallback model before raising.
             fallback_llm = _build_fallback_llm_config(llm_config)
             if fallback_llm:
                 print(f"[CaseGeni] A4 primary LLM failed, retrying with fallback model {fallback_llm['model']}...")
@@ -393,23 +446,27 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                         execution_mode=execution_mode,
                         llm_config=fallback_llm,
                     )
-                except RuntimeError:
-                    fallback_llm = None  # force offline below
-            if not fallback_llm:
-                print(f"[CaseGeni] A4 online LLM failed ({a4_exc}). Falling back to offline derivation.")
-                scn = a4.execute(
-                    req_result["requirements"],
-                    state["domain_analysis"],
-                    req.layers,
-                    effective_test_types,
-                    execution_mode="offline",
-                )
+                except (RuntimeError, ValueError) as fallback_exc:
+                    raise RuntimeError(
+                        f"LLM failed for scenario derivation (A4). "
+                        f"Primary: {a4_exc} | Fallback: {fallback_exc}"
+                    ) from fallback_exc
+            else:
+                raise RuntimeError(
+                    f"LLM failed for scenario derivation (A4): {a4_exc}"
+                ) from a4_exc
         state.update(scn)
         emit(*stages[4])
         if check_cancel(): return
 
-        # A5 — emit per-test-case progress in the 58-65% band
+        # Guard: if A4 produced no blueprints, fail early with a clear error
         total_blueprints = len(scn.get("scenario_blueprints", []))
+        if total_blueprints == 0:
+            raise RuntimeError(
+                f"No scenario blueprints were derived from the input (model={llm_config.get('model', 'unknown')}). "
+                f"The LLM may have failed to parse the requirements. "
+                f"Try a different model or check that the input contains valid user stories/acceptance criteria."
+            )
         _a5_last_pct = [58]
 
         def _a5_progress(current: int, total: int, detail: str = "") -> None:
@@ -449,29 +506,33 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         try:
             gen = a5.execute(
                 scn["scenario_blueprints"], req.text, execution_mode, llm_config,
+                selected_exec_tags=req.execution_tags or [],
+                selected_test_types=effective_test_types,
                 progress_callback=_a5_progress if total_blueprints > 0 else None,
                 kb_context=kb_context,
             )
-        except RuntimeError as a5_exc:
-            # Primary model overloaded — try fallback model before going fully offline.
+        except (RuntimeError, ValueError) as a5_exc:
+            # Primary model failed — try fallback model before raising.
             fallback_llm = _build_fallback_llm_config(llm_config)
             if fallback_llm:
                 print(f"[CaseGeni] A5 primary LLM failed, retrying with fallback model {fallback_llm['model']}...")
                 try:
                     gen = a5.execute(
                         scn["scenario_blueprints"], req.text, execution_mode, fallback_llm,
+                        selected_exec_tags=req.execution_tags or [],
+                        selected_test_types=effective_test_types,
                         progress_callback=_a5_progress if total_blueprints > 0 else None,
                         kb_context=kb_context,
                     )
-                except RuntimeError:
-                    fallback_llm = None  # force offline below
-            if not fallback_llm:
-                print(f"[CaseGeni] A5 online LLM failed ({a5_exc}). Falling back to offline generation.")
-                gen = a5.execute(
-                    scn["scenario_blueprints"], req.text, "offline", {},
-                    progress_callback=_a5_progress if total_blueprints > 0 else None,
-                    kb_context=kb_context,
-                )
+                except (RuntimeError, ValueError) as fallback_exc:
+                    raise RuntimeError(
+                        f"LLM failed for test generation (A5). "
+                        f"Primary: {a5_exc} | Fallback: {fallback_exc}"
+                    ) from fallback_exc
+            else:
+                raise RuntimeError(
+                    f"LLM failed for test generation (A5): {a5_exc}"
+                ) from a5_exc
         gen["test_cases"] = apply_schema_guardrail_bulk(gen["test_cases"])
 
         # Apply selected execution_tags to every test case as a baseline —
@@ -487,6 +548,15 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         state["llm_meta"] = gen.get("llm_meta", {})
         tc_count = len(gen["test_cases"])
+        if tc_count == 0:
+            llm_meta = gen.get("llm_meta", {})
+            source = llm_meta.get("generator_source", "unknown")
+            model = llm_meta.get("model", llm_config.get("model", "unknown"))
+            raise RuntimeError(
+                f"No test cases were generated (source={source}, model={model}). "
+                f"The LLM may have returned an unparseable response or the input "
+                f"produced no scenario blueprints. Try a different model or simplify your input."
+            )
         emit(stages[5][0], stages[5][1], detail=f"{tc_count} test cases generated")
         if check_cancel(): return
 
@@ -729,6 +799,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "casegeni"
     items: List[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[dict] = None
 
 
 @router.post("/kb/projects")
@@ -795,15 +866,18 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
             for item in request.items
         ]
         
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
+        payload = {
                 "project_id": request.project_id,
                 "agent_source": request.agent_source,
                 "items": items_data,
                 "skip_duplicates": request.skip_duplicates,
-            },
-            timeout=30
+            }
+        if request.integration:
+            payload["integration"] = request.integration
+        response = httpx.post(
+            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+            json=payload,
+            timeout=300
         )
         
         if response.status_code == 404:

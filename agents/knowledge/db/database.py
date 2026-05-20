@@ -4,6 +4,7 @@ ZenseAI.QI Knowledge Service - Database Connection
 Async SQLAlchemy engine and session management.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -70,10 +71,42 @@ async def get_db_context() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db():
-    """Initialize database connection (verify connectivity)."""
-    async with engine.begin() as conn:
-        # Just verify connection works
-        await conn.execute(text("SELECT 1"))
+    """Initialize database — verify connectivity, enable extensions, and create tables."""
+    import sqlalchemy.exc as sa_exc
+
+    max_retries = 30
+    retry_delay = 1  # seconds
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("SELECT 1"))
+                # Ensure pgvector extension is present (idempotent)
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                # Auto-create any new tables (e.g. llm_configurations)
+                await conn.run_sync(Base.metadata.create_all)
+            return  # Success
+        except (OSError, ConnectionRefusedError) as e:
+            # Transient connection error — retry
+            if attempt == max_retries:
+                raise
+            print(f"[DB] Connection attempt {attempt}/{max_retries} failed: {e}")
+            print(f"[DB] Retrying in {retry_delay}s...")
+            await asyncio.sleep(retry_delay)
+        except Exception as e:
+            # Check if the root cause is a connection error (asyncpg wraps it)
+            cause = e.__cause__ or e.__context__
+            is_conn_error = isinstance(e, (OSError, ConnectionRefusedError)) or \
+                            isinstance(cause, (OSError, ConnectionRefusedError)) or \
+                            "Connection refused" in str(e) or \
+                            "connect" in str(type(e).__name__).lower()
+            if is_conn_error and attempt < max_retries:
+                print(f"[DB] Connection attempt {attempt}/{max_retries} failed: {e}")
+                print(f"[DB] Retrying in {retry_delay}s...")
+                await asyncio.sleep(retry_delay)
+            else:
+                # Non-transient error (schema, permissions, etc.) — fail immediately
+                raise
 
 
 async def close_db():

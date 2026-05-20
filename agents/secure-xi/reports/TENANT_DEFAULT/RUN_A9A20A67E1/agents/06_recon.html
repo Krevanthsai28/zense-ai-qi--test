@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Reconnaissance | SecureXi</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #F1F5F9; color: #1E293B; font-size: 14px; line-height: 1.6;
+}
+.top-bar {
+  background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 100%);
+  color: white; padding: 14px 28px; display: flex; align-items: center;
+  gap: 14px; box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+}
+.top-bar .logo { font-size: 22px; font-weight: 800; letter-spacing: 1px; }
+.top-bar .subtitle { font-size: 12px; color: #94A3B8; }
+.top-bar .run-id { margin-left:auto; font-size: 11px; color: #CBD5E1;
+  background: rgba(255,255,255,0.1); padding: 4px 10px; border-radius: 6px; }
+.page { max-width: 1320px; margin: 0 auto; padding: 24px; }
+.card {
+  background: white; border-radius: 10px; padding: 20px 24px;
+  margin-bottom: 18px; box-shadow: 0 1px 6px rgba(15,23,42,0.06);
+  border: 1px solid #E2E8F0;
+}
+.card h2 { font-size: 15px; font-weight: 700; color: #0F172A;
+  border-bottom: 2px solid #E2E8F0; padding-bottom: 8px; margin-bottom: 14px; }
+.card h3 { font-size: 13px; font-weight: 600; color: #334155; margin: 12px 0 8px; }
+.stats-bar { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.stat-chip {
+  background: white; border: 1px solid #E2E8F0; border-radius: 8px;
+  padding: 12px 18px; flex: 1; min-width: 120px; text-align: center;
+  box-shadow: 0 1px 4px rgba(15,23,42,0.05);
+}
+.stat-chip .val { font-size: 26px; font-weight: 800; color: #0F172A; }
+.stat-chip .lbl { font-size: 11px; color: #64748B; text-transform: uppercase;
+  letter-spacing: 0.5px; margin-top: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead th { background: #F8FAFC; color: #374151; font-weight: 700;
+  padding: 9px 12px; border-bottom: 2px solid #E2E8F0; text-align: left;
+  white-space: nowrap; }
+tbody tr { border-bottom: 1px solid #F1F5F9; }
+tbody tr:hover { background: #F8FAFC; }
+tbody td { padding: 8px 12px; vertical-align: top; }
+.mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
+details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+details > summary:hover { color: #2563EB; }
+.nav-ribbon {
+  background: white; border-bottom: 1px solid #E2E8F0;
+  padding: 8px 28px; display: flex; gap: 8px; flex-wrap: wrap;
+  font-size: 12px;
+}
+.nav-ribbon a {
+  color: #2563EB; text-decoration: none; padding: 3px 10px;
+  border-radius: 6px; border: 1px solid #BFDBFE;
+}
+.nav-ribbon a:hover { background: #EFF6FF; }
+.dl-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.dl-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600;
+  text-decoration: none; border: 1px solid;
+}
+.dl-btn.json { color: #0369A1; border-color: #7DD3FC; background: #F0F9FF; }
+.dl-btn.md   { color: #065F46; border-color: #6EE7B7; background: #ECFDF5; }
+.dl-btn.html { color: #6D28D9; border-color: #C4B5FD; background: #F5F3FF; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 12px;
+  background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;
+  padding: 12px; max-height: 300px; overflow-y: auto; }
+.search-bar { padding: 8px 12px; border: 1px solid #CBD5E1; border-radius: 7px;
+  font-size: 13px; width: 280px; margin-bottom: 12px; }
+@media print {
+  .top-bar, .nav-ribbon { break-after: avoid; }
+  .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+  .dl-row, .search-bar { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="top-bar">
+  <div>
+    <div class="logo">🔒 SecureXi</div>
+    <div class="subtitle">Enterprise Security Testing Platform</div>
+  </div>
+  <div class="run-id">RUN: RUN_A9A20A67E1</div>
+</div>
+<div class="nav-ribbon">
+  <strong style="color:#374151;margin-right:4px;">Reports:</strong>
+  <a href="../00_executive_dashboard.html">🏠 Dashboard</a>
+  <a href="../findings_register.html">📋 Findings</a>
+  <a href="../remediation_board.html">🎫 Remediation</a>
+  <a href="01_asset_discovery.html" style="">🗺️ Asset Discovery</a>
+  <a href="02_sast_dast_orchestration.html" style="">🔍 SAST / DAST Orchestration</a>
+  <a href="03_api_vulnerability_testing.html" style="">🔐 API Vulnerability Testing</a>
+  <a href="04_fuzzing_pentest_automation.html" style="">🔨 Fuzzing &amp; Pentest Automation</a>
+  <a href="05_dependency_cve_analysis.html" style="">📦 Dependency CVE Analysis</a>
+  <a href="06_recon.html" style="">🕵️ Reconnaissance</a>
+  <a href="07_threat_modeling.html" style="">⚠️ Threat Modeling</a>
+  <a href="08_zap_scan.html" style="">⚡ ZAP Dynamic Scan</a>
+  <a href="09_nuclei_scan.html" style="">🧬 Nuclei Template Scan</a>
+  <a href="10_burp_scan.html" style="">🦈 Burp Suite Scan</a>
+  <a href="11_api_fuzz.html" style="">🌊 API Fuzzing</a>
+  <a href="12_findings_analysis.html" style="">📊 Findings Analysis</a>
+  <a href="13_security_strategy.html" style="">📋 Security Strategy</a>
+  <a href="14_remediation_dashboarding.html" style="">🎫 Remediation Dashboarding</a>
+</div>
+<div class="page">
+
+<div class="card" style="border-left:4px solid #2563EB;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+    <div>
+      <h1 style="font-size:20px;font-weight:800;color:#0F172A;">
+        🕵️ Reconnaissance
+      </h1>
+      <p style="color:#64748B;font-size:12px;margin-top:4px;">
+        Agent 06 of 14
+        &nbsp;|&nbsp; Run: <span class='mono'>RUN_A9A20A67E1</span>
+        &nbsp;|&nbsp; Tenant: TENANT_DEFAULT
+      </p>
+    </div>
+    <span style='background:#DCFCE7;color:#16A34A;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;'>Completed</span>
+  </div>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-chip">
+    <div class="val">7</div>
+    <div class="lbl">FINDINGS</div>
+  </div>
+  <div class="stat-chip"><div class="val" style="color:#7F1D1D">1</div><div class="lbl">CRITICAL</div></div><div class="stat-chip"><div class="val" style="color:#C2410C">2</div><div class="lbl">HIGH</div></div><div class="stat-chip"><div class="val" style="color:#B45309">3</div><div class="lbl">MEDIUM</div></div><div class="stat-chip"><div class="val" style="color:#166534">1</div><div class="lbl">LOW</div></div>
+  <div class="stat-chip">
+    <div class="val" style="font-size:18px;">4m 22s</div>
+    <div class="lbl">DURATION</div>
+  </div>
+  <div class="stat-chip">
+    <div class="val" style="font-size:14px;">llm</div>
+    <div class="lbl">CONTENT SOURCE</div>
+  </div>
+</div>
+<div class='dl-row'><a class='dl-btn json' href='06_recon.json'>⬇ Download JSON</a><a class='dl-btn md' href='06_recon.md'>📝 Download Markdown</a></div><div class='card'><h2>Endpoint Inventory</h2><table><tbody><tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Login</td><td>{
+  &quot;method&quot;: &quot;POST&quot;,
+  &quot;description&quot;: &quot;Login endpoint&quot;,
+  &quot;risk_score&quot;: 0.7
+}</td></tr>
+<tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Users/2</td><td>{
+  &quot;method&quot;: &quot;GET&quot;,
+  &quot;description&quot;: &quot;Retrieve user profile by ID&quot;,
+  &quot;risk_score&quot;: 0.8
+}</td></tr>
+<tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Users</td><td>{
+  &quot;method&quot;: &quot;GET&quot;,
+  &quot;description&quot;: &quot;Retrieve list of users&quot;,
+  &quot;risk_score&quot;: 0.6
+}</td></tr>
+<tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Register</td><td>{
+  &quot;method&quot;: &quot;POST&quot;,
+  &quot;description&quot;: &quot;Register new user&quot;,
+  &quot;risk_score&quot;: 0.7
+}</td></tr>
+<tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Users/2 (Put - Update)</td><td>{
+  &quot;method&quot;: &quot;PUT&quot;,
+  &quot;description&quot;: &quot;Update user profile by ID&quot;,
+  &quot;risk_score&quot;: 0.8
+}</td></tr>
+<tr><td style='font-weight:600;color:#374151;white-space:nowrap;'>Https://Reqres.In/Api/Users/2 (Delete)</td><td>{
+  &quot;method&quot;: &quot;DELETE&quot;,
+  &quot;description&quot;: &quot;Delete user profile by ID&quot;,
+  &quot;risk_score&quot;: 0.9
+}</td></tr>
+</tbody></table></div><div class='card'><h2>🔎 Findings from this Agent</h2><table>
+<thead><tr><th>ID</th><th>Severity</th><th>Category</th><th>Title / Description</th><th>Remediation</th><th>CWE</th></tr></thead>
+<tbody><tr><td class='mono' style='font-size:11px;'>FDG_2049DE937594</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>access-control</td><td><strong>Insufficient Rate Limiting on Login Endpoint</strong><br/><span style='color:#64748B;font-size:12px;'>The login endpoint (/api/login) is subject to rate limiting of 5 attempts per IP per minute. This is a basic mitigation but may not be sufficient to prevent brute-force attacks, especially given the p…</span></td><td style='font-size:12px;'>Implement adaptive rate limiting based on user behavior and threat intelligence.  Consider CAPTCHA or account lockout mechanisms for repeated failed login attem…</td><td class='mono' style='font-size:11px;'>400; 299</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_FF8B2E47BBC5</td><td><span style='background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>HIGH</span></td><td>access-control</td><td><strong>Potential BOLA (Broken Object Level Authorization) Vulnerability</strong><br/><span style='color:#64748B;font-size:12px;'>The acceptance criteria mandates prevention of leaking other users&#x27; data from the /api/users/:id endpoint.  If the application doesn&#x27;t properly enforce object-level authorization, a malicious user mig…</span></td><td style='font-size:12px;'>Implement robust object-level authorization checks on the /api/users/:id endpoint.  Verify that the authenticated user has permission to access the requested re…</td><td class='mono' style='font-size:11px;'>133</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_E4387C526323</td><td><span style='background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>HIGH</span></td><td>transport-layer-protection</td><td><strong>Missing HTTPS Enforcement</strong><br/><span style='color:#64748B;font-size:12px;'>While the acceptance criteria requires redirection of HTTP requests to HTTPS, the current configuration might not enforce this.  This leaves the API vulnerable to eavesdropping and man-in-the-middle a…</span></td><td style='font-size:12px;'>Configure the web server to redirect all HTTP requests to HTTPS.  Enforce HTTPS-only connections by disabling HTTP support entirely.</td><td class='mono' style='font-size:11px;'>200</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_A644106CA553</td><td><span style='background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>LOW</span></td><td>authentication</td><td><strong>JWT Token Expiration Time Too Short</strong><br/><span style='color:#64748B;font-size:12px;'>JWT tokens expire after only 10 minutes. While this reduces the window of opportunity for token reuse, it can also lead to frequent user authentication prompts and a degraded user experience.  Evaluat…</span></td><td style='font-size:12px;'>Review the token expiration time and consider increasing it to a more reasonable value, while still maintaining adequate security. Implement token refresh mecha…</td><td class='mono' style='font-size:11px;'>599</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_EDBB63D7AAFD</td><td><span style='background:#FEF2F2;color:#9B1C1C;border:1px solid #FECACA;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>CRITICAL</span></td><td>logging</td><td><strong>Potential for Password Exposure in Logs</strong><br/><span style='color:#64748B;font-size:12px;'>The acceptance criteria explicitly prohibits passwords from appearing in logs.  However, if the application&#x27;s logging mechanism is not properly configured, passwords could be inadvertently logged, cre…</span></td><td style='font-size:12px;'>Implement secure logging practices.  Sanitize all input data before logging, ensuring that passwords and other sensitive information are masked or redacted.  Re…</td><td class='mono' style='font-size:11px;'>201</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_4649B9AEDDBC</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>access-control</td><td><strong>CORS Policy Needs Restriction</strong><br/><span style='color:#64748B;font-size:12px;'>The acceptance criteria mandates restricting allowed origins in the CORS policy to registered clients only.  A permissive CORS policy can allow unauthorized cross-origin requests, potentially leading …</span></td><td style='font-size:12px;'>Configure the CORS policy to allow only requests from registered client domains.  Avoid using wildcard origins (*).</td><td class='mono' style='font-size:11px;'>1046</td></tr>
+<tr><td class='mono' style='font-size:11px;'>FDG_F766C8D9A6C6</td><td><span style='background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px;'>MEDIUM</span></td><td>error-handling</td><td><strong>Error Handling - Returning 500 for Invalid JWT</strong><br/><span style='color:#64748B;font-size:12px;'>The acceptance criteria requires returning a 401 status code for invalid JWT tokens, not a 500. Returning a 500 can expose internal server details and potentially aid attackers in understanding the ap…</span></td><td style='font-size:12px;'>Update the application&#x27;s error handling logic to return a 401 status code when an invalid JWT token is presented.  Avoid exposing internal server details in err…</td><td class='mono' style='font-size:11px;'>448</td></tr>
+</tbody>
+</table></div><div style='margin-top:8px;font-size:11px;color:#94A3B8;'>Generated by: openai_compatible / gemma3:12b</div>
+</div>
+<div style="text-align:center;padding:20px;font-size:11px;color:#94A3B8;">
+  Generated by SecureXi on 2026-05-05 08:38 UTC
+  &nbsp;|&nbsp; Run ID: RUN_A9A20A67E1
+</div>
+</body>
+</html>

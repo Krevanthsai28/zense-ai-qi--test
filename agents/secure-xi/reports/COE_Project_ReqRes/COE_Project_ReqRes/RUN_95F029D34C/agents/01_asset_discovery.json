@@ -1,0 +1,156 @@
+{
+  "agent_id": "asset_discovery",
+  "run_id": "RUN_95F029D34C",
+  "status": "completed",
+  "started_at": "",
+  "finished_at": "",
+  "attempts": 2,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_C95A06C2E9A1",
+      "agent_id": "asset_discovery",
+      "title": "Internet Exposure Risk - Lack of Rate Limiting",
+      "description": "The login and user retrieval endpoints are directly exposed to the internet without rate limiting, increasing the risk of brute-force attacks and denial-of-service. Without adequate rate limiting, attackers can rapidly attempt to compromise user accounts or exhaust server resources.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "Internet Exposure",
+      "asset_token": "HOST_4D529135",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 2021 - A01:2021 - Broken Access Control",
+        "NIST SSDF - AC-3"
+      ],
+      "evidence_refs": [
+        "metadata.internet_exposed",
+        "outputs.trust_boundaries.TB_1"
+      ],
+      "remediation": "Implement rate limiting on the /api/login and /api/users/2 endpoints. Consider using a WAF with rate limiting capabilities or implementing custom rate limiting logic within the application.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_4ADC7E13C261",
+      "agent_id": "asset_discovery",
+      "title": "Missing Authentication Controls on Sensitive Paths",
+      "description": "While JWT tokens are used, input validation on the `/api/users/2` endpoint could be improved.  Without thorough input validation, a malicious actor can potentially craft parameters to bypass the expected functionality or expose sensitive information.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "Authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://reqres.in/api/users/2",
+      "cwe_ids": [
+        "CWE-306"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 2021 - A03:2021 - Injection",
+        "OWASP ASVS 4.0.3 - V4 API Security Validation"
+      ],
+      "evidence_refs": [
+        "metadata.acceptance_criteria_masked",
+        "outputs.trust_boundaries.TB_2"
+      ],
+      "remediation": "Implement robust input validation for all parameters accepted by the `/api/users/2` endpoint. Ensure that the application properly sanitizes and validates any user-supplied input to prevent injection attacks.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_CB8F2695AE78",
+      "agent_id": "asset_discovery",
+      "title": "Trust Boundary Violation - Lack of Mutual TLS",
+      "description": "Communication between the AuthService and UserService does not utilize mutual TLS, leaving the connection susceptible to eavesdropping and man-in-the-middle attacks. Enforcing mutual TLS would ensure only authorized services can communicate with each other, greatly reducing the attack surface.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "Trust Boundary",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-602"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3 - V5 Network Security Validation"
+      ],
+      "evidence_refs": [
+        "outputs.trust_boundaries.TB_3"
+      ],
+      "remediation": "Implement mutual TLS for communication between the AuthService and UserService. This requires configuring both services with appropriate certificates and updating the network configuration to enforce TLS 1.3 with client certificate authentication.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_7929D15ED412",
+      "agent_id": "asset_discovery",
+      "title": "Endpoint Enumeration Risk",
+      "description": "The endpoint inventory is incomplete, specifically lacking documentation for the Public Demo Environment beyond its name.  This increases the likelihood that attackers can discover and exploit undocumented endpoints or functionalities.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "Endpoint Discovery",
+      "asset_token": "ENV_B03D65CB",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3 - V1.1 Information Disclosure"
+      ],
+      "evidence_refs": [
+        "outputs.unknown_assets"
+      ],
+      "remediation": "Thoroughly document all endpoints within the application, including the Public Demo Environment. Maintain an updated API inventory and perform regular endpoint discovery scans to identify any undocumented endpoints.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_C44831D7FC76",
+      "agent_id": "asset_discovery",
+      "title": "Missing Rate Limiting on Authentication Endpoints",
+      "description": "The `/api/login` endpoint is vulnerable to brute-force attacks due to the absence of rate limiting. Without effective rate limiting, attackers can rapidly attempt to compromise user credentials, potentially leading to a large-scale account takeover.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "Authentication",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-799"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 2021 - A02:2021 - Broken Authentication",
+        "NIST SSDF - AC-4"
+      ],
+      "evidence_refs": [
+        "metadata.internet_exposed",
+        "outputs.trust_boundaries.TB_1"
+      ],
+      "remediation": "Implement rate limiting on the `/api/login` endpoint. This can be achieved by using a reverse proxy with rate limiting capabilities or by implementing custom rate limiting logic within the application.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_F6E322AD53D9",
+      "agent_id": "asset_discovery",
+      "title": "Token Expiration Time Too Short",
+      "description": "The JWT token expiration time is set to only 10 minutes. This short expiration window could force users to re-authenticate frequently, potentially disrupting workflow and creating user frustration.",
+      "severity": "low",
+      "confidence": 0.8,
+      "category": "Authentication",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 2021 - A02:2021 - Broken Authentication"
+      ],
+      "evidence_refs": [
+        "metadata.acceptance_criteria_masked"
+      ],
+      "remediation": "Review the token expiration time and consider increasing it to a more reasonable duration (e.g., 30 minutes or 1 hour) while balancing security and user experience.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {}
+}

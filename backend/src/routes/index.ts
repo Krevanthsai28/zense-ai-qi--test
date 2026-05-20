@@ -1,0 +1,40 @@
+import { Router } from "express";
+import { authRoutes } from "../modules/auth/auth.routes.js";
+import { agentRoutes } from "../modules/agent/agent.routes.js";
+import { sectorRoutes } from "../modules/sector/sector.routes.js";
+import { executionRoutes } from "../modules/execution/execution.routes.js";
+import { projectRoutes } from "../modules/project/project.routes.js";
+import { pipelineRoutes } from "../modules/pipeline/pipeline.routes.js";
+import { pipelineRunRoutes } from "../modules/pipeline-run/pipeline-run.routes.js";
+import { agentOutputRoutes } from "../modules/agent-output/agent-output.routes.js";
+import { llmIntegrationRoutes } from "../modules/llm-integration/llm-integration.routes.js";
+import { sourceIntegrationRoutes } from "../modules/source-integration/source-integration.routes.js";
+import { llmRoutes } from "../modules/llm/llm.routes.js";
+import { kbRoutes } from "../modules/kb/kb.routes.js";
+import { riaRoutes } from "../modules/ria/ria.routes.js";
+import { requireAuth } from "../middlewares/auth.middleware.js";
+
+const router = Router();
+
+// Auth (public + protected; handled inside the router)
+router.use("/auth", authRoutes);
+
+// Integrations (tenant-scoped; one user's config = whole tenant's config)
+const integrationsRouter = Router();
+integrationsRouter.use("/llm", llmIntegrationRoutes);
+integrationsRouter.use("/sources", sourceIntegrationRoutes);
+
+// Authenticated API surface
+router.use("/agents", requireAuth, agentRoutes);
+router.use("/sectors", requireAuth, sectorRoutes);
+router.use("/executions", requireAuth, executionRoutes);
+router.use("/projects", requireAuth, projectRoutes);
+router.use("/pipelines", requireAuth, pipelineRoutes);
+router.use("/pipeline-runs", requireAuth, pipelineRunRoutes);
+router.use("/agent-outputs", requireAuth, agentOutputRoutes);
+router.use("/integrations", requireAuth, integrationsRouter);
+router.use("/llm", requireAuth, llmRoutes);
+router.use("/kb", requireAuth, kbRoutes);
+router.use("/ria", requireAuth, riaRoutes);
+
+export const apiRoutes = router;

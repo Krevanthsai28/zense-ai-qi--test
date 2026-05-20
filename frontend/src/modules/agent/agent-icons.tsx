@@ -11,6 +11,9 @@ import {
   Zap,
   ShieldCheck,
   Accessibility,
+  ClipboardCheck,
+  Banknote,
+  Eye,
   type LucideIcon,
   Gamepad2,
 } from "lucide-react";
@@ -42,12 +45,26 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     iconColor: "text-emerald-600 dark:text-emerald-400",
     borderColor: "border-emerald-500/50",
   },
+  "test-reviewer": {
+    Icon: ClipboardCheck,
+    gradient: "from-lime-500 to-emerald-600",
+    solidBg: "bg-lime-100 dark:bg-lime-900/30",
+    iconColor: "text-lime-600 dark:text-lime-400",
+    borderColor: "border-lime-500/50",
+  },
   datageni: {
     Icon: Database,
     gradient: "from-cyan-500 to-cyan-600",
     solidBg: "bg-cyan-100 dark:bg-cyan-900/30",
     iconColor: "text-cyan-600 dark:text-cyan-400",
     borderColor: "border-cyan-500/50",
+  },
+  "payments-rail": {
+    Icon: Banknote,
+    gradient: "from-sky-500 to-blue-600",
+    solidBg: "bg-sky-100 dark:bg-sky-900/30",
+    iconColor: "text-sky-600 dark:text-sky-400",
+    borderColor: "border-sky-500/50",
   },
   "auto-playpilot": {
     Icon: Bot,
@@ -119,6 +136,13 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     iconColor: "text-teal-600 dark:text-teal-400",
     borderColor: "border-teal-500/50",
   },
+  "visual-detector": {
+    Icon: Eye,
+    gradient: "from-blue-500 to-violet-600",
+    solidBg: "bg-blue-100 dark:bg-violet-900/30",
+    iconColor: "text-blue-600 dark:text-violet-400",
+    borderColor: "border-violet-500/50",
+  },
 };
 
 /** Fallback config for unknown agent IDs */
@@ -131,5 +155,6 @@ const FALLBACK: AgentIconConfig = {
 };
 
 export function getAgentIcon(agentId: string): AgentIconConfig {
-  return AGENT_ICONS[agentId] ?? FALLBACK;
+  // Direct match first, then try base ID (strips :mode suffix for pipeline sub-cards)
+  return AGENT_ICONS[agentId] ?? AGENT_ICONS[agentId.split(":")[0]] ?? FALLBACK;
 }

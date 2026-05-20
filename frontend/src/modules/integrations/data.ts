@@ -4,16 +4,16 @@ export const llmProviders: LLMProvider[] = [
   {
     id: "openai",
     name: "OpenAI",
-    description: "GPT-4 and GPT-3.5 models for advanced language understanding",
+    description: "GPT-5.4 and GPT-4 models from OpenAI via api.openai.com",
     logo: "https://static.vecteezy.com/system/resources/previews/022/841/109/non_2x/chatgpt-logo-transparent-background-free-png.png",
-    models: ["gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"],
+    models: ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"],
   },
   {
     id: "gemini",
     name: "Google Gemini",
     description: "Google's multimodal AI model with powerful reasoning capabilities",
     logo: "https://www.gstatic.com/lamda/images/gemini_sparkle_v002_d4735304ff6292a690345.svg",
-    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"],
   },
   {
     id: "claude",
@@ -118,7 +118,7 @@ export const externalSources: ExternalSource[] = [
     id: "testrail",
     name: "TestRail",
     description: "Test case management software",
-    logo: "https://testdino.com/wp-content/uploads/2025/11/TestRail-1.png",
+    logo: "https://media.licdn.com/dms/image/v2/C560BAQFEHwRUizocig/company-logo_200_200/company-logo_200_200/0/1679697418730/testrail_logo?e=2147483647&v=beta&t=e2Ce8Rh7_6fdwPsXHgbfof9BsE-as1k24KRPE-W4Q-U",
     category: "Testing Tools",
   },
   {
@@ -209,9 +209,50 @@ export const externalSources: ExternalSource[] = [
     logo: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQLPMtcwykKr9yoXtLyyNF-ia1rjcvkF2eLeg&s",
     category: "Version Control",
   },
+
+  // Design Tools
+  {
+    id: "figma",
+    name: "Figma",
+    description: "Design collaboration platform — required for Visual Detector agent",
+    logo: "https://cdn.worldvectorlogo.com/logos/figma-icon.svg",
+    category: "Design Tools",
+  },
+
+  // Cloud Devices
+  {
+    id: "lambdatest",
+    name: "LambdaTest",
+    description: "Cloud cross-browser and real device testing for mobile visual testing",
+    logo: "https://techbagfrontend.s3-ap-south-1.amazonaws.com/logos/wTuCVuR7naSPAXxd45mC5S.png",
+    category: "Cloud Devices",
+  },
+
+  // Security Tools
+  {
+    id: "owasp-zap",
+    name: "OWASP ZAP",
+    description: "Open-source web application security scanner for active/passive scanning",
+    logo: "https://www.zaproxy.org/img/zap-logo.png",
+    category: "Security Tools",
+  },
+  {
+    id: "burp-suite",
+    name: "Burp Suite Enterprise",
+    description: "Automated web vulnerability scanner from PortSwigger",
+    logo: "https://portswigger.net/content/images/logos/portswigger-logo.svg",
+    category: "Security Tools",
+  },
+  {
+    id: "nuclei",
+    name: "Nuclei",
+    description: "Fast vulnerability scanner with community-driven templates",
+    logo: "https://avatars.githubusercontent.com/u/50994705",
+    category: "Security Tools",
+  },
 ];
 
-export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control"];
+export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control", "Design Tools", "Cloud Devices", "Security Tools"];
 
 // ─── Maximum temperatures per model ──────────────────────────────────────────
 // Based on each provider's API documentation limits.
@@ -225,7 +266,11 @@ export const sourceCategories = ["Project Planners", "Testing Tools", "Deploymen
 
 export const MODEL_MAX_TEMPERATURES: Record<string, number> = {
   // OpenAI — max 2.0
+  "gpt-5.4":            2.0,
+  "gpt-5.4-mini":       2.0,
+  "gpt-5.4-nano":       2.0,
   "gpt-4o":             2.0,
+  "gpt-4o-mini":        2.0,
   "gpt-4-turbo":        2.0,
   "gpt-3.5-turbo":      2.0,
 
@@ -256,15 +301,9 @@ export const MODEL_MAX_TEMPERATURES: Record<string, number> = {
   "command-r":          1.0,
 
   // Azure AI Foundry — OpenAI family
-  "gpt-5.4":            2.0,
   "gpt-5.4-pro":        2.0,
-  "gpt-5.4-mini":       2.0,
-  "gpt-5.4-nano":       2.0,
-  "gpt-4o":             2.0,
-  "gpt-4o-mini":        2.0,
 
   // Azure AI Foundry — Meta Llama
-  "Llama-3.3-70B-Instruct": 2.0,
   "Llama-3.1-70B-Instruct": 2.0,
   "Llama-3.1-8B-Instruct":  2.0,
 
@@ -324,7 +363,11 @@ export function getMaxTemperature(model: string, providerId?: string): number {
 
 export const MODEL_DEFAULT_TEMPERATURES: Record<string, number> = {
   // OpenAI
+  "gpt-5.4":            1.0,
+  "gpt-5.4-mini":       1.0,
+  "gpt-5.4-nano":       1.0,
   "gpt-4o":             1.0,
+  "gpt-4o-mini":        1.0,
   "gpt-4-turbo":        1.0,
   "gpt-3.5-turbo":      1.0,
 
@@ -355,15 +398,9 @@ export const MODEL_DEFAULT_TEMPERATURES: Record<string, number> = {
   "command-r":          0.3,
 
   // Azure AI Foundry — OpenAI family
-  "gpt-5.4":            1.0,
   "gpt-5.4-pro":        1.0,
-  "gpt-5.4-mini":       1.0,
-  "gpt-5.4-nano":       1.0,
-  "gpt-4o":             1.0,
-  "gpt-4o-mini":        1.0,
 
   // Azure AI Foundry — Meta Llama
-  "Llama-3.3-70B-Instruct": 0.6,
   "Llama-3.1-70B-Instruct": 0.6,
   "Llama-3.1-8B-Instruct":  0.6,
 

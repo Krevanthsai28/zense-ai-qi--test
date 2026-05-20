@@ -4,11 +4,26 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 AGENTS="$ROOT/agents"
 
-# Cross-platform: Windows venv uses Scripts/, Unix uses bin/
+# ── --tesseract-only flag: install only Tesseract and exit ──────────
+TESSERACT_ONLY=false
+for arg in "$@"; do
+  if [[ "$arg" == "--tesseract-only" ]]; then
+    TESSERACT_ONLY=true
+  fi
+done
+
+# Windows: use plain commands — user ensures python/pip/uvicorn are on PATH.
+# Mac/Linux: use venv-relative paths directly.
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
-  VENV_BIN="Scripts"
+  IS_WINDOWS=true
+  SYS_PY="python"
+  PY="python"
+  PIP="pip"
 else
-  VENV_BIN="bin"
+  IS_WINDOWS=false
+  SYS_PY="$(command -v python3 || command -v python)"
+  PY=".venv/bin/python3"
+  PIP=".venv/bin/pip"
 fi
 
 echo ""
@@ -21,13 +36,53 @@ echo ""
 check_prereqs() {
   local missing=0
 
-  if ! command -v python3 &>/dev/null; then
-    echo "✗ python3 not found. Install Python 3.10+ first."
-    missing=1
+  # ── Python ──
+  if $IS_WINDOWS; then
+    # Windows: python must be on PATH (user-managed)
+    if ! command -v python &>/dev/null; then
+      echo "✗ python not found on PATH."
+      echo "  Install Python 3.10+ from https://python.org and check"
+      echo "  'Add Python to PATH' during installation."
+      missing=1
+    else
+      echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
+    fi
   else
-    echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+    if ! command -v python3 &>/dev/null && ! command -v python &>/dev/null; then
+      echo "✗ python not found. Install Python 3.10+ first."
+      missing=1
+    elif command -v python3 &>/dev/null; then
+      echo "  ✓ python3 $(python3 --version 2>&1 | awk '{print $2}')"
+    else
+      echo "  ✓ python $(python --version 2>&1 | awk '{print $2}')"
+    fi
   fi
 
+  # ── pip ── (Windows only — Mac/Linux uses venv pip after venv creation)
+  if $IS_WINDOWS; then
+    if ! command -v pip &>/dev/null; then
+      echo "✗ pip not found on PATH."
+      echo "  Ensure Python's Scripts directory is added to PATH."
+      echo "  Typical location: C:\\Users\\<you>\\AppData\\Local\\Programs\\Python\\Python3xx\\Scripts"
+      missing=1
+    else
+      echo "  ✓ pip $(pip --version 2>&1 | awk '{print $2}')"
+    fi
+  fi
+
+  # ── uvicorn ── (Windows only — Mac/Linux uses venv uvicorn)
+  if $IS_WINDOWS; then
+    if ! command -v uvicorn &>/dev/null; then
+      echo "✗ uvicorn not found on PATH."
+      echo "  Run:  pip install uvicorn"
+      echo "  Then ensure Python's Scripts directory is in PATH."
+      missing=1
+    else
+      echo "  ✓ uvicorn $(uvicorn --version 2>&1 | awk '{print $2}')"
+    fi
+  fi
+
+  # ── Node / npm ──
   if ! command -v node &>/dev/null; then
     echo "✗ node not found. Install Node.js 18+ first."
     missing=1
@@ -42,11 +97,13 @@ check_prereqs() {
     echo "  ✓ npm $(npm --version)"
   fi
 
-  if ! command -v docker &>/dev/null; then
-    echo "✗ docker not found. Install Docker first."
-    missing=1
+  # ── Podman (optional) ──
+  if ! command -v podman &>/dev/null; then
+    echo "⚠ podman not found (optional — required only for Knowledge Base agent)."
+    echo "  Install with: brew install podman  (macOS)"
+    echo "             or: https://podman.io/docs/installation"
   else
-    echo "  ✓ docker $(docker --version | sed 's/,.*//')"
+    echo "  ✓ podman $(podman --version)"
   fi
 
   if [[ $missing -eq 1 ]]; then
@@ -55,34 +112,99 @@ check_prereqs() {
     exit 1
   fi
 
-  # Optional: tesseract (needed by DeepSpeci's pytesseract)
-  if ! command -v tesseract &>/dev/null; then
-    echo ""
-    echo "⚠ tesseract not found (optional — needed by DeepSpeci OCR)."
-    echo "  Install with: brew install tesseract  (macOS)"
-    echo "             or: sudo apt install tesseract-ocr  (Linux)"
-  else
+  echo ""
+}
+
+# ── Tesseract OCR installation ─────────────────────────────────────────────
+# Required by Knowledge Base for extracting text from images inside PDFs.
+install_tesseract() {
+  echo ""
+  echo "▶ Checking Tesseract OCR..."
+
+  if command -v tesseract &>/dev/null; then
     echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1)"
+    return 0
   fi
 
-  echo ""
+  echo "  Tesseract not found — installing..."
+
+  if [[ "$OSTYPE" == darwin* ]]; then
+    # macOS
+    if command -v brew &>/dev/null; then
+      brew install tesseract
+    else
+      echo "  ✗ Homebrew not found. Install Homebrew first:"
+      echo "    /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+      echo "  Then re-run: ./install.sh"
+      return 1
+    fi
+  elif [[ "$OSTYPE" == linux* ]]; then
+    # Linux (Debian/Ubuntu)
+    if command -v apt-get &>/dev/null; then
+      sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+    elif command -v dnf &>/dev/null; then
+      sudo dnf install -y tesseract tesseract-langpack-eng
+    elif command -v pacman &>/dev/null; then
+      sudo pacman -S --noconfirm tesseract tesseract-data-eng
+    else
+      echo "  ✗ Could not detect package manager. Install Tesseract manually:"
+      echo "    https://tesseract-ocr.github.io/tessdoc/Installation.html"
+      return 1
+    fi
+  elif [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; then
+    # Windows
+    if command -v winget &>/dev/null; then
+      winget install --id UB-Mannheim.TesseractOCR --accept-source-agreements --accept-package-agreements
+    else
+      echo "  ✗ Auto-install not available on Windows without winget."
+      echo "    Download from: https://github.com/UB-Mannheim/tesseract/wiki"
+      echo "    After installing, add Tesseract to PATH and re-run."
+      return 1
+    fi
+  fi
+
+  # Verify installation
+  if command -v tesseract &>/dev/null; then
+    echo "  ✓ tesseract $(tesseract --version 2>&1 | head -1) — installed successfully"
+  else
+    echo "  ✗ Tesseract installation failed. Install manually and re-run."
+    echo "    https://tesseract-ocr.github.io/tessdoc/Installation.html"
+    return 1
+  fi
 }
 
 echo "Checking prerequisites..."
 check_prereqs
 
-# ── Helper: Python venv + pip install ────────────────────────────────────────
+# ── Tesseract OCR ─────────────────────────────────────────────────────────
+# Install before Python packages so pytesseract can bind to it.
+install_tesseract
+
+if $TESSERACT_ONLY; then
+  echo ""
+  echo "  ✓ Tesseract-only install complete."
+  exit 0
+fi
+
+# ── Helper: Python package install ───────────────────────────────────────────
 install_python() {
   local name="$1"
   local dir="$2"
   echo "▶ [$name] Installing Python dependencies..."
   cd "$dir"
-  if [ ! -d ".venv" ]; then
-    python3 -m venv .venv
-    echo "  Created .venv"
+  if $IS_WINDOWS; then
+    # Windows: install into the global Python environment.
+    # python/pip/uvicorn must already be on PATH (checked in check_prereqs).
+    $PIP install --quiet -r requirements.txt
+  else
+    # Mac/Linux: create a per-agent venv and install into it.
+    if [ ! -d ".venv" ]; then
+      $SYS_PY -m venv .venv
+      echo "  Created .venv"
+    fi
+    $PIP install --quiet --upgrade pip
+    $PIP install --quiet -r requirements.txt
   fi
-  .venv/$VENV_BIN/pip install --quiet --upgrade pip
-  .venv/$VENV_BIN/pip install --quiet -r requirements.txt
   echo "  ✓ [$name] Python packages installed"
   cd "$ROOT"
 }
@@ -97,6 +219,9 @@ install_node() {
   echo "  ✓ [$name] Node packages installed"
   cd "$ROOT"
 }
+
+# 0. Common Backend (Node/Express + Prisma)
+install_node "backend" "$ROOT/backend"
 
 # 1. Frontend
 install_node "frontend" "$ROOT/frontend"
@@ -132,15 +257,37 @@ install_python "perf-xi" "$AGENTS/perf-xi"
 
 # 11. Knowledge Base (Python — RAG service with pgvector)
 #    Shared knowledge service for all agents with vector similarity search.
-#    Requires PostgreSQL with pgvector extension (see docker-compose.yml).
+#    Requires PostgreSQL with pgvector extension (see podman-compose.yml).
 install_python "knowledge" "$AGENTS/knowledge"
+
+# 12. Defect Intelligence (Python FastAPI)
+install_python "defect-intelligence" "$AGENTS/defect-intelligence"
+
+# 13. ZenRia — New AI QA Companion Agent (Python FastAPI — port 8010)
+install_python "zenria" "$AGENTS/ria"
+
+# 14. DataGeni — Schema-aware test data generator (Python FastAPI — port 8007)
+install_python "datageni" "$AGENTS/datageni"
+
+# 15. Payments Rail QE — Rail-aware test scenario generator (Python FastAPI — port 8012)
+install_python "payments-rail" "$AGENTS/payments-rail"
+
+# 16. Visual Detector — Figma-to-live visual comparison (Python FastAPI — port 8013)
+install_python "visual-detector" "$AGENTS/visual-detector/backend"
 
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."
 cd "$AGENTS/auto-playpilot/autopilot-ui"
 npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed"
+echo "  ✓ Playwright browsers installed (auto-playpilot)"
+cd "$AGENTS/Accessibility"
+npx playwright install chromium 2>&1 | tail -1
+echo "  ✓ Playwright browsers installed (accessibility)"
+cd "$AGENTS/visual-detector/playwright-runner"
+npm install --silent 2>&1 | tail -3
+npx playwright install chromium 2>&1 | tail -1
+echo "  ✓ Playwright browsers installed (visual-detector)"
 cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
@@ -175,31 +322,282 @@ copy_env_example "$AGENTS/auto-playpilot/autopilot-ui"      "agents/auto-playpil
 copy_env_example "$AGENTS/deepspeci"                        "agents/deepspeci"
 copy_env_example "$AGENTS/secure-xi"                        "agents/secure-xi"
 
-# ── Knowledge Base Docker data setup ──────────────────────────────────────────
-echo ""
-echo "▶ [knowledge] Starting PostgreSQL container..."
-bash "$AGENTS/knowledge/docker-setup.sh" start
+# ── Common Backend — Podman Postgres + .env + Prisma ─────────────────────────
+# The Node backend uses its own PostgreSQL database (db `zense_ai_qi`,
+# port 5432) — separate from the Knowledge Base pgvector container at
+# port 5433. We spin up a `zenseai-backend-db` Podman container, write a
+# matching `backend/.env`, then run `prisma migrate` and `prisma seed`.
 
-knowledge_db_initialized="$(
-  docker exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
-    "SELECT EXISTS (
-       SELECT 1
-       FROM information_schema.tables
-       WHERE table_schema = 'public'
-     ) OR EXISTS (
-       SELECT 1
-       FROM pg_type t
-       JOIN pg_namespace n ON n.oid = t.typnamespace
-       WHERE n.nspname = 'public' AND t.typname = 'agent_source'
-     );" | tr -d '[:space:]'
-)"
+BACKEND_DIR="$ROOT/backend"
 
-if [[ "$knowledge_db_initialized" == "t" ]]; then
-  echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
+# Container + DB config — change here if you want different credentials.
+BACKEND_DB_CONTAINER="zenseai-backend-db"
+BACKEND_DB_IMAGE="docker.io/postgres:16"
+BACKEND_DB_USER="zenseai_backend"
+BACKEND_DB_PASSWORD="zenseai_backend_password"
+BACKEND_DB_NAME="zense_ai_qi"
+BACKEND_DB_PORT="5432"
+
+start_backend_postgres() {
+  echo ""
+  if ! command -v podman &>/dev/null; then
+    echo "⚠ [backend-db] Podman not found — skipping backend Postgres setup."
+    echo "  Install Podman, or run a system Postgres on $BACKEND_DB_PORT and edit backend/.env yourself."
+    return 1
+  fi
+
+  # macOS: ensure the Podman machine is up before we try to talk to it.
+  if [[ "$OSTYPE" == darwin* ]]; then
+    if ! podman info &>/dev/null; then
+      echo "▶ [backend-db] Starting Podman machine..."
+      podman machine init 2>/dev/null || true
+      podman machine start 2>/dev/null || true
+    fi
+  fi
+
+  if ! podman info &>/dev/null; then
+    echo "✗ [backend-db] Podman is installed but not running. Start it and re-run install.sh."
+    return 1
+  fi
+
+  if podman ps --format '{{.Names}}' | grep -q "^${BACKEND_DB_CONTAINER}$"; then
+    echo "  ✓ [backend-db] Container '${BACKEND_DB_CONTAINER}' already running"
+  elif podman ps -a --format '{{.Names}}' | grep -q "^${BACKEND_DB_CONTAINER}$"; then
+    echo "▶ [backend-db] Starting existing container '${BACKEND_DB_CONTAINER}'..."
+    podman start "${BACKEND_DB_CONTAINER}" >/dev/null
+  else
+    echo "▶ [backend-db] Creating Podman container '${BACKEND_DB_CONTAINER}'..."
+    podman run -d \
+      --name "${BACKEND_DB_CONTAINER}" \
+      --tls-verify=false \
+      -e POSTGRES_USER="${BACKEND_DB_USER}" \
+      -e POSTGRES_PASSWORD="${BACKEND_DB_PASSWORD}" \
+      -e POSTGRES_DB="${BACKEND_DB_NAME}" \
+      -p "${BACKEND_DB_PORT}:5432" \
+      --health-cmd="pg_isready -U ${BACKEND_DB_USER} -d ${BACKEND_DB_NAME}" \
+      --health-interval=10s \
+      --health-timeout=5s \
+      --health-retries=5 \
+      "${BACKEND_DB_IMAGE}" >/dev/null
+  fi
+
+  # Wait for Postgres to accept connections
+  echo "  Waiting for Postgres to accept connections..."
+  for i in {1..30}; do
+    if podman exec "${BACKEND_DB_CONTAINER}" pg_isready -U "${BACKEND_DB_USER}" -d "${BACKEND_DB_NAME}" -q 2>/dev/null; then
+      echo "  ✓ [backend-db] Postgres ready on localhost:${BACKEND_DB_PORT} (db: ${BACKEND_DB_NAME})"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "  ✗ [backend-db] Postgres did not become ready within 30s"
+  return 1
+}
+
+generate_secret_b64() {
+  # 32 random bytes → base64. Prefer node (already a hard prereq); fall back to openssl.
+  if command -v node &>/dev/null; then
+    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  elif command -v openssl &>/dev/null; then
+    openssl rand -base64 32
+  else
+    # Last-resort fallback — not cryptographically strong but better than the
+    # placeholder value. Prereq check guarantees node, so this branch is rare.
+    echo "$(date +%s%N)$(hostname)$RANDOM" | shasum -a 256 | head -c 44
+  fi
+}
+
+write_backend_env() {
+  local env_file="$BACKEND_DIR/.env"
+  local example="$BACKEND_DIR/.env.example"
+
+  if [ -f "$env_file" ]; then
+    echo "  ✓ [backend] backend/.env already exists — leaving it alone (delete it first to regenerate)"
+    return 0
+  fi
+
+  if [ ! -f "$example" ]; then
+    echo "  ✗ [backend] backend/.env.example missing — cannot scaffold backend/.env"
+    return 1
+  fi
+
+  echo "▶ [backend] Generating backend/.env from .env.example..."
+  cp "$example" "$env_file"
+
+  local db_url="postgresql://${BACKEND_DB_USER}:${BACKEND_DB_PASSWORD}@localhost:${BACKEND_DB_PORT}/${BACKEND_DB_NAME}?schema=public"
+  local enc_key
+  enc_key=$(generate_secret_b64)
+  local jwt_access
+  jwt_access=$(generate_secret_b64)
+  local jwt_refresh
+  jwt_refresh=$(generate_secret_b64)
+
+  # Use python to do the substitution — it handles arbitrary base64 / URL chars
+  # without us having to escape sed delimiters. python3 is in `check_prereqs`.
+  PY_BIN="python3"
+  command -v python3 &>/dev/null || PY_BIN="python"
+
+  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" <<'PY'
+import sys, re, pathlib
+env_file, db_url, enc_key, jwt_a, jwt_r = sys.argv[1:]
+path = pathlib.Path(env_file)
+text = path.read_text()
+
+def replace_kv(text, key, value):
+    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(f'{key}="{value}"', text, count=1)
+    return text + f'\n{key}="{value}"\n'
+
+text = replace_kv(text, 'DATABASE_URL', db_url)
+text = replace_kv(text, 'ENCRYPTION_KEY', enc_key)
+text = replace_kv(text, 'JWT_ACCESS_SECRET', jwt_a)
+text = replace_kv(text, 'JWT_REFRESH_SECRET', jwt_r)
+path.write_text(text)
+PY
+  echo "  ✓ [backend] backend/.env written with Postgres creds + freshly generated secrets"
+}
+
+run_prisma_setup() {
+  cd "$BACKEND_DIR"
+  echo ""
+  echo "▶ [backend] Generating Prisma client..."
+  if ! npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /'; then
+    echo "  ✗ [backend] prisma:generate failed"
+    cd "$ROOT"
+    return 1
+  fi
+
+  # Check if the migrations dir already has a baseline; if so, deploy instead of dev.
+  local has_migrations=0
+  [ -d "$BACKEND_DIR/prisma/migrations" ] && \
+    [ -n "$(ls -A "$BACKEND_DIR/prisma/migrations" 2>/dev/null | grep -v '^migration_lock' || true)" ] && \
+    has_migrations=1
+
+  echo "▶ [backend] Applying Prisma migrations..."
+  if [ "$has_migrations" = "1" ]; then
+    if ! npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /'; then
+      echo "  ✗ [backend] prisma migrate deploy failed"
+      cd "$ROOT"
+      return 1
+    fi
+  else
+    if ! npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /'; then
+      echo "  ✗ [backend] prisma migrate dev failed"
+      cd "$ROOT"
+      return 1
+    fi
+  fi
+
+  echo "▶ [backend] Seeding agents master + bootstrap admin..."
+  if npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /'; then
+    echo "  ✓ [backend] Database migrated & seeded"
+  else
+    echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"
+  fi
+  cd "$ROOT"
+}
+
+if start_backend_postgres; then
+  write_backend_env
+  run_prisma_setup
 else
-  echo "▶ [knowledge] Restoring knowledge backup..."
-  bash "$AGENTS/knowledge/docker-setup.sh" restore
-  echo "  ✓ [knowledge] Knowledge data restored"
+  echo "  ⚠ [backend] Skipping .env scaffold and Prisma setup — bring up Postgres on :${BACKEND_DB_PORT} and re-run."
+fi
+
+# ── Visual Detector .env (mirrors DATABASE_URL + ENCRYPTION_KEY from backend) ─
+write_visual_detector_env() {
+  local vd_env="$AGENTS/visual-detector/backend/.env"
+  local vd_example="$AGENTS/visual-detector/backend/.env.example"
+  local backend_env="$BACKEND_DIR/.env"
+
+  if [ -f "$vd_env" ]; then
+    echo "  ✓ [visual-detector] .env already exists"
+    return 0
+  fi
+
+  if [ ! -f "$vd_example" ]; then
+    echo "  ⚠ [visual-detector] .env.example missing — skipping"
+    return 0
+  fi
+
+  if [ ! -f "$backend_env" ]; then
+    echo "  ⚠ [visual-detector] backend/.env not found — cannot derive DATABASE_URL / ENCRYPTION_KEY"
+    cp "$vd_example" "$vd_env"
+    echo "  ⚠ [visual-detector] Copied .env.example as-is — edit manually"
+    return 0
+  fi
+
+  echo "▶ [visual-detector] Generating .env from backend/.env values..."
+  cp "$vd_example" "$vd_env"
+
+  PY_BIN="python3"
+  command -v python3 &>/dev/null || PY_BIN="python"
+
+  "$PY_BIN" - "$vd_env" "$backend_env" <<'PY'
+import sys, re, pathlib
+
+vd_path = pathlib.Path(sys.argv[1])
+backend_path = pathlib.Path(sys.argv[2])
+
+vd_text = vd_path.read_text()
+backend_text = backend_path.read_text()
+
+def read_kv(text, key):
+    m = re.search(rf'^{re.escape(key)}\s*=\s*"?([^"\n]*)"?', text, re.MULTILINE)
+    return m.group(1) if m else None
+
+def replace_kv(text, key, value):
+    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(f'{key}="{value}"', text, count=1)
+    return text + f'\n{key}="{value}"\n'
+
+db_url = read_kv(backend_text, "DATABASE_URL")
+enc_key = read_kv(backend_text, "ENCRYPTION_KEY")
+
+if db_url:
+    vd_text = replace_kv(vd_text, "DATABASE_URL", db_url)
+if enc_key:
+    vd_text = replace_kv(vd_text, "ENCRYPTION_KEY", enc_key)
+
+vd_path.write_text(vd_text)
+PY
+  echo "  ✓ [visual-detector] .env written (DATABASE_URL + ENCRYPTION_KEY from backend/.env)"
+}
+
+write_visual_detector_env
+
+# ── Knowledge Base Podman data setup ──────────────────────────────────────────
+echo ""
+if ! command -v podman &>/dev/null; then
+  echo "⚠ [knowledge] Podman not found — skipping Knowledge Base setup."
+  echo "  Install Podman and re-run install.sh to enable the Knowledge Base agent."
+else
+  echo "▶ [knowledge] Starting PostgreSQL container..."
+  bash "$AGENTS/knowledge/podman-setup.sh" start
+
+  knowledge_db_initialized="$(
+    podman exec zenseai-knowledge-db psql -U zenseai -d zenseai_knowledge -tAc \
+      "SELECT EXISTS (
+         SELECT 1
+         FROM information_schema.tables
+         WHERE table_schema = 'public'
+       ) OR EXISTS (
+         SELECT 1
+         FROM pg_type t
+         JOIN pg_namespace n ON n.oid = t.typnamespace
+         WHERE n.nspname = 'public' AND t.typname = 'agent_source'
+       );" | tr -d '[:space:]'
+  )"
+
+  if [[ "$knowledge_db_initialized" == "t" ]]; then
+    echo "  ✓ [knowledge] Existing database objects detected; skipping restore"
+  else
+    echo "▶ [knowledge] Restoring knowledge backup..."
+    bash "$AGENTS/knowledge/podman-setup.sh" restore
+    echo "  ✓ [knowledge] Knowledge data restored"
+  fi
 fi
 
 echo ""

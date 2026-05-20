@@ -9,6 +9,7 @@ import queue
 import threading
 import uuid
 import traceback
+import os
 
 router = APIRouter()
 workflow = build_workflow()
@@ -26,6 +27,13 @@ class ProcessRequest(BaseModel):
     llm_provider: Optional[str] = None
     llm_api_key: Optional[str] = None
     llm_endpoint: Optional[str] = None
+    # Evaluation LLM (LLM-as-a-Judge for scoring)
+    eval_llm_model: Optional[str] = None
+    eval_llm_api_key: Optional[str] = None
+    eval_llm_provider: Optional[str] = None
+    eval_llm_endpoint: Optional[str] = None
+    # Sector hint for domain detection (e.g. "bfsi", "mcs", "hls", "tmt")
+    sector_hint: Optional[str] = None
     # Knowledge Base integration - supports multiple KB selection
     kb_project_ids: Optional[list[str]] = ["global"]  # List of KB projects to query
     kb_enabled: bool = True  # Enable/disable KB context retrieval
@@ -113,7 +121,9 @@ def list_kb_projects():
             return {"error": "Knowledge Base service unavailable", "projects": []}
         
         # Fetch projects from KB API
-        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10)
+        # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+        verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
+        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10, verify=verify_ssl)
         response.raise_for_status()
         data = response.json()
         
@@ -161,6 +171,7 @@ class KBBulkSaveRequest(BaseModel):
     agent_source: str = "deepspeci"
     items: list[KBBulkItem]
     skip_duplicates: bool = True
+    integration: Optional[dict] = None
 
 
 @router.post("/kb/projects")
@@ -175,6 +186,8 @@ def create_kb_project(request: KBProjectCreate):
             raise HTTPException(status_code=503, detail="Knowledge Base service unavailable")
         
         # Create project via KB API
+        # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+        verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
         response = httpx.post(
             f"{client.base_url}/api/projects/",
             json={
@@ -183,7 +196,8 @@ def create_kb_project(request: KBProjectCreate):
                 "description": request.description,
                 "domain": request.domain,
             },
-            timeout=10
+            timeout=10,
+            verify=verify_ssl
         )
         
         if response.status_code == 409:
@@ -232,27 +246,47 @@ def bulk_save_kb_items(request: KBBulkSaveRequest):
         ]
         
         # Save items via KB API
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json={
-                "project_id": request.project_id,
-                "agent_source": request.agent_source,
-                "items": items_data,
-                "skip_duplicates": request.skip_duplicates,
-            },
-            timeout=30  # Longer timeout for bulk operations
-        )
+        payload = {
+            "project_id": request.project_id,
+            "agent_source": request.agent_source,
+            "items": items_data,
+            "skip_duplicates": request.skip_duplicates,
+        }
+        if request.integration:
+            payload["integration"] = request.integration
+        
+        try:
+            # verify=False for self-signed certs / corporate SSL proxies (set KB_SSL_VERIFY=true in .env for strict mode)
+            verify_ssl = os.getenv("KB_SSL_VERIFY", "false").lower() in ("true", "1", "yes")
+            response = httpx.post(
+                f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
+                json=payload,
+                timeout=300,  # Large batches embed all items; 32+ items can take minutes
+                verify=verify_ssl
+            )
+        except httpx.RequestError as e:
+            print(f"   [KB API] Request error: {e}")
+            raise HTTPException(status_code=503, detail=f"Knowledge Base request failed: {str(e)}")
         
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail=f"Project '{request.project_id}' not found")
         
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            print(f"   [KB API] HTTP {response.status_code}: {response.text}")
+            raise HTTPException(status_code=response.status_code, detail=f"KB API error: {response.text}")
+        
         return response.json()
         
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        import traceback
+        exc_type = type(e).__name__
+        print(f"   [KB save] {exc_type}: {e}")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to save to KB: {str(e)}")
 
 
 @router.get("/models")
@@ -311,9 +345,14 @@ def _format_api_response(final_state: dict) -> dict:
     }
     """
     from config.gate_config import compute_status
+    from graph.nodes import normalize_story
 
     result = dict(final_state)
 
+    # Normalize user_stories to ensure acceptance_criteria are properly split
+    raw_stories = result.get("user_stories", [])
+    if isinstance(raw_stories, list):
+        result["user_stories"] = [normalize_story(s) for s in raw_stories]
     threshold = final_state.get("gate_compliance_threshold", 80)
     overall_score = final_state.get("llm_post_score") or final_state.get("overall_quality_score", 0.0)
     overall_status = compute_status(overall_score, threshold)
@@ -352,7 +391,7 @@ def _format_api_response(final_state: dict) -> dict:
     checklist_score = final_state.get("checklist_score", 0.0)
     
     # Use initial_blended_pre_score for display (the blended score from first analysis)
-    # This ensures pre and post use the same scoring formula (60% penalty + 30% gates + 10% checklist)
+    # This ensures pre and post use the same scoring formula (40% penalty + 20% LLM-judge + 30% gates + 10% checklist)
     llm_pre_score = final_state.get("initial_blended_pre_score") or final_state.get("llm_pre_score", 0.0)
     
     # Get the blended post score for validation
@@ -375,6 +414,16 @@ def _format_api_response(final_state: dict) -> dict:
     result["traceability"] = traceability_response
     result["llm_pre_score"] = round(llm_pre_score, 1)  # Initial blended pre-score for frontend display
 
+    # LLM-as-a-Judge confidence score (optional secondary signal)
+    llm_judge = final_state.get("llm_judge_result")
+    if llm_judge and llm_judge.get("success"):
+        result["llm_judge"] = {
+            "confidence_score": llm_judge.get("confidence_score"),
+            "reasoning": llm_judge.get("reasoning", ""),
+            "dimensions": llm_judge.get("dimensions", {}),
+            "latency_ms": llm_judge.get("latency_ms", 0),
+        }
+
     return result
 
 
@@ -390,12 +439,32 @@ def _run_pipeline_with_progress(
     azure_endpoint: str = None,
     azure_api_key: str = None,
     azure_provider: str = "azure_foundry",
+    google_api_key: str = None,
+    openai_api_key: str = None,
     kb_project_ids: list = None,
     kb_enabled: bool = True,
+    eval_llm_model: str = None,
+    eval_llm_provider: str = None,
+    eval_llm_api_key: str = None,
+    eval_llm_endpoint: str = None,
+    eval_llm_temperature: float = 0.1,
+    sector_hint: str = None,
 ):
     """Run the pipeline in a thread, pushing progress events to the queue."""
     from graph.nodes import set_progress_callback, set_cancel_event
-    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config
+    from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config, set_google_provider, set_openai_config, set_eval_model
+    from llm.google_client import set_google_api_key
+
+    # ── Set Google API key for this thread (frontend key → .env fallback) ──
+    if google_api_key:
+        set_google_api_key(google_api_key)
+        set_google_provider()  # ← IMPORTANT: Tell backend to use Google provider
+        print(f"[DeepSpeci] Pipeline using Google Gemini provider")
+
+    # ── Set OpenAI API key for this thread ──
+    if openai_api_key:
+        set_openai_config(openai_api_key)
+        print(f"[DeepSpeci] Pipeline using OpenAI: model={llm_model}")
 
     # ── Set Azure config if provided (frontend or .env fallback) ──
     if azure_endpoint:
@@ -413,6 +482,22 @@ def _run_pipeline_with_progress(
     else:
         print(f"[DeepSpeci] No frontend model specified — using config default")
 
+    # ── Set eval model for quality-assessment agents (ambiguity, conflict, testability) ──
+    if eval_llm_model:
+        set_eval_model(
+            eval_llm_model,
+            temperature=eval_llm_temperature,
+            provider=eval_llm_provider,
+            api_key=eval_llm_api_key,
+            endpoint=eval_llm_endpoint,
+        )
+        print(
+            f"[DeepSpeci] Eval model for scoring: {eval_llm_model} "
+            f"(provider={eval_llm_provider or 'same-as-main'}), temperature: {eval_llm_temperature}"
+        )
+    else:
+        print(f"[DeepSpeci] No eval model — analysis agents will use the main model")
+
     stage_timings: dict[str, float] = {}
     _stage_start: dict[str, float] = {}
 
@@ -429,6 +514,8 @@ def _run_pipeline_with_progress(
 
     set_progress_callback(_on_progress)
     set_cancel_event(cancel_event)
+
+    print(f"[DeepSpeci] Worker initial_state kb_project_ids={(kb_project_ids or ['global'])!r} kb_enabled={kb_enabled} (raw_arg={kb_project_ids!r})")
 
     initial_state = {
         "raw_input": text,
@@ -479,6 +566,8 @@ def _run_pipeline_with_progress(
         # Knowledge Base settings - array of project IDs
         "kb_project_ids": kb_project_ids or ["global"],
         "kb_enabled": kb_enabled,
+        # Sector hint for domain detection
+        "sector_hint": sector_hint or "",
     }
 
     t0 = time.time()
@@ -498,6 +587,16 @@ def _run_pipeline_with_progress(
         result = _format_api_response(final_state)
         result["total_time_seconds"] = round(elapsed, 1)
         result["stage_timings"] = stage_timings
+        # Add LLM metadata
+        from llm.model_adapter import get_active_model, get_active_provider, get_eval_model, get_actual_model_used
+        _main_model = get_actual_model_used() or get_active_model() or llm_model or "unknown"
+        result["ai_metadata"] = {
+            "model": _main_model,
+            "provider": get_active_provider() or "unknown",
+            # Always report eval model: explicit override or fall back to main model
+            "eval_model": eval_llm_model or _main_model,
+            "eval_model_is_default": not bool(eval_llm_model),
+        }
         progress_queue.put({"event": "complete", "result": result})
     except InterruptedError:
         print(f"[DeepSpeci] Pipeline cancelled (task {task_id})")
@@ -520,17 +619,31 @@ def process_document_stream(req: ProcessRequest):
         raise HTTPException(status_code=400, detail="Input text is empty")
     
     print(f"[DeepSpeci] Received config - gate_compliance_threshold: {req.gate_compliance_threshold}, max_refinement_attempts: {req.max_refinement_attempts}, llm_model: {req.llm_model}, llm_provider: {req.llm_provider}")
+    print(f"[DeepSpeci] Received kb_project_ids={req.kb_project_ids!r} kb_enabled={req.kb_enabled} sector_hint={req.sector_hint!r}")
 
-    # ── Resolve Azure config: frontend values → .env fallback ──
+    # ── Resolve provider config: frontend values → .env fallback ──
     import os
     azure_kwargs = {}
-    _env_provider = os.getenv("LLM_PROVIDER", "").lower()
-    _effective_provider = req.llm_provider or (_env_provider if _env_provider in ("azure", "azure_foundry") else None)
+    google_kwargs = {}
+    openai_kwargs = {}
+    _env_provider = os.getenv("LLM_PROVIDER", "").lower().replace("-", "_")
+    _effective_provider = (req.llm_provider or "").lower().replace("-", "_") or (
+        _env_provider if _env_provider in ("azure", "azure_foundry", "openai") else None
+    )
     if _effective_provider in ("azure", "azure_foundry"):
         azure_kwargs = {
             "azure_endpoint": req.llm_endpoint or os.getenv("AZURE_OPENAI_ENDPOINT", ""),
             "azure_api_key": req.llm_api_key or os.getenv("AZURE_OPENAI_API_KEY", ""),
             "azure_provider": _effective_provider,
+        }
+    elif _effective_provider == "openai":
+        openai_kwargs = {
+            "openai_api_key": (req.llm_api_key or "").strip() or os.getenv("OPENAI_API_KEY", ""),
+        }
+    else:
+        # Google (or default) — pass frontend key so it takes precedence over .env
+        google_kwargs = {
+            "google_api_key": (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", ""),
         }
 
     task_id = str(uuid.uuid4())
@@ -543,11 +656,18 @@ def process_document_stream(req: ProcessRequest):
             target=_run_pipeline_with_progress,
             args=(req.text, progress_q, cancel_event, task_id, req.gate_compliance_threshold, req.max_refinement_attempts),
             kwargs={
-                "llm_model": req.llm_model, 
+                "llm_model": req.llm_model,
                 "llm_temperature": req.llm_temperature,
                 "kb_project_ids": req.kb_project_ids,
                 "kb_enabled": req.kb_enabled,
-                **azure_kwargs
+                "eval_llm_model": req.eval_llm_model if req.eval_llm_model else None,
+                "eval_llm_provider": req.eval_llm_provider if req.eval_llm_provider else None,
+                "eval_llm_api_key": req.eval_llm_api_key if req.eval_llm_api_key else None,
+                "eval_llm_endpoint": req.eval_llm_endpoint if req.eval_llm_endpoint else None,
+                "sector_hint": req.sector_hint,
+                **azure_kwargs,
+                **google_kwargs,
+                **openai_kwargs,
             },
             daemon=True,
         )
@@ -578,7 +698,9 @@ def process_document_stream(req: ProcessRequest):
                 yield f"data: {json.dumps(msg)}\n\n"
                 break
 
-    return StreamingResponse(_generate(), media_type="text/event-stream")
+    return StreamingResponse(_generate(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache",
+                                      "X-Accel-Buffering": "no"})
 
 
 @router.post("/process/cancel")
@@ -596,9 +718,10 @@ def process_document(req: ProcessRequest):
         raise HTTPException(status_code=400, detail="Input text is empty")
 
     from llm.model_adapter import set_frontend_model, clear_frontend_model, set_azure_config
+    from llm.google_client import set_google_api_key
     import os as _os
 
-    # ── Azure config for non-streaming endpoint ──
+    # ── Provider config for non-streaming endpoint ──
     _env_provider_sync = _os.getenv("LLM_PROVIDER", "").lower()
     _eff_provider_sync = req.llm_provider or (_env_provider_sync if _env_provider_sync in ("azure", "azure_foundry") else None)
     if _eff_provider_sync in ("azure", "azure_foundry"):
@@ -607,6 +730,10 @@ def process_document(req: ProcessRequest):
             api_key=req.llm_api_key or _os.getenv("AZURE_OPENAI_API_KEY", ""),
             provider=_eff_provider_sync,
         )
+    else:
+        _gkey = (req.llm_api_key or "").strip() or _os.getenv("GOOGLE_API_KEY", "")
+        if _gkey:
+            set_google_api_key(_gkey)
 
     if req.llm_model:
         set_frontend_model(req.llm_model, temperature=req.llm_temperature)

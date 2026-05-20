@@ -21,7 +21,7 @@ Your output represents the logical interaction flow required to simulate the sce
 - Generate **automation-ready script logic**
 - Define **workflow steps and interactions**
 - Identify **data extraction and correlation points**
--**Serialize** the result to **JSON** and produce a **neat HTML report** of the same
+-**Serialize** the result to **JSON**
 ---
 
 ## Input
@@ -189,7 +189,7 @@ You will receive the following information:
 ---
 ## Core Processing Framework
 
-The scenario must be processed using the following **5-step reasoning pipeline** and then **serialized** to JSON with an accompanying HTML report.:
+The scenario must be processed using the following **5-step reasoning pipeline** and then **serialized** to JSON:
 
 ### **Step 1: Scenario Understanding**
 
@@ -363,15 +363,13 @@ Before returning output, validate the script logic using these rules:
 
 ## Output Format
 
-Produce **two synchronized artifacts**:
+Produce **one artifact**:
 
-1. **`script_logic.json`** — a **single JSON object** that follows the **authoritative schema** (see *JSON Output Schema* below).  
-2. **`script_logic_report.html`** — a **neat HTML report** that **renders exactly the same data** from `script_logic.json` (no extra or missing fields).
+1. **`script_logic.json`** — a **single JSON object** that follows the **authoritative schema** (see *JSON Output Schema* below).
 
 > **Folder:**  
 > `{project_name}_{YYYY-MM-DD}/agent2_output/`  
->   ├─ `script_logic.json`  
->   └─ `script_logic_report.html`
+>   └─ `script_logic.json`
 
 ---
 
@@ -829,13 +827,6 @@ Produce **two synchronized artifacts**:
   ]
 }
 ```
-
-### Example Output — `script_logic_report.html` (Overview)
-- Render header with Module, Scenario, URL, Priority, Generated-at
-- Cards for Scenario Analysis, Script Logic (steps with [Think Time], inline notes for details/validate/extract), Correlation Points, Dynamic Data, Edge Cases
-- Raw JSON block showing exactly the same JSON above
-- Priority badge colors: Critical/High (red), Medium (orange), Low (teal)
-- **Do not invent fields**; render only keys present in `script_logic.json`
 
 ---
 

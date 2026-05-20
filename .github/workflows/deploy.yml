@@ -1,0 +1,46 @@
+name: Deploy to Azure VM
+
+on:
+  push:
+    branches: [main]
+
+  # Allow manual trigger from GitHub UI
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Services to deploy (blank = auto-detect)'
+        required: false
+        default: ''
+      force_all:
+        description: 'Force rebuild all services'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    name: Deploy to Production
+    # Runs on the self-hosted runner installed on the Azure VM.
+    # The runner makes outbound connections to GitHub — no inbound
+    # ports or VPN access needed from GitHub's side.
+    runs-on: self-hosted
+    timeout-minutes: 15
+
+    steps:
+      - name: Run deploy script
+        run: |
+          cd /opt/zenseai
+
+          # Determine deploy arguments
+          ARGS=""
+          if [[ "${{ github.event.inputs.force_all }}" == "true" ]]; then
+            ARGS="--all"
+          elif [[ -n "${{ github.event.inputs.deploy_target }}" ]]; then
+            ARGS="--service ${{ github.event.inputs.deploy_target }}"
+          fi
+
+          # Run the deploy script
+          bash deploy.sh $ARGS 2>&1 | tee /tmp/deploy-output.log
+
+          # Show final PM2 status
+          pm2 status

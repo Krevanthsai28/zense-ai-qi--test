@@ -1,22 +1,25 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { AlertTriangle, RotateCcw, Settings2, Brain, ChevronDown } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, Brain, ChevronDown, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
+import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { useSector } from "@/modules/sector";
 import { useSecureXi } from "../hooks/use-secure-xi";
 import { StepperBar } from "./StepperBar";
-import { CapabilitySelector } from "./CapabilitySelector";
+import { AgentSelector } from "./AgentSelector";
 import { InputPanel } from "./InputPanel";
 import { ReviewConfirm } from "./ReviewConfirm";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { AnalysisReport } from "./AnalysisReport";
 import { getAgentIcon } from "../../agent-icons";
-import { fetchKBProjects } from "../services/secure-xi.service";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems } from "../services/secure-xi.service";
+import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
-import type { CapabilityId, SecureXiInput, WizardStep } from "../types";
+import type { SecureXiAgentId, SecureXiInput, WizardStep, RemediationItem } from "../types";
 import { resolveAgents } from "../types";
 
 const DEFAULT_INPUT: SecureXiInput = {
@@ -25,6 +28,7 @@ const DEFAULT_INPUT: SecureXiInput = {
   acceptance_criteria: [],
   artifact_type: "api",
   application_name: "",
+  app_url: "",
   services: [],
   api_inventory: [],
   tags: [],
@@ -51,6 +55,7 @@ const SAMPLE_INPUT: SecureXiInput = {
   ],
   artifact_type: "api",
   application_name: "PaymentsAPI",
+  app_url: "https://api.payments.example.com",
   services: ["AuthService", "PaymentService", "NotificationService"],
   api_inventory: ["/v1/auth/login", "/v1/auth/refresh", "/v1/transfer", "/v1/admin/users"],
   tags: ["pci", "internet-exposed", "oauth2"],
@@ -68,29 +73,37 @@ const SAMPLE_INPUT: SecureXiInput = {
   },
 };
 
+const SAMPLE_AGENTS: SecureXiAgentId[] = [
+  "asset_discovery",
+  "threat_modeling",
+  "sast_dast_orchestration",
+  "api_vulnerability_testing",
+  "dependency_cve_analysis",
+  "security_strategy",
+];
+
 export function SecureXiWorkspace() {
+  const { sectorConfig } = useSector();
   const { status, progress, result, error, run, reset: resetAnalysis } = useSecureXi();
   const { Icon, gradient } = getAgentIcon("secure-xi");
 
   // Wizard state
-  const [step, setStep] = useState<WizardStep>("capabilities");
-  const [selectedCapabilities, setSelectedCapabilities] = useState<CapabilityId[]>([]);
+  const [step, setStep] = useState<WizardStep>("agents");
+  const [selectedAgents, setSelectedAgents] = useState<SecureXiAgentId[]>([]);
   const [form, setForm] = useState<SecureXiInput>(DEFAULT_INPUT);
 
-  // LLM picker
-  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
-    const defaults = getDefaultLLMPickerValue();
-    return defaults ?? { providerId: "", model: "gemini-2.5-flash", temperature: 1.0 };
-  });
+  // LLM picker — start empty, seed from configured providers on mount (matches DeepSpeci pattern)
+  const [llmPicker, setLlmPicker] = useState<LLMPickerValue>({ providerId: "", model: "", temperature: 1.0 });
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
-  
+
   // Knowledge Base state
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
+  const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
 
-  // Re-seed if provider was added after mount
+  // Seed LLM defaults on mount (avoids flash from hardcoded fallback)
   useEffect(() => {
     if (!llmPicker.providerId) {
       const defaults = getDefaultLLMPickerValue();
@@ -126,26 +139,26 @@ export function SecureXiWorkspace() {
 
   const resetAll = useCallback(() => {
     resetAnalysis();
-    setStep("capabilities");
-    setSelectedCapabilities([]);
+    setStep("agents");
+    setSelectedAgents([]);
     setForm(DEFAULT_INPUT);
   }, [resetAnalysis]);
 
   const handleLoadSample = useCallback(() => {
-    setSelectedCapabilities(["asset-discovery", "threat-modeling", "sast-dast", "security-strategy"]);
+    setSelectedAgents(SAMPLE_AGENTS);
     setForm(SAMPLE_INPUT);
     setStep("review");
   }, []);
 
   const handleRun = useCallback(() => {
-    const agents = resolveAgents(selectedCapabilities);
+    const agents = resolveAgents(selectedAgents);
     setStep("results");
-    run(form, agents, { providerId: llmPicker.providerId, model: llmPicker.model, temperature: llmPicker.temperature });
-  }, [form, selectedCapabilities, run, llmPicker]);
+    run(form, agents, { model: llmPicker.model, temperature: llmPicker.temperature, kbProjectIds: selectedKBIds });
+  }, [form, selectedAgents, run, llmPicker, selectedKBIds]);
 
   const handleStepperNavigate = useCallback(
     (target: WizardStep) => {
-      if (status === "running") return; // don't navigate during execution
+      if (status === "running") return;
       setStep(target);
     },
     [status],
@@ -169,7 +182,7 @@ export function SecureXiWorkspace() {
             <h1 className="text-2xl font-semibold">Secure-Xi</h1>
           </div>
           <p className="text-sm text-muted-foreground max-w-xl">
-            AI-powered security analysis — select capabilities, configure inputs, and get actionable findings.
+            AI-powered security analysis — select agents, configure inputs, and get actionable findings.
           </p>
         </div>
 
@@ -207,27 +220,30 @@ export function SecureXiWorkspace() {
             </Button>
 
             {/* Knowledge Settings Popover */}
-            {showKnowledgePanel && (
-              <div className="absolute left-0 top-full mt-2 w-80 rounded-xl border border-border bg-card shadow-lg z-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-border">
-                  <Brain className="w-4 h-4 text-purple-500" />
-                  <span className="text-sm font-medium">Knowledge Settings</span>
-                </div>
-                <KnowledgeBaseMultiSelect
-                  selectedIds={selectedKBIds}
-                  onChange={setSelectedKBIds}
-                  fetchProjects={fetchKBProjects}
-                  disabled={status === "running"}
-                />
-                <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
-                  Select knowledge bases to augment security analysis with domain-specific frameworks.
-                </p>
+            <KnowledgePopover
+              open={showKnowledgePanel}
+              onClose={() => setShowKnowledgePanel(false)}
+              anchorRef={knowledgeRef}
+            >
+              <div className="flex items-center gap-2 pb-2 border-b border-border">
+                <Brain className="w-4 h-4 text-purple-500" />
+                <span className="text-sm font-medium">Knowledge Settings</span>
               </div>
-            )}
+              <KnowledgeBaseMultiSelect
+                selectedIds={selectedKBIds}
+                onChange={setSelectedKBIds}
+                fetchProjects={fetchKBProjects}
+                filterDomains={sectorConfig?.kbDomains}
+                disabled={status === "running"}
+              />
+              <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                Select knowledge bases to augment security analysis with domain-specific frameworks.
+              </p>
+            </KnowledgePopover>
           </div>
 
           {/* LLM Settings popover */}
-          {status === "idle" && (
+          {status === "idle" ? (
             <div className="relative" ref={settingsRef}>
               <Button
                 variant="outline"
@@ -236,22 +252,43 @@ export function SecureXiWorkspace() {
                   setShowSettings((v) => !v);
                   if (showKnowledgePanel) setShowKnowledgePanel(false);
                 }}
-                className={showSettings ? "border-red-500 text-red-600" : ""}
+                className="gap-1.5"
               >
-                <Settings2 className="w-3.5 h-3.5 mr-1.5" />
-                {llmPicker.model || "LLM Settings"}
+                <LLMStatusDot providerId={llmPicker.providerId} model={llmPicker.model} />
+                <span className="hidden sm:inline">{llmPicker.model || "Select model"}</span>
+                <ChevronDown className="w-3 h-3" />
               </Button>
               {showSettings && (
-                <div className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border bg-card shadow-lg p-4">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    LLM Configuration
-                  </p>
+                <div className="absolute right-0 top-full mt-2 z-50 w-72 rounded-xl border border-border bg-card shadow-lg p-4 space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-border">
+                    <Settings2 className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">AI Settings</span>
+                  </div>
                   <LLMProviderModelPicker value={llmPicker} onChange={setLlmPicker} />
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    These settings apply to all AI-powered analysis in this session.
+                  </p>
                 </div>
               )}
             </div>
-          )}
+          ) : status !== "complete" && status !== "error" ? (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-muted/50 text-sm text-muted-foreground">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{llmPicker.model || "No model"}</span>
+            </div>
+          ) : null}
 
+          {status === "complete" && result && (
+            <Button
+              variant={showSaveToKB ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowSaveToKB(!showSaveToKB)}
+              className="gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {showSaveToKB ? "Hide KB Panel" : "Save to KB"}
+            </Button>
+          )}
           {(status === "complete" || status === "error") && (
             <Button variant="outline" size="sm" onClick={resetAll}>
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -264,11 +301,11 @@ export function SecureXiWorkspace() {
       {/* Stepper */}
       <StepperBar current={stepperStep} onNavigate={handleStepperNavigate} />
 
-      {/* Step 1: Capability Selection */}
-      {step === "capabilities" && status === "idle" && (
-        <CapabilitySelector
-          selected={selectedCapabilities}
-          onChange={setSelectedCapabilities}
+      {/* Step 1: Agent Selection */}
+      {step === "agents" && status === "idle" && (
+        <AgentSelector
+          selected={selectedAgents}
+          onChange={setSelectedAgents}
           onContinue={() => setStep("configure")}
           onLoadSample={handleLoadSample}
         />
@@ -279,8 +316,8 @@ export function SecureXiWorkspace() {
         <InputPanel
           form={form}
           onChange={setForm}
-          selectedCapabilities={selectedCapabilities}
-          onBack={() => setStep("capabilities")}
+          selectedAgents={selectedAgents}
+          onBack={() => setStep("agents")}
           onContinue={() => setStep("review")}
         />
       )}
@@ -289,7 +326,7 @@ export function SecureXiWorkspace() {
       {step === "review" && status === "idle" && (
         <ReviewConfirm
           form={form}
-          selectedCapabilities={selectedCapabilities}
+          selectedAgents={selectedAgents}
           onNavigate={setStep}
           onRun={handleRun}
         />
@@ -302,7 +339,27 @@ export function SecureXiWorkspace() {
 
       {/* Step 4: Results */}
       {step === "results" && status === "complete" && result && (
-        <AnalysisReport report={result} selectedCapabilities={selectedCapabilities} />
+        <>
+          {showSaveToKB && (
+            <SharedSaveToKBPanel
+              items={(result.remediation_backlog ?? []).map((item: RemediationItem) => ({
+                title: item.title || "Security Finding",
+                content: JSON.stringify(item, null, 2),
+                content_type: "security_finding",
+                external_id: item.finding_id,
+              }))}
+              agentSource="secure-xi"
+              providerId={llmPicker.providerId}
+              itemLabel="security findings"
+              fetchProjects={fetchKBProjects}
+              createProject={createKBProject}
+              bulkSave={bulkSaveKBItems}
+              onClose={() => setShowSaveToKB(false)}
+              filterDomains={sectorConfig?.kbDomains}
+            />
+          )}
+          <AnalysisReport report={result} selectedAgents={selectedAgents} />
+        </>
       )}
 
       {/* Step 4: Error */}

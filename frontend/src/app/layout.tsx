@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AuthProvider } from "@/modules/auth/store/auth-context";
+import { SectorProvider } from "@/modules/sector";
+import { LLMConfigSync } from "@/modules/integrations/components/LLMConfigSync";
+import { RiaProvider, RiaSidebar, RiaPageTracker, RiaFloatingLauncher } from "@/modules/ria";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -30,7 +33,17 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <SectorProvider>
+            <RiaProvider>
+              <LLMConfigSync />
+              <RiaPageTracker />
+              {children}
+              <RiaSidebar />
+              <RiaFloatingLauncher />
+            </RiaProvider>
+          </SectorProvider>
+        </AuthProvider>
       </body>
     </html>
   );

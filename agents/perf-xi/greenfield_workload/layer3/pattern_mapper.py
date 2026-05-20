@@ -11,6 +11,7 @@ no raw document access needed.
 from __future__ import annotations
 import json
 import os
+from typing import Any, Dict, List, Optional, Tuple
 from config.settings import OUTPUT_DIR
 
 
@@ -315,7 +316,7 @@ PATTERN_LIBRARY: List[Dict] = [
 # HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _extract_text_corpus(extraction_results: Dict) -> Dict[str, str]:
+def _extract_text_corpus(extraction_results: Dict[str, Any]) -> Dict[str, str]:
     """
     Flatten Layer 2 extraction results into plain-text corpora per signal
     bucket.  This lets the pattern scorer run simple substring matching
@@ -400,11 +401,14 @@ def _score_pattern(
 
 
 def _confidence_label(score: float) -> str:
-    if score >= 0.60:
+    # Thresholds calibrated for structured-corpus matching (Layer 2 extracts
+    # field values, not raw BRD sentences, so raw keyword hit ratios are
+    # inherently lower than full-text matching would produce).
+    if score >= 0.40:
         return "HIGH"
-    elif score >= 0.35:
+    elif score >= 0.20:
         return "MEDIUM"
-    elif score >= 0.15:
+    elif score >= 0.08:
         return "LOW"
     return "NONE"
 
@@ -497,14 +501,16 @@ APPLICATION_TYPE_RULES = [
 ]
 
 
-def _infer_application_type(corpus: Dict) -> Dict:
+def _infer_application_type(corpus: Dict[str, Any]) -> Dict[str, Any]:
     """
     Score APPLICATION_TYPE_RULES against the extraction corpus and return
     the best-matching application type label with a confidence score.
     """
-    # Build a single lowercased text blob from all corpus buckets
+    # Build a single lowercased text blob from all corpus buckets.
+    # Corpus values are strings (not lists), so join them directly.
     all_text = " ".join(
-        " ".join(items) for items in corpus.values() if isinstance(items, list)
+        v if isinstance(v, str) else " ".join(v)
+        for v in corpus.values()
     ).lower()
 
     best_label = "Application Portal"
@@ -540,11 +546,12 @@ class PatternMapper:
             workload characteristics, and rationale
     """
 
-    def __init__(self, extraction_results: Dict):
+    def __init__(self, extraction_results: Dict, output_dir: Optional[str] = None):
         self.extraction_results = extraction_results
+        self.output_dir = output_dir or OUTPUT_DIR
         self.corpus = _extract_text_corpus(extraction_results)
 
-    def run(self) -> Dict:
+    def run(self) -> Dict[str, Any]:
         """
         Score all patterns against the extracted corpus.
         Returns the full pattern report.
@@ -610,27 +617,18 @@ class PatternMapper:
 
         return report
 
-    def _classification_note(self, primary: Dict, secondary: List[Dict]) -> str:
+    def _classification_note(self, primary: Optional[Dict], secondary: List[Dict]) -> str:
         if not primary:
             return (
                 "No pattern matched with sufficient confidence. "
                 "Review Layer 2 extraction quality — too few signals found."
             )
-        note = f"Primary classification: {primary['pattern_name']} ({primary['confidence']:.1%})."
-        if secondary:
-            names = ", ".join(m["pattern_name"] for m in secondary)
-            note += (
-                f" Secondary patterns detected: {names}. "
-                "Workload model should account for combined characteristics."
-            )
-        else:
-            note += " No significant secondary patterns detected."
-        return note
+        return f"Primary classification: {primary['pattern_name']} ({primary['confidence']:.1%})."
 
-    def save_report(self, report: Dict) -> str:
+    def save_report(self, report: Dict[str, Any]) -> str:
         """Save pattern report to output directory."""
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        filepath = os.path.join(OUTPUT_DIR, "pattern_report.json")
+        os.makedirs(self.output_dir, exist_ok=True)
+        filepath = os.path.join(self.output_dir, "pattern_report.json")
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, ensure_ascii=False)
         return filepath

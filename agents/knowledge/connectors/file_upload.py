@@ -5,9 +5,11 @@ Handles file uploads and extracts content from various file types.
 """
 
 import hashlib
+import io
 import mimetypes
 import os
 import tempfile
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, BinaryIO
@@ -195,10 +197,7 @@ class FileUploadHandler(BaseConnector):
             return self._extract_html(file_path)
 
         elif content_type.startswith("image/") or suffix in (".png", ".jpg", ".jpeg", ".tiff", ".bmp"):
-            if self.config.filters.get("enable_ocr", False):
-                return self._extract_image_ocr(file_path)
-            else:
-                return f"[Image file: {file_path.name}]"
+            return self._extract_image_ocr(file_path)
 
         else:
             # Try to read as text
@@ -208,19 +207,76 @@ class FileUploadHandler(BaseConnector):
                 return f"[Binary file: {file_path.name}]"
 
     def _extract_pdf(self, file_path: Path) -> str:
-        """Extract text from PDF using PyMuPDF."""
+        """Extract text and OCR images from PDF using PyMuPDF + pytesseract."""
         text_parts = []
-        
+        _ocr_available = None
+
+        def _get_ocr():
+            nonlocal _ocr_available
+            if _ocr_available is not None:
+                return _ocr_available
+            try:
+                import pytesseract  # noqa: F811
+                from PIL import Image as PILImage  # noqa: F811
+                # Quick sanity check — will raise if Tesseract binary is missing
+                pytesseract.get_tesseract_version()
+                _ocr_available = (pytesseract, PILImage)
+            except Exception:
+                _ocr_available = False
+                print("[OCR] pytesseract or Tesseract binary not available — skipping image extraction in PDFs")
+            return _ocr_available
+
         with fitz.open(file_path) as doc:
             for page_num, page in enumerate(doc, 1):
+                page_text_parts = []
+
+                # 1. Extract text layer
                 text = page.get_text()
                 if text.strip():
-                    text_parts.append(f"--- Page {page_num} ---\n{text}")
+                    page_text_parts.append(text.strip())
+
+                # 2. Extract and OCR embedded images
+                ocr = _get_ocr()
+                if ocr:
+                    pytesseract_mod, pil_image_mod = ocr
+                    try:
+                        image_list = page.get_images(full=True)
+                        for img_index, img_info in enumerate(image_list):
+                            xref = img_info[0]
+                            try:
+                                base_image = doc.extract_image(xref)
+                                if not base_image or not base_image.get("image"):
+                                    continue
+                                img_bytes = base_image["image"]
+                                # Skip tiny images (likely icons/bullets, < 2KB)
+                                if len(img_bytes) < 2048:
+                                    continue
+                                pil_img = pil_image_mod.open(io.BytesIO(img_bytes))
+                                # Convert to RGB if necessary (CMYK, palette, etc.)
+                                if pil_img.mode not in ("RGB", "L"):
+                                    pil_img = pil_img.convert("RGB")
+                                ocr_text = pytesseract_mod.image_to_string(
+                                    pil_img, lang="eng", config="--psm 6"
+                                ).strip()
+                                if len(ocr_text) > 10:
+                                    page_text_parts.append(f"[Image content, page {page_num}, image {img_index + 1}]:\n{ocr_text}")
+                            except Exception as img_err:
+                                # Skip unreadable/corrupt images
+                                print(f"[OCR] Skipping image {img_index + 1} on page {page_num}: {img_err}")
+                                continue
+                    except Exception as page_err:
+                        print(f"[OCR] Failed to process images on page {page_num}: {page_err}")
+
+                if page_text_parts:
+                    text_parts.append(f"--- Page {page_num} ---\n" + "\n\n".join(page_text_parts))
+
+        if not text_parts:
+            return "[No text could be extracted from this PDF]"
 
         return "\n\n".join(text_parts)
 
     def _extract_docx(self, file_path: Path) -> str:
-        """Extract text from Word document."""
+        """Extract text from Word document, including OCR on embedded images."""
         doc = DocxDocument(file_path)
         text_parts = []
 
@@ -236,7 +292,51 @@ class FileUploadHandler(BaseConnector):
                 if table_text:
                     text_parts.append(f"\n[Table]\n{table_text}")
 
+        # Extract and OCR embedded images from the docx archive
+        image_texts = self._extract_docx_images(file_path)
+        if image_texts:
+            text_parts.extend(image_texts)
+
         return "\n\n".join(text_parts)
+
+    def _extract_docx_images(self, file_path: Path) -> List[str]:
+        """Extract images from docx (zip) and OCR them."""
+        try:
+            import pytesseract
+            from PIL import Image as PILImage
+            pytesseract.get_tesseract_version()
+        except Exception:
+            print("[OCR] pytesseract or Tesseract binary not available — skipping image extraction in DOCX")
+            return []
+
+        image_texts = []
+        try:
+            with zipfile.ZipFile(file_path, 'r') as zf:
+                image_files = [
+                    name for name in zf.namelist()
+                    if name.startswith("word/media/") and name.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp"))
+                ]
+                for idx, img_name in enumerate(image_files, 1):
+                    try:
+                        img_bytes = zf.read(img_name)
+                        # Skip tiny images (icons/bullets < 2KB)
+                        if len(img_bytes) < 2048:
+                            continue
+                        pil_img = PILImage.open(io.BytesIO(img_bytes))
+                        if pil_img.mode not in ("RGB", "L"):
+                            pil_img = pil_img.convert("RGB")
+                        ocr_text = pytesseract.image_to_string(
+                            pil_img, lang="eng", config="--psm 6"
+                        ).strip()
+                        if len(ocr_text) > 10:
+                            image_texts.append(f"[Embedded image {idx}]:\n{ocr_text}")
+                    except Exception as e:
+                        print(f"[OCR] Skipping DOCX image {img_name}: {e}")
+                        continue
+        except Exception as e:
+            print(f"[OCR] Failed to open DOCX as zip for image extraction: {e}")
+
+        return image_texts
 
     def _table_to_text(self, table) -> str:
         """Convert Word table to text."""

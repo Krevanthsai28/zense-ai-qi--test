@@ -138,7 +138,8 @@ class A5TestGeneration(AgentBase):
             test_data.append(f"User Role: {ctx['role_hint']}")
             test_data.append(f"Target Record ID: Existing {ctx['module']} record in test environment")
             test_data.append(f"Field Under Test: {ctx['field_name']}{boundary_note}{format_note}")
-            test_data.append("Environment: UAT or System Integration Test")
+            _env = self.config.get("target_environment", "Test")
+            test_data.append(f"Environment: {_env}")
         elif layer == "API":
             test_data.append(f"Endpoint: PUT or POST /api/v1/{ctx['module'].lower().replace(' ', '-')}/{{id}}")
             test_data.append(f"Auth Token: Bearer token with {ctx['module'].replace(' ', '')}_UPDATE scope")
@@ -178,7 +179,7 @@ class A5TestGeneration(AgentBase):
             "test_data": test_data,
             "steps": steps,
             "expected_result": expected,
-            "tags": [domain, layer, seed_type, bp.get("focus", ""), bp["ac_id"]],
+            "tags": [],  # domain/layer/seed_type/ac_id are dedicated fields — not repeated here
             "risk_tags": list(bp.get("risk_tags", [])),
             "source": "offline_rules",
         }
@@ -220,7 +221,12 @@ class A5TestGeneration(AgentBase):
         """
         title    = (merged.get("title") or "").lower()
         expected = (merged.get("expected_result") or "").lower()
-        steps    = " ".join(merged.get("steps") or []).lower()
+        raw_steps = merged.get("steps") or []
+        # LLM sometimes returns steps as list of dicts instead of strings
+        steps = " ".join(
+            s if isinstance(s, str) else (s.get("step") or s.get("description") or str(s))
+            for s in raw_steps
+        ).lower()
         combined = f"{title} {expected} {steps}"
         tags: set[str] = set(merged.get("execution_tags") or [])
 
@@ -306,6 +312,14 @@ class A5TestGeneration(AgentBase):
         system = (
             "You are a senior enterprise QA architect. Return strict JSON only — no markdown, no prose, no explanation outside the JSON. "
             "Generate business-specific, execution-ready test cases for one acceptance criterion.\n\n"
+            "CRITICAL — PII-FREE TEST DATA (ABSOLUTE RULE, NO EXCEPTIONS):\n"
+            "  You MUST NOT generate any real or realistic personally identifiable information in test data. This is mandatory.\n"
+            "  - Addresses: ALWAYS use purely fictional values: '1 Test Lane, Sampleville, TS 00001'. NEVER use real street names, real cities, real postal codes, or real countries.\n"
+            "  - Emails: ALWAYS write as 'testuser[at]example[dot]com'. NEVER use the @ symbol.\n"
+            "  - Phone numbers: use only fictional formats like '+1-555-000-0001'.\n"
+            "  - Names: use obviously fictional names like 'Test User', 'Jane Sample', 'John Doe'.\n"
+            "  - IDs/account numbers: use clearly synthetic values like 'ACCT-TEST-00001'.\n"
+            "  Violation of this rule will cause the entire response to be rejected. When in doubt, use more abstract/fictional values.\n\n"
             "MANDATORY COVERAGE RULE — for EVERY AC without exception:\n"
             "  - Always include at least one Positive (scenario_type: Positive) test case — the success/happy-path scenario that proves the AC works end-to-end.\n"
             "  - Never skip the positive case even when the AC is primarily about validation or rejection.\n\n"
@@ -329,13 +343,16 @@ class A5TestGeneration(AgentBase):
             "GOLDEN PRINCIPLES — every test case MUST follow all of these:\n"
             "PRECONDITIONS — state only, never actions:\n"
             "  - Describe system state, user role with exact permissions, config, and required data BEFORE execution.\n"
-            "  - NEVER write actions. BAD: 'Navigate to application'. GOOD: 'Application is deployed and accessible in UAT environment.'\n"
+            f"  - NEVER write actions. BAD: 'Navigate to application'. GOOD: 'Application is deployed and accessible in {self.config.get('target_environment', 'Test')} environment.'\n"
             "  - NEVER be vague. BAD: 'User is logged in'. GOOD: 'User account exists with role Customer_Service_Agent and has edit permission on Customer Profile module.'\n"
             "TEST DATA — specific values, never placeholders:\n"
             "  - GOOD: 'Customer ID: CUST-10045', 'Name: John Smith', 'Phone: +1-555-0100'.\n"
             "  - NEVER: 'valid name', 'existing customer', 'any phone number'.\n"
+            "  - For email fields use the format: testuser[at]example[dot]com — NEVER use real email syntax with @ symbol.\n"
+            "  - For address fields use abstract references such as '123 Test Street, Sample City, TC 00001' — avoid real-world city names, postal codes, or street names.\n"
             "STEPS — one action per step, verb-first, no assertions:\n"
             "  - BAD: 'Verify salary is calculated'. GOOD: 'Click the Save button.'\n"
+            "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Step 2 is 'Enter valid credentials (username and password) and click the Login button.' Never skip login — even if the user being logged in is stated in preconditions, the steps must be executable end-to-end from a fresh browser session.\n"
             "EXPECTED RESULTS — assertive, measurable, present-tense:\n"
             "  - BAD: 'System works as expected'.\n"
             "  - GOOD (UI layer): 'An inline validation error appears beneath the Name field: Name is required. The Save button remains disabled.'\n"
@@ -375,6 +392,7 @@ class A5TestGeneration(AgentBase):
                 "allowed_layers": allowed_layers,
                 "seed_blueprints": grp_bps,
                 "generation_rules": [
+                    "CRITICAL — ALL test data must be 100% fictional and PII-free. Never use real addresses, real city names, real postal codes, real email addresses (use 'user[at]example[dot]com'), or real phone numbers. Use clearly synthetic values only.",
                     "Return JSON with a single key 'test_cases' containing an array.",
                     "Every test case must set 'ac_id' to the ac_id value provided above.",
                     f"Generate 4-8 test cases per AC. Always start with at least one Positive (happy-path) test case. Then cover Negative, Edge Case, and Exception Handling variants.{' Non-Functional tests (' + ', '.join(_nf_selected) + ') come last.' if _nf_selected else ' Do NOT generate any Non-Functional tests.'} Do not pad — every test must add distinct coverage.",
@@ -385,8 +403,8 @@ class A5TestGeneration(AgentBase):
                     "Each test case must include: ac_id, title, test_case_layer (from allowed_layers), test_type, scenario_type, execution_tags (array), non_functional_type, preconditions (array), test_data (array), steps (array), expected_result (string).",
                     "Titles must be concrete and outcome-specific. BAD: 'Validate AC-01'. GOOD: 'Blank name field returns inline validation error on Save'.",
                     "PRECONDITIONS: system state and user role only. Never actions, never vague.",
-                    "TEST DATA: concrete values and identifiers. Never placeholders.",
-                    "STEPS: one verb-first action per step. No assertions in steps.",
+                    "TEST DATA: concrete values and identifiers. Never placeholders. For email fields, write them as 'testuser[at]example[dot]com' — never use the @ symbol in email addresses. For address fields use fictional values such as '123 Test Street, Sample City, TC 00001' — never use real city names, postal codes, or street names.",
+                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.' and Step 2 must always be 'Enter valid credentials and click the Login button.' — even if the logged-in state is listed in preconditions. Steps must be fully executable from a fresh browser session.",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
                 ],
             }, indent=2)
@@ -397,9 +415,17 @@ class A5TestGeneration(AgentBase):
                 if not meta["raw_preview"]:
                     meta["raw_preview"] = json.dumps(payload, ensure_ascii=False)[:1200]
 
-                improved = payload.get("test_cases", [])
+                # LLM may return a bare list instead of {"test_cases": [...]}
+                if isinstance(payload, list):
+                    improved = payload
+                else:
+                    improved = payload.get("test_cases", [])
                 if not isinstance(improved, list) or not improved:
                     raise ValueError(f"LLM returned no test cases for {story_id}/{ac_id}")
+                # Filter out non-dict items (LLM sometimes returns strings)
+                improved = [item for item in improved if isinstance(item, dict)]
+                if not improved:
+                    raise ValueError(f"LLM returned no valid test case objects for {story_id}/{ac_id}")
 
                 base_bp = grp_bps[0]
                 improved_out: list[dict] = []
@@ -431,9 +457,79 @@ class A5TestGeneration(AgentBase):
                 any_llm_success = True
 
             except ContentFilterError as exc:
-                # Azure content filter blocked this AC — fall back to offline for
-                # just this AC and continue processing the rest with LLM.
-                print(f"[CaseGeni] A5 content filter on {story_id}/{ac_id} — using offline fallback for this AC.")
+                # Azure PII content filter blocked this AC.
+                # Retry ONCE with a hard-override system prompt that strips all
+                # address/PII context before falling back to offline rules.
+                print(f"[CaseGeni] A5 content filter on {story_id}/{ac_id} — retrying with PII-free override prompt...")
+                _PII_OVERRIDE = (
+                    "URGENT: Your previous response was BLOCKED by an automated PII safety filter. "
+                    "You MUST regenerate with ZERO real-world personally identifiable information.\n"
+                    "HARD RULES — no exceptions:\n"
+                    "  - Addresses: write ONLY as '1 Test Lane, Sampleville, TS 00001'. "
+                    "Never use real street names, real city names, real country names, or real postal/ZIP codes.\n"
+                    "  - Emails: write ONLY as 'user[at]domain[dot]com'. Never use the @ symbol.\n"
+                    "  - Phones: use '+1-555-000-0001' only.\n"
+                    "  - Names: use 'Test User', 'Jane Sample', 'John Doe' only.\n"
+                    "  - Any real address or postal code will cause another rejection. Use abstract tokens instead.\n\n"
+                )
+                retry_payload = None
+                try:
+                    retry_payload = client.generate_json(_PII_OVERRIDE + system, user)
+                except Exception as retry_exc:
+                    print(f"[CaseGeni] A5 PII-free retry also failed on {story_id}/{ac_id}: {retry_exc} — falling back to offline.")
+
+                if retry_payload is not None:
+                    print(f"[CaseGeni] A5 PII-free retry succeeded for {story_id}/{ac_id}.")
+                    if isinstance(retry_payload, list):
+                        retry_tcs = retry_payload
+                    else:
+                        retry_tcs = retry_payload.get("test_cases", [])
+                    retry_tcs = [item for item in retry_tcs if isinstance(item, dict)]
+                    if retry_tcs:
+                        base_bp = grp_bps[0]
+                        for tc in retry_tcs:
+                            merged = self._merge_with_blueprint(base_bp, tc)
+                            chosen_layer = merged.get("test_case_layer") or merged.get("layer") or base_bp["layer_candidates"][0]
+                            if chosen_layer not in allowed_layers:
+                                chosen_layer = allowed_layers[0]
+                            merged["test_case_layer"] = chosen_layer
+                            merged["story_id"] = story_id
+                            merged["ac_id"] = ac_id
+                            merged["story_title"] = base_bp["story_title"]
+                            merged["ac_text"] = base_bp["ac_text"]
+                            merged["domain"] = base_bp["domain"]
+                            merged["module"] = base_bp["module"]
+                            merged["submodule"] = base_bp.get("submodule", "")
+                            merged["source"] = "online_llm_pii_retry"
+                            self._infer_execution_tags(merged, allowed_tags=selected_exec_tags)
+                            out.append(merged)
+                        any_llm_success = True
+                    else:
+                        # Retry returned empty — fall back to offline
+                        for bp in grp_bps:
+                            offline_tc = self._offline_generate_one(bp)
+                            offline_tc["story_id"] = story_id
+                            offline_tc["ac_id"] = ac_id
+                            offline_tc["story_title"] = grp_bps[0]["story_title"]
+                            offline_tc["ac_text"] = grp_bps[0]["ac_text"]
+                            offline_tc["source"] = "offline_rules"
+                            out.append(offline_tc)
+                else:
+                    # Retry failed — fall back to offline
+                    for bp in grp_bps:
+                        offline_tc = self._offline_generate_one(bp)
+                        offline_tc["story_id"] = story_id
+                        offline_tc["ac_id"] = ac_id
+                        offline_tc["story_title"] = grp_bps[0]["story_title"]
+                        offline_tc["ac_text"] = grp_bps[0]["ac_text"]
+                        offline_tc["source"] = "offline_rules"
+                        out.append(offline_tc)
+            except Exception as exc:
+                # Per-AC resilience: if one AC fails, fall back to offline for
+                # that AC and continue processing the rest. This prevents a
+                # single transient LLM error from killing the entire pipeline.
+                print(f"[CaseGeni] A5 LLM error on {story_id}/{ac_id}: {exc} — using offline fallback for this AC.")
+                meta.setdefault("failed_acs", []).append({"story_id": story_id, "ac_id": ac_id, "error": str(exc)[:200]})
                 for bp in grp_bps:
                     offline_tc = self._offline_generate_one(bp)
                     offline_tc["story_id"] = story_id
@@ -442,10 +538,6 @@ class A5TestGeneration(AgentBase):
                     offline_tc["ac_text"] = grp_bps[0]["ac_text"]
                     offline_tc["source"] = "offline_rules"
                     out.append(offline_tc)
-            except Exception as exc:
-                # Propagate other LLM errors immediately (transient errors already
-                # exhausted retries in LLMClient before reaching here).
-                raise RuntimeError(f"LLM failed for {story_id}/{ac_id}: {exc}") from exc
 
             completed += 1
             if progress_callback:

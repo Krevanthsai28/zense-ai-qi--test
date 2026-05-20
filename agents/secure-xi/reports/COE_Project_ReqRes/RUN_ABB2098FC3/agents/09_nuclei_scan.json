@@ -1,0 +1,219 @@
+{
+  "agent_id": "nuclei_scan",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:35:43.031182Z",
+  "finished_at": "2026-05-05T10:38:31.926704Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_84CB3FF849A0",
+      "agent_id": "nuclei_scan",
+      "title": "JWT Algorithm Confusion Vulnerability",
+      "description": "The service uses HS256 for JWT signing, which is vulnerable to algorithm confusion attacks if not properly implemented.  An attacker could potentially manipulate the JWT header to use a different algorithm, leading to unauthorized access or data compromise.  This is exacerbated by the use of a short expiry time (10 minutes) which increases the attack surface.",
+      "severity": "critical",
+      "confidence": 0.8,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "cve_ids": [
+        "CVE-2022-23529"
+      ],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A1: Broken Access Control",
+        "OWASP ASVS 4.0.3 - 4.1.1",
+        "NIST SSDF - API-1"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Migrate to asymmetric cryptography (e.g., RS256) and strictly validate the JWT algorithm at runtime.  Implement robust input validation to prevent header manipulation.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_72E49CBE37FA",
+      "agent_id": "nuclei_scan",
+      "title": "Missing Rate Limiting on Login Endpoint",
+      "description": "The /api/login endpoint lacks server-side rate limiting, making it vulnerable to brute-force attacks. An attacker could repeatedly attempt login credentials, potentially compromising user accounts or exhausting server resources.  This is a significant risk given the JWT authentication mechanism.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A3: Injection",
+        "NIST SSDF - API-3"
+      ],
+      "evidence_refs": [
+        "story.description_masked",
+        "story.acceptance_criteria_masked[1]"
+      ],
+      "remediation": "Implement rate limiting on the /api/login endpoint, allowing a maximum of 5 failed attempts per IP address within a 60-second window. Return an HTTP 429 status code with a Retry-After header.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_2EC8DE4235EC",
+      "agent_id": "nuclei_scan",
+      "title": "Broken Access Control - User Profile Access",
+      "description": "The service appears to expose user profile data via the /api/users endpoint.  Without proper access controls, an attacker could potentially retrieve or modify other users' data.  This is a critical vulnerability that requires immediate attention.",
+      "severity": "high",
+      "confidence": 0.7,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A1: Broken Access Control",
+        "OWASP ASVS 4.0.3 - 4.1.1"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement robust access controls to ensure that users can only access their own data.  Verify authentication and authorization for every request to the /api/users endpoint.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_69231468FB60",
+      "agent_id": "nuclei_scan",
+      "title": "Insufficient Input Validation - User Registration",
+      "description": "The registration process likely lacks sufficient input validation.  This could allow attackers to inject malicious data into the system, potentially leading to cross-site scripting (XSS) or SQL injection vulnerabilities.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "input_validation",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/register",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A3: Injection",
+        "NIST SSDF - API-2"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement strict input validation on all user-supplied data, including length limits, character restrictions, and sanitization.  Use parameterized queries to prevent SQL injection.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E1C98C1DED94",
+      "agent_id": "nuclei_scan",
+      "title": "Missing Audit Logging",
+      "description": "The service lacks comprehensive audit logging.  This makes it difficult to track user activity, detect security incidents, and perform forensic analysis.  Critical actions, such as login attempts and data modifications, should be logged.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "logging",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-348"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST SSDF - API-5"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement detailed audit logging to record all significant events, including user logins, data access, and modifications.  Ensure that logs are securely stored and regularly reviewed.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_3871611D7A42",
+      "agent_id": "nuclei_scan",
+      "title": "Potential for Sensitive Data Exposure",
+      "description": "The service exposes an 'unknown' endpoint.  This endpoint may contain sensitive information or functionality that should be restricted.  It's crucial to review the purpose and security of this endpoint.",
+      "severity": "medium",
+      "confidence": 0.5,
+      "category": "information_disclosure",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/unknown",
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A5: Security Misconfiguration"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Review the functionality and purpose of the /api/unknown endpoint.  Restrict access to this endpoint if it contains sensitive information or functionality.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_A257CA1E93B1",
+      "agent_id": "nuclei_scan",
+      "title": "Outdated Node.js Version",
+      "description": "The service is running on Node.js. Older versions of Node.js may contain known security vulnerabilities.  It's important to keep Node.js up to date to mitigate these risks.",
+      "severity": "low",
+      "confidence": 0.6,
+      "category": "software_version",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [],
+      "cve_ids": [],
+      "standards_mapping": [],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Upgrade Node.js to the latest stable version.  Regularly monitor for security updates and apply them promptly.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E028E408EC77",
+      "agent_id": "nuclei_scan",
+      "title": "Lack of Encryption in Transit",
+      "description": "The service does not explicitly mention encryption in transit.  All communication between the client and the server should be encrypted using HTTPS to protect sensitive data from eavesdropping.",
+      "severity": "medium",
+      "confidence": 0.5,
+      "category": "encryption",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-297"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A2: Broken Encryption"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Enforce HTTPS for all communication between the client and the server.  Configure TLS/SSL certificates correctly and ensure that strong cipher suites are used.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {
+    "scan_mode": "dry_run",
+    "templates_matched": 0,
+    "summary": {
+      "total_findings": 8,
+      "critical": 1,
+      "high": 3,
+      "medium": 3,
+      "low": 1
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 8,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

@@ -1,0 +1,285 @@
+{
+  "agent_id": "asset_discovery",
+  "run_id": "RUN_E78A7982CF",
+  "status": "completed",
+  "started_at": "2026-05-05T08:39:13.262266Z",
+  "finished_at": "2026-05-05T08:41:54.000086Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_3E383718A701",
+      "agent_id": "asset_discovery",
+      "title": "Internet Exposure Risk - Lack of WAF",
+      "description": "The application is directly exposed to the internet without a Web Application Firewall (WAF). This increases the risk of common web attacks like SQL injection, cross-site scripting (XSS), and remote code execution.  The use of reqres.in as a demo backend further exacerbates this risk.",
+      "severity": "high",
+      "confidence": 0.8,
+      "category": "Internet Exposure",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-80"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A1: Broken Access Control",
+        "NIST SSDF - PR.AC.01"
+      ],
+      "evidence_refs": [
+        "artifact.internet_exposed",
+        "story.acceptance_criteria_masked[7]"
+      ],
+      "remediation": "Implement a WAF with rulesets to protect against common web attacks.  Consider moving the application to a more secure hosting environment.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_0655FE200EB2",
+      "agent_id": "asset_discovery",
+      "title": "Missing Authentication Controls on Sensitive Paths",
+      "description": "The PUT and DELETE endpoints for user updates (/api/users/2 (PUT - update), /api/users/2 (DELETE)) are accessible without proper authentication or authorization checks. This allows unauthorized users to modify or delete user data.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "Authentication",
+      "asset_token": "UserDemoService",
+      "endpoint_token": "https://reqres.in/api/users/2 (PUT - update)",
+      "cwe_ids": [
+        "CWE-306",
+        "CWE-862"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A3: Injection",
+        "OWASP ASVS 4.0.3 - V3.1"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[1]"
+      ],
+      "remediation": "Implement robust authentication and authorization checks on all sensitive endpoints.  Enforce role-based access control (RBAC) to restrict access based on user roles.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_5535B9B54E34",
+      "agent_id": "asset_discovery",
+      "title": "Trust Boundary Violation - Lack of Input Validation",
+      "description": "The application lacks input validation on the user update endpoints. This could lead to injection vulnerabilities or data corruption if malicious data is submitted.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "Trust Boundary",
+      "asset_token": "UserDemoService",
+      "endpoint_token": "https://reqres.in/api/users/2 (PUT - update)",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-602"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A3: Injection",
+        "NIST SSDF - PR.AC.03"
+      ],
+      "evidence_refs": [
+        "story.acceptance_criteria_masked[5]"
+      ],
+      "remediation": "Implement strict input validation on all user-supplied data.  Use parameterized queries or prepared statements to prevent SQL injection.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_AF02A777CD64",
+      "agent_id": "asset_discovery",
+      "title": "Endpoint Enumeration Risk - Public API",
+      "description": "The API endpoints are publicly accessible, which allows attackers to easily discover and enumerate available endpoints. This information can be used to map the application's attack surface and identify potential vulnerabilities.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "Information Disclosure",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A1: Broken Access Control"
+      ],
+      "evidence_refs": [
+        "artifact.internet_exposed"
+      ],
+      "remediation": "Implement endpoint discovery controls, such as rate limiting or authentication requirements for endpoint discovery.  Consider using a more restrictive access control model.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_F220CB3F842F",
+      "agent_id": "asset_discovery",
+      "title": "Rate Limiting Missing",
+      "description": "The API lacks rate limiting, which could lead to denial-of-service (DoS) attacks or brute-force attempts.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "Availability",
+      "asset_token": "reqres.in",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-404"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP Top 10 (2021) - A5: Broken Access Control"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement rate limiting on all API endpoints to prevent abuse and ensure availability.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E0C45F5CC27C",
+      "agent_id": "asset_discovery",
+      "title": "JWT Provider Configuration",
+      "description": "The JWT provider configuration details are not visible, potentially leading to misconfiguration and vulnerabilities.",
+      "severity": "low",
+      "confidence": 0.5,
+      "category": "Configuration",
+      "asset_token": "JWTProvider",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-326"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3 - V4.1"
+      ],
+      "evidence_refs": [],
+      "remediation": "Review and document the JWT provider configuration to ensure it is secure and properly configured.",
+      "needs_human_review": true
+    }
+  ],
+  "outputs": {
+    "asset_graph": {
+      "nodes": [
+        {
+          "id": "UserDemoService",
+          "type": "Application",
+          "name": "UserDemoService"
+        },
+        {
+          "id": "AuthService",
+          "type": "Service",
+          "name": "AuthService"
+        },
+        {
+          "id": "UserService",
+          "type": "Service",
+          "name": "UserService"
+        },
+        {
+          "id": "reqres.in",
+          "type": "ExternalDependency",
+          "name": "reqres.in"
+        },
+        {
+          "id": "JWTProvider",
+          "type": "Component",
+          "name": "JWT Provider"
+        }
+      ],
+      "edges": [
+        {
+          "source": "UserDemoService",
+          "target": "AuthService",
+          "protocol": "HTTPS",
+          "relationship": "Uses"
+        },
+        {
+          "source": "UserDemoService",
+          "target": "UserService",
+          "protocol": "HTTPS",
+          "relationship": "Uses"
+        },
+        {
+          "source": "AuthService",
+          "target": "JWTProvider",
+          "protocol": "Internal",
+          "relationship": "Generates"
+        },
+        {
+          "source": "UserService",
+          "target": "reqres.in",
+          "protocol": "HTTPS",
+          "relationship": "Fetches Data"
+        }
+      ]
+    },
+    "trust_boundaries": [
+      {
+        "id": "Boundary1",
+        "label": "Internet to Edge",
+        "from_zone": "Internet",
+        "to_zone": "Edge",
+        "controls_present": [
+          "TLS 1.3",
+          "HTTPS redirection"
+        ],
+        "controls_missing": [
+          "WAF rule for common attacks"
+        ],
+        "endpoints_crossing": [
+          "https://reqres.in/api/login",
+          "https://reqres.in/api/users",
+          "https://reqres.in/api/register"
+        ]
+      },
+      {
+        "id": "Boundary2",
+        "label": "Edge to Application",
+        "from_zone": "Edge",
+        "to_zone": "Application",
+        "controls_present": [
+          "JWT Validation"
+        ],
+        "controls_missing": [
+          "Input Validation"
+        ],
+        "endpoints_crossing": [
+          "https://reqres.in/api/users/2",
+          "https://reqres.in/api/users/2 (PUT - update)",
+          "https://reqres.in/api/users/2 (DELETE)"
+        ]
+      },
+      {
+        "id": "Boundary3",
+        "label": "Application to Data",
+        "from_zone": "Application",
+        "to_zone": "Data",
+        "controls_present": [],
+        "controls_missing": [
+          "Data Encryption at Rest",
+          "BOLA Prevention"
+        ],
+        "endpoints_crossing": [
+          "https://reqres.in/api/users/2"
+        ]
+      }
+    ],
+    "unknown_assets": [
+      {
+        "description": "The API is hosted on reqres.in, a public demo backend.  This is not a production environment and may have unpredictable behavior.",
+        "risk": "high",
+        "needs_human_review": true
+      }
+    ],
+    "summary": {
+      "total_findings": 6,
+      "critical": 0,
+      "high": 2,
+      "medium": 3,
+      "low": 1,
+      "overall_risk": "medium",
+      "needs_human_review": false
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 6,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

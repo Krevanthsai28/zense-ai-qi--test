@@ -44,6 +44,13 @@ export const agents: Agent[] = [
     personas: ["business-analyst", "test-analyst"],
   },
   {
+    id: "test-reviewer",
+    name: "Test Reviewer",
+    description:
+      "Policy-aware QA gate that validates a generated test suite against built-in policy packs (REST API, BFSI, HIPAA) and surfaces coverage gaps before automation.",
+    personas: ["test-analyst", "automation-engineer"],
+  },
+  {
     id: "auto-playpilot",
     name: "Auto-PlayPilot",
     description:
@@ -58,11 +65,11 @@ export const agents: Agent[] = [
     personas: ["test-analyst", "automation-engineer"],
   },
   {
-    id: "insights360",
-    name: "Insights360",
+    id: "payments-rail",
+    name: "Payments Rail QE",
     description:
-      "Delivers deep, actionable quality insights, trends, and observability across the entire engineering lifecycle",
-    personas: ["product-owner", "business-analyst", "test-analyst"],
+      "Rail-aware test scenario generation for ACH, FedNow, SWIFT, EFT/RTC, and ISO 20022 with built-in compliance packs (SARB, FinSurv, OFAC, Reg E)",
+    personas: ["business-analyst", "test-analyst"],
   },
   {
     id: "defect-intelligence",
@@ -119,5 +126,12 @@ export const agents: Agent[] = [
     description:
       "Validates game accessibility against Xbox Accessibility Guidelines (XAG), Game Accessibility Guidelines (GAG), and IARC/ESA metadata standards",
     personas: ["test-analyst", "business-analyst"],
+  },
+  {
+    id: "visual-detector",
+    name: "Visual Detector",
+    description:
+      "Compares Figma designs against live websites with AI-powered visual analysis, design compliance scoring, and CSS fix suggestions",
+    personas: ["test-analyst", "automation-engineer", "business-analyst"],
   },
 ];

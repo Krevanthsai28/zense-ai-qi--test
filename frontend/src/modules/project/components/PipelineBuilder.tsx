@@ -12,93 +12,17 @@ import {
   ArrowRight,
   Workflow,
   Layers,
+  LayoutGrid,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "@/modules/agent/agent-icons";
 import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
-import type { PipelineAgent, AvailableAgent } from "../types";
-
-// Available agents in the application
-const AVAILABLE_AGENTS: AvailableAgent[] = [
-  {
-    id: "deepspeci",
-    name: "DeepSpeci",
-    description: "Transform requirements into refined user stories with quality gate validation",
-    route: "/agents/deepspeci",
-    category: "generation",
-  },
-  {
-    id: "casegeni",
-    name: "CaseGeni",
-    description: "Generate comprehensive test cases from user stories",
-    route: "/agents/casegeni",
-    category: "generation",
-  },
-  {
-    id: "datageni",
-    name: "DataGeni",
-    description: "Generate test data based on specifications",
-    route: "/agents/datageni",
-    category: "generation",
-  },
-  {
-    id: "auto-playpilot",
-    name: "Auto-PlayPilot",
-    description: "Generate and execute Playwright automation scripts",
-    route: "/agents/auto-playpilot",
-    category: "execution",
-  },
-  {
-    id: "defect-intelligence",
-    name: "Defect Intelligence",
-    description: "Analyze defects and identify root causes",
-    route: "/agents/defect-intelligence",
-    category: "analysis",
-  },
-  {
-    id: "predictive-intelligence",
-    name: "Predictive Intelligence",
-    description: "Predict test outcomes and optimize test selection",
-    route: "/agents/predictive-intelligence",
-    category: "analysis",
-  },
-  {
-    id: "test-optimization",
-    name: "Test Optimization",
-    description: "Optimize test suites for better coverage and efficiency",
-    route: "/agents/test-optimization",
-    category: "optimization",
-  },
-  {
-    id: "knowledge-graph",
-    name: "Knowledge Graph",
-    description: "Build and query knowledge graphs from test data",
-    route: "/agents/knowledge-graph",
-    category: "analysis",
-  },
-  {
-    id: "insights360",
-    name: "Insights360",
-    description: "Comprehensive analytics and insights dashboard",
-    route: "/agents/insights360",
-    category: "analysis",
-  },
-  {
-    id: "perf-xi",
-    name: "PerfXI",
-    description: "Performance testing and optimization",
-    route: "/agents/perf-xi",
-    category: "execution",
-  },
-  {
-    id: "secure-xi",
-    name: "SecureXI",
-    description: "Security testing and vulnerability analysis",
-    route: "/agents/secure-xi",
-    category: "execution",
-  },
-];
+import { useSector } from "@/modules/sector";
+import type { AvailableAgent, PipelineAgent } from "../types";
+import { AVAILABLE_AGENTS } from "../data/available-agents";
+import type { PipelineTemplate } from "../templates/catalog";
+import { PipelineTemplatePicker } from "./PipelineTemplatePicker";
 
 const CATEGORY_INFO = {
   generation: { label: "Generation", color: "text-emerald-600 dark:text-emerald-400" },
@@ -115,10 +39,12 @@ interface PipelineBuilderProps {
 
 export function PipelineBuilder({ projectId, initialPipeline, onSave }: PipelineBuilderProps) {
   const router = useRouter();
+  const { sectorConfig } = useSector();
   const [pipeline, setPipeline] = useState<PipelineAgent[]>(initialPipeline || []);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [showAgentPicker, setShowAgentPicker] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<AvailableAgent["category"] | "all">("all");
 
   // Sync pipeline changes with parent component
@@ -138,6 +64,23 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
     };
     updatePipeline([...pipeline, newAgent]);
     setShowAgentPicker(false);
+  };
+
+  const applyTemplate = (tpl: PipelineTemplate) => {
+    const agents: PipelineAgent[] = tpl.agents.map((a, i) => {
+      const reg = AVAILABLE_AGENTS.find((r) => r.id === a.agentId);
+      return {
+        id: `${a.agentId}-${Date.now()}-${i}`,
+        agentId: a.agentId,
+        name: reg?.name ?? a.agentId,
+        description: reg?.description ?? "",
+        order: i,
+        configured: false,
+        config: a.config,
+      };
+    });
+    updatePipeline(agents);
+    setShowTemplatePicker(false);
   };
 
   const removeFromPipeline = (index: number) => {
@@ -187,10 +130,17 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
     }
   };
 
+  const sectorAgents = sectorConfig
+    ? AVAILABLE_AGENTS.filter((a) => {
+        const baseId = a.id.split(":")[0];
+        return sectorConfig.agentIds.includes(a.id) || sectorConfig.agentIds.includes(baseId);
+      })
+    : AVAILABLE_AGENTS;
+
   const filteredAgents =
     categoryFilter === "all"
-      ? AVAILABLE_AGENTS
-      : AVAILABLE_AGENTS.filter((a) => a.category === categoryFilter);
+      ? sectorAgents
+      : sectorAgents.filter((a) => a.category === categoryFilter);
 
   return (
     <div className="space-y-6">
@@ -209,6 +159,10 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
             </div>
           </div>
           <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowTemplatePicker(true)}>
+              <LayoutGrid className="w-4 h-4 mr-2" />
+              Use Template
+            </Button>
             <Button onClick={() => setShowAgentPicker(true)}>
               <Plus className="w-4 h-4 mr-2" />
               Add Capability
@@ -225,7 +179,15 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
             <Layers className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
             <p className="text-muted-foreground mb-2">No capabilities in pipeline</p>
             <p className="text-sm text-muted-foreground/70">
-              Click to add your first capability and start building your automation pipeline
+              Click to add capabilities manually, or{" "}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShowTemplatePicker(true); }}
+                className="text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                use a workflow template
+              </button>{" "}
+              to get started instantly
             </p>
           </div>
         ) : (
@@ -265,8 +227,8 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
 
                     {/* Agent Info */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm truncate">{agent.name}</span>
+                      <div className="flex items-start gap-2">
+                        <span className="font-medium text-xs whitespace-pre-line leading-tight">{agent.name}</span>
                         {agent.configured ? (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
                             <Check className="w-3 h-3 mr-0.5" />
@@ -285,13 +247,6 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
 
                     {/* Actions */}
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => navigateToAgent(agent.agentId)}
-                        className="p-1.5 rounded-lg hover:bg-muted transition-colors"
-                        title="Configure"
-                      >
-                        <Settings className="w-4 h-4 text-muted-foreground" />
-                      </button>
                       <button
                         onClick={() => removeFromPipeline(index)}
                         className="p-1.5 rounded-lg hover:bg-destructive/10 text-destructive transition-colors"
@@ -382,6 +337,7 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                   const iconConfig = getAgentIcon(agent.id);
                   const IconComponent = iconConfig.Icon;
                   const categoryInfo = CATEGORY_INFO[agent.category];
+                  // Check if this exact agent is already added
                   const isAlreadyAdded = pipeline.some((p) => p.agentId === agent.id);
                   const isComingSoon = COMING_SOON_IDS.includes(agent.id);
                   const isDisabled = isAlreadyAdded || isComingSoon;
@@ -407,8 +363,8 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                         <IconComponent className="w-5 h-5 text-white" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{agent.name}</span>
+                        <div className="flex items-start gap-2 flex-wrap">
+                          <span className="font-medium whitespace-pre-line leading-tight">{agent.name}</span>
                           <span
                             className={cn(
                               "text-[10px] font-medium uppercase tracking-wider",
@@ -442,6 +398,17 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
           </div>
         </div>
       )}
+
+      {/* Template Picker Modal */}
+      {showTemplatePicker && (
+        <PipelineTemplatePicker
+          sector={sectorConfig?.id ?? null}
+          onApply={applyTemplate}
+          onClose={() => setShowTemplatePicker(false)}
+          warning="This will replace the current pipeline with the template's agents. You can still add or remove agents afterwards."
+        />
+      )}
     </div>
   );
 }
+
