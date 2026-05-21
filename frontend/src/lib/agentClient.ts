@@ -218,6 +218,18 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
   if (token) headers["authorization"] = `Bearer ${token}`;
   if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
 
+  // Generate a progress key the backend will use to store intermediate
+  // progress events. The frontend polls this key for real-time updates when
+  // corporate proxies buffer the SSE connection.
+  const progressKey = args.runId
+    ? `${args.runId}-${args.agentCode}`
+    : crypto.randomUUID();
+  // For one-off streams (no runId), pass the key via header so the backend
+  // can correlate without a pipeline-run context.
+  if (!args.runId) {
+    headers["x-progress-key"] = progressKey;
+  }
+
   const init: RequestInit = {
     method: "POST",
     headers,
@@ -225,9 +237,40 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
   };
   if (args.signal) init.signal = args.signal;
 
-  const response = await fetch(url, init);
+  // Start progress polling — the backend stores progress events server-side
+  // and this interval fetches them, allowing the UI to show real-time progress
+  // even when the SSE connection itself is fully buffered by a proxy.
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  const progressUrl = `${baseUrl}/agents/${args.agentCode}/progress/${progressKey}`;
+  const authHeaders: Record<string, string> = { accept: "application/json" };
+  if (token) authHeaders["authorization"] = `Bearer ${token}`;
 
+  pollTimer = setInterval(async () => {
+    try {
+      const resp = await fetch(progressUrl, { headers: authHeaders });
+      if (!resp.ok) return;
+      const body = (await resp.json()) as { stage: string; percent: number };
+      if (body.percent >= 0 && args.onEvent) {
+        args.onEvent({
+          name: "progress",
+          data: { event: "progress", stage: body.stage, percent: body.percent },
+          raw: `event: progress\ndata: ${JSON.stringify(body)}`,
+        });
+      }
+    } catch {
+      // Poll failures are non-fatal — the SSE stream is the source of truth.
+    }
+  }, 1500);
+
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (err) {
+    if (pollTimer) clearInterval(pollTimer);
+    throw err;
+  }
   if (!response.ok || !response.body) {
+    if (pollTimer) clearInterval(pollTimer);
     const text = await response.text().catch(() => "");
     throw new ApiRequestError(
       `Stream failed (${response.status}): ${text.slice(0, 200)}`,
@@ -241,23 +284,37 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
   let buffer = "";
   let lastEvent: StreamEvent | null = null;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
-    buffer = events.pop() ?? "";
-    for (const block of events) {
-      const ev = parseEventBlock(block);
-      if (ev.data === null && ev.name === null) continue;
-      const parsed: StreamEvent = {
-        name: ev.name,
-        data: tryJSON(ev.data),
-        raw: block,
-      };
-      lastEvent = parsed;
-      args.onEvent?.(parsed);
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const raw = decoder.decode(value, { stream: true });
+      buffer += raw;
+      const events = buffer.split("\n\n");
+      buffer = events.pop() ?? "";
+      for (const block of events) {
+        const ev = parseEventBlock(block);
+        if (ev.data === null && ev.name === null) continue;
+        const parsed: StreamEvent = {
+          name: ev.name,
+          data: tryJSON(ev.data),
+          raw: block,
+        };
+        lastEvent = parsed;
+        args.onEvent?.(parsed);
+
+        // Yield to the browser event loop between SSE events so React can
+        // re-render the UI (progress bar, stage indicators) before processing
+        // the next event. Without this, when all events arrive in a single
+        // network burst (common behind corporate proxies or load-balancers),
+        // React batches every state update into one render and the user sees
+        // the progress jump from 0% straight to the final result.
+        await new Promise<void>((r) => setTimeout(r, 0));
+      }
     }
+  } finally {
+    // Stop progress polling once the SSE stream finishes (success or error).
+    if (pollTimer) clearInterval(pollTimer);
   }
 
   if (!lastEvent) return null;
