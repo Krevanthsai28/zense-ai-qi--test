@@ -52,3 +52,8 @@ agents/secure-xi/internal_logs/
 # Python caches (should be ignored everywhere)
 **/__pycache__/
 *.pyc
+
+# Other-agents runtime data (agent outputs, sessions, pipeline state)
+agents/other-agents/src/data/Output_*/
+agents/other-agents/src/data/sessions/
+agents/other-agents/src/data/pipelines/
