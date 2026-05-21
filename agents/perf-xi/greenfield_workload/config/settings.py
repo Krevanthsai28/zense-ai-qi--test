@@ -403,6 +403,99 @@ RETAIL_BURST_JOURNEY_FUNNEL: list = [
     {"name": "Post-Order", "split_pct":  3},
 ]
 
+# Domain-specific burst journey funnels (campaign-compressed).
+# Each domain has a burst funnel that reflects the ACTUAL journeys for that domain.
+# Used by _derive_burst_path_b to replace the retail-only RETAIL_BURST_JOURNEY_FUNNEL.
+DOMAIN_BURST_JOURNEY_FUNNELS: dict = {
+    # ── E-commerce / Retail (festive sale campaign) ────────────────────────
+    "ecommerce_retail": RETAIL_BURST_JOURNEY_FUNNEL,
+    "manufacturing_supply_chain": RETAIL_BURST_JOURNEY_FUNNEL,
+
+    # ── Financial Services / Insurance (credit card / loan campaign) ───────
+    "financial_services": [
+        {"name": "New Application",  "split_pct": 50},   # campaign drives apply flow
+        {"name": "Pre-Approved",     "split_pct": 30},   # SMS/email pre-approved offers
+        {"name": "Existing Upgrade", "split_pct": 15},   # upgrade offers
+        {"name": "Status Tracking",  "split_pct":  5},   # applicants checking status
+    ],
+    "insurance": [
+        {"name": "New Application",  "split_pct": 50},
+        {"name": "Pre-Approved",     "split_pct": 30},
+        {"name": "Existing Upgrade", "split_pct": 15},
+        {"name": "Status Tracking",  "split_pct":  5},
+    ],
+
+    # ── Banking Core (salary day / budget day / fin-year end) ─────────────
+    "banking_core": [
+        {"name": "Fund Transfer",    "split_pct": 40},
+        {"name": "Bill Payment",     "split_pct": 30},
+        {"name": "Account Services", "split_pct": 15},
+        {"name": "Investments",      "split_pct": 10},
+        {"name": "Balance / Profile","split_pct":  5},
+    ],
+    "capital_markets_trading": [
+        {"name": "Order Placement",  "split_pct": 45},
+        {"name": "Order Modify",     "split_pct": 20},
+        {"name": "Portfolio View",   "split_pct": 20},
+        {"name": "Market Data",      "split_pct": 10},
+        {"name": "Settle / Reports", "split_pct":  5},
+    ],
+
+    # ── Healthcare (clinic opening / vaccination drive) ────────────────────
+    "healthcare": [
+        {"name": "Clinical Encounter","split_pct": 30},
+        {"name": "Lab Results",       "split_pct": 20},
+        {"name": "Registration",      "split_pct": 20},
+        {"name": "Pharmacy",          "split_pct": 15},
+        {"name": "Billing",           "split_pct": 10},
+        {"name": "Appointment",       "split_pct":  5},
+    ],
+
+    # ── Government / Public Sector (ITR / filing season) ──────────────────
+    "government_public_sector": [
+        {"name": "New Application / Filing","split_pct": 55},
+        {"name": "Document Upload",         "split_pct": 20},
+        {"name": "Certificate",             "split_pct": 15},
+        {"name": "Status Tracking",         "split_pct":  7},
+        {"name": "Profile",                 "split_pct":  3},
+    ],
+
+    # ── Logistics / Transportation (peak dispatch day) ─────────────────────
+    "logistics_transportation": [
+        {"name": "Order / Dispatch",   "split_pct": 40},
+        {"name": "POD",                "split_pct": 25},
+        {"name": "Route / Manifest",   "split_pct": 20},
+        {"name": "Exception Handling", "split_pct": 10},
+        {"name": "Shipment Tracking",  "split_pct":  5},
+    ],
+
+    # ── Telecom / Media (new plan launch / recharge campaign) ─────────────
+    "telecommunications": [
+        {"name": "Plan Browse",        "split_pct": 35},
+        {"name": "Recharge / Renew",   "split_pct": 30},
+        {"name": "Self-Service",       "split_pct": 20},
+        {"name": "Support / Complaint","split_pct": 10},
+        {"name": "Add-On Purchase",    "split_pct":  5},
+    ],
+
+    # ── Identity / IAM (onboarding drive) ─────────────────────────────────
+    "identity_access_management": [
+        {"name": "Login / SSO",        "split_pct": 50},
+        {"name": "MFA Verify",         "split_pct": 25},
+        {"name": "Password Reset",     "split_pct": 15},
+        {"name": "Provisioning",       "split_pct": 10},
+    ],
+
+    # ── Education / EdTech (exam season / admissions) ─────────────────────
+    "education_edtech": [
+        {"name": "Course Browse",       "split_pct": 35},
+        {"name": "Enrol / Register",    "split_pct": 30},
+        {"name": "Exam / Assessment",   "split_pct": 20},
+        {"name": "Results / Grades",    "split_pct": 10},
+        {"name": "Payment",             "split_pct":  5},
+    ],
+}
+
 # Burst multiplier selection table (when BRD does not state explicit multiplier).
 # Source: prompt-engineered solution §10.4.
 BURST_MULTIPLIER_TABLE: list = [

@@ -13,6 +13,7 @@ import { usePerfXi } from "../hooks/use-perf-xi";
 import { fetchKBProjects, createKBProject, bulkSaveKBItems, runGreenfield } from "../services/perf-xi.service";
 import type { GreenfieldResult } from "../types";
 import type { GreenfieldRunItem } from "./greenfield/GreenfieldInputPanel";
+import { ALL_TEST_TYPES } from "./greenfield/GreenfieldInputPanel";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { cn } from "@/lib/utils";
 import type { PerfXiMode, ScriptLogicJSON, ScriptTool, WorkloadFlow } from "../types";
@@ -67,6 +68,7 @@ export function PerfXiWorkspace() {
   const [lastGfItems, setLastGfItems] = useState<GreenfieldRunItem[] | null>(null);
   const [lastGfContext, setLastGfContext] = useState<string>("");
   const [lastGfRegion, setLastGfRegion] = useState<string>("");
+  const [selectedGfTestTypes, setSelectedGfTestTypes] = useState<string[]>([...ALL_TEST_TYPES]);
 
   // ── LLM settings (shared across all input stages) ─────────────────────────
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => {
@@ -161,8 +163,9 @@ export function PerfXiWorkspace() {
 
   // ── Run handlers ───────────────────────────────────────────────────────────
   const handleRunGreenfield = useCallback(
-    async (items: GreenfieldRunItem[], additionalContext: string, region: string = "") => {
+    async (items: GreenfieldRunItem[], additionalContext: string, region: string = "", selectedTestTypes: string[] = [...ALL_TEST_TYPES]) => {
       setLastGfItems(items);
+      setSelectedGfTestTypes(selectedTestTypes);
       setLastGfContext(additionalContext);
       setLastGfRegion(region);
       setStep("results");
@@ -425,16 +428,16 @@ export function PerfXiWorkspace() {
                   </button>
                 ))}
               </div>
-              {activeResult && <GreenfieldResults result={activeResult.result} onReRun={handleReRunGreenfield} />}
+              {activeResult && <GreenfieldResults result={activeResult.result} onReRun={handleReRunGreenfield} selectedTestTypes={selectedGfTestTypes} />}
             </div>
           );
         }
         // Single-run result (from hook) or single completed multi-run item
         if (greenfieldResult) {
-          return <GreenfieldResults result={greenfieldResult} onReRun={handleReRunGreenfield} />;
+          return <GreenfieldResults result={greenfieldResult} onReRun={handleReRunGreenfield} selectedTestTypes={selectedGfTestTypes} />;
         }
         if (multiGfResults && multiGfResults.length === 1) {
-          return <GreenfieldResults result={multiGfResults[0].result} onReRun={handleReRunGreenfield} />;
+          return <GreenfieldResults result={multiGfResults[0].result} onReRun={handleReRunGreenfield} selectedTestTypes={selectedGfTestTypes} />;
         }
       }
 

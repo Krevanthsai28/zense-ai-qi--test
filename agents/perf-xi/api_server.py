@@ -400,10 +400,13 @@ def _run_greenfield_pipeline(
     # override the assumption register and force PATH B (Little's Law) routing.
     import re as _re_vis
     _user_mau: int = 0
-    _force_path_b: bool = False
+    # PATH B (Little's Law) is ALWAYS the only calculation path — PATH A is never used.
+    _force_path_b: bool = True
     if additional_context and additional_context.strip():
-        _mv = _re_vis.search(r"Monthly Active Users \(MAU\) = ([\d,]+)", additional_context)
-        _dv = _re_vis.search(r"Daily Active Users \(DAU\) = ([\d,]+)", additional_context)
+        # Match: "Monthly Active Users (MAU) = 800,000"
+        #    or: "Monthly Active Users (MAU) [Platform Range — Category] = 800,000"
+        _mv = _re_vis.search(r"Monthly Active Users \(MAU\)[^=\n]* = ([\d,]+)", additional_context)
+        _dv = _re_vis.search(r"Daily Active Users \(DAU\)[^=\n]* = ([\d,]+)", additional_context)
         try:
             if _mv:
                 _user_mau = int(_mv.group(1).replace(",", ""))
@@ -413,7 +416,6 @@ def _run_greenfield_pipeline(
             print(f"[Perf-Xi] Could not parse visitor count from additional_context: {_pe}")
 
     if _user_mau > 0:
-        _force_path_b = True
         _assumptions = assumption_register.get("assumptions", [])
         _mau_assumption = None
         _mau_prov = ""
