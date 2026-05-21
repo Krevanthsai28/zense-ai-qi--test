@@ -74,7 +74,6 @@ export function DataGeniWorkspace() {
   const {
     context: pipelineContext,
     backUrl,
-    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -418,7 +417,6 @@ export function DataGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

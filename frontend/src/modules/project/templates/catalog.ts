@@ -325,7 +325,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability from requirement to executable script",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -357,7 +360,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Perf-Xi workload model + benchmark report",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -391,7 +397,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Predictive flag on tests likely to fail",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -400,8 +409,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 70,
         },
       },
-      { agentId: "predictive-intelligence" },
-      { agentId: "test-optimization" },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
     ],
   },
 
@@ -448,7 +463,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability matrix from requirement to test",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -476,7 +494,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Playwright/TypeScript test scripts ready for CI",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -623,7 +644,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suite optimised for sub-15-minute runs",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 70 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -659,7 +683,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 80,
         },
       },
-      { agentId: "test-optimization" },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
     ],
   },
 
@@ -681,8 +708,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suggested fixes per defect cluster",
     ],
     agents: [
-      { agentId: "defect-intelligence" },
-      { agentId: "predictive-intelligence" },
+      {
+        agentId: "defect-intelligence",
+        config: { rootCauseDepth: "standard", clusterFailures: true },
+      },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
     ],
   },
   {
@@ -702,8 +735,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Prioritised optimisation backlog",
     ],
     agents: [
-      { agentId: "test-optimization" },
-      { agentId: "predictive-intelligence" },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
     ],
   },
   {
@@ -723,7 +762,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Graph export for downstream RAG",
     ],
     agents: [
-      { agentId: "knowledge-graph" },
+      {
+        agentId: "knowledge-graph",
+        config: { extractionDepth: "standard", includeEntities: true, includeRelations: true },
+      },
     ],
   },
 
@@ -814,7 +856,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Edge-case scenarios for gamified flows",
     ],
     agents: [
-      { agentId: "game-xi" },
+      {
+        agentId: "game-xi",
+        config: { coverageMode: "player-journey", includeRewardBalance: true },
+      },
     ],
   },
 
@@ -836,7 +881,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Post-execution defect triage",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -857,7 +905,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
-      { agentId: "defect-intelligence" },
+      {
+        agentId: "defect-intelligence",
+        config: { rootCauseDepth: "standard", clusterFailures: true },
+      },
     ],
   },
   {
@@ -877,7 +928,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Security findings + WCAG audit",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 80 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -927,7 +981,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Ready-to-load JSON/CSV/Excel fixtures",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {

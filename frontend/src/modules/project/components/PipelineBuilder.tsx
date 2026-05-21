@@ -21,6 +21,7 @@ import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
 import { useSector } from "@/modules/sector";
 import type { AvailableAgent, PipelineAgent } from "../types";
 import { AVAILABLE_AGENTS } from "../data/available-agents";
+import { resolveAgentConfig } from "../data/default-agent-configs";
 import type { PipelineTemplate } from "../templates/catalog";
 import { PipelineTemplatePicker } from "./PipelineTemplatePicker";
 
@@ -54,13 +55,15 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   };
 
   const addAgentToPipeline = (agent: AvailableAgent) => {
+    const { config, configured } = resolveAgentConfig(agent.id);
     const newAgent: PipelineAgent = {
       id: `${agent.id}-${Date.now()}`,
       agentId: agent.id,
       name: agent.name,
       description: agent.description,
       order: pipeline.length,
-      configured: false,
+      configured,
+      config,
     };
     updatePipeline([...pipeline, newAgent]);
     setShowAgentPicker(false);
@@ -69,14 +72,15 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   const applyTemplate = (tpl: PipelineTemplate) => {
     const agents: PipelineAgent[] = tpl.agents.map((a, i) => {
       const reg = AVAILABLE_AGENTS.find((r) => r.id === a.agentId);
+      const { config, configured } = resolveAgentConfig(a.agentId, a.config);
       return {
         id: `${a.agentId}-${Date.now()}-${i}`,
         agentId: a.agentId,
         name: reg?.name ?? a.agentId,
         description: reg?.description ?? "",
         order: i,
-        configured: false,
-        config: a.config,
+        configured,
+        config,
       };
     });
     updatePipeline(agents);

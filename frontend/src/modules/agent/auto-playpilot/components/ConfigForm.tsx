@@ -449,9 +449,11 @@ export function ConfigForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.bddEnabled]);
 
-  // Existing Framework state — "Generate New" path has been removed; the
-  // standalone Test Script flow always uses an existing framework.
-  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>("github");
+  // Framework source state — Test Script mode supports both "Generate New"
+  // (creates framework + scripts) and "Use Existing" (upload ZIP / GitHub /
+  // Azure DevOps). Defaults to "generate" so users see the new-framework
+  // option by default after a reset / "New Project".
+  const [frameworkSource, setFrameworkSource] = useState<FrameworkSource>("generate");
   const [frameworkZipFile, setFrameworkZipFile] = useState<File | null>(null);
   const [githubRepoUrl, setGithubRepoUrl] = useState("");
   const [githubBranch, setGithubBranch] = useState("");
@@ -1440,8 +1442,90 @@ export function ConfigForm({
             </h3>
           </div>
 
-          {/* Existing Framework Sub-options — "Generate New" toggle was removed;
-              the standalone Test Script flow always points at an existing framework. */}
+          {/* Two main options: Generate New vs Use Existing */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setFrameworkSource("generate");
+                set({ frameworkSource: "generate" });
+              }}
+              className={cn(
+                "flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left",
+                frameworkSource === "generate"
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-background hover:border-primary/40",
+              )}
+            >
+              <div
+                className={cn(
+                  "p-2 rounded-lg",
+                  frameworkSource === "generate"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <p
+                  className={cn(
+                    "text-sm font-medium",
+                    frameworkSource === "generate" ? "text-primary" : "text-foreground",
+                  )}
+                >
+                  Generate New
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  Create framework + scripts
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                const next: FrameworkSource =
+                  frameworkSource === "generate" ? "github" : frameworkSource;
+                setFrameworkSource(next);
+                set({ frameworkSource: next });
+              }}
+              className={cn(
+                "flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left",
+                frameworkSource !== "generate"
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-background hover:border-primary/40",
+              )}
+            >
+              <div
+                className={cn(
+                  "p-2 rounded-lg",
+                  frameworkSource !== "generate"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                <FolderArchive className="w-4 h-4" />
+              </div>
+              <div className="flex-1">
+                <p
+                  className={cn(
+                    "text-sm font-medium",
+                    frameworkSource !== "generate" ? "text-primary" : "text-foreground",
+                  )}
+                >
+                  Use Existing
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  Upload or connect repo
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Existing Framework Sub-options — shown only when "Use Existing" is selected. */}
           {frameworkSource !== "generate" && (
             <div className="space-y-3 pt-3 border-t border-border">
               <div className="flex gap-2">

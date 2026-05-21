@@ -157,9 +157,10 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
         sector_hint: args.sectorHint ?? null,
         use_llm: args.useLLM,
         llm_provider: mappedProvider,
+        // LLM credentials (api key / endpoint) are injected by the Common
+        // Backend at /api/agents/datageni/stream — DO NOT send sentinel nulls
+        // here, those would clobber the backend-injected values.
         llm_model: args.llmModel ?? null,
-        llm_api_key: null,
-        llm_endpoint: null,
         llm_temperature: args.llmTemperature ?? 0.4,
         engine: args.engine ?? "faker",
         kb_project_ids: args.kbProjectIds ?? [],

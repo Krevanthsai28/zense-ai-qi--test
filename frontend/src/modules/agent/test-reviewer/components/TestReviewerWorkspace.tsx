@@ -99,7 +99,6 @@ export function TestReviewerWorkspace() {
     context: pipelineContext,
     hydrated,
     backUrl,
-    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -278,7 +277,6 @@ export function TestReviewerWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

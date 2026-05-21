@@ -53,7 +53,7 @@ export function AutoPlayPilotWorkspace() {
   const { status, config, result, error, progress, setConfig, run, reset, cancel, setResult } =
     useAutoPlayPilot();
   const { Icon, gradient } = getAgentIcon("auto-playpilot");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -199,7 +199,6 @@ export function AutoPlayPilotWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

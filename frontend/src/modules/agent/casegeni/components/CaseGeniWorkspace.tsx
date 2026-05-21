@@ -126,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -233,7 +233,6 @@ export function CaseGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

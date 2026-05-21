@@ -148,12 +148,16 @@ export async function saveConfig(
   form.append("kb_enabled", String(kbIds.length > 0));
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
 
-  const runId = getCurrentPipelineRunId();
-
+  // NOTE: Intentionally NOT passing runId here. `save-config` is an upload
+  // preamble that returns a `configId` consumed immediately by the next
+  // `generateProject` call — it produces no meaningful agent output. If we
+  // persist it as an AgentOutput under the pipeline run, hydration shows two
+  // run-history entries per generation (one with 0 files from save-config,
+  // one with the real result from generate), which surfaces as a duplicate
+  // "Pending Review" row in the UI. Only `generateProject` should persist.
   const result = await executeAgentMultipart<SaveConfigResponse>({
     agentCode: "auto-playpilot",
     subPath: "save-config",
-    runId: runId ?? undefined,
     formData: form,
   });
 

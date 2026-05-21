@@ -119,7 +119,12 @@ interface GenerationResultProps {
 
 export function GenerationResult({ result, onReset, isViewingResults = false, selectedRunId, pipelineAgentId = "auto-playpilot", pushPrefill }: GenerationResultProps) {
   const router = useRouter();
-  const { projectPath, filesCreated, config, validation } = result;
+  // `config` is typed as required, but historical runs persisted before the
+  // config-tracking change may omit it. Default to an empty object so the
+  // dozens of `config.foo` reads below stay safe.
+  const { projectPath, validation } = result;
+  const filesCreated = Array.isArray(result.filesCreated) ? result.filesCreated : [];
+  const config = (result.config ?? {}) as GenerationResultType["config"];
   const existingFrameworkMode = result.existingFrameworkMode === true;
   const bddMode = result.bddMode === true;
   const artifactLabel = bddMode ? "scenario" : "test";
@@ -241,11 +246,11 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
   // updated files (existing files we modified + files patched live via Apply
   // Fixes) plus newly-added artifacts so reviewers see exactly what changed.
   const defaultCommitMessage = useMemo(() => {
-    const fw = (config.framework ?? "").toString().trim();
-    const lang = (config.language ?? "").toString().trim();
-    const project = (config.projectName ?? "").toString().trim();
+    const fw = (config?.framework ?? "").toString().trim();
+    const lang = (config?.language ?? "").toString().trim();
+    const project = (config?.projectName ?? "").toString().trim();
     const fileCount = Array.isArray(filesCreated) ? filesCreated.length : 0;
-    const testTypes = Array.isArray(config.testTypes) ? config.testTypes.filter(Boolean) : [];
+    const testTypes = Array.isArray(config?.testTypes) ? config.testTypes.filter(Boolean) : [];
 
     const fwSlug = fw ? fw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
     const scope = fwSlug ? `(${fwSlug})` : "";
@@ -300,10 +305,10 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
     const body = [...bodyLines, ...updatedListLines, ...fixedListLines, ...newTestLines].join("\n");
     return body.length > 0 ? `${subject}\n\n${body}` : subject;
   }, [
-    config.framework,
-    config.language,
-    config.projectName,
-    config.testTypes,
+    config?.framework,
+    config?.language,
+    config?.projectName,
+    config?.testTypes,
     filesCreated,
     existingFrameworkMode,
     bddMode,
@@ -943,8 +948,19 @@ export function GenerationResult({ result, onReset, isViewingResults = false, se
           return slug.split(/[-_]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
         }
 
+        // Hide synthetic / shared-helper slugs that don't correspond to a real
+        // test case. `common` is the BDD shared step-definitions file
+        // (common.steps.ts / CommonSteps.java) emitted to avoid Cucumber's
+        // "Ambiguous step" errors — it belongs to every feature, not one test
+        // case. `sample` is the demo file scaffolded into fresh frameworks.
+        const HIDDEN_TRACEABILITY_SLUGS = new Set(["common", "sample"]);
         const filteredMappings = Array.from(slugMap.entries())
-          .filter(([slug]) => !slug.includes("sample"))
+          .filter(([slug]) => {
+            const lower = slug.toLowerCase();
+            if (HIDDEN_TRACEABILITY_SLUGS.has(lower)) return false;
+            if (lower.includes("sample")) return false;
+            return true;
+          })
           .map(([slug, entry]) => ({ slug, ...entry }));
 
         const hasTraceability = filteredMappings.length > 0;
