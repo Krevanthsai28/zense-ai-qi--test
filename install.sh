@@ -198,6 +198,12 @@ install_python() {
     $PIP install --quiet -r requirements.txt
   else
     # Mac/Linux: create a per-agent venv and install into it.
+    # Treat a venv as broken if pip is missing (e.g. created against a
+    # Python version that's since been removed) and recreate it.
+    if [ -d ".venv" ] && [ ! -x ".venv/bin/pip" ]; then
+      echo "  Found broken .venv (missing pip) — recreating"
+      rm -rf .venv
+    fi
     if [ ! -d ".venv" ]; then
       $SYS_PY -m venv .venv
       echo "  Created .venv"
