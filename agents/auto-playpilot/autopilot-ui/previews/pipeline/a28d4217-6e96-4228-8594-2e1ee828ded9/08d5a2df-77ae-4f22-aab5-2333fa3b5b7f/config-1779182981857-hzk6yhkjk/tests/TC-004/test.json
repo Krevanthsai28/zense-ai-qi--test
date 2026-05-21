@@ -1,0 +1,201 @@
+{
+  "id": "TC-004",
+  "dirName": "TC-004",
+  "index": 3,
+  "title": "Rapid typing and deletion preserve password masking in the login form",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779182981471/features/password-masking.feature",
+  "status": "partial",
+  "startedAt": 1779183390288,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "The step is to navigate to the specified application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4370,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "And the user enters valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "Valid credentials require filling the configured demo username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "Valid credentials require filling the configured demo password."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 2179,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "The current step is to click the Login button."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31713,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "When the user clicks the Password field",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByPlaceholder('Password')",
+          "reasoning": "Focus the password field as requested."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18186,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 4,
+      "text": "And the user types \"RapidPass123!\" into the Password field",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "RapidPass123!",
+          "reasoning": "The step asks to type the given text into the Password field."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18343,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 5,
+      "text": "And the user presses Backspace three times",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "press",
+          "locator": "getByPlaceholder('Password')",
+          "value": "Backspace",
+          "reasoning": "Press Backspace in the password field as requested."
+        },
+        {
+          "action": "press",
+          "locator": "getByPlaceholder('Password')",
+          "value": "Backspace",
+          "reasoning": "Press Backspace a second time."
+        },
+        {
+          "action": "press",
+          "locator": "getByPlaceholder('Password')",
+          "value": "Backspace",
+          "reasoning": "Press Backspace a third time."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 48265,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.press: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 6,
+      "text": "Then the Password field continuously shows masked characters only",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByPlaceholder('Password')",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "The password field should remain in the login form, and masking is indicated by the password input type."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18650,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByPlaceholder('Password')",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByPlaceholder('Password')",
+        "stepText": "Then the Password field continuously shows masked characters only",
+        "message": "Element not visible: getByPlaceholder('Password')"
+      }
+    },
+    {
+      "index": 7,
+      "text": "And no plain-text characters are briefly exposed after input changes",
+      "sourceStep": 7,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3335,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": null,
+  "narrative": "The user navigated to the Sauce Demo site and signed in with valid credentials. They then attempted to interact with the password field by typing a password rapidly and deleting characters to verify that the login form kept the password masked at all times, with no plain-text characters briefly exposed during editing.",
+  "completedAt": 1779183540016,
+  "durationMs": 149728
+}

@@ -1,0 +1,20 @@
+{
+  "index": 8,
+  "text": "And no signed-in state is visible",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "",
+      "assertType": "hidden",
+      "reasoning": "No signed-in state should not be visible, so verify a post-login control is hidden."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 4412,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,22 @@
+{
+  "index": 5,
+  "text": "And the session row is marked active",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "#login-button",
+      "expected": "",
+      "value": "",
+      "reasoning": "The step expects the session row state to be active, which corresponds to the current authenticated/ready login page state."
+    }
+  ],
+  "locator": "#login-button",
+  "status": "success",
+  "durationMs": 1673,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

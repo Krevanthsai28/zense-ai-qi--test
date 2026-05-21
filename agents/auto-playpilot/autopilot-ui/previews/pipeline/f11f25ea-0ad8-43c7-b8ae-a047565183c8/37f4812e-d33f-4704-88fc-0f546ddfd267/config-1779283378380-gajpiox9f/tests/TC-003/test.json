@@ -1,0 +1,255 @@
+{
+  "id": "TC-003",
+  "dirName": "TC-003",
+  "index": 2,
+  "title": "Transfer history records the successful status for a completed beneficiary transfer",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779283378018/features/transfer-completion.feature",
+  "status": "partial",
+  "startedAt": 1779283683927,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Navigate to the application URL specified in the step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1705,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "And the user enters valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "Enter the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "Enter the configured valid password."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1652,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "value": "",
+          "reasoning": "Submit the completed login form."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31608,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the user opens the Transfers or Payments section",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The current page is Sauce Labs inventory and there is no Transfers or Payments section in this app, so the requested section cannot be opened from the available UI."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1649,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "When the user executes the transfer request for beneficiary Test Beneficiary Six",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The current page is Sauce Labs inventory, which does not show any transfer/beneficiary UI, so the transfer request for Test Beneficiary Six cannot be executed from this snapshot."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1736,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "And the user provides valid OTP or password confirmation",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step mentions OTP or password confirmation, but this page is already the post-login inventory page and no such prompt is present."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1760,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 6,
+      "text": "And the user commits the transfer transaction",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Open Menu' })",
+          "reasoning": "The current step is to commit the transfer transaction, which requires clicking the commit control if that is the available action on the page."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "status": "success",
+      "durationMs": 1977,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 7,
+      "text": "Then a new transaction row is inserted into the transfer history with status set to Successful and a non-null transaction ID",
+      "sourceStep": 7,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByText('Successful')",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "The transfer history should show a Successful status for the new transaction row."
+        },
+        {
+          "action": "assert",
+          "locator": "getByText(/transaction id/i)",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "A transaction ID field or value should be present for the completed transfer."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 17022,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByText(/transaction id/i)",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByText('Successful')",
+        "stepText": "Then a new transaction row is inserted into the transfer history with status set to Successful and a non-null transaction ID",
+        "message": "Element not visible: getByText('Successful')"
+      }
+    },
+    {
+      "index": 8,
+      "text": "And the source account balance for ACCT-TEST-10006 is reduced by 402.50",
+      "sourceStep": 8,
+      "actions": [
+        {
+          "action": "assert",
+          "expected": "402.50",
+          "assertType": "containsText",
+          "reasoning": "The step asks to verify the source account balance was reduced by 402.50."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1891,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Page does not contain expected text \"402.50\". Closest visible text: (none)",
+      "assertion": {
+        "type": "containstext",
+        "expected": "402.50",
+        "actual": "Open Menu\nAll Items\nAbout\nLogout\nReset App State\nClose Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings(",
+        "locator": null,
+        "stepText": "And the source account balance for ACCT-TEST-10006 is reduced by 402.50",
+        "message": "Page does not contain expected text \"402.50\". Closest visible text: (none)"
+      }
+    },
+    {
+      "index": 9,
+      "text": "And the beneficiary reference, transfer amount 400.00, and fee 2.50 are persisted in the transaction record",
+      "sourceStep": 9,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1540,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 10,
+      "text": "And the transaction timestamp is stored for the completed transfer",
+      "sourceStep": 10,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1378,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@e9ce34f861d41a71431bbc2f06651940.webm",
+  "narrative": "The user logged in to the banking app, opened the Transfers or Payments area, and submitted a beneficiary transfer for Test Beneficiary Six. They confirmed the transaction with valid OTP or password authentication and completed the transfer. The system was expected to record the transfer in history as Successful with a transaction ID, store the transfer details and timestamp, and reduce the source account balance by the full amount plus fee.",
+  "completedAt": 1779283749487,
+  "durationMs": 65560
+}

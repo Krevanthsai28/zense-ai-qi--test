@@ -1,0 +1,20 @@
+{
+  "index": 5,
+  "text": "And the form remains on the login page",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "saucedemo.com",
+      "reasoning": "The form is still on the login page if the URL remains on the app's login domain."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1733,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

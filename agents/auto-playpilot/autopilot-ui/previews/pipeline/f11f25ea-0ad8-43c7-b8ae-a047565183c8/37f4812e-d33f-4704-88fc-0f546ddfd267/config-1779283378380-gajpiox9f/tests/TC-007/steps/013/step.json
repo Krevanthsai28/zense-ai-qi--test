@@ -1,0 +1,18 @@
+{
+  "index": 13,
+  "text": "And the exact remaining daily limit is consumed by the transfer without exceeding the configured cap",
+  "sourceStep": 13,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is already the post-login inventory screen, so no additional action is needed for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1979,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

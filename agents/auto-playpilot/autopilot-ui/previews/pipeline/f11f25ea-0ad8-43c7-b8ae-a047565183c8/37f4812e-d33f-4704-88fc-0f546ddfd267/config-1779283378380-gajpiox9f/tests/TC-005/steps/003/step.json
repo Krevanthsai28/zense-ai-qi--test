@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "When the user opens the Transfers or Payments section",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is Sauce Demo inventory; there is no Transfers or Payments section to open, and the step cannot be performed on this application."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2758,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

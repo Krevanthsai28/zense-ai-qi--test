@@ -1,0 +1,21 @@
+{
+  "index": 3,
+  "text": "Click the Login button.",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "value": "",
+      "reasoning": "Clicking Logout returns to the login page where the Login button is available."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17050,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('link', { name: 'Logout' }).first()\u001b[22m\n"
+}

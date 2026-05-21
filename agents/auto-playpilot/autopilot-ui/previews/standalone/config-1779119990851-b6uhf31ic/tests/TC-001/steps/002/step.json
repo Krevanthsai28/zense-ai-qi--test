@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "And the user enters \"performance.user@example.com\" into the \"Email\" input field",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "performance.user@example.com",
+      "reasoning": "Enter the specified email into the Email/username field."
+    }
+  ],
+  "locator": "getByPlaceholder('Username')",
+  "status": "success",
+  "durationMs": 1618,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

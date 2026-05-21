@@ -1,0 +1,39 @@
+{
+  "index": 7,
+  "text": "And no protected navigation or account content appears",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "Protected account navigation is visible on the current page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "Protected app content is present, confirming account access."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Open Menu' })",
+  "status": "error",
+  "durationMs": 16872,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no protected navigation or account content appears",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

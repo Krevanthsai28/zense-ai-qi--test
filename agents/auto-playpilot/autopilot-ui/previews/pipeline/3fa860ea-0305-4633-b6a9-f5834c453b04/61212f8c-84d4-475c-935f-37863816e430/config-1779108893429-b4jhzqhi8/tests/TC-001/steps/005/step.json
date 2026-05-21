@@ -1,0 +1,27 @@
+{
+  "index": 5,
+  "text": "And an authenticated session is established for the signed-in user",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 2018,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+  "assertion": {
+    "type": "authenticatedsession",
+    "expected": "logged-in state (URL away from login + post-login element visible)",
+    "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+    "locator": null,
+    "stepText": "And an authenticated session is established for the signed-in user",
+    "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "index": 13,
+  "text": "And the transaction does not appear in the successful transaction history",
+  "sourceStep": 13,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "text=Successful Transaction History",
+      "expected": "",
+      "reasoning": "The transaction should not be present in the successful transaction history."
+    }
+  ],
+  "locator": "text=Successful Transaction History",
+  "status": "success",
+  "durationMs": 32305,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

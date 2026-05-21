@@ -1,0 +1,20 @@
+{
+  "index": 5,
+  "text": "And the user remains on the login page",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/",
+      "reasoning": "The user remains on the login page, so the URL should still be the site root/login screen."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3391,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,29 @@
+{
+  "index": 4,
+  "text": "And the response body contains the message \"Incorrect username or password\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "containsText",
+      "expected": "Incorrect username or password",
+      "reasoning": "The step asks to verify the response body contains this exact error message."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1904,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"Incorrect username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "Incorrect username or password",
+    "actual": "Epic sadface: Username and password do not match any user in this service | Epic sadface: Username and password do not match any user in this service",
+    "locator": null,
+    "stepText": "And the response body contains the message \"Incorrect username or password\"",
+    "message": "Page does not contain expected text \"Incorrect username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\""
+  }
+}

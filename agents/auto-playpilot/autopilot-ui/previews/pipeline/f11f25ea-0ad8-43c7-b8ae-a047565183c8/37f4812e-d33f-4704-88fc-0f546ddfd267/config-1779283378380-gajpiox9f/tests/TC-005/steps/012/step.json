@@ -1,0 +1,21 @@
+{
+  "index": 12,
+  "text": "And no confirmation receipt is displayed",
+  "sourceStep": 12,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('confirmation receipt', { exact: false })",
+      "expected": "",
+      "reasoning": "No confirmation receipt should not be visible on the current page."
+    }
+  ],
+  "locator": "getByText('confirmation receipt', { exact: false })",
+  "status": "success",
+  "durationMs": 1478,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,123 @@
+{
+  "id": "TC-009",
+  "dirName": "TC-009",
+  "index": 8,
+  "title": "Remember me selected with whitespace-only credentials is rejected",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779155398059/features/remember-me-sessions.feature",
+  "status": "partial",
+  "startedAt": 1779157335279,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 6283,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials and clicks the Login button",
+      "sourceStep": 1,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 999,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 2,
+      "text": "And the user selects the Remember me checkbox",
+      "sourceStep": 2,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 992,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 3,
+      "text": "And the user enters a whitespace-only value in the username field",
+      "sourceStep": 3,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 934,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 4,
+      "text": "And the user enters a whitespace-only value in the password field",
+      "sourceStep": 4,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 952,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 5,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 5,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 950,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 6,
+      "text": "Then inline validation messages appear for the Username and Password fields indicating invalid input",
+      "sourceStep": 6,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 968,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 7,
+      "text": "And the page remains on the login screen",
+      "sourceStep": 7,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 918,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 8,
+      "text": "And no persistent session is created",
+      "sourceStep": 8,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 914,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    }
+  ],
+  "videoFile": "page@4c88aa38dd17bb3c17bd7f8e978dbcfc.webm",
+  "narrative": "",
+  "completedAt": 1779157354399,
+  "durationMs": 19120
+}

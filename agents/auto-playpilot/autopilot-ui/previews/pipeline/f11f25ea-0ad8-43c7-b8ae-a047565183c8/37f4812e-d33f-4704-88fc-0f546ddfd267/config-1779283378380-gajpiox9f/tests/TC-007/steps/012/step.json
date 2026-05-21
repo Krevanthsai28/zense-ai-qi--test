@@ -1,0 +1,30 @@
+{
+  "index": 12,
+  "text": "And the transaction is recorded in history with status Successful",
+  "sourceStep": 12,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Successful')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The step requires the transaction to be recorded in history with a Successful status, so verify that status is visible."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16719,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Successful')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Successful')",
+    "stepText": "And the transaction is recorded in history with status Successful",
+    "message": "Element not visible: getByText('Successful')"
+  }
+}

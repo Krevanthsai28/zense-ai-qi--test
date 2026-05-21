@@ -1,0 +1,30 @@
+{
+  "index": 7,
+  "text": "And no authenticated session is created",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "An authenticated session would expose the Logout control, so its presence confirms the user is still authenticated."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18785,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no authenticated session is created",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

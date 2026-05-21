@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "And the user provides valid OTP or password confirmation",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page shows the Swag Labs inventory screen and this step is unrelated to the application state, so no browser action is needed here."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1482,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

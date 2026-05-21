@@ -1,0 +1,20 @@
+{
+  "index": 5,
+  "text": "And no session token is returned",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "text=token",
+      "reasoning": "No session token should be present in the response/body."
+    }
+  ],
+  "locator": "text=token",
+  "status": "success",
+  "durationMs": 32190,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

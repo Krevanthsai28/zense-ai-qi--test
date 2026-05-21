@@ -1,0 +1,400 @@
+{
+  "schemaVersion": 1,
+  "scope": "pipeline",
+  "projectId": "3fa860ea-0305-4633-b6a9-f5834c453b04",
+  "pipelineRunId": "61212f8c-84d4-475c-935f-37863816e430",
+  "configId": "config-1779086792184-plyussqo0",
+  "appUrl": "https://www.saucedemo.com/",
+  "config": {
+    "browser": "chromium",
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "recordVideo": false,
+    "captureAppSignals": false,
+    "highlightLocators": true,
+    "generateNarrative": true,
+    "maxStepsPerTest": 25,
+    "maxTests": 10,
+    "maxLlmCalls": 100
+  },
+  "relUrl": "/api/preview/files/pipeline/3fa860ea-0305-4633-b6a9-f5834c453b04/61212f8c-84d4-475c-935f-37863816e430/config-1779086792184-plyussqo0",
+  "startedAt": 1779086848482,
+  "completedAt": 1779087120819,
+  "durationMs": 272337,
+  "llmCallsUsed": 14,
+  "tests": [
+    {
+      "id": "TC00001",
+      "dirName": "TC00001",
+      "index": 0,
+      "title": "Valid credentials redirect the user to account home and create an authenticated session",
+      "status": "partial",
+      "startedAt": 1779086849322,
+      "steps": [
+        {
+          "index": 0,
+          "text": "Navigate to the application URL in the browser.",
+          "sourceStep": 0,
+          "actions": [
+            {
+              "action": "goto",
+              "value": "https://www.saucedemo.com/",
+              "reasoning": "Open the application URL in the browser."
+            }
+          ],
+          "locator": null,
+          "status": "success",
+          "durationMs": 5287,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 1,
+          "text": "Enter valid credentials and click the Login button.",
+          "sourceStep": 1,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Username')",
+              "value": "standard_user",
+              "reasoning": "Enter a valid username."
+            },
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Password')",
+              "value": "secret_sauce",
+              "reasoning": "Enter a valid password."
+            },
+            {
+              "action": "click",
+              "locator": "getByRole('button', { name: 'Login' })",
+              "reasoning": "Submit the login form."
+            }
+          ],
+          "locator": "getByRole('button', { name: 'Login' })",
+          "status": "success",
+          "durationMs": 32117,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 2,
+          "text": "Enter username testuser001 and password P@ssw0rd-TEST-001 into the login form.",
+          "sourceStep": 2,
+          "actions": [
+            {
+              "action": "click",
+              "locator": "getByRole('link', { name: 'Logout' })",
+              "value": "",
+              "reasoning": "Clicking Logout returns to the login form where the credentials can be entered."
+            },
+            {
+              "action": "fill",
+              "locator": "getByLabel('Username')",
+              "value": "testuser001",
+              "reasoning": "Enter the provided username into the username field."
+            },
+            {
+              "action": "fill",
+              "locator": "getByLabel('Password')",
+              "value": "P@ssw0rd-TEST-001",
+              "reasoning": "Enter the provided password into the password field."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 47248,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByLabel('Password').first()\u001b[22m\n"
+        },
+        {
+          "index": 3,
+          "text": "Click the Login button.",
+          "sourceStep": 3,
+          "actions": [
+            {
+              "action": "click",
+              "locator": "getByRole('link', { name: 'Logout' })",
+              "value": "",
+              "reasoning": "Clicking Logout returns to the login page where the Login button is available."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 17050,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('link', { name: 'Logout' }).first()\u001b[22m\n"
+        }
+      ],
+      "videoFile": null,
+      "narrative": "The user opened the application and attempted to sign in with valid credentials. After entering the username testuser001 and the password P@ssw0rd-TEST-001, they clicked the Login button to access the account. This flow was intended to verify that successful authentication redirects the user to the account home and creates an authenticated session.",
+      "completedAt": 1779086952248,
+      "durationMs": 102926
+    },
+    {
+      "id": "TC00004",
+      "dirName": "TC00004",
+      "index": 1,
+      "title": "Blank username and password show required-field validation and keep the user on the login page",
+      "status": "partial",
+      "startedAt": 1779086952758,
+      "steps": [
+        {
+          "index": 0,
+          "text": "Navigate to the application URL in the browser.",
+          "sourceStep": 0,
+          "actions": [
+            {
+              "action": "goto",
+              "value": "https://www.saucedemo.com/",
+              "reasoning": "Open the application URL in the browser."
+            }
+          ],
+          "locator": null,
+          "status": "success",
+          "durationMs": 4619,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 1,
+          "text": "Enter valid credentials and click the Login button.",
+          "sourceStep": 1,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Username')",
+              "value": "standard_user",
+              "reasoning": "Enter a valid username."
+            },
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Password')",
+              "value": "secret_sauce",
+              "reasoning": "Enter a valid password."
+            },
+            {
+              "action": "click",
+              "locator": "getByRole('button', { name: 'Login' })",
+              "reasoning": "Submit the login form."
+            }
+          ],
+          "locator": "getByRole('button', { name: 'Login' })",
+          "status": "success",
+          "durationMs": 32113,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 2,
+          "text": "Clear the username field.",
+          "sourceStep": 2,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByRole('textbox').first()",
+              "value": "",
+              "reasoning": "Clearing the username field means replacing its current text with an empty value."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 2096,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.fill: Unexpected token \"getByRole(\" while parsing css selector \"getByRole('textbox').first()\". Did you mean to CSS.escape it?\nCall log:\n\u001b[2m  - waiting for getByRole('textbox').first() >> nth=0\u001b[22m\n"
+        },
+        {
+          "index": 3,
+          "text": "Clear the password field.",
+          "sourceStep": 3,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Password')",
+              "value": "",
+              "reasoning": "Clears the password field by setting it to empty."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 16469,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+        },
+        {
+          "index": 4,
+          "text": "Click the Login button.",
+          "sourceStep": 4,
+          "actions": [
+            {
+              "action": "click",
+              "locator": "getByRole('link', { name: 'Logout' })",
+              "reasoning": "Clicking Logout will take the user back to the login page where the Login button is available."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 16807,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('link', { name: 'Logout' }).first()\u001b[22m\n"
+        }
+      ],
+      "videoFile": null,
+      "narrative": "The user opened the application and logged in with valid credentials, then cleared both the username and password fields on the login form. When they clicked Login with both fields blank, the application stayed on the login page and showed required-field validation instead of allowing access.",
+      "completedAt": 1779087026771,
+      "durationMs": 74013
+    },
+    {
+      "id": "TC00011",
+      "dirName": "TC00011",
+      "index": 2,
+      "title": "Incorrect password for valid username displays generic login error and keeps user unauthenticated",
+      "status": "partial",
+      "startedAt": 1779087027238,
+      "steps": [
+        {
+          "index": 0,
+          "text": "Navigate to the application URL in the browser.",
+          "sourceStep": 0,
+          "actions": [
+            {
+              "action": "goto",
+              "value": "https://www.saucedemo.com/",
+              "reasoning": "Open the application URL in the browser."
+            }
+          ],
+          "locator": null,
+          "status": "success",
+          "durationMs": 5052,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 1,
+          "text": "Enter valid credentials and click the Login button.",
+          "sourceStep": 1,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Username')",
+              "value": "standard_user",
+              "reasoning": "Enter a valid username."
+            },
+            {
+              "action": "fill",
+              "locator": "getByPlaceholder('Password')",
+              "value": "secret_sauce",
+              "reasoning": "Enter a valid password."
+            },
+            {
+              "action": "click",
+              "locator": "getByRole('button', { name: 'Login' })",
+              "reasoning": "Submit the login form."
+            }
+          ],
+          "locator": "getByRole('button', { name: 'Login' })",
+          "status": "success",
+          "durationMs": 31937,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs"
+        },
+        {
+          "index": 2,
+          "text": "Enter username 'john.sample' in the Username field.",
+          "sourceStep": 2,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByLabel('Username')",
+              "value": "john.sample",
+              "reasoning": "Enter the provided username into the Username field."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 17556,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByLabel('Username').first()\u001b[22m\n"
+        },
+        {
+          "index": 3,
+          "text": "Enter password 'WrongPass!99' in the Password field.",
+          "sourceStep": 3,
+          "actions": [
+            {
+              "action": "fill",
+              "locator": "getByLabel('Password')",
+              "value": "WrongPass!99",
+              "reasoning": "Enter the specified password into the Password field."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 17918,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByLabel('Password').first()\u001b[22m\n"
+        },
+        {
+          "index": 4,
+          "text": "Click the Login button.",
+          "sourceStep": 4,
+          "actions": [
+            {
+              "action": "click",
+              "locator": "getByRole('link', { name: 'Logout' })",
+              "value": "",
+              "reasoning": "Click the Logout link to return to the login screen."
+            }
+          ],
+          "locator": null,
+          "status": "error",
+          "durationMs": 17735,
+          "beforeScreenshot": "before.png",
+          "afterScreenshot": "after.png",
+          "url": "https://www.saucedemo.com/inventory.html",
+          "title": "Swag Labs",
+          "error": "locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('link', { name: 'Logout' }).first()\u001b[22m\n"
+        }
+      ],
+      "videoFile": null,
+      "narrative": "The user opened the application and attempted to sign in with a valid username, but entered an incorrect password. After clicking Login, the system should have rejected the sign-in with a generic error message and left the user unauthenticated.",
+      "completedAt": 1779087120750,
+      "durationMs": 93512
+    }
+  ]
+}

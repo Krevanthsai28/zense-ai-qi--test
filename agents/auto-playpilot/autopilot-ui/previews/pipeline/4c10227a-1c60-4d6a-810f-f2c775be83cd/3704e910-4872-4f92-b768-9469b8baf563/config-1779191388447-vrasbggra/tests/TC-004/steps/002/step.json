@@ -1,0 +1,27 @@
+{
+  "index": 2,
+  "text": "When the user enters username \"testuser003\" and password containing only spaces",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "testuser003",
+      "reasoning": "Enter the specified username into the username field."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "testuser003",
+      "reasoning": "Enter a password consisting only of spaces into the password field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33403,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

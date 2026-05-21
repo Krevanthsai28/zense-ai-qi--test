@@ -1,0 +1,20 @@
+{
+  "index": 9,
+  "text": "And the user clicks the Submit or Confirm button",
+  "sourceStep": 9,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: /Submit|Confirm/ })",
+      "value": "",
+      "reasoning": "Click the Submit or Confirm button as requested by the current step."
+    }
+  ],
+  "locator": "getByRole('button', { name: /Submit|Confirm/ })",
+  "status": "success",
+  "durationMs": 2347,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

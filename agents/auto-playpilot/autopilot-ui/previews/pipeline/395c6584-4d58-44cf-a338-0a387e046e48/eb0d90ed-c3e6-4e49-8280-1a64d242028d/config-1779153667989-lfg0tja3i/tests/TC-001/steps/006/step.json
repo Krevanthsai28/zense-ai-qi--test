@@ -1,0 +1,22 @@
+{
+  "index": 6,
+  "text": "And the login form should no longer be displayed",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('form')",
+      "assertType": "hidden",
+      "expected": "",
+      "value": "",
+      "reasoning": "The login form should not be visible on the inventory page."
+    }
+  ],
+  "locator": "getByRole('form')",
+  "status": "success",
+  "durationMs": 32606,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then HTTP 400 is returned",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText('400')",
+      "expected": "",
+      "reasoning": "Verify that the HTTP 400 response is shown."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16413,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('400')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('400')",
+    "stepText": "Then HTTP 400 is returned",
+    "message": "Element not visible: getByText('400')"
+  }
+}

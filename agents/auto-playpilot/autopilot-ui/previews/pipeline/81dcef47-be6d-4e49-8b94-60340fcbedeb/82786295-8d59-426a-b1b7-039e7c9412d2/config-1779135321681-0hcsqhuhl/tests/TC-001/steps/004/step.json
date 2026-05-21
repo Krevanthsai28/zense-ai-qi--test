@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "And the authenticated landing page is displayed",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The authenticated landing page is shown when the post-login homepage with logout control is visible."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 22608,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And the authenticated landing page is displayed",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

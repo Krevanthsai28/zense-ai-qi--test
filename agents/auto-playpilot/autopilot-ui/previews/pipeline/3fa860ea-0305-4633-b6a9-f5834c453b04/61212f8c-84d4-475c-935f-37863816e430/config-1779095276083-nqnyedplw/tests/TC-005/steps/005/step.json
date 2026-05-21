@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And no authenticated session is created",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "No authenticated session is created is an outcome assertion, and the page already shows the login error state without any session-related interaction."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2045,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

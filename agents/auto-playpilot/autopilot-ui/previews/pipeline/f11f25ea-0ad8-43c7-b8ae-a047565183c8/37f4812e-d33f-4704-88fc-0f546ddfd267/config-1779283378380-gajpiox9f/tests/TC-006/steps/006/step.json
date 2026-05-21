@@ -1,0 +1,18 @@
+{
+  "index": 6,
+  "text": "And the user selects source account ACCT-TEST-10002",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is Sauce Demo inventory, which does not contain a source-account selector or transfer form, so this step cannot be performed from the given snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2133,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

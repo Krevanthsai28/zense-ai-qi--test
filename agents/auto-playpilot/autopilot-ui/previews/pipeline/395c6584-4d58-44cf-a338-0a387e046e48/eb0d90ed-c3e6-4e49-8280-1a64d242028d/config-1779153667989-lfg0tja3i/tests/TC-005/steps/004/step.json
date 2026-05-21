@@ -1,0 +1,35 @@
+{
+  "index": 4,
+  "text": "Then the user is redirected to the homepage without validation errors",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/",
+      "reasoning": "Verify the redirect target is the homepage."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+      "assertType": "hidden",
+      "reasoning": "Ensure validation error is no longer shown."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1774,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByText('Epic sadface: Username and password do not match any user in this service')",
+  "assertion": {
+    "type": "hidden",
+    "expected": "",
+    "actual": "still visible",
+    "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+    "stepText": "Then the user is redirected to the homepage without validation errors",
+    "message": "Expected hidden but element is visible: getByText('Epic sadface: Username and password do not match any user in this service')"
+  }
+}

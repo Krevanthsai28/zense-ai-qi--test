@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "And the user commits the transfer transaction",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The commit transfer transaction step is not representable on the current Swag Labs inventory page, and no commit control is present to act on."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1265,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

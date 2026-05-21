@@ -1,0 +1,44 @@
+{
+  "index": 8,
+  "text": "And the beneficiary reference, transfer amount \"400.00\", and fee \"2.50\" are persisted in the transaction record",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('beneficiary reference')",
+      "expected": "beneficiary reference",
+      "assertType": "visible",
+      "reasoning": "The step asks to verify the transaction record includes the beneficiary reference."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('400.00')",
+      "expected": "400.00",
+      "assertType": "containsText",
+      "reasoning": "The step requires the transfer amount to be persisted in the record."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('2.50')",
+      "expected": "2.50",
+      "assertType": "containsText",
+      "reasoning": "The step requires the fee to be persisted in the record."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 77017,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element text \"…\" does not contain \"2.50\"",
+  "assertion": {
+    "type": "visible",
+    "expected": "beneficiary reference",
+    "actual": "not visible",
+    "locator": "getByText('beneficiary reference')",
+    "stepText": "And the beneficiary reference, transfer amount \"400.00\", and fee \"2.50\" are persisted in the transaction record",
+    "message": "Element not visible: getByText('beneficiary reference')"
+  }
+}

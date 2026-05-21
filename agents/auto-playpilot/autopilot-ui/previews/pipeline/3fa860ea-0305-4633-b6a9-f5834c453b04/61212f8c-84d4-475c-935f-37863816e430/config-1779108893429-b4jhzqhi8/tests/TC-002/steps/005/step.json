@@ -1,0 +1,37 @@
+{
+  "index": 5,
+  "text": "Then inline validation errors appear for both fields:",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByLabel('Username')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Inline validation for the username field should be shown on the login screen."
+    },
+    {
+      "action": "assert",
+      "locator": "getByLabel('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Inline validation for the password field should be shown on the login screen."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 31989,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByLabel('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByLabel('Username')",
+    "stepText": "Then inline validation errors appear for both fields:",
+    "message": "Element not visible: getByLabel('Username')"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "index": 10,
+  "text": "Then a validation message is shown stating that the transfer amount exceeds the per-transaction limit",
+  "sourceStep": 10,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "containsText",
+      "expected": "transfer amount exceeds the per-transaction limit",
+      "reasoning": "The step requires a validation message indicating the amount exceeds the limit."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1567,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"transfer amount exceeds the per-transaction limit\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "transfer amount exceeds the per-transaction limit",
+    "actual": "Open Menu\nAll Items\nAbout\nLogout\nReset App State\nClose Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings(",
+    "locator": null,
+    "stepText": "Then a validation message is shown stating that the transfer amount exceeds the per-transaction limit",
+    "message": "Page does not contain expected text \"transfer amount exceeds the per-transaction limit\". Closest visible text: (none)"
+  }
+}

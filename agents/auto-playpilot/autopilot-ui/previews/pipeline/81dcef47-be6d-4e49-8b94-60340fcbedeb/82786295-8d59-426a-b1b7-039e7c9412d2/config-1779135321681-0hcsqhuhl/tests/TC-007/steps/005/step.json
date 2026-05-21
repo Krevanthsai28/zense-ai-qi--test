@@ -1,0 +1,36 @@
+{
+  "index": 5,
+  "text": "Then the user is not authenticated",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "A visible Logout link confirms the user is authenticated, so they are not unauthenticated."
+    },
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "inventory.html",
+      "reasoning": "The current URL indicates the user is still on the authenticated inventory page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16892,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then the user is not authenticated",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

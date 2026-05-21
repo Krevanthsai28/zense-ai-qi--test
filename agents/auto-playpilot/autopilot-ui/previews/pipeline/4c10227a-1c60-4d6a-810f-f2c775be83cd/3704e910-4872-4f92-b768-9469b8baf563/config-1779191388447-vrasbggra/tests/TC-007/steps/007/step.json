@@ -1,0 +1,31 @@
+{
+  "index": 7,
+  "text": "And the homepage is not displayed",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('Sauce Labs Backpack')",
+      "expected": "",
+      "value": "",
+      "reasoning": "The homepage products should not be visible."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1762,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByText('Sauce Labs Backpack')",
+  "assertion": {
+    "type": "hidden",
+    "expected": "",
+    "actual": "still visible",
+    "locator": "getByText('Sauce Labs Backpack')",
+    "stepText": "And the homepage is not displayed",
+    "message": "Expected hidden but element is visible: getByText('Sauce Labs Backpack')"
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "id": "TC-001",
+  "dirName": "TC-001",
+  "index": 0,
+  "title": "Session token is created and persisted after successful login",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779155398059/features/authentication-audit.feature",
+  "status": "partial",
+  "startedAt": 1779157172316,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 6419,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 1,
+      "text": "When a successful login request record is inserted into the authentication flow",
+      "sourceStep": 1,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 898,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 2,
+      "text": "And the session storage table is queried for the authenticated account",
+      "sourceStep": 2,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 884,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 3,
+      "text": "And the audit log is queried for the login event",
+      "sourceStep": 3,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 912,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 4,
+      "text": "Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value",
+      "sourceStep": 4,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 929,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 5,
+      "text": "And the session row is marked active",
+      "sourceStep": 5,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 943,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 6,
+      "text": "And a corresponding audit entry is inserted for the successful login event with the account identifier and timestamp populated",
+      "sourceStep": 6,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1035,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    }
+  ],
+  "videoFile": "page@c3f02c719e114689ccaf6188a60fa802.webm",
+  "narrative": "",
+  "completedAt": 1779157189450,
+  "durationMs": 17134
+}

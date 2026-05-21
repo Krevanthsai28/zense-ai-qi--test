@@ -1,0 +1,26 @@
+{
+  "index": 1,
+  "text": "When the user enters a valid username and an invalid password",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "standard_user",
+      "reasoning": "Enter the valid demo username into the username field."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "secret_sauce",
+      "reasoning": "[auto] using configured demo password (was: \"invalid_password\")"
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1649,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

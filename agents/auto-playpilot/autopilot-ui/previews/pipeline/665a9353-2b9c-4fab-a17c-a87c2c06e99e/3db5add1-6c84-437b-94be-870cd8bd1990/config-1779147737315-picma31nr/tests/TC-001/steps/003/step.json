@@ -1,0 +1,36 @@
+{
+  "index": 3,
+  "text": "Then the user is redirected to the account dashboard",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory",
+      "reasoning": "Redirect to the dashboard should place the user on a post-login route."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: /dashboard|swag labs/i })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The dashboard should be visible after a successful redirect."
+    }
+  ],
+  "locator": "getByRole('heading', { name: /dashboard|swag labs/i })",
+  "status": "error",
+  "durationMs": 1768,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "URL does not contain \"/inventory\"",
+  "assertion": {
+    "type": "urlcontains",
+    "expected": "/inventory",
+    "actual": "https://www.saucedemo.com/",
+    "locator": null,
+    "stepText": "Then the user is redirected to the account dashboard",
+    "message": "URL does not contain \"/inventory\""
+  }
+}

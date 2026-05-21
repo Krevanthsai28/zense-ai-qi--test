@@ -1,0 +1,133 @@
+{
+  "id": "TC-002",
+  "dirName": "TC-002",
+  "index": 1,
+  "title": "Incorrect password for valid username displays generic login error and keeps user unauthenticated",
+  "status": "success",
+  "startedAt": 1779095378526,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to https://www.saucedemo.com/",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The page is already at https://www.saucedemo.com/, so the navigation step is already complete."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3100,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters username \"john.sample\" and password \"WrongPass!99\" into the login form",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "john.sample",
+          "reasoning": "Enter the provided username into the login form."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "WrongPass!99",
+          "reasoning": "Enter the provided password into the login form."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1999,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "value": "",
+          "reasoning": "Submit the login form by clicking the Login button."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 1801,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "Then an error message appears on the login page stating \"Invalid username or password\"",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step is an outcome assertion; the login error message is already displayed on the page."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1985,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "And the user remains on the login page",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "value": "",
+          "reasoning": "The page is already the login page, so no browser action is needed for this step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2633,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "And no authenticated session is created",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step only asserts that no authenticated session is created, which is an outcome already implied by the current login error state."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1843,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": null,
+  "narrative": "The user tried to sign in to the application with a valid username but an incorrect password. The system responded with a generic “Invalid username or password” message, kept the user on the login page, and did not create an authenticated session.",
+  "completedAt": 1779095395290,
+  "durationMs": 16764
+}

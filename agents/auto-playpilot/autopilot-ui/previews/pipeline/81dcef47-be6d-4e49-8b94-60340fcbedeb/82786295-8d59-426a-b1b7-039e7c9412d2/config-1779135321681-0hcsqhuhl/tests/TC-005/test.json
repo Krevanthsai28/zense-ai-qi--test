@@ -1,0 +1,212 @@
+{
+  "id": "TC-005",
+  "dirName": "TC-005",
+  "index": 4,
+  "title": "Invalid password on login page shows authentication failure message",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779135321346/features/tc00005.feature",
+  "status": "partial",
+  "startedAt": 1779135849737,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given I navigate to https://www.saucedemo.com/",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Navigate to the application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4242,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When I enter valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByRole('textbox', { name: 'Username' })",
+          "value": "standard_user",
+          "reasoning": "Enter the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByRole('textbox', { name: 'Password' })",
+          "value": "secret_sauce",
+          "reasoning": "Enter the configured valid password."
+        }
+      ],
+      "locator": "getByRole('textbox', { name: 'Password' })",
+      "status": "success",
+      "durationMs": 1671,
+      "beforeScreenshot": "before.png",
+      "featureRewrite": {
+        "kind": "credentials",
+        "file": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779135321346/features/tc00005.feature",
+        "newStepText": "When I enter username \"standard_user\" and password \"secret_sauce\""
+      },
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And I click the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "Submit the already entered valid credentials by clicking Login."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31712,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And I enter the registered username and an invalid password",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "reasoning": "The current page is already the inventory page, so to enter new credentials we need to return to the login page first."
+        },
+        {
+          "action": "fill",
+          "locator": "getByRole('textbox', { name: 'Password' })",
+          "value": "wrong_password",
+          "reasoning": "The step requires an invalid password, so a non-matching password should be entered."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 36663,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('textbox', { name: 'Password' }).first()\u001b[22m\n"
+    },
+    {
+      "index": 4,
+      "text": "And I click the Login button",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3239,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "Then an authentication failure message is displayed on the login page",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "containsText",
+          "expected": "Epic sadface: Username and password do not match any user in this service",
+          "reasoning": "The login failure message should be visible after the invalid password attempt."
+        },
+        {
+          "action": "assert",
+          "assertType": "urlContains",
+          "expected": "inventory.html",
+          "reasoning": "The page remains on the login flow without successful authentication redirecting elsewhere."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1726,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Page does not contain expected text \"Epic sadface: Username and password do not match any user in this service\". Closest visible text: (none)",
+      "assertion": {
+        "type": "containstext",
+        "expected": "Epic sadface: Username and password do not match any user in this service",
+        "actual": "Open Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings() with the sleek, streamlined Sly Pack that melds ",
+        "locator": null,
+        "stepText": "Then an authentication failure message is displayed on the login page",
+        "message": "Page does not contain expected text \"Epic sadface: Username and password do not match any user in this service\". Closest visible text: (none)"
+      }
+    },
+    {
+      "index": 6,
+      "text": "And I remain unauthenticated",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "expected": "",
+          "value": "",
+          "reasoning": "Remain unauthenticated means the app should still show the logged-out control from the current state."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 16865,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('link', { name: 'Logout' })",
+        "stepText": "And I remain unauthenticated",
+        "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+      }
+    },
+    {
+      "index": 7,
+      "text": "And I am not redirected to the homepage or account dashboard",
+      "sourceStep": 7,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3296,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": null,
+  "narrative": "The user navigated to the login page and attempted to sign in with valid account details. They then entered the registered username with an invalid password and tried logging in again. As a result, an authentication failure message was expected to appear, the user remained unauthenticated, and they were not redirected to the homepage or account dashboard.",
+  "completedAt": 1779135952766,
+  "durationMs": 103029
+}

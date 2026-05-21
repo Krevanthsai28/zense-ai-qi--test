@@ -1,0 +1,35 @@
+{
+  "index": 7,
+  "text": "And no active session is created",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/login",
+      "reasoning": "Confirms the active session did not redirect back to the login page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "reasoning": "Verifies the authenticated session is still active on the dashboard."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17192,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no active session is created",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

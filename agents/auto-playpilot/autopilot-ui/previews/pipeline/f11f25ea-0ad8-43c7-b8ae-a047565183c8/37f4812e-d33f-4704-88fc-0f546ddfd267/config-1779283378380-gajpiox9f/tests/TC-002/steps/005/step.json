@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And the user provides valid OTP or password confirmation",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step refers to OTP or password confirmation, but the snapshot shows the user is already on the authenticated inventory page with no confirmation prompt present."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1852,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,19 @@
+{
+  "index": 2,
+  "text": "When the request is sent to the authentication endpoint",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "reasoning": "The prepared authentication request is sent by submitting the login form."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 31433,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

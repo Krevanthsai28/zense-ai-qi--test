@@ -1,0 +1,22 @@
+{
+  "index": 6,
+  "text": "And the user remains on the login page",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "#login-button",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "The page is still the login page, so the Login button should remain visible."
+    }
+  ],
+  "locator": "#login-button",
+  "status": "success",
+  "durationMs": 1505,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

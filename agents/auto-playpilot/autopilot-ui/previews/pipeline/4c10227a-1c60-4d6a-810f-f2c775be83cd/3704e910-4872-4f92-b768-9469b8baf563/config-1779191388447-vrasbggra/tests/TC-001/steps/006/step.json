@@ -1,0 +1,37 @@
+{
+  "index": 6,
+  "text": "And no account or orders page is displayed",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByRole('link', { name: /Account/i })",
+      "expected": "",
+      "reasoning": "The step requires that no account page is displayed."
+    },
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByRole('link', { name: /Orders/i })",
+      "expected": "",
+      "reasoning": "The step requires that no orders page is displayed."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 3214,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByRole('link', { name: /Orders/i })",
+  "assertion": {
+    "type": "hidden",
+    "expected": "",
+    "actual": "still visible",
+    "locator": "getByRole('link', { name: /Account/i })",
+    "stepText": "And no account or orders page is displayed",
+    "message": "Expected hidden but element is visible: getByRole('link', { name: /Account/i })"
+  }
+}

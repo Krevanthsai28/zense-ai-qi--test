@@ -1,0 +1,28 @@
+{
+  "index": 6,
+  "text": "And the user remains on the login page",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Username')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The user should still be on the login page, so the username field must remain visible."
+    },
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The password field should also still be visible on the login page."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1629,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

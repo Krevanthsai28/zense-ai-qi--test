@@ -1,0 +1,31 @@
+{
+  "index": 1,
+  "text": "When I enter valid credentials",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "standard_user",
+      "reasoning": "Enter the configured valid username."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "secret_sauce",
+      "reasoning": "Enter the configured valid password."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1877,
+  "beforeScreenshot": "before.png",
+  "featureRewrite": {
+    "kind": "credentials",
+    "file": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779129914726/features/tc00016.feature",
+    "newStepText": "When I enter username \"standard_user\" and password \"secret_sauce\""
+  },
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

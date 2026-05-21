@@ -1,0 +1,22 @@
+{
+  "index": 5,
+  "text": "And the user remains on the login page",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Username')",
+      "expected": "",
+      "value": "",
+      "reasoning": "The login page remains visible with the username field present."
+    }
+  ],
+  "locator": "getByPlaceholder('Username')",
+  "status": "success",
+  "durationMs": 1697,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

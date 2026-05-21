@@ -1,0 +1,19 @@
+{
+  "index": 3,
+  "text": "And I wait for the post-login redirect to complete",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "wait",
+      "value": "2000",
+      "reasoning": "Wait for the post-login redirect to finish."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 10684,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

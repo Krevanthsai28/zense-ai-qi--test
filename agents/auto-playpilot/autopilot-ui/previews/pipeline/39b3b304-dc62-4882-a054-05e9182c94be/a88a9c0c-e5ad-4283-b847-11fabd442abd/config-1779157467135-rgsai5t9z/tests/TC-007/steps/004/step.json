@@ -1,0 +1,29 @@
+{
+  "index": 4,
+  "text": "Then an inline validation error appears for the Password field stating that the password is required",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText('Password is required')",
+      "reasoning": "The step says an inline validation error for the Password field should appear with that message."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16878,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Password is required')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Password is required')",
+    "stepText": "Then an inline validation error appears for the Password field stating that the password is required",
+    "message": "Element not visible: getByText('Password is required')"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "index": 4,
+  "text": "And the boundary-length credentials are accepted without truncation",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('standard_user')",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "Boundary-length credentials should appear untruncated in the authenticated UI if displayed."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('secret_sauce')",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "The submitted password should be reflected without truncation if surfaced by the page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33851,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('secret_sauce')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('standard_user')",
+    "stepText": "And the boundary-length credentials are accepted without truncation",
+    "message": "Element not visible: getByText('standard_user')"
+  }
+}

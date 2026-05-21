@@ -1,0 +1,133 @@
+[
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token;successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token",
+        "keyword": "Scenario",
+        "line": 7,
+        "name": "Successful login redirects to homepage within 2 seconds and creates a session token",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 489849583
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 5,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:8"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 3797077875
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 8,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\"",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clicks the Login button",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:18"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the post-login redirect completes within 2 seconds",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:22"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the authenticated landing page is displayed",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:26"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "a visible logged-in state is shown",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:30"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 19305541
+            }
+          }
+        ],
+        "tags": [
+          {
+            "name": "@smoke",
+            "line": 1
+          },
+          {
+            "name": "@regression",
+            "line": 1
+          }
+        ],
+        "type": "scenario"
+      }
+    ],
+    "id": "successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token",
+    "line": 2,
+    "keyword": "Feature",
+    "name": "Successful login redirects to homepage within 2 seconds and creates a session token",
+    "tags": [
+      {
+        "name": "@smoke",
+        "line": 1
+      },
+      {
+        "name": "@regression",
+        "line": 1
+      }
+    ],
+    "uri": "features/tc00001.feature"
+  }
+]

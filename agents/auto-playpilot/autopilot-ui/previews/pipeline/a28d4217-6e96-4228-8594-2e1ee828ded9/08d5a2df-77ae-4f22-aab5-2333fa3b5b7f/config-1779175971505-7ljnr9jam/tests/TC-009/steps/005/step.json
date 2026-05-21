@@ -1,0 +1,29 @@
+{
+  "index": 5,
+  "text": "And no session is created",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/inventory",
+      "reasoning": "No session should exist, so the app must remain on the login page rather than a post-login route."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 2580,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+  "assertion": {
+    "type": "authenticatedsession",
+    "expected": "logged-in state (URL away from login + post-login element visible)",
+    "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+    "locator": null,
+    "stepText": "And no session is created",
+    "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+  }
+}

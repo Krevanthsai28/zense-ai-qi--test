@@ -1,0 +1,21 @@
+{
+  "index": 3,
+  "text": "And I enter \"testuser[at]example[dot]com\" in the username field",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "testuser[at]example[dot]com",
+      "reasoning": "Enter the specified username into the username field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18289,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Username').first()\u001b[22m\n"
+}

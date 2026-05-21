@@ -1,0 +1,32 @@
+{
+  "index": 5,
+  "text": "Then after each submission, the login page displays the message \"Invalid username or password\"",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "containsText",
+      "expected": "Invalid username or password",
+      "reasoning": "The step requires the login page to display the invalid-credentials message after submission."
+    }
+  ],
+  "locator": null,
+  "status": "partial",
+  "durationMs": 1602,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"Invalid username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "Invalid username or password",
+    "actual": "Epic sadface: Username and password do not match any user in this service | Epic sadface: Username and password do not match any user in this service",
+    "locator": null,
+    "stepText": "Then after each submission, the login page displays the message \"Invalid username or password\"",
+    "message": "Page does not contain expected text \"Invalid username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\"",
+    "autoApplied": true,
+    "appliedTo": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779175970488/features/login-authentication.feature",
+    "newStepText": "Then after each submission, the login page displays the message \"Epic sadface: Username and password do not match any user in this service\""
+  }
+}

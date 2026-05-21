@@ -1,0 +1,37 @@
+{
+  "index": 6,
+  "text": "And account and orders pages are not accessible",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Logout link indicates the account page is accessible."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('Orders')",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "Orders page should not be accessible from the current session."
+    }
+  ],
+  "locator": "getByText('Orders')",
+  "status": "error",
+  "durationMs": 50170,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And account and orders pages are not accessible",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

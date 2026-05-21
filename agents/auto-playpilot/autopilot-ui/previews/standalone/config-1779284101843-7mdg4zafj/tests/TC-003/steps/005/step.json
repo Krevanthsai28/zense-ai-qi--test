@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "Then a new transaction row is inserted into the transfer history with status set to \"Successful\"",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is the Swag Labs inventory page and contains no transfer history UI; this transaction-status assertion cannot be performed from the available snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1492,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

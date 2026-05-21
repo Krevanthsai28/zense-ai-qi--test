@@ -1,0 +1,21 @@
+{
+  "index": 7,
+  "text": "And no signed-in user dashboard or account page is shown",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "The step requires verifying no signed-in account/dashboard page is shown."
+    }
+  ],
+  "locator": "getByRole('link', { name: 'Logout' })",
+  "status": "success",
+  "durationMs": 32271,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

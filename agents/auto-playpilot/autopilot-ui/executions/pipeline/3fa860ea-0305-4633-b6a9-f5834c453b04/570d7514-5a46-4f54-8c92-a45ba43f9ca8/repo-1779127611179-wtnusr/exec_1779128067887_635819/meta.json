@@ -1,0 +1,39 @@
+{
+  "executionId": "exec_1779128067887_635819",
+  "configId": "repo-1779127611179-wtnusr",
+  "scope": "pipeline",
+  "projectId": "3fa860ea-0305-4633-b6a9-f5834c453b04",
+  "pipelineRunId": "570d7514-5a46-4f54-8c92-a45ba43f9ca8",
+  "projectDir": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779127611179-wtnusr",
+  "selectedFiles": [
+    "features/login-validation.feature",
+    "features/authentication.feature",
+    "features/st1-access.feature",
+    "features/st1-actions.feature",
+    "features/tc00002.feature",
+    "features/tc00003.feature",
+    "features/tc00005.feature",
+    "features/tc00006.feature",
+    "features/tc00007.feature",
+    "features/user-authentication.feature",
+    "tests/tc00002.spec.ts",
+    "tests/tc00003.spec.ts",
+    "tests/tc00005.spec.ts",
+    "tests/tc00006.spec.ts",
+    "tests/tc00007.spec.ts"
+  ],
+  "browser": "chromium",
+  "headed": false,
+  "workers": 1,
+  "appUrl": null,
+  "startedAt": "2026-05-18T18:14:27.893Z",
+  "status": "complete",
+  "finishedAt": "2026-05-18T18:14:29.857Z",
+  "durationMs": 1932,
+  "totals": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  }
+}

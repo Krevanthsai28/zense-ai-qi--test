@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "Click the Login button.",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The Login button was already clicked in a prior step, so there is nothing to do for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1310,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

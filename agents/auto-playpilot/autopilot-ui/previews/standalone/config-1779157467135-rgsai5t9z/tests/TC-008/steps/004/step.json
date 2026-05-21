@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then an inline validation error appears for the Username field stating that the username is required",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Username is required')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The step asks for an inline validation error on the Username field indicating the username is required."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17258,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Epic sadface: Username is required')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Epic sadface: Username is required')",
+    "stepText": "Then an inline validation error appears for the Username field stating that the username is required",
+    "message": "Element not visible: getByText('Epic sadface: Username is required')"
+  }
+}

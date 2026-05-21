@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "When the user executes the transfer request for beneficiary Test Beneficiary Seven",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is Swag Labs inventory and there is no transfer request UI or beneficiary field to execute this step here."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1648,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

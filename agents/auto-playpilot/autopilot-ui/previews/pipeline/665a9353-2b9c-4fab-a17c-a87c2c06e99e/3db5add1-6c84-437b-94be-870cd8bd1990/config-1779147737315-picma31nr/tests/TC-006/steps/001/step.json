@@ -1,0 +1,31 @@
+{
+  "index": 1,
+  "text": "When the user attempts to log in with a blank username and password \"TestPass#2025\"",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "",
+      "reasoning": "The step requires a blank username, so clear the username field."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "TestPass#2025",
+      "reasoning": "Enter the specified password into the password field."
+    },
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "reasoning": "Submit the login form to attempt authentication."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 2097,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

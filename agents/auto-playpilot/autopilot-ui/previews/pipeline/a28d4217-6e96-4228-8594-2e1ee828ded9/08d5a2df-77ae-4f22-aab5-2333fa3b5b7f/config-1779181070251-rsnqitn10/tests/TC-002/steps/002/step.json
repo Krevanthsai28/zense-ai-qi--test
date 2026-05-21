@@ -1,0 +1,27 @@
+{
+  "index": 2,
+  "text": "And the user clears the username and password fields",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "#user-name",
+      "value": "",
+      "reasoning": "Clear the username field as requested."
+    },
+    {
+      "action": "fill",
+      "locator": "#password",
+      "value": "",
+      "reasoning": "Clear the password field as requested."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33919,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#password').first()\u001b[22m\n"
+}

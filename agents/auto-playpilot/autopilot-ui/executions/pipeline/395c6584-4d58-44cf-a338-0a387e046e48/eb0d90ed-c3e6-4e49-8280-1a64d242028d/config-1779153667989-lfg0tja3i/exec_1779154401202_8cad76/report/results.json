@@ -1,0 +1,3223 @@
+[
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "successful-login-redirects-to-homepage-and-creates-an-authenticated-session;user-logs-in-with-valid-credentials-and-is-redirected-to-the-homepage",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "User logs in with valid credentials and is redirected to the homepage",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 294187042
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\"",
+            "match": {
+              "location": "features/step-definitions/tc00013.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user waits for the authentication process to complete",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:28"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 8,
+            "name": "the user should land on the homepage",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:33"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "a signed-in user state should be visible",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:38"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the login form should no longer be displayed",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:43"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 20323624
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "successful-login-redirects-to-homepage-and-creates-an-authenticated-session",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Successful login redirects to homepage and creates an authenticated session",
+    "tags": [],
+    "uri": "features/tc00001.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "blank-username-and-password-fields-show-required-validation-and-block-login;blank-username-and-password-fields-show-required-validation-and-block-login",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Blank username and password fields show required validation and block login",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 54192916
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\" and clicks the Login button",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clears the Username field",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clears the Password field",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:25"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 11,
+            "name": "inline validation messages appear for both Username and Password fields indicating the fields are required",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:35"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the page remains on the login screen",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:41"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "no authenticated user state is shown",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5600249
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "blank-username-and-password-fields-show-required-validation-and-block-login",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Blank username and password fields show required validation and block login",
+    "tags": [],
+    "uri": "features/tc00002.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "malformed-username-format-prevents-authentication-and-shows-error-feedback;invalidly-formatted-username-is-rejected-and-shows-an-error",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Invalidly formatted username is rejected and shows an error",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 61488415
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\"",
+            "match": {
+              "location": "features/step-definitions/tc00013.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user replaces the \"Username\" field value with an invalid format containing spaces and punctuation",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:28"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user enters the \"Password\" value",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:37"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 12,
+            "name": "the login attempt is rejected",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "a visible validation or authentication error appears on the login page",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:51"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 14,
+            "name": "the user is not redirected to the homepage",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:56"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 15,
+            "name": "no authenticated session state is shown",
+            "match": {
+              "location": "features/step-definitions/tc00003.steps.ts:61"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 10231290
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "malformed-username-format-prevents-authentication-and-shows-error-feedback",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Malformed username format prevents authentication and shows error feedback",
+    "tags": [],
+    "uri": "features/tc00003.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "whitespace-only-credentials-are-rejected-with-validation-feedback;reject-whitespace-only-username-and-password-credentials",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Reject whitespace-only username and password credentials",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 54462332
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\"",
+            "match": {
+              "location": "features/step-definitions/tc00013.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user replaces the Username value with whitespace characters only",
+            "match": {
+              "location": "features/step-definitions/tc00004.steps.ts:28"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user replaces the Password value with whitespace characters only",
+            "match": {
+              "location": "features/step-definitions/tc00004.steps.ts:33"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 12,
+            "name": "the login form displays validation feedback indicating the credentials are invalid or required",
+            "match": {
+              "location": "features/step-definitions/tc00004.steps.ts:38"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the page does not redirect",
+            "match": {
+              "location": "features/step-definitions/tc00004.steps.ts:48"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 14,
+            "name": "no signed-in state is visible",
+            "match": {
+              "location": "features/step-definitions/tc00004.steps.ts:53"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 7360916
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "whitespace-only-credentials-are-rejected-with-validation-feedback",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Whitespace-only credentials are rejected with validation feedback",
+    "tags": [],
+    "uri": "features/tc00004.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "maximum-length-valid-credentials-complete-login-successfully;user-logs-in-successfully-with-maximum-length-valid-credentials",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "User logs in successfully with maximum-length valid credentials",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 59843166
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters the maximum-length valid username into the \"Username\" field",
+            "match": {
+              "location": "features/step-definitions/tc00005.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters the maximum-length valid password into the \"Password\" field",
+            "match": {
+              "location": "features/step-definitions/tc00005.steps.ts:18"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 8,
+            "name": "the user is redirected to the homepage without validation errors",
+            "match": {
+              "location": "features/step-definitions/tc00005.steps.ts:28"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the page shows an authenticated user state",
+            "match": {
+              "location": "features/step-definitions/tc00005.steps.ts:34"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 6872165
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "maximum-length-valid-credentials-complete-login-successfully",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Maximum-length valid credentials complete login successfully",
+    "tags": [],
+    "uri": "features/tc00005.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "incorrect-password-shows-invalid-credentials-message-and-keeps-user-unauthenticated;incorrect-password-shows-invalid-credentials-message-and-keeps-user-unauthenticated",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Incorrect password shows invalid credentials message and keeps user unauthenticated",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 100746708
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters \"testuser01\" in the Username field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters \"testuser02\" in the Password field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 8,
+            "name": "the login page displays the message \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user remains on the login page",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "no authenticated session indicator is shown",
+            "match": {
+              "location": "features/step-definitions/tc00006.steps.ts:38"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "no account landing page is displayed",
+            "match": {
+              "location": "features/step-definitions/tc00006.steps.ts:43"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 65684334
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "incorrect-password-shows-invalid-credentials-message-and-keeps-user-unauthenticated",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Incorrect password shows invalid credentials message and keeps user unauthenticated",
+    "tags": [],
+    "uri": "features/tc00006.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "incorrect-password-submission-does-not-create-an-authenticated-api-session;authentication-api-rejects-invalid-credentials-and-does-not-return-a-session-token",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Authentication API rejects invalid credentials and does not return a session token",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 110563332
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user submits a login request with username \"testuser01\" and password \"testuser02\"",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:13"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 6750035958
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user captures the API response",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:27"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 1236252375
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 6,
+            "name": "the API response status code is 401",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:40"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 700000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the response body contains \"Invalid username or password\"",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:50"
+            },
+            "result": {
+              "status": "failed",
+              "duration": 1470124,
+              "error_message": "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"Invalid username or password\"\nReceived string:    \"{\\\"error\\\":{\\\"message\\\":\\\"Unauthorized request\\\",\\\"code\\\":6}}\"\n    at captureRawStack (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779153667718/node_modules/playwright-core/lib/coreBundle.js:3130:17)\n    at callMatcherAsStep (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779153667718/node_modules/playwright/lib/matchers/expect.js:12873:57)\n    at Object.toContain (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779153667718/node_modules/playwright/lib/matchers/expect.js:12863:23)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779153667718/features/step-definitions/tc00007.steps.ts:58:29)"
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the response body does not contain an access token",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:62"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the response body does not contain an authenticated session identifier",
+            "match": {
+              "location": "features/step-definitions/tc00007.steps.ts:74"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 7329208
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "incorrect-password-submission-does-not-create-an-authenticated-api-session",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Incorrect password submission does not create an authenticated API session",
+    "tags": [],
+    "uri": "features/tc00007.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "blank-password-is-rejected-with-invalid-credentials-message-on-the-login-page;blank-password-is-rejected-with-invalid-credentials-message-on-the-login-page",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Blank password is rejected with invalid credentials message on the login page",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 59236624
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters \"testuser01\" in the Username field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user leaves the Password field empty",
+            "match": {
+              "location": "features/step-definitions/tc00008.steps.ts:23"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the login page displays the message \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the Password field remains empty",
+            "match": {
+              "location": "features/step-definitions/tc00008.steps.ts:38"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the page does not navigate away",
+            "match": {
+              "location": "features/step-definitions/tc00008.steps.ts:43"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the user is not authenticated",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 6343082
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "blank-password-is-rejected-with-invalid-credentials-message-on-the-login-page",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Blank password is rejected with invalid credentials message on the login page",
+    "tags": [],
+    "uri": "features/tc00008.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "maximum-length-incorrect-password-still-displays-invalid-credentials-message;rejected-login-with-maximum-length-incorrect-password",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Rejected login with maximum-length incorrect password",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 49862583
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters \"testuser01\" in the Username field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters \"Pwd-TEST-99999-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\" in the Password field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page displays the message \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the form remains on the login page",
+            "match": {
+              "location": "features/step-definitions/tc00009.steps.ts:40"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the user stays unauthenticated",
+            "match": {
+              "location": "features/step-definitions/tc00009.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4087625
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "maximum-length-incorrect-password-still-displays-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Maximum-length incorrect password still displays invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00009.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "whitespace-only-password-is-treated-as-invalid-credentials-and-does-not-authenticate-the-user;reject-whitespace-only-password-during-login",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Reject whitespace-only password during login",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 40912082
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters valid credentials and clicks the \"Login\" button",
+            "match": {
+              "location": "features/step-definitions/tc00010.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user enters \"testuser01\" in the \"Username\" field",
+            "match": {
+              "location": "features/step-definitions/tc00010.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user enters \"   \" in the \"Password\" field",
+            "match": {
+              "location": "features/step-definitions/tc00010.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user clicks the \"Login\" button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 11,
+            "name": "the login page displays the message \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the user remains on the login page",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "no authenticated session is created",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4047249
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "whitespace-only-password-is-treated-as-invalid-credentials-and-does-not-authenticate-the-user",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Whitespace-only password is treated as invalid credentials and does not authenticate the user",
+    "tags": [],
+    "uri": "features/tc00010.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "malformed-password-input-is-rejected-with-the-standard-invalid-credentials-message;malformed-password-containing-special-characters-is-rejected-with-the-standard-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Malformed password containing special characters is rejected with the standard invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 39871707
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters \"testuser01\" in the Username field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters \"Pwd-TEST-!@#-INVALID\" in the Password field",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page displays the message \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "no authenticated session is established",
+            "match": {
+              "location": "features/step-definitions/tc00011.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the user remains on the login page",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4345291
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "malformed-password-input-is-rejected-with-the-standard-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Malformed password input is rejected with the standard invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00011.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "non-existent-username-shows-generic-invalid-credentials-message-and-no-session-is-created;reject-a-non-existent-username-with-a-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Reject a non-existent username with a generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 50278458
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters Username \"no_such_user_0001\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters Password \"TestPass!234\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "a visible message appears on the page \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "no redirect to an authenticated area occurs",
+            "match": {
+              "location": "features/step-definitions/tc00012.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "no logged-in session indicators are shown",
+            "match": {
+              "location": "features/step-definitions/tc00012.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4098791
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "non-existent-username-shows-generic-invalid-credentials-message-and-no-session-is-created",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Non-existent username shows generic invalid credentials message and no session is created",
+    "tags": [],
+    "uri": "features/tc00012.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "unregistered-but-valid-format-username-returns-generic-invalid-credentials-message;unregistered-username-is-rejected-with-a-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Unregistered username is rejected with a generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 50085750
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters username \"acct_unknown_0007\" and password \"TestPass!234\"",
+            "match": {
+              "location": "features/step-definitions/tc00013.steps.ts:13"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 7,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "a visible message appears on the page: \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "no authenticated session is created",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "no account landing page is shown",
+            "match": {
+              "location": "features/step-definitions/tc00013.steps.ts:40"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 3657374
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "unregistered-but-valid-format-username-returns-generic-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Unregistered but valid-format username returns generic invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00013.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "blank-username-submission-displays-generic-invalid-credentials-message;blank-username-submission-displays-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Blank username submission displays generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 52164041
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user leaves the Username field blank",
+            "match": {
+              "location": "features/step-definitions/tc00014.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user enters Password \"TestPass!234\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 11,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the message \"Invalid username or password\" is visible on the page",
+            "match": {
+              "location": "features/step-definitions/tc00014.steps.ts:40"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the user is not authenticated",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 14,
+            "name": "no session-based navigation occurs",
+            "match": {
+              "location": "features/step-definitions/tc00014.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4148708
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "blank-username-submission-displays-generic-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Blank username submission displays generic invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00014.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "malformed-username-input-returns-generic-invalid-credentials-message;malformed-username-input-is-rejected-with-a-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Malformed username input is rejected with a generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 42335415
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters Username \"invalid<>name\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters Password \"TestPass!234\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "a visible message appears on the page \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the malformed username does not authenticate the user",
+            "match": {
+              "location": "features/step-definitions/tc00015.steps.ts:49"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "no session is established",
+            "match": {
+              "location": "features/step-definitions/tc00015.steps.ts:54"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5596125
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "malformed-username-input-returns-generic-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Malformed username input returns generic invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00015.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "maximum-length-non-existent-username-returns-generic-invalid-credentials-message;maximum-length-non-existent-username-returns-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Maximum-length non-existent username returns generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 45181083
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters username \"user_maxlen_0001_user_maxlen_0002\"",
+            "match": {
+              "location": "features/step-definitions/tc00016.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters password \"TestPass!234\"",
+            "match": {
+              "location": "features/step-definitions/tc00016.steps.ts:25"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "a visible message appears on the page: \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the form does not create an authenticated session",
+            "match": {
+              "location": "features/step-definitions/tc00016.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the form does not navigate away from the login page",
+            "match": {
+              "location": "features/step-definitions/tc00016.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4570749
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "maximum-length-non-existent-username-returns-generic-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Maximum-length non-existent username returns generic invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00016.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "whitespace-only-username-submission-displays-generic-invalid-credentials-message;whitespace-only-username-submission-displays-generic-invalid-credentials-message",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Whitespace-only username submission displays generic invalid credentials message",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 43307749
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user enters Username as \"    \"",
+            "match": {
+              "location": "features/step-definitions/tc00017.steps.ts:20"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters Password as \"TestPass!234\"",
+            "match": {
+              "location": "features/step-definitions/tc00017.steps.ts:25"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 9,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "a visible message appears on the page saying \"Invalid username or password\"",
+            "match": {
+              "location": "features/step-definitions/tc00017.steps.ts:41"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the whitespace-only username is not accepted as a valid login identity",
+            "match": {
+              "location": "features/step-definitions/tc00017.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "no authenticated session is created",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5972832
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "whitespace-only-username-submission-displays-generic-invalid-credentials-message",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Whitespace-only username submission displays generic invalid credentials message",
+    "tags": [],
+    "uri": "features/tc00017.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "expired-guest-session-still-shows-generic-invalid-credentials-message-for-non-existent-username;verify-expired-guest-session-does-not-affect-login-failure-handling-for-a-non-existent-username",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Verify expired guest session does not affect login failure handling for a non-existent username",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 44787834
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user enters Username \"expired_guest_0003\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user enters Password \"TestPass!234\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the login page remains displayed",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "a visible message appears on the page \"Invalid username or password\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the expired guest session is not converted into an authenticated session",
+            "match": {
+              "location": "features/step-definitions/tc00018.steps.ts:51"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "no login success indicators are shown",
+            "match": {
+              "location": "features/step-definitions/tc00018.steps.ts:57"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5458167
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "expired-guest-session-still-shows-generic-invalid-credentials-message-for-non-existent-username",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Expired guest session still shows generic invalid credentials message for non-existent username",
+    "tags": [],
+    "uri": "features/tc00018.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-keeps-user-authenticated-after-browser-restart-within-expiry-window;remember-me-login-persists-after-browser-restart-within-expiry-window",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Remember-me login persists after browser restart within expiry window",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 43686333
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user selects the Remember me option",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user closes the browser window",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user reopens the browser and returns to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the user remains signed in",
+            "match": {
+              "location": "features/step-definitions/tc00019.steps.ts:40"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the homepage or account landing page is displayed without a login prompt",
+            "match": {
+              "location": "features/step-definitions/tc00019.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the session remains active within the configured persistent session expiry window",
+            "match": {
+              "location": "features/step-definitions/tc00019.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 3971958
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-keeps-user-authenticated-after-browser-restart-within-expiry-window",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login keeps user authenticated after browser restart within expiry window",
+    "tags": [],
+    "uri": "features/tc00019.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-does-not-survive-after-persistent-session-expiry-is-exceeded;remembered-login-expires-after-persistent-session-expiry-is-exceeded",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Remembered login expires after persistent session expiry is exceeded",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 44313458
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user selects the Remember me option",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user closes the browser window",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the test clock is advanced beyond the configured persistent session expiry time",
+            "match": {
+              "location": "features/step-definitions/tc00020.steps.ts:35"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user reopens the browser and returns to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 11,
+            "name": "the user is no longer authenticated",
+            "match": {
+              "location": "features/step-definitions/tc00020.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the application displays the login screen",
+            "match": {
+              "location": "features/step-definitions/tc00020.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the prior session is not restored",
+            "match": {
+              "location": "features/step-definitions/tc00020.steps.ts:55"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5434832
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-does-not-survive-after-persistent-session-expiry-is-exceeded",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login does not survive after persistent session expiry is exceeded",
+    "tags": [],
+    "uri": "features/tc00020.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-without-selecting-the-option-does-not-persist-after-browser-restart;login-session-is-not-retained-after-browser-restart-when-remember-me-is-unselected",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Login session is not retained after browser restart when Remember me is unselected",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 46273416
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user leaves the Remember me option unselected",
+            "match": {
+              "location": "features/step-definitions/tc00021.steps.ts:19"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user closes the browser window",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user reopens the browser and returns to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the application shows the login screen",
+            "match": {
+              "location": "features/step-definitions/tc00021.steps.ts:39"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "no authenticated session is retained",
+            "match": {
+              "location": "features/step-definitions/tc00021.steps.ts:44"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the user is prompted to sign in again",
+            "match": {
+              "location": "features/step-definitions/tc00021.steps.ts:49"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 4225999
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-without-selecting-the-option-does-not-persist-after-browser-restart",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login without selecting the option does not persist after browser restart",
+    "tags": [],
+    "uri": "features/tc00021.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-keeps-session-active-after-browser-restart-using-a-different-browser-instance-on-the-same-device;remember-me-login-keeps-session-active-after-browser-restart-using-a-different-browser-instance-on-the-same-device",
+        "keyword": "Scenario",
+        "line": 6,
+        "name": "Remember-me login keeps session active after browser restart using a different browser instance on the same device",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 39605916
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 7,
+            "name": "the user enters valid credentials",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user selects the Remember me option",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the user closes the first browser instance",
+            "match": {
+              "location": "features/step-definitions/tc00022.steps.ts:29"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the user opens a second browser instance",
+            "match": {
+              "location": "features/step-definitions/tc00022.steps.ts:36"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 14,
+            "name": "the user remains authenticated in the second browser instance",
+            "match": {
+              "location": "features/step-definitions/tc00022.steps.ts:46"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 15,
+            "name": "the authenticated landing page is displayed without requiring credentials",
+            "match": {
+              "location": "features/step-definitions/tc00022.steps.ts:51"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 3203874
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-keeps-session-active-after-browser-restart-using-a-different-browser-instance-on-the-same-device",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login keeps session active after browser restart using a different browser instance on the same device",
+    "tags": [],
+    "uri": "features/tc00022.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-remains-active-after-browser-reopen-at-the-expiry-boundary;remember-me-login-remains-active-after-browser-reopen-at-the-expiry-boundary",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Remember-me login remains active after browser reopen at the expiry boundary",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 43320332
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user selects the Remember me option",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user closes the browser window",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user reopens the browser and returns to the application URL at the exact configured expiry boundary",
+            "match": {
+              "location": "features/step-definitions/tc00023.steps.ts:35"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the user remains authenticated at the exact configured expiry boundary",
+            "match": {
+              "location": "features/step-definitions/tc00023.steps.ts:40"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the application displays the authenticated landing page",
+            "match": {
+              "location": "features/step-definitions/tc00023.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the application does not require re-entry of credentials",
+            "match": {
+              "location": "features/step-definitions/tc00023.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 3251874
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-remains-active-after-browser-reopen-at-the-expiry-boundary",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login remains active after browser reopen at the expiry boundary",
+    "tags": [],
+    "uri": "features/tc00023.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "remember-me-login-fails-to-persist-when-browser-session-data-is-cleared-before-reopen;remember-me-login-fails-to-persist-when-browser-session-data-is-cleared-before-reopen",
+        "keyword": "Scenario",
+        "line": 3,
+        "name": "Remember-me login fails to persist when browser session data is cleared before reopen",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 44677250
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 4,
+            "name": "the user navigates to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 5,
+            "name": "the user enters valid credentials and clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 6,
+            "name": "the user selects the Remember me option",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 7,
+            "name": "the user clicks the Login button",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 8,
+            "name": "the user closes the browser window",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clears browser cookies and site data",
+            "match": {
+              "location": "features/step-definitions/tc00024.steps.ts:35"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 10,
+            "name": "the user reopens the browser and returns to \"https://www.saucedemo.com/\"",
+            "result": {
+              "status": "ambiguous",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 11,
+            "name": "the application presents the login screen",
+            "match": {
+              "location": "features/step-definitions/tc00024.steps.ts:45"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the prior authenticated session is not restored",
+            "match": {
+              "location": "features/step-definitions/tc00024.steps.ts:50"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "no account content is shown without a new sign-in",
+            "match": {
+              "location": "features/step-definitions/tc00024.steps.ts:55"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 3721874
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "remember-me-login-fails-to-persist-when-browser-session-data-is-cleared-before-reopen",
+    "line": 1,
+    "keyword": "Feature",
+    "name": "Remember-me login fails to persist when browser session data is cleared before reopen",
+    "tags": [],
+    "uri": "features/tc00024.feature"
+  }
+]

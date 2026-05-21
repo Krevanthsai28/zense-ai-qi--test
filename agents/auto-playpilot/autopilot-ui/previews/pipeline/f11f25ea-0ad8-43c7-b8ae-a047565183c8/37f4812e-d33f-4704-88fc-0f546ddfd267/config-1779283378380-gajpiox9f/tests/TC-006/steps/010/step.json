@@ -1,0 +1,29 @@
+{
+  "index": 10,
+  "text": "Then an inline or modal error message is displayed indicating insufficient available balance to cover the transfer amount plus fee",
+  "sourceStep": 10,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "insufficient available balance to cover the transfer amount plus fee",
+      "assertType": "containsText",
+      "reasoning": "The step requires an error message indicating insufficient balance to appear."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1357,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"insufficient available balance to cover the transfer amount plus fee\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "insufficient available balance to cover the transfer amount plus fee",
+    "actual": "Open Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings() with the sleek, streamlined Sly Pack that melds ",
+    "locator": null,
+    "stepText": "Then an inline or modal error message is displayed indicating insufficient available balance to cover the transfer amount plus fee",
+    "message": "Page does not contain expected text \"insufficient available balance to cover the transfer amount plus fee\". Closest visible text: (none)"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "index": 6,
+  "text": "And the page remains on the login screen",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "The login screen should not have navigated away to the authenticated page."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 33705,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

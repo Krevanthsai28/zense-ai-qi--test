@@ -1,0 +1,22 @@
+{
+  "index": 10,
+  "text": "And the account home or authenticated landing page is displayed without showing the login form",
+  "sourceStep": 10,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "expected": "",
+      "value": "",
+      "reasoning": "The login form should not be displayed on the authenticated page."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 34696,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then a field-level validation message appears for the Username field indicating that the format is invalid",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText(/Username.*invalid|invalid.*Username/i)",
+      "expected": "",
+      "reasoning": "The step requires a field-level validation message for Username to be visible."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 2571,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText(/Username.*invalid|invalid.*Username/i)",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText(/Username.*invalid|invalid.*Username/i)",
+    "stepText": "Then a field-level validation message appears for the Username field indicating that the format is invalid",
+    "message": "Element not visible: getByText(/Username.*invalid|invalid.*Username/i)"
+  }
+}

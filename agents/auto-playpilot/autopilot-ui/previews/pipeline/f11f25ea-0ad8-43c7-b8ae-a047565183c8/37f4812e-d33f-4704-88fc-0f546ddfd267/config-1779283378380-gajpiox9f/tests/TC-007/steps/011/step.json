@@ -1,0 +1,37 @@
+{
+  "index": 11,
+  "text": "And the success state is shown on screen",
+  "sourceStep": 11,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The success state is represented by the post-login page being visible on screen."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('Products')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The inventory page indicates the successful state is shown on screen."
+    }
+  ],
+  "locator": "getByText('Products')",
+  "status": "error",
+  "durationMs": 16715,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And the success state is shown on screen",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

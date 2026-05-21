@@ -1,0 +1,30 @@
+{
+  "index": 9,
+  "text": "And the confirmation screen shows beneficiary name \"Test Beneficiary One\"",
+  "sourceStep": 9,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Test Beneficiary One')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The confirmation screen should display the beneficiary name."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16756,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Test Beneficiary One')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Test Beneficiary One')",
+    "stepText": "And the confirmation screen shows beneficiary name \"Test Beneficiary One\"",
+    "message": "Element not visible: getByText('Test Beneficiary One')"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "index": 2,
+  "text": "And the user enters the malformed username in the Username field",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "malformed username",
+      "reasoning": "Enter the malformed username into the Username field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17678,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Username').first()\u001b[22m\n"
+}

@@ -1,0 +1,30 @@
+{
+  "index": 13,
+  "text": "And the completion flow finishes within 5 seconds from final confirmation to receipt display",
+  "sourceStep": 13,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "A visible post-login element confirms the user remains in the authenticated flow during the timed completion check."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17269,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('button', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('button', { name: 'Logout' })",
+    "stepText": "And the completion flow finishes within 5 seconds from final confirmation to receipt display",
+    "message": "Element not visible: getByRole('button', { name: 'Logout' })"
+  }
+}

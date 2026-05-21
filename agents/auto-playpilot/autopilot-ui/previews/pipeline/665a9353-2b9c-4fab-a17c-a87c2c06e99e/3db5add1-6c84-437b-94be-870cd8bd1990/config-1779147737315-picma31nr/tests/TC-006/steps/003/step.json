@@ -1,0 +1,20 @@
+{
+  "index": 3,
+  "text": "Then no new row is inserted into the login audit table for the blank-username attempt",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "containsText",
+      "expected": "Epic sadface: Username is required",
+      "reasoning": "The blank-username attempt should have produced the login error instead of inserting an audit row."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1392,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

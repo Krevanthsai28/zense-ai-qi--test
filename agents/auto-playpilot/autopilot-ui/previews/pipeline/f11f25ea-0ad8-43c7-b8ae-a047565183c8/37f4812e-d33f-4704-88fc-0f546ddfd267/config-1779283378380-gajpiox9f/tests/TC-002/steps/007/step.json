@@ -1,0 +1,30 @@
+{
+  "index": 7,
+  "text": "Then the source account balance record for ACCT-TEST-10007 is updated to 898.75",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('ACCT-TEST-10007')",
+      "assertType": "containsText",
+      "expected": "898.75",
+      "reasoning": "Verify the source account balance record reflects the updated amount."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 31816,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element text \"…\" does not contain \"898.75\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "898.75",
+    "actual": "",
+    "locator": "getByText('ACCT-TEST-10007')",
+    "stepText": "Then the source account balance record for ACCT-TEST-10007 is updated to 898.75",
+    "message": "Element text \"…\" does not contain \"898.75\""
+  }
+}

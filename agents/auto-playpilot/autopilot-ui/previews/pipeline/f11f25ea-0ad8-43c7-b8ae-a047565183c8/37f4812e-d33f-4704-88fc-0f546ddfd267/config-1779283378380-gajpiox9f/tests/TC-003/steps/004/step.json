@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "When the user executes the transfer request for beneficiary Test Beneficiary Six",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is Sauce Labs inventory, which does not show any transfer/beneficiary UI, so the transfer request for Test Beneficiary Six cannot be executed from this snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1736,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

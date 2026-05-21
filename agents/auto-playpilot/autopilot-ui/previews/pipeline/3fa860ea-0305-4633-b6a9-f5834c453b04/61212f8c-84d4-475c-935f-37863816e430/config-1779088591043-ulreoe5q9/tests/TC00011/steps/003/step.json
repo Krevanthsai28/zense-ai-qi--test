@@ -1,0 +1,21 @@
+{
+  "index": 3,
+  "text": "Enter password 'WrongPass!99' in the Password field.",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "WrongPass!99",
+      "reasoning": "Enter the specified password into the Password field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16678,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

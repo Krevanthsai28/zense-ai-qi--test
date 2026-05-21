@@ -1,0 +1,36 @@
+{
+  "index": 5,
+  "text": "Then the user is redirected to the account dashboard",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "account",
+      "reasoning": "Verify the login flow redirected to the account dashboard."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: 'Epic sadface: Username and password do not match any user in this service' })",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "Confirm the page is no longer showing the login failure state."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 2056,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByRole('heading', { name: 'Epic sadface: Username and password do not match any user in this service' })",
+  "assertion": {
+    "type": "urlcontains",
+    "expected": "account",
+    "actual": "https://www.saucedemo.com/",
+    "locator": null,
+    "stepText": "Then the user is redirected to the account dashboard",
+    "message": "URL does not contain \"account\""
+  }
+}

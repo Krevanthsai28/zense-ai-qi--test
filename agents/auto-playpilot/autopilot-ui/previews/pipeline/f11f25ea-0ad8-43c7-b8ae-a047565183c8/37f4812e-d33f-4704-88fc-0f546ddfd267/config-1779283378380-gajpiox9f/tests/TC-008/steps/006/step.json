@@ -1,0 +1,18 @@
+{
+  "index": 6,
+  "text": "And the user enters destination account number ACCT-TEST-90002",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current step cannot be performed on the Saucedemo inventory page, and there is no destination account input for ACCT-TEST-90002 in the snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1776,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,18 @@
+{
+  "index": 1,
+  "text": "When the user performs \"ST1-AC1\"",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step text is a custom action label 'ST1-AC1' with no explicit browser interaction described."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1457,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

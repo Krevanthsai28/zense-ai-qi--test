@@ -1,0 +1,19 @@
+{
+  "index": 3,
+  "text": "And the user waits for the authentication process to complete",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "wait",
+      "value": "1000",
+      "reasoning": "Allow the login transition to finish before checking the next step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 5278,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

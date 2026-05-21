@@ -1,0 +1,87 @@
+{
+  "id": "TC-004",
+  "dirName": "TC-004",
+  "index": 3,
+  "title": "Boundary-valid credential lengths authenticate successfully and create a session",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779175970488/features/login-authentication.feature",
+  "status": "partial",
+  "startedAt": 1779177770344,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 2000,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials and clicks the Login button",
+      "sourceStep": 1,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 741,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 2,
+      "text": "And the login form is submitted with boundary-length credentials",
+      "sourceStep": 2,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 737,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 3,
+      "text": "Then the account dashboard or homepage is displayed within 2 seconds",
+      "sourceStep": 3,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 734,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 4,
+      "text": "And the boundary-length credentials are accepted without truncation",
+      "sourceStep": 4,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 731,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 5,
+      "text": "And a valid session is created",
+      "sourceStep": 5,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 736,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    }
+  ],
+  "videoFile": "page@0ba8f044753fe163791ee581addd0b21.webm",
+  "narrative": "",
+  "completedAt": 1779177778668,
+  "durationMs": 8324
+}

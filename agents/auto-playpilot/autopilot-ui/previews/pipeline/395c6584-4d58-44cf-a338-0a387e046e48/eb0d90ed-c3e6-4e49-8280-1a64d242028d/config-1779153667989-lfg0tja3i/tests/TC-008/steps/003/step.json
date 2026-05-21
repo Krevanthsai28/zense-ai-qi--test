@@ -1,0 +1,19 @@
+{
+  "index": 3,
+  "text": "And the user clicks the Login button",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "reasoning": "Click the Login button to submit the entered username with an empty password."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 1817,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,37 @@
+{
+  "index": 5,
+  "text": "And validation errors indicate that the credentials are required",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Username is required')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Validation errors should show that the username is required."
+    },
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Password is required')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Validation errors should show that the password is required."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33832,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Epic sadface: Password is required')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Epic sadface: Username is required')",
+    "stepText": "And validation errors indicate that the credentials are required",
+    "message": "Element not visible: getByText('Epic sadface: Username is required')"
+  }
+}

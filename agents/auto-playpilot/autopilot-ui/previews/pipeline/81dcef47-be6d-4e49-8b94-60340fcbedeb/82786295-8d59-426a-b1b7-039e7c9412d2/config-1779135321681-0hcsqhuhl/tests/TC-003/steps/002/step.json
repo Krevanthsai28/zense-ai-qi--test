@@ -1,0 +1,35 @@
+{
+  "index": 2,
+  "text": "And I allow the authentication process to complete",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory.html",
+      "reasoning": "Allowing authentication to complete means confirming the login finished and landed on the inventory page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "reasoning": "A visible Logout link confirms the authenticated session is active."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18420,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And I allow the authentication process to complete",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

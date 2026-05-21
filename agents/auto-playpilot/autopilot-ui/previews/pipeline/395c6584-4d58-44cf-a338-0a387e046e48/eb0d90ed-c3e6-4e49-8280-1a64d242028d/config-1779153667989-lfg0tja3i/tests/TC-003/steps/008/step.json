@@ -1,0 +1,30 @@
+{
+  "index": 8,
+  "text": "And the user is not redirected to the homepage",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Verify the user remains on the authenticated page rather than being sent away."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16939,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And the user is not redirected to the homepage",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

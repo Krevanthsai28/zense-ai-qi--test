@@ -1,0 +1,18 @@
+{
+  "index": 1,
+  "text": "When a failed login request record is inserted into the authentication flow",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step refers to backend/authentication flow record insertion, which cannot be performed through the visible browser UI on this page."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1521,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

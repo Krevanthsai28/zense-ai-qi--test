@@ -1,0 +1,21 @@
+{
+  "index": 5,
+  "text": "And no successful authentication audit entry is created",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('successful authentication audit entry')",
+      "expected": "",
+      "reasoning": "No successful authentication audit entry should be present after the failed login attempt."
+    }
+  ],
+  "locator": "getByText('successful authentication audit entry')",
+  "status": "success",
+  "durationMs": 31962,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,36 @@
+{
+  "index": 5,
+  "text": "And the user is not redirected to the homepage",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/",
+      "reasoning": "Confirm the app is not redirected back to the homepage."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Verify the authenticated page is still shown instead of the homepage."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18588,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "urlnotcontains",
+    "expected": "/",
+    "actual": "https://www.saucedemo.com/inventory.html",
+    "locator": null,
+    "stepText": "And the user is not redirected to the homepage",
+    "message": "URL still contains \"/\" — user is not redirected away."
+  }
+}

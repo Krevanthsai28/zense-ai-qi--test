@@ -1,0 +1,35 @@
+{
+  "index": 5,
+  "text": "Then the Password field shows masked characters for each entered whitespace character",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Password')",
+      "reasoning": "The password field should display masked input after whitespace entry."
+    },
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText(/\\s{3}/)",
+      "reasoning": "Whitespace should not appear as plain text in the field."
+    }
+  ],
+  "locator": "getByText(/\\s{3}/)",
+  "status": "error",
+  "durationMs": 18482,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then the Password field shows masked characters for each entered whitespace character",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

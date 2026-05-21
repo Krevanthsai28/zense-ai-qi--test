@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "When the user clicks the Password field",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current step is already completed; the page is on the inventory screen and there is no Password field to click."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3863,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

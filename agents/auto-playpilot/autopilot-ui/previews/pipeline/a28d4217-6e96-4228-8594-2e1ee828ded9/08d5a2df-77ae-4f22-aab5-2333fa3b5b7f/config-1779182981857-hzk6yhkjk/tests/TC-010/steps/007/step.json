@@ -1,0 +1,36 @@
+{
+  "index": 7,
+  "text": "Then the user is not automatically signed in after browser restart",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory.html",
+      "reasoning": "The current URL shows the user is still on the inventory page, so they are not automatically signed in after restart."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The presence of a post-login Logout link confirms the account dashboard is currently shown."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17325,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then the user is not automatically signed in after browser restart",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

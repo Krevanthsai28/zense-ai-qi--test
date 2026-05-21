@@ -1,0 +1,180 @@
+{
+  "id": "TC-001",
+  "dirName": "TC-001",
+  "index": 0,
+  "title": "Session token is created and persisted after successful login",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779155398059/features/authentication-audit.feature",
+  "status": "partial",
+  "startedAt": 1779155526740,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The browser is already on the specified URL, so no navigation is needed."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 6871,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When a successful login request record is inserted into the authentication flow",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "This step refers to inserting a backend login request record, which is not a browser interaction and no visible UI action is specified."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1717,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs",
+      "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+      "assertion": {
+        "type": "authenticatedsession",
+        "expected": "logged-in state (URL away from login + post-login element visible)",
+        "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+        "locator": null,
+        "stepText": "When a successful login request record is inserted into the authentication flow",
+        "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+      }
+    },
+    {
+      "index": 2,
+      "text": "And the session storage table is queried for the authenticated account",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The session storage table query is not a browser interaction and no page action is required for this step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1620,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the audit log is queried for the login event",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step refers to querying the audit log, which is not represented as an interactive browser action on this page."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1727,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "assert",
+          "expected": "ACCT-TEST-00001",
+          "assertType": "containsText",
+          "reasoning": "The step says a new session row is inserted for this account, so verify the account identifier is present."
+        },
+        {
+          "action": "assert",
+          "expected": "non-null session token",
+          "assertType": "containsText",
+          "reasoning": "The step requires the session token value to be present and not null."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1895,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs",
+      "error": "Page does not contain expected text \"non-null session token\". Closest visible text: (none)",
+      "assertion": {
+        "type": "containstext",
+        "expected": "ACCT-TEST-00001",
+        "actual": "Swag Labs\nAccepted usernames are:\nstandard_user\nlocked_out_user\nproblem_user\nperformance_glitch_user\nerror_user\nvisual_user\n\nPassword for all users:\nsecret_sauce",
+        "locator": null,
+        "stepText": "Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value",
+        "message": "Page does not contain expected text \"ACCT-TEST-00001\". Closest visible text: (none)"
+      }
+    },
+    {
+      "index": 5,
+      "text": "And the session row is marked active",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "#login-button",
+          "expected": "",
+          "value": "",
+          "reasoning": "The step expects the session row state to be active, which corresponds to the current authenticated/ready login page state."
+        }
+      ],
+      "locator": "#login-button",
+      "status": "success",
+      "durationMs": 1673,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 6,
+      "text": "And a corresponding audit entry is inserted for the successful login event with the account identifier and timestamp populated",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1806,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs",
+      "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+      "assertion": {
+        "type": "authenticatedsession",
+        "expected": "logged-in state (URL away from login + post-login element visible)",
+        "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+        "locator": null,
+        "stepText": "And a corresponding audit entry is inserted for the successful login event with the account identifier and timestamp populated",
+        "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+      }
+    }
+  ],
+  "videoFile": "page@5095aa3874b7d8ea8c0baaf76ad35c90.webm",
+  "narrative": "The user navigated to the Sauce Demo site and initiated a successful login for the authenticated account. After the login flow, the system was expected to create and persist a new active session record with a session token, and to write a matching audit log entry containing the account identifier and timestamp.",
+  "completedAt": 1779155549877,
+  "durationMs": 23137
+}

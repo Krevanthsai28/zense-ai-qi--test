@@ -1,0 +1,31 @@
+{
+  "index": 1,
+  "text": "When the user sends a login request with username \"TestUser1006\" and password \"WrongPass-!@#-0006\"",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "TestUser1006",
+      "reasoning": "Enter the provided username into the login form."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "WrongPass-!@#-0006",
+      "reasoning": "Enter the provided password into the login form."
+    },
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "reasoning": "Submit the login request."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 2758,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

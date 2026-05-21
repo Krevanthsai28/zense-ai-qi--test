@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "And the user captures the API response",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The API request was already sent by the prior login action, so there is nothing to capture in the browser for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2067,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

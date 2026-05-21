@@ -1,0 +1,39 @@
+{
+  "index": 4,
+  "text": "Then I should be redirected to the homepage or dashboard within 2 seconds",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": null,
+      "value": "",
+      "assertType": "urlContains",
+      "expected": "inventory",
+      "reasoning": "The page is already on the post-login inventory/homepage URL."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "value": "",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "A visible Logout link confirms the authenticated landing page is shown."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16620,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then I should be redirected to the homepage or dashboard within 2 seconds",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

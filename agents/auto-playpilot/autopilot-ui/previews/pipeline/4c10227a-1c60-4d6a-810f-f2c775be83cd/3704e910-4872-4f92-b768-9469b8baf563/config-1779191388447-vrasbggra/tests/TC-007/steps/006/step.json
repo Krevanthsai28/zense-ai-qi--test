@@ -1,0 +1,20 @@
+{
+  "index": 6,
+  "text": "And the page remains on the login screen",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/login",
+      "reasoning": "The page should still be on the logged-in inventory screen, not the login route."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 4092,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

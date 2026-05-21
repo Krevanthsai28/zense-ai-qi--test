@@ -1,0 +1,26 @@
+{
+  "index": 1,
+  "text": "When the user enters username \"testuser@example.com\" and password \"T3stP@ss-0001\"",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "testuser@example.com",
+      "reasoning": "Enter the specified username into the username field."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "T3stP@ss-0001",
+      "reasoning": "Enter the specified password into the password field."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1750,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

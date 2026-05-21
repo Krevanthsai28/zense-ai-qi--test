@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And no authentication token is returned",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "No authentication token is returned is already covered by the prior API-response assertions and requires no additional browser action."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1564,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

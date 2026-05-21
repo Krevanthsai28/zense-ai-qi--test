@@ -1,0 +1,25 @@
+{
+  "executionId": "exec_1779128195464_6bd63c",
+  "configId": "config-1779126102539-38ecru7xq",
+  "scope": "pipeline",
+  "projectId": "3fa860ea-0305-4633-b6a9-f5834c453b04",
+  "pipelineRunId": "570d7514-5a46-4f54-8c92-a45ba43f9ca8",
+  "projectDir": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779126102456",
+  "selectedFiles": [
+    "features/authentication.feature"
+  ],
+  "browser": "chromium",
+  "headed": false,
+  "workers": 1,
+  "appUrl": "https://www.saucedemo.com/",
+  "startedAt": "2026-05-18T18:16:35.469Z",
+  "status": "complete",
+  "finishedAt": "2026-05-18T18:16:37.566Z",
+  "durationMs": 2091,
+  "totals": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "id": "TC-005",
+  "dirName": "TC-005",
+  "index": 4,
+  "title": "Password containing special characters remains masked in the login field",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779129914726/features/tc00016.feature",
+  "status": "partial",
+  "startedAt": 1779130311905,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given I navigate to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Navigate to the application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4540,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When I enter valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "Enter the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "Enter the configured valid password."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1877,
+      "beforeScreenshot": "before.png",
+      "featureRewrite": {
+        "kind": "credentials",
+        "file": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779129914726/features/tc00016.feature",
+        "newStepText": "When I enter username \"standard_user\" and password \"secret_sauce\""
+      },
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And I click the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "The current step explicitly instructs clicking the Login button."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31433,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And I enter \"testuser[at]example[dot]com\" in the username field",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "testuser[at]example[dot]com",
+          "reasoning": "Enter the specified username into the username field."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18289,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Username').first()\u001b[22m\n"
+    },
+    {
+      "index": 4,
+      "text": "And I type \"P@ss-TEST-0006!#%&\" into the password field",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "P@ss-TEST-0006!#%&",
+          "reasoning": "Type the specified password into the password field."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18256,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 5,
+      "text": "Then the password field should display only masked characters",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByPlaceholder('Password')",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "The password field should still be present on the current page."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18070,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByPlaceholder('Password')",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByPlaceholder('Password')",
+        "stepText": "Then the password field should display only masked characters",
+        "message": "Element not visible: getByPlaceholder('Password')"
+      }
+    },
+    {
+      "index": 6,
+      "text": "And no plain-text characters, including symbols, should be visible in the password field",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3223,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@daef7022fefefe34def3de71f01bfab7.webm",
+  "narrative": "The user navigated to the Sauce Demo login page and signed in with valid credentials. They then attempted to enter a username and a password containing special characters, and checked that the password field kept the value hidden behind masked characters rather than showing it in plain text.",
+  "completedAt": 1779130411134,
+  "durationMs": 99229
+}

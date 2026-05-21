@@ -1,0 +1,29 @@
+{
+  "index": 4,
+  "text": "Then an inline validation error appears for the Password field stating that the password is required",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "password is required",
+      "assertType": "containsText",
+      "reasoning": "The step asks to verify the inline password validation error appears with this message."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1874,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"password is required\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "password is required",
+    "actual": "Open Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings() with the sleek, streamlined Sly Pack that melds ",
+    "locator": null,
+    "stepText": "Then an inline validation error appears for the Password field stating that the password is required",
+    "message": "Page does not contain expected text \"password is required\". Closest visible text: (none)"
+  }
+}

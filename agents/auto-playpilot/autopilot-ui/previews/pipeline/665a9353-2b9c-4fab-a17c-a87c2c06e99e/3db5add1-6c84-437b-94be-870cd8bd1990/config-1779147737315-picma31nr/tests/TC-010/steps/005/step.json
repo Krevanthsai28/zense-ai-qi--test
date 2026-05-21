@@ -1,0 +1,29 @@
+{
+  "index": 5,
+  "text": "And the response body contains a field-level validation error for password stating that it is required",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "field-level validation error for password stating that it is required",
+      "assertType": "containsText",
+      "reasoning": "The step is about verifying the response body contains the required password validation error."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 4597,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"field-level validation error for password stating that it is required\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "field-level validation error for password stating that it is required",
+    "actual": "Swag Labs\nAccepted usernames are:\nstandard_user\nlocked_out_user\nproblem_user\nperformance_glitch_user\nerror_user\nvisual_user\n\nPassword for all users:\nsecret_sauce",
+    "locator": null,
+    "stepText": "And the response body contains a field-level validation error for password stating that it is required",
+    "message": "Page does not contain expected text \"field-level validation error for password stating that it is required\". Closest visible text: (none)"
+  }
+}

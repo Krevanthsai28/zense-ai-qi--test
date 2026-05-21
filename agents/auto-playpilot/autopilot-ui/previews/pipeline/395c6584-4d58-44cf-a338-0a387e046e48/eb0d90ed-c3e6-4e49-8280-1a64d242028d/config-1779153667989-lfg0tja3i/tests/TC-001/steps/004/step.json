@@ -1,0 +1,41 @@
+{
+  "index": 4,
+  "text": "Then the user should land on the homepage",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory.html",
+      "reasoning": "Landing on the homepage in Swag Labs should show the inventory page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "reasoning": "A signed-in user state is evidenced by the visible Logout link."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "assertType": "hidden",
+      "reasoning": "The login form should no longer be displayed after authentication."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "error",
+  "durationMs": 47047,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then the user should land on the homepage",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

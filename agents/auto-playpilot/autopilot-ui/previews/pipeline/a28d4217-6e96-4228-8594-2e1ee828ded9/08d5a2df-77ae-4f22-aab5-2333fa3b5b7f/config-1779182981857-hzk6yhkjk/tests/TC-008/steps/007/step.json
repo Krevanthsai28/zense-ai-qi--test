@@ -1,0 +1,37 @@
+{
+  "index": 7,
+  "text": "Then the account dashboard remains visible",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The dashboard remains visible if the post-login page elements are present."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The account dashboard is still shown when the main inventory controls are visible."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Open Menu' })",
+  "status": "error",
+  "durationMs": 17196,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then the account dashboard remains visible",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

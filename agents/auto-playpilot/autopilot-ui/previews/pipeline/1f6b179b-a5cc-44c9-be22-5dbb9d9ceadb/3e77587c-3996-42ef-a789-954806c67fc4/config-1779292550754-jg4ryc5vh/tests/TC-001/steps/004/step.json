@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "And the landing page content changes from the login screen to the homepage without error",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2904,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

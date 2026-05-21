@@ -1,0 +1,75 @@
+{
+  "id": "TC-006",
+  "dirName": "TC-006",
+  "index": 5,
+  "title": "Expired browser session requires successful reauthentication before access is granted",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779175970488/features/login-authentication.feature",
+  "status": "partial",
+  "startedAt": 1779177787602,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 2048,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials and clicks the Login button",
+      "sourceStep": 1,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 749,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 2,
+      "text": "And the expired account credentials are entered and the Login button is clicked",
+      "sourceStep": 2,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 737,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 3,
+      "text": "Then the expired session is replaced by a new valid session after successful login",
+      "sourceStep": 3,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 736,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    },
+    {
+      "index": 4,
+      "text": "And the user is redirected to the account dashboard or homepage within 2 seconds",
+      "sourceStep": 4,
+      "actions": [],
+      "locator": null,
+      "status": "error",
+      "durationMs": 741,
+      "beforeScreenshot": "before.png",
+      "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+      "afterScreenshot": "after.png"
+    }
+  ],
+  "videoFile": "page@50350d7b307c3b6c2add25f01037968c.webm",
+  "narrative": "",
+  "completedAt": 1779177795666,
+  "durationMs": 8064
+}

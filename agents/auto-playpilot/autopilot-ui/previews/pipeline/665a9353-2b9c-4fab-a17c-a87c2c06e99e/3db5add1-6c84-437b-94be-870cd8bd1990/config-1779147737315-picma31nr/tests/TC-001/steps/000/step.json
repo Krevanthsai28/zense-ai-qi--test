@@ -1,0 +1,19 @@
+{
+  "index": 0,
+  "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+  "sourceStep": 0,
+  "actions": [
+    {
+      "action": "goto",
+      "value": "https://www.saucedemo.com/",
+      "reasoning": "The step explicitly instructs navigating to the application URL."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 6425,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

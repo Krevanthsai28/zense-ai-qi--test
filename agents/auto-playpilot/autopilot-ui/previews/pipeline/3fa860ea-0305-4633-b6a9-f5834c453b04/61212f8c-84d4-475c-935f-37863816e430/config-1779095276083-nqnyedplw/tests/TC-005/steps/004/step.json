@@ -1,0 +1,19 @@
+{
+  "index": 4,
+  "text": "And the user remains on the login page",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "value": "",
+      "reasoning": "The page is still on the login screen after the failed login attempt, so no action is needed."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1857,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,31 @@
+{
+  "index": 7,
+  "text": "And a visible validation or authentication error appears on the login page",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText(/(validation|authentication) error/i)",
+      "expected": "",
+      "value": "",
+      "reasoning": "A visible error message should appear on the page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1802,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText(/(validation|authentication) error/i)",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText(/(validation|authentication) error/i)",
+    "stepText": "And a visible validation or authentication error appears on the login page",
+    "message": "Element not visible: getByText(/(validation|authentication) error/i)"
+  }
+}

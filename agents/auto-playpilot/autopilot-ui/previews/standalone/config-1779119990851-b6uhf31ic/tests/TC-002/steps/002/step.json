@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "Then each interactive element receives focus in a logical and predictable order",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The Tab navigation was already performed in the prior step; this step only states the expected focus order outcome without a specific verifiable UI cue."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3395,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

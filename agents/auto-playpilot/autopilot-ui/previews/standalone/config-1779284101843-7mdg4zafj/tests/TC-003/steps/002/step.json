@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "When the user executes the transfer request for beneficiary \"Test Beneficiary Six\"",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current step’s action is not representable on the visible Saucedemo inventory page, and no beneficiary transfer UI is present to execute it."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1832,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,35 @@
+{
+  "index": 5,
+  "text": "Then each character entered in the Password field is displayed as a masked character",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Password')",
+      "reasoning": "The password field should display typed characters as masked input."
+    },
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('SamplePass123!')",
+      "reasoning": "Plain-text password characters should not be visible on the screen."
+    }
+  ],
+  "locator": "getByText('SamplePass123!')",
+  "status": "error",
+  "durationMs": 46774,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then each character entered in the Password field is displayed as a masked character",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

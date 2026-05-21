@@ -1,0 +1,18 @@
+{
+  "index": 6,
+  "text": "And existing downstream data remains unchanged",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "Existing downstream data remains unchanged is already satisfied by the prior assertions and requires no new browser action."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1435,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

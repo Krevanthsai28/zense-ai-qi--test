@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "And the user clicks the Login button",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The Login button was already clicked in step 2 and the page is already on the inventory screen."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 5403,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

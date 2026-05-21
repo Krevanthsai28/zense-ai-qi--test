@@ -1,0 +1,72 @@
+{
+  "id": "TC-002",
+  "dirName": "TC-002",
+  "index": 1,
+  "title": "ST1",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779207067298/features/st1-ac2.feature",
+  "status": "success",
+  "startedAt": 1779207159546,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The browser is already on the requested application URL, so no navigation is needed."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2905,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user performs ST1-AC2",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step text does not specify any browser interaction or outcome to perform."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1548,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "Then the UI is displayed",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "expected": "",
+          "reasoning": "The UI is displayed, so verify a visible login control is present on the page."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 1617,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@289b7b768675f0c90aadd71f5c1ae93e.webm",
+  "narrative": "The user opened the Sauce Demo website, completed the ST1-AC2 action, and confirmed that the user interface loaded successfully.",
+  "completedAt": 1779207169073,
+  "durationMs": 9527
+}

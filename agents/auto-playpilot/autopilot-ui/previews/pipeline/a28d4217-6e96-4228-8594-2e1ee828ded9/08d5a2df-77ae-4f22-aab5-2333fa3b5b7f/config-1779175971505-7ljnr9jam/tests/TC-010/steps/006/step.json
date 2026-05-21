@@ -1,0 +1,28 @@
+{
+  "index": 6,
+  "text": "And the user remains signed out after the repeated attempt",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: /Epic sadface: Username and password do not match any user in this service/ })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The user remains signed out if the login error is still visible on the page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Username')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Staying on the login form confirms the user is not signed in."
+    }
+  ],
+  "locator": "getByPlaceholder('Username')",
+  "status": "success",
+  "durationMs": 1869,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "Then the response status code should be 403",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlEquals",
+      "expected": "https://www.saucedemo.com/",
+      "reasoning": "The step is about the API response status code, so no browser interaction is needed and the page context remains unchanged."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1381,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

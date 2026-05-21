@@ -1,0 +1,21 @@
+{
+  "index": 4,
+  "text": "And the user replaces the Password value with whitespace characters only",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "   ",
+      "reasoning": "Replace the Password field with whitespace characters only."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 19690,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

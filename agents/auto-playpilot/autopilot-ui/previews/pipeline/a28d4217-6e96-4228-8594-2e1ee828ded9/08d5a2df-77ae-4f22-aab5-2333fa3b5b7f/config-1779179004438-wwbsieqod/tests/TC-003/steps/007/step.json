@@ -1,0 +1,29 @@
+{
+  "index": 7,
+  "text": "And no session is created",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "reasoning": "The presence of the Logout link confirms the app is still in an authenticated state from the prior successful login."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16761,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no session is created",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

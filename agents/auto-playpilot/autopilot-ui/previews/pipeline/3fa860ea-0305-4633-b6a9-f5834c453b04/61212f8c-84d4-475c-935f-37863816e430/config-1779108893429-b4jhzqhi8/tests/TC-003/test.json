@@ -1,0 +1,221 @@
+{
+  "id": "TC-003",
+  "dirName": "TC-003",
+  "index": 2,
+  "title": "Incorrect password for valid username displays generic login error and keeps user unauthenticated",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779108893321/features/login-validation.feature",
+  "status": "partial",
+  "startedAt": 1779109097426,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user opens the application at \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Open the application at the specified URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4352,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "And the user logs in with valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "The step asks to log in with the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "The step asks to log in with the configured valid password."
+        },
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "Submitting the login form completes the login step."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31942,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "When the user enters \"john.sample\" in the Username field",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "john.sample",
+          "reasoning": "Enter the specified username into the Username field."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18315,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Username').first()\u001b[22m\n"
+    },
+    {
+      "index": 3,
+      "text": "And the user enters \"WrongPass!99\" in the Password field",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "WrongPass!99",
+          "reasoning": "The step instructs entering the password value into the Password field."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18326,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 4,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3442,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "Then an error message appears on the login page stating \"Invalid username or password\"",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByText('Invalid username or password')",
+          "assertType": "visible",
+          "expected": "",
+          "value": "",
+          "reasoning": "The step requires confirming the generic login error is shown on the page."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 16689,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByText('Invalid username or password')",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByText('Invalid username or password')",
+        "stepText": "Then an error message appears on the login page stating \"Invalid username or password\"",
+        "message": "Element not visible: getByText('Invalid username or password')"
+      }
+    },
+    {
+      "index": 6,
+      "text": "And the user remains on the login page",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "urlContains",
+          "expected": "inventory",
+          "reasoning": "Remaining on the login page should not have navigated to the inventory page."
+        },
+        {
+          "action": "assert",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "assertType": "visible",
+          "reasoning": "The login page should still be present with the Login button visible."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18546,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('button', { name: 'Login' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('button', { name: 'Login' })",
+        "stepText": "And the user remains on the login page",
+        "message": "Element not visible: getByRole('button', { name: 'Login' })"
+      }
+    },
+    {
+      "index": 7,
+      "text": "And no authenticated session is created",
+      "sourceStep": 7,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "An authenticated session would expose the Logout control, so its presence confirms the user is still authenticated."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 18785,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('link', { name: 'Logout' })",
+        "stepText": "And no authenticated session is created",
+        "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+      }
+    }
+  ],
+  "videoFile": "page@84da00c4467abe8f55ea8f9385283281.webm",
+  "narrative": "The user opened the application and attempted to sign in with a valid-looking username but an incorrect password. After submitting the login form, the system displayed a generic “Invalid username or password” message, kept the user on the login page, and did not create an authenticated session.",
+  "completedAt": 1779109234728,
+  "durationMs": 137302
+}

@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "And a password consisting of 64 X characters is entered in the Password field",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "reasoning": "Enter the specified 64-character password into the Password field."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1566,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,18 @@
+{
+  "index": 7,
+  "text": "And the user reopens the browser",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The browser is already open and the current page is loaded, so reopening it is already completed."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1816,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "When the user leaves the Username field empty",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current step says to leave the Username field empty, and we are already on the post-login page so there is nothing to fill or change for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3713,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

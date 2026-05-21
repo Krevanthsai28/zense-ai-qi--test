@@ -1,0 +1,292 @@
+[
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token;successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token",
+        "keyword": "Scenario",
+        "line": 7,
+        "name": "Successful login redirects to homepage within 2 seconds and creates a session token",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 255063000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 5,
+            "name": "the user navigates to https://www.saucedemo.com/",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 8,
+            "name": "the user enters username \"standard_user\" and password \"secret_sauce\"",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 9,
+            "name": "the user clicks the Login button",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:17"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the post-login redirect completes within 2 seconds",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:21"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the authenticated landing page is displayed",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:25"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "a visible logged-in state is shown",
+            "match": {
+              "location": "features/step-definitions/tc00001.steps.ts:29"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 14290124
+            }
+          }
+        ],
+        "tags": [
+          {
+            "name": "@smoke",
+            "line": 1
+          },
+          {
+            "name": "@regression",
+            "line": 1
+          }
+        ],
+        "type": "scenario"
+      }
+    ],
+    "id": "successful-login-redirects-to-homepage-within-2-seconds-and-creates-a-session-token",
+    "line": 2,
+    "keyword": "Feature",
+    "name": "Successful login redirects to homepage within 2 seconds and creates a session token",
+    "tags": [
+      {
+        "name": "@smoke",
+        "line": 1
+      },
+      {
+        "name": "@regression",
+        "line": 1
+      }
+    ],
+    "uri": "features/tc00001.feature"
+  },
+  {
+    "description": "",
+    "elements": [
+      {
+        "description": "",
+        "id": "successful-api-login-returns-200-and-a-session-token;successful-api-login-returns-200-and-a-session-token",
+        "keyword": "Scenario",
+        "line": 7,
+        "name": "Successful API login returns 200 and a session token",
+        "steps": [
+          {
+            "keyword": "Before",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 59492541
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 5,
+            "name": "the application URL is https://www.saucedemo.com/",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Given ",
+            "line": 8,
+            "name": "a login request is prepared with username \"standard_user\" and password \"secret_sauce\"",
+            "result": {
+              "status": "undefined",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "When ",
+            "line": 9,
+            "name": "the request is sent to the authentication endpoint",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:23"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Then ",
+            "line": 10,
+            "name": "the response payload is captured",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:48"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 11,
+            "name": "the response status code is 200",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:53"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 12,
+            "name": "the response body contains an authenticated success indicator",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:57"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 13,
+            "name": "the response body contains a non-empty session token value",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:61"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "And ",
+            "line": 14,
+            "name": "the response confirms the user is authenticated",
+            "match": {
+              "location": "features/step-definitions/tc00002.steps.ts:66"
+            },
+            "result": {
+              "status": "skipped",
+              "duration": 0
+            }
+          },
+          {
+            "keyword": "After",
+            "hidden": true,
+            "result": {
+              "status": "passed",
+              "duration": 5451332
+            }
+          }
+        ],
+        "tags": [
+          {
+            "name": "@regression",
+            "line": 1
+          },
+          {
+            "name": "@api",
+            "line": 1
+          },
+          {
+            "name": "@playwright",
+            "line": 1
+          }
+        ],
+        "type": "scenario"
+      }
+    ],
+    "id": "successful-api-login-returns-200-and-a-session-token",
+    "line": 2,
+    "keyword": "Feature",
+    "name": "Successful API login returns 200 and a session token",
+    "tags": [
+      {
+        "name": "@regression",
+        "line": 1
+      },
+      {
+        "name": "@api",
+        "line": 1
+      },
+      {
+        "name": "@playwright",
+        "line": 1
+      }
+    ],
+    "uri": "features/tc00002.feature"
+  }
+]

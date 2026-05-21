@@ -1,0 +1,35 @@
+{
+  "index": 4,
+  "text": "Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "ACCT-TEST-00001",
+      "assertType": "containsText",
+      "reasoning": "The step says a new session row is inserted for this account, so verify the account identifier is present."
+    },
+    {
+      "action": "assert",
+      "expected": "non-null session token",
+      "assertType": "containsText",
+      "reasoning": "The step requires the session token value to be present and not null."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1895,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"non-null session token\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "ACCT-TEST-00001",
+    "actual": "Swag Labs\nAccepted usernames are:\nstandard_user\nlocked_out_user\nproblem_user\nperformance_glitch_user\nerror_user\nvisual_user\n\nPassword for all users:\nsecret_sauce",
+    "locator": null,
+    "stepText": "Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value",
+    "message": "Page does not contain expected text \"ACCT-TEST-00001\". Closest visible text: (none)"
+  }
+}

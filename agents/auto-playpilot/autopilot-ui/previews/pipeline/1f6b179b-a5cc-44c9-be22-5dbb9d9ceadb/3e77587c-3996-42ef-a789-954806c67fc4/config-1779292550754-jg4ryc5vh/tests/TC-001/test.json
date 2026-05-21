@@ -1,0 +1,139 @@
+{
+  "id": "TC-001",
+  "dirName": "TC-001",
+  "index": 0,
+  "title": "Authenticated user is redirected to homepage after successful login",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779292550547/features/user-authentication.feature",
+  "status": "partial",
+  "startedAt": 1779292582179,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Navigate to the specified application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1904,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "Enter the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "Enter the configured valid password."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1634,
+      "beforeScreenshot": "before.png",
+      "featureRewrite": {
+        "kind": "credentials",
+        "file": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779292550547/features/user-authentication.feature",
+        "newStepText": "When the user enters username \"standard_user\" and password \"secret_sauce\""
+      },
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user clicks the \"Login\" button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "value": "",
+          "reasoning": "Click the Login button to submit the valid credentials."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 32112,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "Then the homepage is displayed",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "urlContains",
+          "expected": "inventory",
+          "reasoning": "The homepage should load on the inventory page after login."
+        },
+        {
+          "action": "assert",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "A post-login homepage should show the Logout link."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 17065,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('link', { name: 'Logout' })",
+        "stepText": "Then the homepage is displayed",
+        "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+      }
+    },
+    {
+      "index": 4,
+      "text": "And the landing page content changes from the login screen to the homepage without error",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2904,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@59de30c9e2654446f8f4f31b803c6a9a.webm",
+  "narrative": "An authenticated user visited the Sauce Demo site, entered valid login credentials, and clicked the Login button. After login, the page was expected to redirect to the homepage and update from the login screen to the landing page content without error.",
+  "completedAt": 1779292639027,
+  "durationMs": 56848
+}

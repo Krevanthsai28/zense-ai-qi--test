@@ -1,0 +1,30 @@
+{
+  "index": 6,
+  "text": "And inline validation errors appear beneath the Password field",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Password is required')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Password inline validation should be visible beneath the Password field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18167,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Epic sadface: Password is required')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Epic sadface: Password is required')",
+    "stepText": "And inline validation errors appear beneath the Password field",
+    "message": "Element not visible: getByText('Epic sadface: Password is required')"
+  }
+}

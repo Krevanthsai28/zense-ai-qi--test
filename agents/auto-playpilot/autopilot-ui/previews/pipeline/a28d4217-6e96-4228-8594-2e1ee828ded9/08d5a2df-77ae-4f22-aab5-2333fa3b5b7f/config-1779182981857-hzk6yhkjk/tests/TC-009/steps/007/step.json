@@ -1,0 +1,20 @@
+{
+  "index": 7,
+  "text": "Then the user lands on the account dashboard after login",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "inventory.html",
+      "reasoning": "The account dashboard should load on the inventory page after login."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 6760,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

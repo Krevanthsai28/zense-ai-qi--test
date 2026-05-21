@@ -1,0 +1,229 @@
+{
+  "executionId": "exec_1779283650745_30f908",
+  "configId": "repo-1779283635251-4nz6ro",
+  "framework": "Cucumber",
+  "browser": "chromium",
+  "headed": false,
+  "startedAt": "2026-05-20T13:27:30.749Z",
+  "finishedAt": "2026-05-20T13:28:03.230Z",
+  "durationMs": 32440,
+  "status": "complete",
+  "totals": {
+    "total": 26,
+    "passed": 6,
+    "failed": 20,
+    "skipped": 0
+  },
+  "tests": [
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Valid password entry is masked in the login field",
+      "status": "failed",
+      "durationMs": 1060,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user types \"SamplePass123!\" into the Password field\n  [skipped] Then each character entered in the Password field is displayed as a masked character\n  [skipped] And no plain-text password characters are visible on the screen\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Blank password field remains empty and does not display plain text",
+      "status": "failed",
+      "durationMs": 555,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user focuses the Password field\n  [skipped] And the user leaves the Password field without typing any characters\n  [skipped] Then the Password field remains empty\n  [skipped] And no visible plain-text characters are shown\n  [skipped] And no helper text is shown\n  [skipped] And no placeholder text resembling a password value is shown\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Maximum-length password input remains masked without visual leakage",
+      "status": "failed",
+      "durationMs": 696,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user types \"MaxLengthPass-000000000000000000000000000000000000000000000000000001\" into the Password field\n  [skipped] Then all entered password characters remain masked for the full input length\n  [skipped] And the field does not reveal any characters\n  [skipped] And the field does not reveal overflow text\n  [skipped] And the field does not reveal truncated plain-text segments\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Rapid typing and deletion preserve password masking in the login form",
+      "status": "failed",
+      "durationMs": 497,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user types \"RapidPass123!\" into the Password field\n  [skipped] And the user presses Backspace three times\n  [skipped] Then the Password field continuously shows masked characters only\n  [skipped] And no plain-text characters are briefly exposed after input changes\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Whitespace-only password entry is masked consistently",
+      "status": "failed",
+      "durationMs": 455,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user types three whitespace characters into the Password field\n  [skipped] Then the Password field shows masked characters for each entered whitespace character\n  [skipped] And no whitespace content is exposed in plain text\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Autofilled password is masked in the password field",
+      "status": "failed",
+      "durationMs": 597,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user triggers browser autofill for the saved password\n  [skipped] Then the autofilled password appears only as masked characters in the Password field\n  [skipped] And no plain-text password is displayed anywhere in the login form\n  [passed] After"
+    },
+    {
+      "file": "features/password-masking.feature",
+      "title": "Password Masking › Pasted password content is masked after clipboard insertion",
+      "status": "failed",
+      "durationMs": 450,
+      "error": "Undefined step: \"And the user enters username \"standard_user\" and password \"secret_sauce\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\"\n  [skipped] And the user clicks the Login button\n  [skipped] When the user clicks the Password field\n  [skipped] And the user pastes \"PastePass-2026!\" into the Password field\n  [skipped] Then the pasted password is displayed only as masked characters\n  [skipped] And no plain-text password content appears in the field or adjacent UI elements\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me keeps user signed in across browser restart before session expiry",
+      "status": "failed",
+      "durationMs": 707,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] And the browser window is closed\n  [skipped] And the browser is reopened\n  [skipped] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the account dashboard remains visible\n  [skipped] And the user stays authenticated without being prompted to log in again\n  [skipped] And the signed-in state is preserved until the configured session expiration time is reached\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me remains selected after successful login and browser restart restores dashboard",
+      "status": "failed",
+      "durationMs": 652,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] And the browser window is closed\n  [skipped] And the browser is reopened\n  [skipped] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user lands on the account dashboard after login\n  [skipped] And after browser restart, the account dashboard loads without requiring credentials\n  [skipped] And the remembered sign-in state is still active within the configured expiration window\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me session expires and user is prompted to sign in again after configured timeout",
+      "status": "failed",
+      "durationMs": 573,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] And the browser window is closed\n  [skipped] And the browser is reopened\n  [skipped] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user is not automatically signed in after browser restart\n  [skipped] And the login page is displayed instead of the account dashboard\n  [skipped] And a sign-in prompt is visible, requiring credentials before access is restored\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me selected with blank password shows inline validation and blocks persistent login",
+      "status": "failed",
+      "durationMs": 1013,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user enters \"ACCT-TEST-00004\" in the Username field\n  [passed] And the user leaves the Password field empty\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] Then an inline validation error appears beneath the Password field indicating the value is required\n  [skipped] And the login form remains on screen\n  [skipped] And no authenticated session is created\n  [skipped] And the account dashboard is not shown\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me selected with whitespace-only username shows inline validation and blocks login",
+      "status": "failed",
+      "durationMs": 773,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user enters whitespace-only characters in the Username field\n  [passed] And the user enters \"P@ss-TEST-0003\" in the Password field\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] Then an inline validation error appears beneath the Username field indicating the value is required\n  [skipped] And the login attempt is blocked\n  [skipped] And the account dashboard is not displayed\n  [skipped] And no signed-in state is created\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me.feature",
+      "title": "Remember Me › Remember me selected with expired saved session redirects user to login page",
+      "status": "failed",
+      "durationMs": 667,
+      "error": "locator.fill: Error: Input of type \"submit\" cannot be filled",
+      "stack": "Call log:\n\u001b[2m  - waiting for locator('#login-button')\u001b[22m\n\u001b[2m    - locator resolved to <input type=\"submit\" value=\"Login\" id=\"login-button\" name=\"login-button\" data-test=\"login-button\" class=\"submit-button btn_action\"/>\u001b[22m\n\u001b[2m    - fill(\"Remember me\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    - waiting for element to be visible, enabled and editable\u001b[22m\n\n    at SwagLabsPage.enterLoginButton (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/pages/SwagLabsPage.ts:29:33)\n    at CustomWorld.<anonymous> (/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779283635251-4nz6ro/features/step-definitions/remember-me.steps.ts:15:65)\n\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [failed] And the user selects the Remember me checkbox\n  [skipped] And the user clicks the Login button\n  [skipped] And the browser window is closed\n  [skipped] And the browser is reopened\n  [skipped] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the application does not restore the expired session\n  [skipped] And the login page is displayed\n  [skipped] And the user is required to sign in again\n  [skipped] And no authenticated dashboard content is shown\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Valid active user logs in and reaches dashboard within 2 seconds",
+      "status": "passed",
+      "durationMs": 700,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] Then the account dashboard or homepage is displayed within 2 seconds\n  [passed] And the session is created successfully\n  [passed] And the user is shown as signed in on the landing page\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Blank username and password fields remain blocked with inline validation",
+      "status": "passed",
+      "durationMs": 783,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user clears the username and password fields\n  [passed] And the user clicks the Login button\n  [passed] Then inline validation errors appear beneath the Username and Password fields\n  [passed] And the login form is not submitted\n  [passed] And no navigation to the dashboard occurs\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Whitespace-only credentials are rejected and the login page remains displayed",
+      "status": "passed",
+      "durationMs": 869,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user enters whitespace-only values in the username and password fields\n  [passed] And the user clicks the Login button\n  [passed] Then the page remains on the login screen\n  [passed] And validation errors indicate that the credentials are required\n  [passed] And no session is created\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Boundary-valid credential lengths authenticate successfully and create a session",
+      "status": "passed",
+      "durationMs": 620,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user submits the login form with boundary-length credentials\n  [passed] Then the account dashboard or homepage is displayed within 2 seconds\n  [passed] And the boundary-length credentials are accepted without truncation\n  [passed] And a valid session is created\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Maximum supported credential values authenticate without corruption or truncation",
+      "status": "passed",
+      "durationMs": 1078,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user submits the login form using the maximum supported values\n  [passed] Then the account dashboard or homepage is displayed within 2 seconds\n  [passed] And the entered values are preserved correctly through submission\n  [passed] And a valid session is created\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Expired browser session requires successful reauthentication before access is granted",
+      "status": "passed",
+      "durationMs": 860,
+      "error": null,
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [passed] And the user enters the expired account credentials and clicks the Login button\n  [passed] Then the page transitions after authentication\n  [passed] And the expired session is replaced by a new valid session\n  [passed] And the user is redirected to the account dashboard or homepage within 2 seconds\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Incorrect password shows generic auth error and keeps the user signed out",
+      "status": "failed",
+      "durationMs": 1303,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00001\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00001\"17 in the Username field\n  [undefined] And the user enters password \"WrongPass-0001\"17 in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And the user remains on the login page\n  [skipped] And no signed-in user dashboard or account page is shown\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Blank password submission returns generic auth error without signing in",
+      "status": "failed",
+      "durationMs": 714,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00002\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00002\"17 in the Username field\n  [skipped] And the user leaves the Password field empty\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And the form remains on the login page\n  [skipped] And the user is not signed in\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Max-length incorrect password returns the generic login failure message",
+      "status": "failed",
+      "durationMs": 703,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00004\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00004\"17 in the Username field\n  [skipped] And the user enters 64 X characters in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And no session is created\n  [skipped] And the user remains signed out\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Repeated invalid login attempt keeps the error message stable and the user signed out",
+      "status": "failed",
+      "durationMs": 764,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00006\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00006\"17 in the Username field\n  [undefined] And the user enters password \"WrongPass-0006\"17 in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] And the user clicks the Login button again without changing the entered values\n  [skipped] Then after each submission, the login page displays the message \"Invalid username or password\"\n  [skipped] And the user remains signed out after the repeated attempt\n  [skipped] And no navigation to a signed-in page occurs\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Whitespace-only password is rejected with the same generic authentication message",
+      "status": "failed",
+      "durationMs": 809,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00003\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00003\"17 in the Username field\n  [skipped] And the user enters five space characters in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And the user stays signed out\n  [skipped] And the user remains on the login page\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Invalid login response preserves the signed-out state after a prior failed attempt",
+      "status": "failed",
+      "durationMs": 1332,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00007\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00007\"17 in the Username field\n  [undefined] And the user enters password \"WrongPass-0007\"17 in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And the browser remains on the login page\n  [skipped] And no signed-in session is established\n  [passed] After"
+    },
+    {
+      "file": "features/user-authentication.feature",
+      "title": "User Authentication › Malformed password characters are rejected without creating a session",
+      "status": "failed",
+      "durationMs": 615,
+      "error": "Undefined step: \"And the user enters username \"ACCT-TEST-00005\"17 in the Username field\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [passed] Given the user navigates to \"https://www.saucedemo.com/\"\n  [passed] When the user enters valid credentials and clicks the Login button\n  [undefined] And the user enters username \"ACCT-TEST-00005\"17 in the Username field\n  [undefined] And the user enters password \"Pa$$-TEST-0005-!~\"17 in the Password field\n  [skipped] And the user clicks the Login button\n  [skipped] Then the login page displays the message \"Invalid username or password\"\n  [skipped] And the user remains signed out\n  [skipped] And no authenticated area is opened\n  [passed] After"
+    }
+  ],
+  "selfHeal": null,
+  "error": null
+}

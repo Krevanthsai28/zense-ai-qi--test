@@ -1,0 +1,30 @@
+{
+  "index": 5,
+  "text": "Then the password field should display only masked characters",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The password field should still be present on the current page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18070,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then the password field should display only masked characters",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

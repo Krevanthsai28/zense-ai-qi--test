@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "And the browser populates the username and password fields from stored credentials",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The stored credentials have already been used to autofill and submit the login form in prior steps, and the current page is already the inventory page."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3653,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

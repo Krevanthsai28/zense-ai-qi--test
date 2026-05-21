@@ -1,0 +1,18 @@
+{
+  "index": 6,
+  "text": "And the user closes the browser window",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "Closing the browser window is not a page interaction I can perform from the current snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1943,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

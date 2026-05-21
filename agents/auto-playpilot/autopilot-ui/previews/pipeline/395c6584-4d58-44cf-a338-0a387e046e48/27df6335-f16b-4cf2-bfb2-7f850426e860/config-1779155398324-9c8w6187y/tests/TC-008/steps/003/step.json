@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "And the user leaves the username field blank",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The user is already on the inventory page and the username field is not present here, so there is nothing to clear for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1668,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

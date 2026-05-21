@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "Enter username testuser001 and password P@ssw0rd-TEST-001 into the login form.",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The username and password have already been entered in prior actions, so this step is already completed."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1257,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

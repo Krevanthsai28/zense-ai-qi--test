@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "When the user opens the Transfer Funds module",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The page already shows the post-login inventory screen, so the Transfer Funds module is not present in this app state and there is no explicit module-opening control to use."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1821,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

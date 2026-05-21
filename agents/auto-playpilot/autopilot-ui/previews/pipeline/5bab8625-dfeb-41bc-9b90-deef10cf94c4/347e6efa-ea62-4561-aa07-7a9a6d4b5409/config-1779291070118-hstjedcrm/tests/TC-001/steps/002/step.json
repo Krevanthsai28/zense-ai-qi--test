@@ -1,0 +1,19 @@
+{
+  "index": 2,
+  "text": "And the user waits for the homepage to load",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "wait",
+      "value": "5000",
+      "reasoning": "Wait for the homepage to finish loading after login."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 7291,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

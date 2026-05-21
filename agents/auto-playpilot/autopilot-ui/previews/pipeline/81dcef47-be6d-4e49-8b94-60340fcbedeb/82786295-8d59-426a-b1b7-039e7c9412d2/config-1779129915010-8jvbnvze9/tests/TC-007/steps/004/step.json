@@ -1,0 +1,33 @@
+{
+  "index": 4,
+  "text": "Then the page displays the message \"Invalid username or password\" within 2 seconds",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+      "assertType": "containsText",
+      "expected": "Invalid username or password",
+      "reasoning": "Verify the error message appears after the failed login attempt."
+    }
+  ],
+  "locator": null,
+  "status": "partial",
+  "durationMs": 2169,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Element text \"Epic sadface: Username and password do not match any user in this service…\" does not contain \"Invalid username or password\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "Invalid username or password",
+    "actual": "Epic sadface: Username and password do not match any user in this service",
+    "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+    "stepText": "Then the page displays the message \"Invalid username or password\" within 2 seconds",
+    "message": "Element text \"Epic sadface: Username and password do not match any user in this service…\" does not contain \"Invalid username or password\"",
+    "autoApplied": true,
+    "appliedTo": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779129914726/features/tc00023.feature",
+    "newStepText": "Then the page displays the message \"Epic sadface: Username and password do not match any user in this service\" within 2 seconds"
+  }
+}

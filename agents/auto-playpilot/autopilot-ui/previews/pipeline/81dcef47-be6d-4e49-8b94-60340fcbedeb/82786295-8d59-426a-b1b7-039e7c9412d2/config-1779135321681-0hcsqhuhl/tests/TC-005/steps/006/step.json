@@ -1,0 +1,31 @@
+{
+  "index": 6,
+  "text": "And I remain unauthenticated",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "expected": "",
+      "value": "",
+      "reasoning": "Remain unauthenticated means the app should still show the logged-out control from the current state."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16865,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And I remain unauthenticated",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

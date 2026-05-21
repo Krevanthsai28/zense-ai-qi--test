@@ -1,0 +1,19 @@
+{
+  "executionId": "exec_1779138185564_5a2c71",
+  "configId": "repo-1779135897873-ajlv8q",
+  "framework": "Playwright",
+  "browser": "chromium",
+  "headed": false,
+  "startedAt": "2026-05-18T21:03:05.570Z",
+  "finishedAt": "2026-05-18T21:03:08.423Z",
+  "durationMs": 2852,
+  "status": "complete",
+  "totals": {
+    "total": 1,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tests": [],
+  "error": null
+}

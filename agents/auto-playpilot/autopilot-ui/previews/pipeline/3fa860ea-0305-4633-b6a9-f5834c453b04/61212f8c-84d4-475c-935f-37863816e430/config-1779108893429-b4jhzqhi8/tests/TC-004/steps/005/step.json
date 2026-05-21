@@ -1,0 +1,31 @@
+{
+  "index": 5,
+  "text": "Then the login page displays the error message \"Invalid username or password\"",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Invalid username or password')",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "The step expects the generic login error to be displayed."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16691,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Invalid username or password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Invalid username or password')",
+    "stepText": "Then the login page displays the error message \"Invalid username or password\"",
+    "message": "Element not visible: getByText('Invalid username or password')"
+  }
+}

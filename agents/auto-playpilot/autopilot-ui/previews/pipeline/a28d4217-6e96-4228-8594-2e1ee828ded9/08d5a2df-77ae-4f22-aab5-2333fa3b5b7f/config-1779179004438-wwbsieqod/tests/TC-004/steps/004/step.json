@@ -1,0 +1,37 @@
+{
+  "index": 4,
+  "text": "Then the account dashboard or homepage is displayed within 2 seconds",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The account dashboard is already displayed if logout is available on the inventory page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "A post-login navigation control confirms the homepage/dashboard is visible."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Open Menu' })",
+  "status": "error",
+  "durationMs": 16917,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "Then the account dashboard or homepage is displayed within 2 seconds",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

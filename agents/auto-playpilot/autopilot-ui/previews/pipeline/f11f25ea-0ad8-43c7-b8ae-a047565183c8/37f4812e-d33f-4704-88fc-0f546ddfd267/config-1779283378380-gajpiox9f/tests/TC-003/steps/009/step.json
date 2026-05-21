@@ -1,0 +1,18 @@
+{
+  "index": 9,
+  "text": "And the beneficiary reference, transfer amount 400.00, and fee 2.50 are persisted in the transaction record",
+  "sourceStep": 9,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1540,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

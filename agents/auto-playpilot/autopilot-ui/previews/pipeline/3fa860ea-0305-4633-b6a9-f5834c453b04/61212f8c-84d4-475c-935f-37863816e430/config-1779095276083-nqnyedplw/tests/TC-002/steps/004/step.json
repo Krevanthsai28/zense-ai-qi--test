@@ -1,0 +1,19 @@
+{
+  "index": 4,
+  "text": "And the user remains on the login page",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "value": "",
+      "reasoning": "The page is already the login page, so no browser action is needed for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 2633,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

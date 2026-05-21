@@ -1,0 +1,30 @@
+{
+  "index": 5,
+  "text": "Then the pasted password is displayed only as masked characters",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByLabel('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The password field should still be present on the page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17042,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByLabel('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByLabel('Password')",
+    "stepText": "Then the pasted password is displayed only as masked characters",
+    "message": "Element not visible: getByLabel('Password')"
+  }
+}

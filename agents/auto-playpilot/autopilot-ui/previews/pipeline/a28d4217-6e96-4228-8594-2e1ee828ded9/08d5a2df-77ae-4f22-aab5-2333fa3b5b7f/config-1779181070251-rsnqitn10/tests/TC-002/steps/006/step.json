@@ -1,0 +1,36 @@
+{
+  "index": 6,
+  "text": "And no navigation to the dashboard occurs",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory.html",
+      "reasoning": "The step says no navigation to the dashboard occurs, so the app should remain on the inventory page."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "A visible post-login element confirms the page did not navigate away from the dashboard."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17184,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no navigation to the dashboard occurs",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

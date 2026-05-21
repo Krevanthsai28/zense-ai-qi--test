@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And a valid session is created",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 4221,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

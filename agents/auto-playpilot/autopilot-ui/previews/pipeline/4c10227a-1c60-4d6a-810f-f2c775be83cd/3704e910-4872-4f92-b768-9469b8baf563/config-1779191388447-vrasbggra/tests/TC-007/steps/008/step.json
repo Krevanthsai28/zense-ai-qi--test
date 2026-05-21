@@ -1,0 +1,37 @@
+{
+  "index": 8,
+  "text": "And no authenticated state is visible",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "Authenticated state should not be visible, so the Logout control must not be shown."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "assertType": "hidden",
+      "expected": "",
+      "reasoning": "Authenticated navigation chrome should not be visible if no authenticated state is visible."
+    }
+  ],
+  "locator": "getByRole('link', { name: 'Logout' })",
+  "status": "error",
+  "durationMs": 31958,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByRole('button', { name: 'Open Menu' })",
+  "assertion": {
+    "type": "hidden",
+    "expected": "",
+    "actual": "still visible",
+    "locator": "getByRole('button', { name: 'Open Menu' })",
+    "stepText": "And no authenticated state is visible",
+    "message": "Expected hidden but element is visible: getByRole('button', { name: 'Open Menu' })"
+  }
+}

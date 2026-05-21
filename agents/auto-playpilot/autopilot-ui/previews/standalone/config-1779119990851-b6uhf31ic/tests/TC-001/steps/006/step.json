@@ -1,0 +1,18 @@
+{
+  "index": 6,
+  "text": "And the account dashboard is fully loaded and interactive within 2 seconds",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1856,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

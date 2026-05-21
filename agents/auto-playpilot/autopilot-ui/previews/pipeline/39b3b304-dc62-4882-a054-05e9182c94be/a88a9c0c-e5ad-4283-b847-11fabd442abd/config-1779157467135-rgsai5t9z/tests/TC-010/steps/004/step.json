@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then the Password field is marked invalid",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The password field should be present to verify it is marked invalid."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17357,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then the Password field is marked invalid",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

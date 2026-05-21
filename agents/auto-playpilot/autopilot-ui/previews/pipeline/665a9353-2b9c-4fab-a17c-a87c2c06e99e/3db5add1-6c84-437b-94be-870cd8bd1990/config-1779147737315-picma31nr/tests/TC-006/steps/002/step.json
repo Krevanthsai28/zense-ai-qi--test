@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "And the login audit table is queried for Request ID \"ACCT-TEST-00005\"",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The requested audit-table query is not exposed in the current browser page, so there is no browser action to perform for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1485,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

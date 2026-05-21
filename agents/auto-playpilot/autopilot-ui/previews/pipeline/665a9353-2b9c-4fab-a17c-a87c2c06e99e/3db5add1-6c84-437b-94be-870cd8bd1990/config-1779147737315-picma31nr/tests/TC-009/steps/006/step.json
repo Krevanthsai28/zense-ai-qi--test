@@ -1,0 +1,21 @@
+{
+  "index": 6,
+  "text": "And no authentication success record is created for correlation id \"AUD-TEST-00001\"",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Password is required')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The visible login error confirms the blank-password attempt did not succeed."
+    }
+  ],
+  "locator": "getByText('Epic sadface: Password is required')",
+  "status": "success",
+  "durationMs": 1785,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,30 @@
+{
+  "index": 6,
+  "text": "And the dashboard is not displayed",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('Swag Labs')",
+      "expected": "",
+      "reasoning": "The dashboard should not be displayed on the page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 4768,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: getByText('Swag Labs')",
+  "assertion": {
+    "type": "hidden",
+    "expected": "",
+    "actual": "still visible",
+    "locator": "getByText('Swag Labs')",
+    "stepText": "And the dashboard is not displayed",
+    "message": "Expected hidden but element is visible: getByText('Swag Labs')"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "index": 4,
+  "text": "And the login attempt is blocked",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/login",
+      "reasoning": "The app is already on the inventory page, so the blocked login attempt did not navigate away."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1743,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

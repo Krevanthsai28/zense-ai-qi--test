@@ -1,0 +1,31 @@
+{
+  "index": 1,
+  "text": "When the user enters valid credentials and clicks the Login button",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "standard_user",
+      "reasoning": "Enter the valid configured username into the username field."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "secret_sauce",
+      "reasoning": "Enter the valid configured password into the password field."
+    },
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "reasoning": "Click the Login button to submit the credentials."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 31983,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

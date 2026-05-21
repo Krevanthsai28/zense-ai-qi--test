@@ -1,0 +1,21 @@
+{
+  "index": 7,
+  "text": "And the page does not redirect",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "page",
+      "assertType": "urlNotContains",
+      "expected": "/login",
+      "reasoning": "The page should remain on the current inventory page and not redirect back to login."
+    }
+  ],
+  "locator": "page",
+  "status": "success",
+  "durationMs": 32496,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

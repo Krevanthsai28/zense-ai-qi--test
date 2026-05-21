@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And an authenticated session is established for the signed-in user",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current step only asserts that an authenticated session is established, which is an outcome-only check and not an interactive browser action."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1903,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

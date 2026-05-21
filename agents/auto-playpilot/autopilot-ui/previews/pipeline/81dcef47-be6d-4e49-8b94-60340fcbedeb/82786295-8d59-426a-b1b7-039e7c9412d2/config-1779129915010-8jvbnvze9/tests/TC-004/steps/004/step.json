@@ -1,0 +1,21 @@
+{
+  "index": 4,
+  "text": "And the user types \"P@ss-TEST-0001\" into the password field",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "P@ss-TEST-0001",
+      "reasoning": "Type the specified password into the password field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16671,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

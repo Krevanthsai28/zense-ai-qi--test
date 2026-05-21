@@ -1,0 +1,31 @@
+{
+  "index": 5,
+  "text": "Then the page displays the message \"Invalid username or password\" within 2 seconds",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "Invalid username or password",
+      "assertType": "containsText",
+      "reasoning": "The step only requires verifying the generic login error message appears.",
+      "locator": "text=Invalid username or password",
+      "value": ""
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 31703,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element text \"…\" does not contain \"Invalid username or password\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "Invalid username or password",
+    "actual": "",
+    "locator": "text=Invalid username or password",
+    "stepText": "Then the page displays the message \"Invalid username or password\" within 2 seconds",
+    "message": "Element text \"…\" does not contain \"Invalid username or password\""
+  }
+}

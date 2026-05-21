@@ -1,0 +1,19 @@
+{
+  "index": 1,
+  "text": "Given the user navigates to the customer login page",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "#login-button",
+      "reasoning": "Navigate to the customer login page by opening the login form already present on the page."
+    }
+  ],
+  "locator": "#login-button",
+  "status": "success",
+  "durationMs": 1900,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

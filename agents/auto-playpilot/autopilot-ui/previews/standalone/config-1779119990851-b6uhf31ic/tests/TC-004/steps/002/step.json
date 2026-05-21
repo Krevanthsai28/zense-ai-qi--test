@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "And the user enters \"!ncorr3ctP@ss\" into the Password input field",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "!ncorr3ctP@ss",
+      "reasoning": "Enter the specified password into the Password input field."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1617,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

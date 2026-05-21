@@ -1,0 +1,18 @@
+{
+  "index": 5,
+  "text": "And existing rows remain unchanged",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "Existing rows remaining unchanged is already covered by the prior audit-table assertion and requires no new browser interaction."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1589,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,37 @@
+{
+  "index": 5,
+  "text": "Then the autofilled password appears only as masked characters in the Password field",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Password')",
+      "expected": "",
+      "reasoning": "The password field should be present on the page."
+    },
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Password')",
+      "expected": "",
+      "reasoning": "The autofilled password should remain in the password input field."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 31655,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then the autofilled password appears only as masked characters in the Password field",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

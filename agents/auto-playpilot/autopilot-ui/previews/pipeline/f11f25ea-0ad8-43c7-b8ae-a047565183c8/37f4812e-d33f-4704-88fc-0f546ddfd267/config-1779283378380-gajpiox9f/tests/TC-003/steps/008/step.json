@@ -1,0 +1,29 @@
+{
+  "index": 8,
+  "text": "And the source account balance for ACCT-TEST-10006 is reduced by 402.50",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "402.50",
+      "assertType": "containsText",
+      "reasoning": "The step asks to verify the source account balance was reduced by 402.50."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1891,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"402.50\". Closest visible text: (none)",
+  "assertion": {
+    "type": "containstext",
+    "expected": "402.50",
+    "actual": "Open Menu\nAll Items\nAbout\nLogout\nReset App State\nClose Menu\nSwag Labs\nProducts\nName (A to Z)\nName (A to Z)\nName (Z to A)\nPrice (low to high)\nPrice (high to low)\nSauce Labs Backpack\ncarry.allTheThings(",
+    "locator": null,
+    "stepText": "And the source account balance for ACCT-TEST-10006 is reduced by 402.50",
+    "message": "Page does not contain expected text \"402.50\". Closest visible text: (none)"
+  }
+}

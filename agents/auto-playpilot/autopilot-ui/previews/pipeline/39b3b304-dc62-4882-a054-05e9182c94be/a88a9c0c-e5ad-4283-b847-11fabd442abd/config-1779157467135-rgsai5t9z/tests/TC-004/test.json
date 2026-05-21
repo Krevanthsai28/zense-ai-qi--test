@@ -1,0 +1,185 @@
+{
+  "id": "TC-004",
+  "dirName": "TC-004",
+  "index": 3,
+  "title": "Whitespace-only password is rejected with the generic incorrect credentials message",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779157466427/features/invalid-credentials.feature",
+  "status": "partial",
+  "startedAt": 1779157679856,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "Navigate to the application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 11303,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters username \"TestUser1003\"",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "TestUser1003",
+          "reasoning": "Enter the specified username into the login form."
+        }
+      ],
+      "locator": "getByPlaceholder('Username')",
+      "status": "success",
+      "durationMs": 1841,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user enters a password consisting of four spaces",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "    ",
+          "reasoning": "Enter the requested whitespace-only password into the password field."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1911,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "Clicks the Login button to submit the entered credentials.",
+          "value": ""
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 1910,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "Then the login page remains visible",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "getByPlaceholder('Username')",
+          "expected": "",
+          "reasoning": "The login page remains visible if the username field is still shown."
+        },
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "getByPlaceholder('Password')",
+          "expected": "",
+          "reasoning": "The login page remains visible if the password field is still shown."
+        },
+        {
+          "action": "assert",
+          "assertType": "visible",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "expected": "",
+          "reasoning": "The login page remains visible if the Login button is still present."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 1970,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "And the message \"Incorrect username or password\" is displayed on the login page",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "assert",
+          "expected": "Incorrect username or password",
+          "assertType": "containsText",
+          "reasoning": "The page shows the generic login error message, so verify it is displayed."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 1579,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs",
+      "error": "Page does not contain expected text \"Incorrect username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\"",
+      "assertion": {
+        "type": "containstext",
+        "expected": "Incorrect username or password",
+        "actual": "Epic sadface: Username and password do not match any user in this service | Epic sadface: Username and password do not match any user in this service",
+        "locator": null,
+        "stepText": "And the message \"Incorrect username or password\" is displayed on the login page",
+        "message": "Page does not contain expected text \"Incorrect username or password\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\""
+      }
+    },
+    {
+      "index": 6,
+      "text": "And no authenticated session is created",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 2012,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs",
+      "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+      "assertion": {
+        "type": "authenticatedsession",
+        "expected": "logged-in state (URL away from login + post-login element visible)",
+        "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+        "locator": null,
+        "stepText": "And no authenticated session is created",
+        "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+      }
+    }
+  ],
+  "videoFile": "page@d4055b6dd73d649fdf60a06d6e54d7e3.webm",
+  "narrative": "The user went to the Sauce Demo login page, entered the username “TestUser1003,” and tried to sign in using a password made up only of spaces. The login attempt was rejected, the user stayed on the login page, and no authenticated session was created.",
+  "completedAt": 1779157709550,
+  "durationMs": 29694
+}

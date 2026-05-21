@@ -1,0 +1,31 @@
+{
+  "index": 8,
+  "text": "Then a confirmation screen is displayed showing source account \"ACCT-TEST-00001\"",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText('ACCT-TEST-00001')",
+      "expected": "",
+      "value": "",
+      "reasoning": "The confirmation screen should show the source account number."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17807,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('ACCT-TEST-00001')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('ACCT-TEST-00001')",
+    "stepText": "Then a confirmation screen is displayed showing source account \"ACCT-TEST-00001\"",
+    "message": "Element not visible: getByText('ACCT-TEST-00001')"
+  }
+}

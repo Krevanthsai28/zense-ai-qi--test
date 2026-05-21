@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "Then I should visually inspect the displayed error message for prominence, color contrast, and clear text",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The error message is already displayed; this step asks for a visual inspection, which cannot be automated."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1567,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

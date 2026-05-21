@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then the login page displays the message \"Invalid username or password\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: /Epic sadface: Username and password do not match any user in this service/ })",
+      "assertType": "containsText",
+      "expected": "Invalid username or password",
+      "reasoning": "The step expects the login page to show the generic failure message."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1496,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Element text \"Epic sadface: Username and password do not match any user in this service…\" does not contain \"Invalid username or password\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "Invalid username or password",
+    "actual": "Epic sadface: Username and password do not match any user in this service",
+    "locator": "getByRole('heading', { name: /Epic sadface: Username and password do not match any user in this service/ })",
+    "stepText": "Then the login page displays the message \"Invalid username or password\"",
+    "message": "Element text \"Epic sadface: Username and password do not match any user in this service…\" does not contain \"Invalid username or password\""
+  }
+}

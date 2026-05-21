@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "And the password \"WrongPass-0006\" is entered in the Password field",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "WrongPass-0006",
+      "reasoning": "The step says to enter the specified password in the Password field."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 2150,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

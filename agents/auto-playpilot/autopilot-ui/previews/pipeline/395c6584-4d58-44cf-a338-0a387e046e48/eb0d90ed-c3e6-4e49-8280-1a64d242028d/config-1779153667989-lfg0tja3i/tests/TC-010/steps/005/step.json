@@ -1,0 +1,22 @@
+{
+  "index": 5,
+  "text": "Then the login page displays the message \"Invalid username or password\"",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: /Epic sadface: Username and password do not match any user in this service/ })",
+      "assertType": "visible",
+      "expected": "",
+      "value": "",
+      "reasoning": "The error message is displayed on the login page."
+    }
+  ],
+  "locator": "getByRole('heading', { name: /Epic sadface: Username and password do not match any user in this service/ })",
+  "status": "success",
+  "durationMs": 1707,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

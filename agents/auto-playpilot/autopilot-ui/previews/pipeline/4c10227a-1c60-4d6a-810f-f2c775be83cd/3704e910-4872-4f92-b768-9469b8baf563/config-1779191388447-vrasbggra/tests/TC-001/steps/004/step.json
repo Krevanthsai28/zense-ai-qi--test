@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then the login form displays the validation message \"Invalid username or password.\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The step expects the generic login validation message to be shown on the page."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17093,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Epic sadface: Username and password do not match any user in this service')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+    "stepText": "Then the login form displays the validation message \"Invalid username or password.\"",
+    "message": "Element not visible: getByText('Epic sadface: Username and password do not match any user in this service')"
+  }
+}

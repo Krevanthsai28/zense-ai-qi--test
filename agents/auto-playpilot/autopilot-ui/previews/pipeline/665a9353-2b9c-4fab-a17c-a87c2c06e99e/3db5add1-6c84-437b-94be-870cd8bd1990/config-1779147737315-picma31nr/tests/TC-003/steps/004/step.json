@@ -1,0 +1,27 @@
+{
+  "index": 4,
+  "text": "And no authenticated session token is issued for Account ID \"ACCT-TEST-00006\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "No authenticated session token has already been established by the failed login response, so there is nothing further to verify in the UI."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1479,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present.",
+  "assertion": {
+    "type": "authenticatedsession",
+    "expected": "logged-in state (URL away from login + post-login element visible)",
+    "actual": "URL=https://www.saucedemo.com/; indicators=(none)",
+    "locator": null,
+    "stepText": "And no authenticated session token is issued for Account ID \"ACCT-TEST-00006\"",
+    "message": "No post-login element found on page (URL=https://www.saucedemo.com/). Visible cues that would prove a logged-in state were not present."
+  }
+}

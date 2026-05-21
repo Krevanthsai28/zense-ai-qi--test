@@ -1,0 +1,30 @@
+{
+  "index": 12,
+  "text": "And the transaction appears in transfer history with status Successful",
+  "sourceStep": 12,
+  "actions": [
+    {
+      "action": "assert",
+      "reasoning": "The current page is the Swag Labs inventory page, not a transfer history view, so this step cannot be verified from the snapshot.",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": ""
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16612,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And the transaction appears in transfer history with status Successful",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

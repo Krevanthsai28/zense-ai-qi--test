@@ -1,0 +1,19 @@
+{
+  "executionId": "exec_1779130714299_0c9c45",
+  "configId": "config-1779129915010-8jvbnvze9",
+  "framework": "Playwright",
+  "browser": "chromium",
+  "headed": false,
+  "startedAt": "2026-05-18T18:58:34.307Z",
+  "finishedAt": "2026-05-18T18:58:49.041Z",
+  "durationMs": 14720,
+  "status": "complete",
+  "totals": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tests": [],
+  "error": "No tests executed. Last log output:\n[2026-05-18T18:58:34.321Z] Starting Install Cucumber runner (one-time): npm install --no-save --no-audit --no-fund --prefer-offline --loglevel=error @cucumber/cucumber@^11 ts-node@^10 typescript @types/node\nadded 168 packages in 12s\n[2026-05-18T18:58:46.484Z] Install Cucumber runner (one-time) exited (code=0 signal=null)\n[2026-05-18T18:58:46.484Z] Starting Cucumber: npx --no-install cucumber-js features/tc00001.feature\nThis Node.js version (v25.8.0) has not been tested with this version of Cucumber; it should work normally, but please raise an issue if you see anything unexpected.\n`publishQuiet` option is no longer needed, you can remove it from your configuration; see https://github.com/cucumber/cucumber-js/blob/main/docs/deprecations.md\nfeatures/step-definitions/tc00015.steps.ts(27,29): error TS2554: Expected 0 arguments, but got 1.\n[2026-05-18T18:58:49.040Z] Cucumber exited (code=1 signal=null)"
+}

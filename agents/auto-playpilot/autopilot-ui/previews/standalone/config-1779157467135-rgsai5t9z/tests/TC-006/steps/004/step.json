@@ -1,0 +1,22 @@
+{
+  "index": 4,
+  "text": "Then the login page remains visible",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByRole('textbox', { name: 'Username' })",
+      "expected": "",
+      "value": "",
+      "reasoning": "The login page is visible if the username field is still present."
+    }
+  ],
+  "locator": "getByRole('textbox', { name: 'Username' })",
+  "status": "success",
+  "durationMs": 1870,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

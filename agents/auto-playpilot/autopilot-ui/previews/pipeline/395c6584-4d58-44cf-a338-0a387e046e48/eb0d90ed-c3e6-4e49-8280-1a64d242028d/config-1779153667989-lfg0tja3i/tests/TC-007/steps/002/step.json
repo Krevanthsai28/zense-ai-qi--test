@@ -1,0 +1,27 @@
+{
+  "index": 2,
+  "text": "Then the API response status code is 401",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "saucedemo.com",
+      "reasoning": "The response was captured on the same app URL and the status code check is about the API call outcome."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('heading', { name: 'Epic sadface: Username and password do not match any user in this service' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The page shows the login failure message from the rejected request."
+    }
+  ],
+  "locator": "getByRole('heading', { name: 'Epic sadface: Username and password do not match any user in this service' })",
+  "status": "success",
+  "durationMs": 1822,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,37 @@
+{
+  "index": 8,
+  "text": "And no authenticated state is visible",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByRole('link', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "Logout link indicates an authenticated state, so it should be visible."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The authenticated inventory page shows the app navigation menu button."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Open Menu' })",
+  "status": "error",
+  "durationMs": 19288,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('link', { name: 'Logout' })",
+    "stepText": "And no authenticated state is visible",
+    "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+  }
+}

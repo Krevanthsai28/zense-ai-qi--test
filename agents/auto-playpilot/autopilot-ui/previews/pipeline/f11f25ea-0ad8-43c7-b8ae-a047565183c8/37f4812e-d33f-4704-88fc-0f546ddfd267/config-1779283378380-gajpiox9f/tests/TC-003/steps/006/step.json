@@ -1,0 +1,19 @@
+{
+  "index": 6,
+  "text": "And the user commits the transfer transaction",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "click",
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "reasoning": "The current step is to commit the transfer transaction, which requires clicking the commit control if that is the available action on the page."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Open Menu' })",
+  "status": "success",
+  "durationMs": 1977,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

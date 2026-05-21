@@ -1,0 +1,30 @@
+{
+  "index": 12,
+  "text": "And the confirmation screen shows an applicable fee line",
+  "sourceStep": 12,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "text=/fee/i",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The step requires the confirmation screen to show an applicable fee line."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17199,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: text=/fee/i",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "text=/fee/i",
+    "stepText": "And the confirmation screen shows an applicable fee line",
+    "message": "Element not visible: text=/fee/i"
+  }
+}

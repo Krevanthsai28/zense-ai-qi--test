@@ -1,0 +1,30 @@
+{
+  "index": 11,
+  "text": "And the transfer is not submitted",
+  "sourceStep": 11,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "not submitted",
+      "assertType": "urlContains",
+      "reasoning": "The transfer should remain unsubmitted, so the app should stay on the current page state without proceeding.",
+      "locator": ""
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 2220,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "URL does not contain \"not submitted\"",
+  "assertion": {
+    "type": "urlcontains",
+    "expected": "not submitted",
+    "actual": "https://www.saucedemo.com/inventory.html",
+    "locator": null,
+    "stepText": "And the transfer is not submitted",
+    "message": "URL does not contain \"not submitted\""
+  }
+}

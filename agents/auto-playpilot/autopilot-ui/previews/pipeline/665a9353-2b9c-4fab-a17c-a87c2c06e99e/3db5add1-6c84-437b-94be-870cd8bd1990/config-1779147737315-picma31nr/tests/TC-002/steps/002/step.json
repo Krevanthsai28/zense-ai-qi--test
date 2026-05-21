@@ -1,0 +1,20 @@
+{
+  "index": 2,
+  "text": "And the user enters Password as \"T3stP@ss-0007\"",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "T3stP@ss-0007",
+      "reasoning": "Enter the specified password into the password field."
+    }
+  ],
+  "locator": "getByPlaceholder('Password')",
+  "status": "success",
+  "durationMs": 1942,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

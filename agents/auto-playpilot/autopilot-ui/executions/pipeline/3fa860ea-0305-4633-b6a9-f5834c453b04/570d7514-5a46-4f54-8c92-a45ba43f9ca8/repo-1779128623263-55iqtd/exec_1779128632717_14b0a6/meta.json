@@ -1,0 +1,25 @@
+{
+  "executionId": "exec_1779128632717_14b0a6",
+  "configId": "repo-1779128623263-55iqtd",
+  "scope": "pipeline",
+  "projectId": "3fa860ea-0305-4633-b6a9-f5834c453b04",
+  "pipelineRunId": "570d7514-5a46-4f54-8c92-a45ba43f9ca8",
+  "projectDir": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/cloned/repo-1779128623263-55iqtd",
+  "selectedFiles": [
+    "features/authentication.feature"
+  ],
+  "browser": "chromium",
+  "headed": false,
+  "workers": 1,
+  "appUrl": null,
+  "startedAt": "2026-05-18T18:23:52.718Z",
+  "status": "complete",
+  "finishedAt": "2026-05-18T18:24:29.210Z",
+  "durationMs": 36488,
+  "totals": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  }
+}

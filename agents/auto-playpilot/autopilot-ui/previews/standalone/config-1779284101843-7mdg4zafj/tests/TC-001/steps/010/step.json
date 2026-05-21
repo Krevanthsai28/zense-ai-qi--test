@@ -1,0 +1,30 @@
+{
+  "index": 10,
+  "text": "And the confirmation screen shows destination account number masked as \"************7654\"",
+  "sourceStep": 10,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('************7654')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The confirmation screen should display the masked destination account number."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16845,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('************7654')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText('************7654')",
+    "stepText": "And the confirmation screen shows destination account number masked as \"************7654\"",
+    "message": "Element not visible: getByText('************7654')"
+  }
+}

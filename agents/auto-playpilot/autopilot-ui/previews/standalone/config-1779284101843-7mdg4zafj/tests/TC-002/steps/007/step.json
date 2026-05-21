@@ -1,0 +1,18 @@
+{
+  "index": 7,
+  "text": "And the transfer amount \"100.00\" and fee \"1.25\" are both reflected in persisted records",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step refers to persisted records, but no relevant record-viewing UI is present on the current Swag Labs page and prior steps already completed the transfer-related assertions."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1638,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

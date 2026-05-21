@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "Then an error message appears on the login page stating \"Invalid username or password\"",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step is an outcome assertion, and the login error is already visible on the page."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1683,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

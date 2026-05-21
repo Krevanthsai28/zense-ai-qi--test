@@ -1,0 +1,21 @@
+{
+  "index": 5,
+  "text": "And the invalid submission is not propagated to the ETL target",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "text=Epic sadface: Password is required",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The invalid submission is already shown as an error, so this confirms it was not propagated."
+    }
+  ],
+  "locator": "text=Epic sadface: Password is required",
+  "status": "success",
+  "durationMs": 1661,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

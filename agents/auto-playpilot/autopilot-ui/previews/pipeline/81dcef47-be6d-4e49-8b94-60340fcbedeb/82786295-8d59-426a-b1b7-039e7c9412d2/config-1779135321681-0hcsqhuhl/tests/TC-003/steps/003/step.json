@@ -1,0 +1,18 @@
+{
+  "index": 3,
+  "text": "And I query the session store for the test user record",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The step asks to query the session store, which is a backend/database action not performable through browser automation."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3392,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,29 @@
+{
+  "index": 3,
+  "text": "Then HTTP 401 is returned",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "containsText",
+      "expected": "HTTP 401",
+      "reasoning": "The step checks that the captured API response returned status 401."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1975,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"HTTP 401\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "HTTP 401",
+    "actual": "Epic sadface: Username and password do not match any user in this service | Epic sadface: Username and password do not match any user in this service",
+    "locator": null,
+    "stepText": "Then HTTP 401 is returned",
+    "message": "Page does not contain expected text \"HTTP 401\". Closest visible text: \"Epic sadface: Username and password do not match any user in this service\""
+  }
+}

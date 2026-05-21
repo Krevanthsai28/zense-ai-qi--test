@@ -1,0 +1,35 @@
+{
+  "index": 4,
+  "text": "Then the login form remains visible on the page",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Username')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The login form remains visible if the username field is visible."
+    },
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Password')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The login form remains visible if the password field is visible."
+    },
+    {
+      "action": "assert",
+      "locator": "getByRole('button', { name: 'Login' })",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The login form remains visible if the Login button is visible."
+    }
+  ],
+  "locator": "getByRole('button', { name: 'Login' })",
+  "status": "success",
+  "durationMs": 1861,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

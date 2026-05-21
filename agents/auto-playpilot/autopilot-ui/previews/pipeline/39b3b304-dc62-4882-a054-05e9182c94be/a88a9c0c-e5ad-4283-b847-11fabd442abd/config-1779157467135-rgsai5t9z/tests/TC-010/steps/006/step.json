@@ -1,0 +1,21 @@
+{
+  "index": 6,
+  "text": "And the dashboard is not displayed",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Swag Labs')",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The dashboard is not displayed if the post-login inventory page is visible instead of the login page."
+    }
+  ],
+  "locator": "getByText('Swag Labs')",
+  "status": "success",
+  "durationMs": 2544,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

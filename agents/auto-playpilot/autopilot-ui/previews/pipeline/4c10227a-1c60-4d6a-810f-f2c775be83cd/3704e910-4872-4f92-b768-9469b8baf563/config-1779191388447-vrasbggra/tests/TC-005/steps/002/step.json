@@ -1,0 +1,27 @@
+{
+  "index": 2,
+  "text": "When the user enters username \"testuser005\" and password with leading and trailing spaces around the invalid value",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "testuser005",
+      "reasoning": "Enter the specified username for this login attempt."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "testuser005",
+      "reasoning": "Enter the invalid password with leading and trailing spaces exactly as described."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 34117,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

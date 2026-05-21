@@ -1,0 +1,20 @@
+{
+  "index": 1,
+  "text": "When the user enters username \"TestUser1002\"",
+  "sourceStep": 1,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "TestUser1002",
+      "reasoning": "Enter the specified username into the Username field."
+    }
+  ],
+  "locator": "getByPlaceholder('Username')",
+  "status": "success",
+  "durationMs": 1784,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,20 @@
+{
+  "index": 6,
+  "text": "And the form remains on the login page",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "/inventory.html",
+      "assertType": "urlContains",
+      "reasoning": "The form should remain on the same post-login page after the failed login attempt."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 5059,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

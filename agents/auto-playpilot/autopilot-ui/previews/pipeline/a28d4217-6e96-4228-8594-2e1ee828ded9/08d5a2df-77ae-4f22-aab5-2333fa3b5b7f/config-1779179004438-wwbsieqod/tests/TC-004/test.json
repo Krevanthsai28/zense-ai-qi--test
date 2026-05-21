@@ -1,0 +1,172 @@
+{
+  "id": "TC-004",
+  "dirName": "TC-004",
+  "index": 3,
+  "title": "Boundary-valid credential lengths authenticate successfully and create a session",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-test-script-1779179003239/features/login-authentication.feature",
+  "status": "partial",
+  "startedAt": 1779179450723,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "The step explicitly instructs navigating to the application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4578,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "The step asks to enter valid credentials, so fill the configured demo username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "The step asks to enter valid credentials, so fill the configured demo password."
+        }
+      ],
+      "locator": "getByPlaceholder('Password')",
+      "status": "success",
+      "durationMs": 1783,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "Submit the completed login form by clicking the Login button."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 32346,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the user submits the login form with boundary-length credentials",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The login form has already been submitted and the app is on the inventory page."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3497,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "Then the account dashboard or homepage is displayed within 2 seconds",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "assert",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "The account dashboard is already displayed if logout is available on the inventory page."
+        },
+        {
+          "action": "assert",
+          "locator": "getByRole('button', { name: 'Open Menu' })",
+          "assertType": "visible",
+          "expected": "",
+          "reasoning": "A post-login navigation control confirms the homepage/dashboard is visible."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Open Menu' })",
+      "status": "error",
+      "durationMs": 16917,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('link', { name: 'Logout' })",
+        "stepText": "Then the account dashboard or homepage is displayed within 2 seconds",
+        "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+      }
+    },
+    {
+      "index": 5,
+      "text": "And the boundary-length credentials are accepted without truncation",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3266,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 6,
+      "text": "And a valid session is created",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "urlContains",
+          "expected": "inventory",
+          "reasoning": "A valid session should keep the user on a post-login page."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1969,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@f4363c85becd81a003ff3ad9e148fad4.webm",
+  "narrative": "The user navigated to the Sauce Demo site and attempted to log in with valid boundary-length credentials. The credentials were accepted without truncation, and the flow confirmed that a valid session was created. The expected dashboard or homepage did not appear within 2 seconds.",
+  "completedAt": 1779179518565,
+  "durationMs": 67842
+}

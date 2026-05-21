@@ -1,0 +1,20 @@
+{
+  "index": 4,
+  "text": "And the user is redirected to the account dashboard or homepage within 2 seconds",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "inventory",
+      "reasoning": "The page should already be on the post-login dashboard within the allowed time."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1594,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

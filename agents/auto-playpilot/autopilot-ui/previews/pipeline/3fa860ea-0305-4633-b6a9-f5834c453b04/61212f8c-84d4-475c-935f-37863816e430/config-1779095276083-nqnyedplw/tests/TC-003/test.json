@@ -1,0 +1,144 @@
+{
+  "id": "TC-003",
+  "dirName": "TC-003",
+  "index": 2,
+  "title": "Empty password with valid username is rejected with the generic invalid login message",
+  "status": "success",
+  "startedAt": 1779095395353,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to https://www.saucedemo.com/",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The browser is already on https://www.saucedemo.com/, so the navigation step is already completed."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3434,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters username \"john.sample\" into the Username field",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "john.sample",
+          "reasoning": "Enter the specified username into the Username field."
+        }
+      ],
+      "locator": "getByPlaceholder('Username')",
+      "status": "success",
+      "durationMs": 1993,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user leaves the Password field blank",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The Password field is already blank, so there is nothing to do for this step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2316,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "value": "",
+          "reasoning": "Click the Login button to submit the entered username."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 1668,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 4,
+      "text": "Then the login page displays the error message \"Invalid username or password\"",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The current step is an assertion only, and the page already shows a login error message; no browser action is needed."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1847,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 5,
+      "text": "And the user remains unauthenticated",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step only asserts that the user remains unauthenticated, which is already implied by the current login error state and requires no browser action."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2488,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 6,
+      "text": "And the user stays on the login page",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The user is already on the login page, so no browser action is needed."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 2227,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": null,
+  "narrative": "The user attempted to sign in to the application with a valid username but no password and clicked the Login button. The system rejected the login with the generic “Invalid username or password” message, kept the user unauthenticated, and left them on the login page.",
+  "completedAt": 1779095414825,
+  "durationMs": 19472
+}

@@ -1,0 +1,18 @@
+{
+  "index": 8,
+  "text": "And the user enters the OTP or password confirmation",
+  "sourceStep": 8,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The page snapshot shows a product inventory page with no OTP or password confirmation field, so there is nothing to enter for this step."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1654,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

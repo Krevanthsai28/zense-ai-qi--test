@@ -1,0 +1,18 @@
+{
+  "index": 4,
+  "text": "And the user selects the registered beneficiary Test Beneficiary Two",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The current page is Swag Labs inventory and there is no beneficiary selection UI for Test Beneficiary Two, so this step cannot be performed on the shown app state."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1562,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

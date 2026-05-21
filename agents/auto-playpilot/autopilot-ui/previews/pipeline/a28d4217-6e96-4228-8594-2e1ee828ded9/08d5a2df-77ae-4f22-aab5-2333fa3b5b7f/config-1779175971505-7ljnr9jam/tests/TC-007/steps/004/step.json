@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then the login page displays the message \"Invalid username or password\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "text=Invalid username or password",
+      "assertType": "visible",
+      "expected": "",
+      "reasoning": "The step says the login page displays this message, so verify it is visible."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17007,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Element not visible: text=Invalid username or password",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "text=Invalid username or password",
+    "stepText": "Then the login page displays the message \"Invalid username or password\"",
+    "message": "Element not visible: text=Invalid username or password"
+  }
+}

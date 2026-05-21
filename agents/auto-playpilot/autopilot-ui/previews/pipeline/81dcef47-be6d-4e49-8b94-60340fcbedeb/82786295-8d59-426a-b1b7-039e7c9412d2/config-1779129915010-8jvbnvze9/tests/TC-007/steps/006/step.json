@@ -1,0 +1,21 @@
+{
+  "index": 6,
+  "text": "And no account dashboard or protected area is shown",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('Products')",
+      "expected": "",
+      "reasoning": "No dashboard or protected area should be visible on the login page."
+    }
+  ],
+  "locator": "getByText('Products')",
+  "status": "success",
+  "durationMs": 31651,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

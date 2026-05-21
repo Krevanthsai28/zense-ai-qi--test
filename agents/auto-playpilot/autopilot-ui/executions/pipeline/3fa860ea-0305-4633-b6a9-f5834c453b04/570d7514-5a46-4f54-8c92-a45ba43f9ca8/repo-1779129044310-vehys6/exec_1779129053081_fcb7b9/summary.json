@@ -1,0 +1,19 @@
+{
+  "executionId": "exec_1779129053081_fcb7b9",
+  "configId": "repo-1779129044310-vehys6",
+  "framework": "Playwright",
+  "browser": "chromium",
+  "headed": false,
+  "startedAt": "2026-05-18T18:30:53.083Z",
+  "finishedAt": "2026-05-18T18:31:02.505Z",
+  "durationMs": 9418,
+  "status": "complete",
+  "totals": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tests": [],
+  "error": null
+}

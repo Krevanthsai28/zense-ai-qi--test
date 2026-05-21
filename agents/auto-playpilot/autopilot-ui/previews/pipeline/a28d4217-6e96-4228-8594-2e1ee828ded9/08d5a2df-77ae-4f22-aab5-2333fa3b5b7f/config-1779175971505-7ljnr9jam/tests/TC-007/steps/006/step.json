@@ -1,0 +1,37 @@
+{
+  "index": 6,
+  "text": "And no signed-in user dashboard or account page is shown",
+  "sourceStep": 6,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "body",
+      "assertType": "hidden",
+      "expected": "dashboard",
+      "reasoning": "The step requires that no signed-in dashboard or account page is shown."
+    },
+    {
+      "action": "assert",
+      "locator": "body",
+      "assertType": "hidden",
+      "expected": "account",
+      "reasoning": "The step requires that no signed-in dashboard or account page is shown."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1869,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Expected hidden but element is visible: body",
+  "assertion": {
+    "type": "hidden",
+    "expected": "dashboard",
+    "actual": "still visible",
+    "locator": "body",
+    "stepText": "And no signed-in user dashboard or account page is shown",
+    "message": "Expected hidden but element is visible: body"
+  }
+}

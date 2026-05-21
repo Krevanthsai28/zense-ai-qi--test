@@ -1,0 +1,30 @@
+{
+  "index": 4,
+  "text": "Then the login form displays the validation message \"Invalid username or password.\"",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByText('Invalid username or password.')",
+      "assertType": "visible",
+      "expected": "Invalid username or password.",
+      "reasoning": "The step requires the validation message to be displayed."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16523,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText('Invalid username or password.')",
+  "assertion": {
+    "type": "visible",
+    "expected": "Invalid username or password.",
+    "actual": "not visible",
+    "locator": "getByText('Invalid username or password.')",
+    "stepText": "Then the login form displays the validation message \"Invalid username or password.\"",
+    "message": "Element not visible: getByText('Invalid username or password.')"
+  }
+}

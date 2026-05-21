@@ -1,0 +1,29 @@
+{
+  "index": 4,
+  "text": "Then HTTP 200 is returned",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "200",
+      "assertType": "titleContains",
+      "reasoning": "The current step asks to verify the HTTP response status, but no network-response assertion is available from the page snapshot."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1869,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Title \"Swag Labs\" does not contain \"200\"",
+  "assertion": {
+    "type": "titlecontains",
+    "expected": "200",
+    "actual": "Swag Labs",
+    "locator": null,
+    "stepText": "Then HTTP 200 is returned",
+    "message": "Title \"Swag Labs\" does not contain \"200\""
+  }
+}

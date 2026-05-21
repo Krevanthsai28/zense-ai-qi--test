@@ -1,0 +1,124 @@
+{
+  "executionId": "exec_1779155741102_5b3c08",
+  "configId": "config-1779155398324-9c8w6187y",
+  "framework": "Cucumber",
+  "browser": "chromium",
+  "headed": false,
+  "startedAt": "2026-05-19T01:55:41.104Z",
+  "finishedAt": "2026-05-19T01:56:00.138Z",
+  "durationMs": 19025,
+  "status": "complete",
+  "totals": {
+    "total": 13,
+    "passed": 0,
+    "failed": 13,
+    "skipped": 0
+  },
+  "tests": [
+    {
+      "file": "features/authentication-audit.feature",
+      "title": "Authentication Audit › Session token is created and persisted after successful login",
+      "status": "failed",
+      "durationMs": 362,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] When a successful login request record is inserted into the authentication flow\n  [skipped] And the session storage table is queried for the authenticated account\n  [skipped] And the audit log is queried for the login event\n  [skipped] Then a new session row is inserted for account ACCT-TEST-00001 with a non-null session token value\n  [skipped] And the session row is marked active\n  [skipped] And a corresponding audit entry is inserted for the successful login event with the account identifier and timestamp populated\n  [passed] After"
+    },
+    {
+      "file": "features/authentication-audit.feature",
+      "title": "Authentication Audit › Invalid password does not create a session token record",
+      "status": "failed",
+      "durationMs": 93,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] When a failed login request record is inserted into the authentication flow\n  [skipped] And the session storage table is queried for the account\n  [skipped] And the audit log is queried for the failed login event\n  [skipped] Then no active session row is created for account ACCT-TEST-00001\n  [skipped] And no session token is persisted for the failed attempt\n  [skipped] And a failed-login audit entry is inserted with the account identifier and failure outcome populated\n  [passed] After"
+    },
+    {
+      "file": "features/login-validation.feature",
+      "title": "Login Validation › Blank email field prevents login and shows inline validation",
+      "status": "failed",
+      "durationMs": 99,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\" and clicks the Login button\n  [ambiguous] When the user clicks the Login button\n  [skipped] And the user observes the email field and page state\n  [skipped] Then an inline validation error appears for the email field indicating that the email is required\n  [skipped] And the login submission is blocked\n  [ambiguous] And the homepage is not displayed\n  [passed] After"
+    },
+    {
+      "file": "features/login-validation.feature",
+      "title": "Login Validation › Malformed email format is blocked with field-level validation",
+      "status": "failed",
+      "durationMs": 122,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\" and clicks the Login button\n  [ambiguous] When the user clicks the Login button\n  [skipped] And the user observes the email field and page state\n  [skipped] Then an inline validation error appears beneath the email field indicating an invalid email format\n  [skipped] And the login request is not accepted\n  [ambiguous] And the homepage is not displayed\n  [passed] After"
+    },
+    {
+      "file": "features/login-validation.feature",
+      "title": "Login Validation › Whitespace-only email is rejected before authentication submission",
+      "status": "failed",
+      "durationMs": 115,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [undefined] And the user enters username \"standard_user\" and password \"secret_sauce\" and clicks the Login button\n  [ambiguous] When the user clicks the Login button\n  [skipped] And the user observes the email field and page state\n  [skipped] Then the application treats the whitespace-only email as invalid\n  [skipped] And an inline validation error is shown for the email field\n  [ambiguous] And the login page remains visible\n  [skipped] And no homepage redirect occurs\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me keeps session active after browser restart with valid credentials",
+      "status": "failed",
+      "durationMs": 199,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user selects the Remember me checkbox\n  [skipped] And the user enters the username \"Test User\"\n  [skipped] And the user enters the password \"P@ssw0rd-TEST-0001\"\n  [ambiguous] And the user clicks the Login button\n  [skipped] And the user closes the browser window\n  [skipped] And the user reopens the browser\n  [ambiguous] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user remains signed in after the browser is reopened\n  [skipped] And the account home or authenticated landing page is displayed without showing the login form\n  [skipped] And the header continues to show the signed-in account state for the configured persistence period\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me unchecked returns user to login page after browser restart",
+      "status": "failed",
+      "durationMs": 91,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user leaves the Remember me checkbox cleared\n  [skipped] And the user enters the username \"Test User\"\n  [skipped] And the user enters the password \"P@ssw0rd-TEST-0002\"\n  [ambiguous] And the user clicks the Login button\n  [skipped] And the user closes the browser window\n  [skipped] And the user reopens the browser\n  [ambiguous] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user is not signed in after the browser is reopened\n  [skipped] And the login page is displayed\n  [skipped] And no authenticated account header is shown\n  [skipped] And the user is prompted to log in again\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me selected with blank credentials shows inline validation and no sign-in",
+      "status": "failed",
+      "durationMs": 83,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user selects the Remember me checkbox\n  [skipped] And the user leaves the username field blank\n  [skipped] And the user leaves the password field blank\n  [ambiguous] And the user clicks the Login button\n  [skipped] Then inline validation messages appear beneath the Username and Password fields indicating that both fields are required\n  [skipped] And the login is not submitted successfully\n  [skipped] And no authenticated session is created\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me selected with whitespace-only credentials is rejected",
+      "status": "failed",
+      "durationMs": 85,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user selects the Remember me checkbox\n  [skipped] And the user enters a whitespace-only value in the username field\n  [skipped] And the user enters a whitespace-only value in the password field\n  [ambiguous] And the user clicks the Login button\n  [skipped] Then inline validation messages appear for the Username and Password fields indicating invalid input\n  [skipped] And the page remains on the login screen\n  [skipped] And no persistent session is created\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me selected with maximum-length valid credentials remains active after browser restart",
+      "status": "failed",
+      "durationMs": 78,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user selects the Remember me checkbox\n  [skipped] And the user enters the username \"TestUserMaxLen0000000001\"\n  [skipped] And the user enters the password \"P@ssw0rd-TEST-0006-MAXLEN\"\n  [ambiguous] And the user clicks the Login button\n  [skipped] And the user closes the browser window\n  [skipped] And the user reopens the browser\n  [ambiguous] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user remains signed in after the browser is reopened\n  [skipped] And the authenticated landing page is displayed\n  [skipped] And the login screen is not shown\n  [skipped] And the maximum-length values are accepted without visible truncation errors\n  [passed] After"
+    },
+    {
+      "file": "features/remember-me-sessions.feature",
+      "title": "Remember Me Sessions › Remember me selected with expired credentials cannot reopen session after browser restart",
+      "status": "failed",
+      "durationMs": 112,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user selects the Remember me checkbox\n  [skipped] And the user enters the username \"Test User\"\n  [skipped] And the user enters the password \"P@ssw0rd-TEST-0005\"\n  [ambiguous] And the user clicks the Login button\n  [skipped] And the user closes the browser window\n  [skipped] And the user waits until the configured persistence period has elapsed\n  [skipped] And the user reopens the browser\n  [ambiguous] And the user navigates to \"https://www.saucedemo.com/\"\n  [skipped] Then the user is signed out after the persistence period has expired\n  [skipped] And the login page is displayed instead of the authenticated landing page\n  [skipped] And the session is not restored\n  [passed] After"
+    },
+    {
+      "file": "features/user-login.feature",
+      "title": "User Login › Valid credentials redirect to homepage and display account name in the header",
+      "status": "failed",
+      "durationMs": 81,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [skipped] And the user waits for the redirect to complete\n  [skipped] Then the homepage header displays the account name Test User\n  [skipped] And the login page is no longer visible\n  [passed] After"
+    },
+    {
+      "file": "features/user-login.feature",
+      "title": "User Login › Incorrect password keeps user on login page and shows an authentication error",
+      "status": "failed",
+      "durationMs": 74,
+      "error": "Ambiguous step: \"Given the user navigates to \"https://www.saucedemo.com/\"\"",
+      "stack": "\nSteps:\n  [passed] Before\n  [ambiguous] Given the user navigates to \"https://www.saucedemo.com/\"\n  [ambiguous] When the user enters valid credentials and clicks the Login button\n  [ambiguous] Then the login page remains visible\n  [skipped] And an authentication error message appears on the page\n  [ambiguous] And the homepage is not displayed\n  [skipped] And the account name does not appear in the header\n  [passed] After"
+    }
+  ],
+  "error": null
+}

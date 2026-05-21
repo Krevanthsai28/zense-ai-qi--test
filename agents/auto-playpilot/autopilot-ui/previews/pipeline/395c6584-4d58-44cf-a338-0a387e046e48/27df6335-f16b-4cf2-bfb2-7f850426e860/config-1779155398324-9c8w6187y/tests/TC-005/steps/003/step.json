@@ -1,0 +1,36 @@
+{
+  "index": 3,
+  "text": "And the user observes the email field and page state",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "reasoning": "The page state should be observed, so verify the current post-login inventory page is visible.",
+      "locator": "getByRole('button', { name: 'Logout' })",
+      "assertType": "visible",
+      "expected": ""
+    },
+    {
+      "action": "assert",
+      "reasoning": "Confirm the app remains on the inventory page as part of the page state observation.",
+      "assertType": "urlContains",
+      "expected": "inventory"
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 17077,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('button', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('button', { name: 'Logout' })",
+    "stepText": "And the user observes the email field and page state",
+    "message": "Element not visible: getByRole('button', { name: 'Logout' })"
+  }
+}

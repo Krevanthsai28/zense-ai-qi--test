@@ -1,0 +1,32 @@
+{
+  "index": 3,
+  "text": "Then the user queries the downstream login activity store for Event ID \"ACCT-TEST-00007\"",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "ACCT-TEST-00007",
+      "assertType": "containsText",
+      "reasoning": "The step asks to query the downstream login activity store for this Event ID, so verify the record identifier is present."
+    }
+  ],
+  "locator": null,
+  "status": "partial",
+  "durationMs": 4086,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs",
+  "error": "Page does not contain expected text \"ACCT-TEST-00007\". Closest visible text: \"Epic sadface: Password is required\"",
+  "assertion": {
+    "type": "containstext",
+    "expected": "ACCT-TEST-00007",
+    "actual": "Epic sadface: Password is required | Epic sadface: Password is required",
+    "locator": null,
+    "stepText": "Then the user queries the downstream login activity store for Event ID \"ACCT-TEST-00007\"",
+    "message": "Page does not contain expected text \"ACCT-TEST-00007\". Closest visible text: \"Epic sadface: Password is required\"",
+    "autoApplied": true,
+    "appliedTo": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779147737145/features/tc00021.feature",
+    "newStepText": "Then the user queries the downstream login activity store for Event ID \"Epic sadface: Password is required\""
+  }
+}

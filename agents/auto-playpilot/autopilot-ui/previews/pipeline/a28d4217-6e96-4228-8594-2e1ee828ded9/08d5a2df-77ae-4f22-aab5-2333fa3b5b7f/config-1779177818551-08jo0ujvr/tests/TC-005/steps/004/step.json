@@ -1,0 +1,35 @@
+{
+  "index": 4,
+  "text": "And the entered values are preserved correctly through submission",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Username')",
+      "assertType": "visible",
+      "reasoning": "Verify the username field is present to check preserved input state."
+    },
+    {
+      "action": "assert",
+      "locator": "getByPlaceholder('Password')",
+      "assertType": "visible",
+      "reasoning": "Verify the password field is present to check preserved input state."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33424,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Username')",
+    "stepText": "And the entered values are preserved correctly through submission",
+    "message": "Element not visible: getByPlaceholder('Username')"
+  }
+}

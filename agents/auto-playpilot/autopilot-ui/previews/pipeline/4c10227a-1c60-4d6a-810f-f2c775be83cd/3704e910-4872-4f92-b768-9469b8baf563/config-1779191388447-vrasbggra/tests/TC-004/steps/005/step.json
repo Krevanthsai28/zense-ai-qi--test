@@ -1,0 +1,20 @@
+{
+  "index": 5,
+  "text": "And the user remains on the login page",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "urlNotContains",
+      "expected": "/login",
+      "reasoning": "The step requires remaining on the login page, so the URL should not be a post-login page."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 4826,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

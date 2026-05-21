@@ -1,0 +1,18 @@
+{
+  "index": 2,
+  "text": "And the user submits the login form using the maximum supported values",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "noop",
+      "reasoning": "The login form was already submitted in the prior step and the app is already on the inventory page."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 3542,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

@@ -1,0 +1,21 @@
+{
+  "index": 5,
+  "text": "And the dashboard is not displayed",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "getByText('Dashboard')",
+      "expected": "",
+      "reasoning": "The dashboard should not be visible on this page."
+    }
+  ],
+  "locator": "getByText('Dashboard')",
+  "status": "success",
+  "durationMs": 34719,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

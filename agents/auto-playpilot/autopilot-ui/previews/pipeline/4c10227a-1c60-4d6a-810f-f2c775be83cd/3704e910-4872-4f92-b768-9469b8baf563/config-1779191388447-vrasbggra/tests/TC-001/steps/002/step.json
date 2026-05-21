@@ -1,0 +1,27 @@
+{
+  "index": 2,
+  "text": "When the user enters username \"testuser001\" and password \"invalid-pass-0001\"",
+  "sourceStep": 2,
+  "actions": [
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Username')",
+      "value": "testuser001",
+      "reasoning": "The step asks to enter the specified username."
+    },
+    {
+      "action": "fill",
+      "locator": "getByPlaceholder('Password')",
+      "value": "invalid-pass-0001",
+      "reasoning": "The step asks to enter the specified password."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 33755,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+}

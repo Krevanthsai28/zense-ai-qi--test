@@ -1,0 +1,30 @@
+{
+  "index": 5,
+  "text": "Then all entered password characters remain masked for the full input length",
+  "sourceStep": 5,
+  "actions": [
+    {
+      "action": "assert",
+      "expected": "password input remains masked for the full input length",
+      "assertType": "visible",
+      "locator": "getByPlaceholder('Password')",
+      "reasoning": "Verify the password field is present and the entered value stays masked."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 18424,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByPlaceholder('Password')",
+  "assertion": {
+    "type": "visible",
+    "expected": "password input remains masked for the full input length",
+    "actual": "not visible",
+    "locator": "getByPlaceholder('Password')",
+    "stepText": "Then all entered password characters remain masked for the full input length",
+    "message": "Element not visible: getByPlaceholder('Password')"
+  }
+}

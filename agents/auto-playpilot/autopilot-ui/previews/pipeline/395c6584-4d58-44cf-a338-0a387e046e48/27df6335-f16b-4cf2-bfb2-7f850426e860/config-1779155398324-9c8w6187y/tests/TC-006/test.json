@@ -1,0 +1,272 @@
+{
+  "id": "TC-006",
+  "dirName": "TC-006",
+  "index": 5,
+  "title": "Remember me keeps session active after browser restart with valid credentials",
+  "sourceFile": "/Users/AG125765/NewZen/zense-ai-qi-demo/agents/auto-playpilot/autopilot-ui/generated-projects/playwright-typescript-framework-1779155398059/features/remember-me-sessions.feature",
+  "status": "partial",
+  "startedAt": 1779155923455,
+  "steps": [
+    {
+      "index": 0,
+      "text": "Given the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 0,
+      "actions": [
+        {
+          "action": "goto",
+          "value": "https://www.saucedemo.com/",
+          "reasoning": "The step instructs navigation to the application URL."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 7047,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 1,
+      "text": "When the user enters valid credentials and clicks the Login button",
+      "sourceStep": 1,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "standard_user",
+          "reasoning": "Enter the configured valid username."
+        },
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "secret_sauce",
+          "reasoning": "Enter the configured valid password."
+        },
+        {
+          "action": "click",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "reasoning": "Submit the login form."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 31974,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 2,
+      "text": "And the user selects the Remember me checkbox",
+      "sourceStep": 2,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The user is already on the post-login inventory page, and this step is not representable in the current snapshot as a visible Remember me checkbox to select."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4332,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 3,
+      "text": "And the user enters the username \"Test User\"",
+      "sourceStep": 3,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Username')",
+          "value": "Test User",
+          "reasoning": "The step explicitly asks to enter the given username."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 17136,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Username').first()\u001b[22m\n"
+    },
+    {
+      "index": 4,
+      "text": "And the user enters the password \"P@ssw0rd-TEST-0001\"",
+      "sourceStep": 4,
+      "actions": [
+        {
+          "action": "fill",
+          "locator": "getByPlaceholder('Password')",
+          "value": "P@ssw0rd-TEST-0001",
+          "reasoning": "The step explicitly asks to enter the specified password."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 19365,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "locator.fill: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByPlaceholder('Password').first()\u001b[22m\n"
+    },
+    {
+      "index": 5,
+      "text": "And the user clicks the Login button",
+      "sourceStep": 5,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The Login button was already clicked in the prior actions, so there is nothing to do for this step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4307,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 6,
+      "text": "And the user closes the browser window",
+      "sourceStep": 6,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The step asks to close the browser window, which cannot be represented as an in-page browser action here."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 3117,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 7,
+      "text": "And the user reopens the browser",
+      "sourceStep": 7,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "The browser is already open on the app page; reopening the browser has no further UI action in this snapshot."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1935,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 8,
+      "text": "And the user navigates to \"https://www.saucedemo.com/\"",
+      "sourceStep": 8,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 1719,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 9,
+      "text": "Then the user remains signed in after the browser is reopened",
+      "sourceStep": 9,
+      "actions": [
+        {
+          "action": "assert",
+          "expected": "inventory",
+          "assertType": "urlContains",
+          "reasoning": "The user should still be on the authenticated inventory page after reopening."
+        },
+        {
+          "action": "assert",
+          "locator": "getByRole('link', { name: 'Logout' })",
+          "assertType": "visible",
+          "reasoning": "A visible Logout control confirms the signed-in state remains active."
+        }
+      ],
+      "locator": null,
+      "status": "error",
+      "durationMs": 16761,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs",
+      "error": "Element not visible: getByRole('link', { name: 'Logout' })",
+      "assertion": {
+        "type": "visible",
+        "expected": "",
+        "actual": "not visible",
+        "locator": "getByRole('link', { name: 'Logout' })",
+        "stepText": "Then the user remains signed in after the browser is reopened",
+        "message": "Element not visible: getByRole('link', { name: 'Logout' })"
+      }
+    },
+    {
+      "index": 10,
+      "text": "And the account home or authenticated landing page is displayed without showing the login form",
+      "sourceStep": 10,
+      "actions": [
+        {
+          "action": "assert",
+          "assertType": "hidden",
+          "locator": "getByRole('button', { name: 'Login' })",
+          "expected": "",
+          "value": "",
+          "reasoning": "The login form should not be displayed on the authenticated page."
+        }
+      ],
+      "locator": "getByRole('button', { name: 'Login' })",
+      "status": "success",
+      "durationMs": 34696,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    },
+    {
+      "index": 11,
+      "text": "And the header continues to show the signed-in account state for the configured persistence period",
+      "sourceStep": 11,
+      "actions": [
+        {
+          "action": "noop",
+          "reasoning": "All LLM-suggested actions contradicted the step text or were already executed in a prior step."
+        }
+      ],
+      "locator": null,
+      "status": "success",
+      "durationMs": 4872,
+      "beforeScreenshot": "before.png",
+      "afterScreenshot": "after.png",
+      "url": "https://www.saucedemo.com/inventory.html",
+      "title": "Swag Labs"
+    }
+  ],
+  "videoFile": "page@6ddab5df9daf7e82535883e13a0e8fb6.webm",
+  "narrative": "The user signed in to the SauceDemo site with valid credentials, selected the Remember me option, and then closed the browser. After reopening the browser and returning to the site, the session was expected to remain active so the user would still be signed in and see the authenticated landing page instead of the login form.",
+  "completedAt": 1779156076448,
+  "durationMs": 152993
+}

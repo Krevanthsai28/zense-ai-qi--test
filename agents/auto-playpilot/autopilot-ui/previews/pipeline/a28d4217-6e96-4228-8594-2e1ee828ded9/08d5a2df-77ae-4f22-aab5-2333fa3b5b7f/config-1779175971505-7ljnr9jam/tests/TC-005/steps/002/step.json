@@ -1,0 +1,12 @@
+{
+  "index": 2,
+  "text": "And the login form is submitted using the maximum supported values",
+  "sourceStep": 2,
+  "actions": [],
+  "locator": null,
+  "status": "error",
+  "durationMs": 744,
+  "beforeScreenshot": "before.png",
+  "error": "Step interpretation failed: Azure ChatCompletions API error 401: {\"error\":{\"code\":\"Unauthorized\",\"message\": \"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource.\"}}",
+  "afterScreenshot": "after.png"
+}

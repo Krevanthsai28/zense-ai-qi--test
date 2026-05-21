@@ -1,0 +1,37 @@
+{
+  "index": 3,
+  "text": "Then inline validation messages appear for the username field and the password field",
+  "sourceStep": 3,
+  "actions": [
+    {
+      "action": "assert",
+      "reasoning": "The empty-login attempt should surface username and password validation messages.",
+      "locator": "getByText(/Username is required|Epic sadface: Username is required/i)",
+      "assertType": "visible",
+      "expected": ""
+    },
+    {
+      "action": "assert",
+      "reasoning": "The empty-login attempt should surface password validation messages.",
+      "locator": "getByText(/Password is required|Epic sadface: Password is required/i)",
+      "assertType": "visible",
+      "expected": ""
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 1889,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByText(/Password is required|Epic sadface: Password is required/i)",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByText(/Username is required|Epic sadface: Username is required/i)",
+    "stepText": "Then inline validation messages appear for the username field and the password field",
+    "message": "Element not visible: getByText(/Username is required|Epic sadface: Username is required/i)"
+  }
+}

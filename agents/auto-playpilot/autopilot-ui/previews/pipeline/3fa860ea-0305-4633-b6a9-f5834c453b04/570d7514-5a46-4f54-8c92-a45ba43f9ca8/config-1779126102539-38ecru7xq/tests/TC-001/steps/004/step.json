@@ -1,0 +1,20 @@
+{
+  "index": 4,
+  "text": "And no login errors are shown",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "hidden",
+      "locator": "text=Epic sadface: Username and password do not match any user in this service",
+      "reasoning": "The step requires confirming that no login error banner is shown."
+    }
+  ],
+  "locator": "text=Epic sadface: Username and password do not match any user in this service",
+  "status": "success",
+  "durationMs": 33486,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

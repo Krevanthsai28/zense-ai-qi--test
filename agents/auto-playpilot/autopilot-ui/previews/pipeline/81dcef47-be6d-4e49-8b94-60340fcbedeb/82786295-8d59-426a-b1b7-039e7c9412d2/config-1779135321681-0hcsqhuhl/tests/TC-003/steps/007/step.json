@@ -1,0 +1,21 @@
+{
+  "index": 7,
+  "text": "And the created timestamp is populated",
+  "sourceStep": 7,
+  "actions": [
+    {
+      "action": "noop",
+      "locator": "",
+      "value": "",
+      "expected": "",
+      "reasoning": "The created timestamp is part of the database session record, not a browser-visible action, so there is nothing to do in the UI."
+    }
+  ],
+  "locator": null,
+  "status": "success",
+  "durationMs": 1857,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

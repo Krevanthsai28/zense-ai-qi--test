@@ -1,0 +1,36 @@
+{
+  "index": 4,
+  "text": "Then the password field is masked after autofill completes",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByRole('button', { name: 'Logout' })",
+      "expected": "",
+      "reasoning": "The app is already on the post-login page, so the password field can be inferred to have been autofilled and masked if login succeeded."
+    },
+    {
+      "action": "assert",
+      "assertType": "urlContains",
+      "expected": "/inventory.html",
+      "reasoning": "Being on the inventory page confirms the autofill/login flow completed before checking masking."
+    }
+  ],
+  "locator": null,
+  "status": "error",
+  "durationMs": 16669,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs",
+  "error": "Element not visible: getByRole('button', { name: 'Logout' })",
+  "assertion": {
+    "type": "visible",
+    "expected": "",
+    "actual": "not visible",
+    "locator": "getByRole('button', { name: 'Logout' })",
+    "stepText": "Then the password field is masked after autofill completes",
+    "message": "Element not visible: getByRole('button', { name: 'Logout' })"
+  }
+}

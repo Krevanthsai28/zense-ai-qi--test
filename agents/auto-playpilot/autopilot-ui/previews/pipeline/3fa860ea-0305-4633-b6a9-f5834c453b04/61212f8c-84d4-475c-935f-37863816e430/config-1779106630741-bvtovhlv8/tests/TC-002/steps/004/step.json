@@ -1,0 +1,22 @@
+{
+  "index": 4,
+  "text": "And the user remains unauthenticated",
+  "sourceStep": 4,
+  "actions": [
+    {
+      "action": "assert",
+      "assertType": "visible",
+      "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+      "expected": "",
+      "value": "",
+      "reasoning": "Remaining unauthenticated is indicated by the generic login error still being visible on the login page."
+    }
+  ],
+  "locator": "getByText('Epic sadface: Username and password do not match any user in this service')",
+  "status": "success",
+  "durationMs": 2434,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}
