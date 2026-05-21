@@ -28,3 +28,9 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Auto-PlayPilot runtime artifacts (test execution outputs, cloned target repos, screenshots, helper scripts)
+agents/auto-playpilot/autopilot-ui/previews/
+agents/auto-playpilot/autopilot-ui/executions/
+agents/auto-playpilot/autopilot-ui/cloned/
+agents/auto-playpilot/autopilot-ui/scripts/
