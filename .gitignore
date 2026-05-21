@@ -34,3 +34,21 @@ agents/auto-playpilot/autopilot-ui/previews/
 agents/auto-playpilot/autopilot-ui/executions/
 agents/auto-playpilot/autopilot-ui/cloned/
 agents/auto-playpilot/autopilot-ui/scripts/
+
+# Agent runtime outputs (audits, reports, executions, workspaces)
+agents/Accessibility/audit-*/
+agents/Accessibility/reports/
+agents/Accessibility/projects/
+agents/Accessibility/untitled folder/
+agents/Accessibility/updated_report_*/
+agents/game-xi/outputs/
+agents/perf-xi/brownfield_workload/
+agents/perf-xi/greenfield_workload/
+agents/perf-xi/script_automation/
+agents/perf-xi/workspace/
+agents/secure-xi/reports/
+agents/secure-xi/internal_logs/
+
+# Python caches (should be ignored everywhere)
+**/__pycache__/
+*.pyc

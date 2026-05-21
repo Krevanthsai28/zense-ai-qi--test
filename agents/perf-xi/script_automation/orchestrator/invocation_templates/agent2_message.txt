@@ -1,8 +1,0 @@
-You are Agent 2. Input is ONE end‑to‑end journey JSON.
-Analyze using your 5‑step pipeline and produce EXACTLY:
-1) JOURNEY_ID_script_logic.json
-2) JOURNEY_ID_report.html
-Save both under: workspace/agent2/JOURNEY_ID/
-
-INPUT JOURNEY JSON PATH:
-input/journeys/JOURNEY_ID.json
