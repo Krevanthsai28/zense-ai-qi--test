@@ -39,6 +39,7 @@ export interface SecureXiInput {
   acceptance_criteria: string[];
   artifact_type: ArtifactType;
   application_name: string;
+  app_url?: string;
   services: string[];
   api_inventory: string[];
   tags: string[];
@@ -154,82 +155,228 @@ export interface PipelineReport {
   started_at: string;
   finished_at: string;
   duration_seconds: number;
-  run_status: "success" | "partial_success" | "failed";
+  run_status: "success" | "partial_success" | "failed" | "aborted";
   failed_agents: string[];
   execution_events: ExecutionEvent[];
   generated_at: string;
 }
 
-// ─── Capabilities ──────────────────────────────────────────────────────────────
+// ─── Agent Registry ───────────────────────────────────────────────────────────
 
-export type CapabilityId = "asset-discovery" | "threat-modeling" | "sast-dast" | "security-strategy";
+export type SecureXiAgentId =
+  | "asset_discovery"
+  | "threat_modeling"
+  | "sast_dast_orchestration"
+  | "api_vulnerability_testing"
+  | "fuzzing_pentest_automation"
+  | "dependency_cve_analysis"
+  | "recon"
+  | "zap_scan"
+  | "burp_scan"
+  | "api_fuzz"
+  | "findings_analysis"
+  | "security_strategy"
+  | "remediation_dashboarding";
 
-export interface Capability {
-  id: CapabilityId;
-  title: string;
+export type AgentCategory = "advisory" | "execution" | "strategy";
+
+/**
+ * Describes which input fields each agent needs. Used to drive the dynamic
+ * input panel — only fields referenced by at least one selected agent are shown.
+ *
+ * Field keys correspond to top-level `SecureXiInput` keys. Nested keys use
+ * dot notation (e.g. "tech_stack") and are resolved to the full sub-object.
+ */
+export type InputFieldKey =
+  | "application_name"
+  | "artifact_type"
+  | "description"
+  | "summary"
+  | "acceptance_criteria"
+  | "app_url"
+  | "services"
+  | "api_inventory"
+  | "tags"
+  | "tech_stack"
+  | "security_context";
+
+export interface SecureXiAgentDef {
+  id: SecureXiAgentId;
+  label: string;
   description: string;
-  agents: string[];
-  dependencies: CapabilityId[];
+  category: AgentCategory;
+  requiredFields: InputFieldKey[];
+  requiresIntegration?: "owasp-zap" | "burp-suite" | "nuclei";
   estimatedTime: string;
+  auto?: boolean;
+  /** Agent IDs that must be selected before this one becomes available. */
+  dependsOn?: SecureXiAgentId[];
 }
 
-export const CAPABILITIES: Capability[] = [
+export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
+  // ── Advisory Agents ─────────────────────────────────────────────────────
   {
-    id: "asset-discovery",
-    title: "Asset Discovery & Attack Surface Mapping",
-    description: "Maps services, endpoints, trust boundaries, and internet exposure gaps across your application.",
-    agents: ["asset_discovery"],
-    dependencies: [],
+    id: "asset_discovery",
+    label: "Asset Discovery & Attack Surface",
+    description: "Maps services, endpoints, trust boundaries, and internet exposure across your application.",
+    category: "advisory",
+    requiredFields: ["application_name", "artifact_type", "services", "api_inventory"],
     estimatedTime: "~15 sec",
   },
   {
-    id: "threat-modeling",
-    title: "Threat Modeling & Risk Profiling",
+    id: "threat_modeling",
+    label: "Threat Modeling & Risk Profiling",
     description: "STRIDE threat matrix, authentication gap analysis, data exposure risks, and privilege escalation paths.",
-    agents: ["asset_discovery", "threat_modeling"],
-    dependencies: ["asset-discovery"],
+    category: "advisory",
+    requiredFields: ["application_name", "api_inventory", "description", "acceptance_criteria", "tech_stack"],
+    estimatedTime: "~20 sec",
+    dependsOn: ["asset_discovery"],
+  },
+  {
+    id: "sast_dast_orchestration",
+    label: "SAST / DAST Orchestration",
+    description: "Generates scan plans, CI/CD failure gates, and tool recommendations (Semgrep, CodeQL, OWASP ZAP).",
+    category: "advisory",
+    requiredFields: ["application_name", "tech_stack"],
+    estimatedTime: "~15 sec",
+  },
+  {
+    id: "api_vulnerability_testing",
+    label: "API & Endpoint Vulnerability Testing",
+    description: "OWASP API Top 10 test case generation — BOLA, BFLA, injection, rate-limit bypass.",
+    category: "advisory",
+    requiredFields: ["app_url", "application_name", "api_inventory", "description", "services", "acceptance_criteria"],
+    estimatedTime: "~20 sec",
+  },
+  {
+    id: "fuzzing_pentest_automation",
+    label: "Fuzzing & Pen Test Automation",
+    description: "Fuzzing strategy, payload classes, and automated penetration test scenarios.",
+    category: "advisory",
+    requiredFields: ["app_url", "acceptance_criteria"],
+    estimatedTime: "~15 sec",
+  },
+  {
+    id: "dependency_cve_analysis",
+    label: "Dependency & CVE Analysis",
+    description: "Supply chain CVE analysis, SBOM requirements, and upgrade path recommendations.",
+    category: "advisory",
+    requiredFields: ["application_name", "api_inventory", "description", "tags", "tech_stack"],
+    estimatedTime: "~15 sec",
+  },
+
+  // ── Execution Agents ────────────────────────────────────────────────────
+  {
+    id: "recon",
+    label: "Recon & Endpoint Discovery",
+    description: "HTTP probing, DNS enumeration, and OpenAPI specification discovery.",
+    category: "execution",
+    requiredFields: ["app_url", "application_name"],
+    estimatedTime: "~30 sec",
+    dependsOn: ["api_vulnerability_testing"],
+  },
+  {
+    id: "zap_scan",
+    label: "OWASP ZAP Scan",
+    description: "Spider crawl + active vulnerability scan using OWASP ZAP proxy.",
+    category: "execution",
+    requiredFields: ["app_url"],
+    requiresIntegration: "owasp-zap",
+    estimatedTime: "~2 min",
+    dependsOn: ["api_vulnerability_testing"],
+  },
+  {
+    id: "burp_scan",
+    label: "Burp Suite Enterprise Scan",
+    description: "Automated web vulnerability scan using Burp Suite Enterprise API.",
+    category: "execution",
+    requiredFields: ["app_url"],
+    requiresIntegration: "burp-suite",
+    estimatedTime: "~3 min",
+    dependsOn: ["api_vulnerability_testing"],
+  },
+  {
+    id: "api_fuzz",
+    label: "API Fuzzing",
+    description: "OpenAPI-driven fuzzing with payload mutation and response analysis.",
+    category: "execution",
+    requiredFields: ["app_url", "api_inventory"],
+    estimatedTime: "~1 min",
+    dependsOn: ["api_vulnerability_testing"],
+  },
+
+  // ── Strategy / Auto Agents ──────────────────────────────────────────────
+  {
+    id: "findings_analysis",
+    label: "Findings Aggregation & Analysis",
+    description: "Deduplication, correlation, and enrichment of all agent findings.",
+    category: "strategy",
+    requiredFields: [],
+    estimatedTime: "~10 sec",
+    auto: true,
+  },
+  {
+    id: "security_strategy",
+    label: "Security Strategy & Test Plan",
+    description: "Comprehensive security strategy document with coverage matrix, estimation, and exportable plans.",
+    category: "strategy",
+    requiredFields: ["application_name", "description", "acceptance_criteria", "services", "api_inventory", "tech_stack", "security_context"],
     estimatedTime: "~30 sec",
   },
   {
-    id: "sast-dast",
-    title: "SAST / DAST Scan Orchestration",
-    description: "Generates scan plans, CI/CD failure gates, and tool recommendations (Semgrep, CodeQL, OWASP ZAP).",
-    agents: ["sast_dast_orchestration"],
-    dependencies: [],
-    estimatedTime: "~15 sec",
-  },
-  {
-    id: "security-strategy",
-    title: "Security Strategy & Test Plan",
-    description: "Comprehensive security test strategy document with coverage matrix, phased approach, estimation, and exportable test plan.",
-    agents: [
-      "asset_discovery", "threat_modeling", "sast_dast_orchestration",
-      "api_vulnerability_testing", "fuzzing_pentest_automation",
-      "dependency_cve_analysis", "security_strategy",
-    ],
-    dependencies: ["asset-discovery", "threat-modeling", "sast-dast"],
-    estimatedTime: "~2 min",
+    id: "remediation_dashboarding",
+    label: "Remediation & Security Dashboarding",
+    description: "Prioritised P0–P3 remediation backlog with estimated effort and assigned roles.",
+    category: "strategy",
+    requiredFields: ["application_name", "description"],
+    estimatedTime: "~10 sec",
   },
 ];
 
-/** Resolve selected capabilities into a deduplicated agent list for the backend */
-export function resolveAgents(selectedIds: CapabilityId[]): string[] {
-  const agents = new Set<string>();
-  for (const cap of CAPABILITIES) {
-    if (selectedIds.includes(cap.id)) {
-      cap.agents.forEach((a) => agents.add(a));
-    }
-  }
-  // Always append remediation if running 2+ agents
-  if (agents.size >= 2) {
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+export function getAgentDef(id: SecureXiAgentId): SecureXiAgentDef | undefined {
+  return SECUREXI_AGENTS.find((a) => a.id === id);
+}
+
+/**
+ * Resolve selected agent IDs into the final list sent to the backend,
+ * including auto-added agents (findings_analysis, remediation_dashboarding).
+ */
+export function resolveAgents(selected: SecureXiAgentId[]): string[] {
+  const agents = new Set<string>(selected);
+
+  // Auto-add findings_analysis if any execution agent is selected
+  const hasExecution = selected.some(
+    (id) => SECUREXI_AGENTS.find((a) => a.id === id)?.category === "execution",
+  );
+  if (hasExecution) agents.add("findings_analysis");
+
+  // Auto-add remediation_dashboarding if 2+ non-auto agents selected
+  if (selected.filter((id) => !SECUREXI_AGENTS.find((a) => a.id === id)?.auto).length >= 2) {
     agents.add("remediation_dashboarding");
   }
+
   return Array.from(agents);
+}
+
+/**
+ * Compute the union of all required input fields for the selected agents.
+ */
+export function getRequiredFields(selected: SecureXiAgentId[]): Set<InputFieldKey> {
+  const fields = new Set<InputFieldKey>();
+  for (const id of selected) {
+    const agent = SECUREXI_AGENTS.find((a) => a.id === id);
+    if (agent) {
+      for (const f of agent.requiredFields) fields.add(f);
+    }
+  }
+  return fields;
 }
 
 // ─── UI State ─────────────────────────────────────────────────────────────────
 
-export type WizardStep = "capabilities" | "configure" | "review" | "results";
+export type WizardStep = "agents" | "configure" | "review" | "results";
 export type SecureXiStatus = "idle" | "running" | "complete" | "error";
 
 // ─── Agent display metadata ───────────────────────────────────────────────────
@@ -258,6 +405,30 @@ export const AGENT_DISPLAY: Record<string, { label: string; description: string 
   dependency_cve_analysis: {
     label: "Dependency & CVE Analysis",
     description: "Known CVEs, SBOM requirements, upgrade paths",
+  },
+  recon: {
+    label: "Recon & Discovery",
+    description: "HTTP probing, DNS enum, OpenAPI discovery",
+  },
+  zap_scan: {
+    label: "OWASP ZAP Scan",
+    description: "Spider + active scan via ZAP proxy",
+  },
+  nuclei_scan: {
+    label: "Nuclei Scan",
+    description: "Template-based CVE & config scanning",
+  },
+  burp_scan: {
+    label: "Burp Suite Scan",
+    description: "Automated vulnerability scanning via Burp Enterprise",
+  },
+  api_fuzz: {
+    label: "API Fuzzing",
+    description: "OpenAPI-driven fuzz testing with payload mutation",
+  },
+  findings_analysis: {
+    label: "Findings Analysis",
+    description: "Deduplication & correlation of all findings",
   },
   security_strategy: {
     label: "Security Strategy",

@@ -1,0 +1,16 @@
+{
+  "index": 0,
+  "text": "Navigate to the application URL in the browser.",
+  "sourceStep": 0,
+  "action": {
+    "action": "noop",
+    "reasoning": "The browser is already on the application URL shown in the current page."
+  },
+  "locator": null,
+  "status": "success",
+  "durationMs": 1076,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

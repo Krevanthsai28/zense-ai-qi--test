@@ -1,0 +1,154 @@
+{
+  "agent_id": "sast_dast_orchestration",
+  "run_id": "RUN_95F029D34C",
+  "status": "completed",
+  "started_at": "",
+  "finished_at": "",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_6CE33C973023",
+      "agent_id": "sast_dast_orchestration",
+      "title": "Missing Rate Limiting",
+      "description": "The API lacks rate limiting, making it vulnerable to denial-of-service attacks. Implementing rate limiting prevents abuse and ensures availability of resources.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "availability",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-400"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens0"
+      ],
+      "remediation": "Implement rate limiting using `express-rate-limit` to control the number of requests per user/IP address.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_72381E762656",
+      "agent_id": "sast_dast_orchestration",
+      "title": "Lack of CSRF Protection",
+      "description": "The application doesn't have CSRF protection, which could lead to unauthorized state changes on behalf of an authenticated user. Implementing CSRF protection adds a token to requests to prevent malicious sites from exploiting this vulnerability.",
+      "severity": "medium",
+      "confidence": 0.7,
+      "category": "availability",
+      "asset_token": "API_B81495DE",
+      "endpoint_token": "https://reqres.in/api/users/2",
+      "cwe_ids": [
+        "CWE-1108"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens1"
+      ],
+      "remediation": "Implement CSRF protection using `csurf` middleware.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E4443D1BB58E",
+      "agent_id": "sast_dast_orchestration",
+      "title": "Missing Input Validation",
+      "description": "Lack of input validation could lead to injection vulnerabilities and data corruption. Implementing input validation using libraries like `joi` or `express-validator` helps ensure data integrity and prevents malicious input from affecting the application's behavior.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "integrity",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens0"
+      ],
+      "remediation": "Implement input validation using `joi` or `express-validator` to sanitize and validate user inputs.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_5FDF20913C11",
+      "agent_id": "sast_dast_orchestration",
+      "title": "No Helmet Security Middleware",
+      "description": "The application doesn't use Helmet, a best practice middleware for setting security headers.  These headers mitigate various vulnerabilities such as XSS, clickjacking, and MIME-sniffing.",
+      "severity": "medium",
+      "confidence": 0.8,
+      "category": "availability",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-119"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens0"
+      ],
+      "remediation": "Implement Helmet middleware to set recommended security headers.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_E81AFD36D5DA",
+      "agent_id": "sast_dast_orchestration",
+      "title": "Missing Secret Scanning",
+      "description": "Sensitive information like API keys or passwords might be stored in code or configuration files without proper scanning.  Utilizing tools like Bearer CLI helps detect and redact these secrets, preventing accidental exposure.",
+      "severity": "critical",
+      "confidence": 0.9,
+      "category": "confidentiality",
+      "asset_token": "API_B81495DE",
+      "endpoint_token": null,
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement secret scanning using Bearer CLI or similar tools.  Store secrets securely in a dedicated secrets management system.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_93F095F2B6A0",
+      "agent_id": "sast_dast_orchestration",
+      "title": "JWT Validation Missing",
+      "description": "JWT tokens are used without proper validation, which can open the door to token manipulation or exploitation. Proper JWT validation can prevent unauthorized access.",
+      "severity": "high",
+      "confidence": 0.8,
+      "category": "authentication",
+      "asset_token": "API_5F3D39E6",
+      "endpoint_token": "https://reqres.in/api/login",
+      "cwe_ids": [
+        "CWE-916"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP ASVS 4.0.3",
+        "NIST SSDF"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens0"
+      ],
+      "remediation": "Implement JWT validation and verification following best practices and guidelines.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {}
+}

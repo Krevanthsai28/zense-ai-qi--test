@@ -1,0 +1,516 @@
+{
+  "agent_id": "remediation_dashboarding",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:48:26.885775Z",
+  "finished_at": "2026-05-05T10:50:34.880528Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_11B623CAA3EC",
+      "agent_id": "remediation_dashboarding",
+      "title": "High-severity remediation ownership not explicit",
+      "description": "Critical/high remediation items exist but no clear owner was detected in story context.",
+      "severity": "medium",
+      "confidence": 0.74,
+      "category": "remediation_governance",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": null,
+      "cwe_ids": [],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST_SSDF_PO.4"
+      ],
+      "evidence_refs": [
+        "high_priority_tickets=11"
+      ],
+      "remediation": "Assign owner and due date in ticketing system before release checkpoint.",
+      "needs_human_review": false
+    }
+  ],
+  "outputs": {
+    "remediation_backlog": [
+      {
+        "ticket_key": "SEC-1001",
+        "title": "asset_discovery finding",
+        "severity": "critical",
+        "sla": "24h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_62C2F7E83E84",
+          "FDG_62C2F7E83E84",
+          "FDG_62C2F7E83E84",
+          "FDG_62C2F7E83E84",
+          "FDG_62C2F7E83E84",
+          "FDG_62C2F7E83E84"
+        ],
+        "remediation": "Validate and remediate based on security review."
+      },
+      {
+        "ticket_key": "SEC-1002",
+        "title": "fuzzing_pentest_automation finding",
+        "severity": "critical",
+        "sla": "24h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_9E7C731B8F14",
+          "FDG_9E7C731B8F14",
+          "FDG_9E7C731B8F14",
+          "FDG_9E7C731B8F14",
+          "FDG_9E7C731B8F14"
+        ],
+        "remediation": "Validate and remediate based on security review."
+      },
+      {
+        "ticket_key": "SEC-1003",
+        "title": "Missing Server-Side Rate Limiting on Login Endpoint",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_5DE119A57660",
+          "FDG_9AA8F7F2FFA8"
+        ],
+        "remediation": "Implement server-side rate limiting: max 5 failed attempts per IP per 60-second window; return HTTP 429 with Retry-After header."
+      },
+      {
+        "ticket_key": "SEC-1004",
+        "title": "JWT Signing with HS256 and Short Expiration",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_B56F65F6DE7D"
+        ],
+        "remediation": "Migrate to asymmetric signing (e.g., RS256) and implement robust secret key management practices."
+      },
+      {
+        "ticket_key": "SEC-1005",
+        "title": "Potential BOLA Vulnerability in User Profile Endpoint",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_08CAC97A3AD1"
+        ],
+        "remediation": "Implement robust authorization checks to ensure only authorized users can access specific user profiles."
+      },
+      {
+        "ticket_key": "SEC-1006",
+        "title": "Unknown Endpoints /api/unknown and /api/unknown/2",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_A204EC61BAD5"
+        ],
+        "remediation": "Investigate and remove or properly secure the unknown endpoints."
+      },
+      {
+        "ticket_key": "SEC-1007",
+        "title": "Missing Input Validation on Registration Endpoint",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_046D9C614965"
+        ],
+        "remediation": "Implement robust input validation and sanitization on the registration endpoint."
+      },
+      {
+        "ticket_key": "SEC-1008",
+        "title": "Lack of Secure Key Management",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_F4F34788E665"
+        ],
+        "remediation": "Implement secure key rotation and storage practices for the JWT signing key."
+      },
+      {
+        "ticket_key": "SEC-1009",
+        "title": "Potential for Information Disclosure via Unknown Endpoints",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_EC4369FEA727"
+        ],
+        "remediation": "Audit all endpoints and remove or secure any unknown or unnecessary endpoints."
+      },
+      {
+        "ticket_key": "SEC-1010",
+        "title": "Missing Error Handling and Logging",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_D6695FAFC199"
+        ],
+        "remediation": "Implement comprehensive error handling and logging mechanisms."
+      },
+      {
+        "ticket_key": "SEC-1011",
+        "title": "JWT Algorithm Confusion Vulnerability",
+        "severity": "critical",
+        "sla": "24h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_390859D607B7",
+          "FDG_84CB3FF849A0",
+          "FDG_2A55130937E3",
+          "FDG_1F710483CE7C"
+        ],
+        "remediation": "Migrate to asymmetric cryptography (e.g., RS256) and strictly validate the JWT algorithm on the server-side.  Store the private key securely in a secrets manager.  Implement robust JWT header validation to prevent algorithm manipulation."
+      },
+      {
+        "ticket_key": "SEC-1012",
+        "title": "Missing Rate Limiting on Login Endpoint",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_2D646DD0AE5D",
+          "FDG_72E49CBE37FA",
+          "FDG_A7F6B90DF62A",
+          "FDG_E1203AE4D152"
+        ],
+        "remediation": "Implement server-side rate limiting on the /api/login endpoint, allowing a maximum of 5 failed attempts per IP address within a 60-second window.  Return an HTTP 429 status code with a Retry-After header to inform clients of the rate limit."
+      },
+      {
+        "ticket_key": "SEC-1013",
+        "title": "Broken Access Control - User Profile Access",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_C5035641A398",
+          "FDG_2EC8DE4235EC",
+          "FDG_488AD37FB8C6"
+        ],
+        "remediation": "Implement robust authorization checks on all endpoints that access user data.  Ensure that users can only access their own data and that appropriate permissions are enforced."
+      },
+      {
+        "ticket_key": "SEC-1014",
+        "title": "Insufficient Input Validation - Unknown Endpoint",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_514B95746DBA"
+        ],
+        "remediation": "Implement strict input validation on all endpoints, including the `/api/unknown` endpoint.  Sanitize user input to prevent XSS and other injection attacks."
+      },
+      {
+        "ticket_key": "SEC-1015",
+        "title": "Missing Output Encoding",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_C3D7E6986F8A",
+          "FDG_83A0884A7989"
+        ],
+        "remediation": "Implement proper output encoding on all user-supplied data before rendering it in the browser. Use a context-aware encoding library to prevent XSS attacks."
+      },
+      {
+        "ticket_key": "SEC-1016",
+        "title": "Insecure Direct Object Reference (IDOR)",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_15E59193E156"
+        ],
+        "remediation": "Implement robust authorization checks on all endpoints that modify data. Ensure that users can only modify their own data and that appropriate permissions are enforced. Use indirect object references instead of direct IDs."
+      },
+      {
+        "ticket_key": "SEC-1017",
+        "title": "Potential Information Disclosure - Audit Log Service",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_C8722C4C99E5"
+        ],
+        "remediation": "Review the AuditLogService's logging practices to ensure that sensitive information is not logged. Implement strict access controls to prevent unauthorized access to audit logs."
+      },
+      {
+        "ticket_key": "SEC-1018",
+        "title": "Weak Password Policy",
+        "severity": "low",
+        "sla": "30d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_6169811D3923"
+        ],
+        "remediation": "Enforce a strong password policy that requires users to create complex passwords and change them regularly."
+      },
+      {
+        "ticket_key": "SEC-1019",
+        "title": "Insufficient Input Validation - User Registration",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_69231468FB60"
+        ],
+        "remediation": "Implement strict input validation on all user-supplied data, including length limits, character restrictions, and sanitization.  Use parameterized queries to prevent SQL injection."
+      },
+      {
+        "ticket_key": "SEC-1020",
+        "title": "Missing Audit Logging",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_E1C98C1DED94"
+        ],
+        "remediation": "Implement detailed audit logging to record all significant events, including user logins, data access, and modifications.  Ensure that logs are securely stored and regularly reviewed."
+      },
+      {
+        "ticket_key": "SEC-1021",
+        "title": "Potential for Sensitive Data Exposure",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_3871611D7A42"
+        ],
+        "remediation": "Review the functionality and purpose of the /api/unknown endpoint.  Restrict access to this endpoint if it contains sensitive information or functionality."
+      },
+      {
+        "ticket_key": "SEC-1022",
+        "title": "Outdated Node.js Version",
+        "severity": "low",
+        "sla": "30d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_A257CA1E93B1"
+        ],
+        "remediation": "Upgrade Node.js to the latest stable version.  Regularly monitor for security updates and apply them promptly."
+      },
+      {
+        "ticket_key": "SEC-1023",
+        "title": "Lack of Encryption in Transit",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_E028E408EC77"
+        ],
+        "remediation": "Enforce HTTPS for all communication between the client and the server.  Configure TLS/SSL certificates correctly and ensure that strong cipher suites are used."
+      },
+      {
+        "ticket_key": "SEC-1024",
+        "title": "Insufficient Input Validation",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_DC68F01A9D6A"
+        ],
+        "remediation": "Implement robust input validation and sanitization on all API endpoints to prevent injection attacks.  Use parameterized queries or prepared statements to prevent SQL injection."
+      },
+      {
+        "ticket_key": "SEC-1025",
+        "title": "Insecure Direct Object References (IDOR)",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_2A10F7E48A9D"
+        ],
+        "remediation": "Avoid using direct object references in URLs.  Instead, use opaque identifiers or indirect references to prevent attackers from directly accessing resources."
+      },
+      {
+        "ticket_key": "SEC-1026",
+        "title": "Lack of Logging and Monitoring",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_64F5BE2BB7C1"
+        ],
+        "remediation": "Implement comprehensive logging and monitoring of API activity, including authentication attempts, access control decisions, and error conditions.  Establish alerting mechanisms to notify administrators of suspicious activity."
+      },
+      {
+        "ticket_key": "SEC-1027",
+        "title": "Unvalidated File Upload",
+        "severity": "low",
+        "sla": "30d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_F4614049CCE3"
+        ],
+        "remediation": "Implement strict file type and size validation on all file upload endpoints.  Sanitize uploaded files to remove potentially malicious content."
+      },
+      {
+        "ticket_key": "SEC-1028",
+        "title": "Broken Access Control - User Profile Modification",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_889CB15109FA"
+        ],
+        "remediation": "Implement access control checks to ensure users can only modify their own profiles. Verify user identity and permissions before allowing profile modifications."
+      },
+      {
+        "ticket_key": "SEC-1029",
+        "title": "Insecure Direct Object Reference (IDOR) - Unknown Endpoint",
+        "severity": "high",
+        "sla": "72h",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_22FBAE62F58A"
+        ],
+        "remediation": "Implement authentication and authorization checks for the /api/unknown/2 endpoint. Ensure users are properly authenticated and authorized before accessing any resources."
+      },
+      {
+        "ticket_key": "SEC-1030",
+        "title": "Missing Input Validation - Registration",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_AB3830B55975"
+        ],
+        "remediation": "Implement robust input validation to sanitize user input during the registration process. Validate data types, lengths, and formats."
+      },
+      {
+        "ticket_key": "SEC-1031",
+        "title": "Insufficient Logging and Monitoring",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_9C4C365CEA67"
+        ],
+        "remediation": "Implement comprehensive logging and monitoring to track user activity and system events.  Include details such as timestamps, user IDs, and actions performed."
+      },
+      {
+        "ticket_key": "SEC-1032",
+        "title": "Cross-Site Scripting (XSS) Vulnerability - User Profile",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_02BFE5F13505"
+        ],
+        "remediation": "Sanitize user input and encode output to prevent XSS attacks. Implement a Content Security Policy (CSP) to restrict the sources from which scripts can be loaded."
+      },
+      {
+        "ticket_key": "SEC-1033",
+        "title": "Lack of Secure Configuration",
+        "severity": "low",
+        "sla": "30d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_B3549D2DD7ED"
+        ],
+        "remediation": "Review and harden the application's configuration. Store sensitive information securely and restrict access to configuration files."
+      },
+      {
+        "ticket_key": "SEC-1034",
+        "title": "JWT Signing with HS256 and Short Expiration",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_E82C478F42DF"
+        ],
+        "remediation": "Migrate JWT signing to RS256 using a secure key management system.  Increase the JWT expiration time to 24 hours and implement refresh tokens for extended sessions. Store the secret key in a secrets manager."
+      },
+      {
+        "ticket_key": "SEC-1035",
+        "title": "Insufficient Input Validation on User Data",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_D7BB343A5AE4"
+        ],
+        "remediation": "Implement robust input validation and sanitization for all user-supplied data.  Use parameterized queries or prepared statements to prevent SQL injection attacks.  Validate data types, lengths, and formats."
+      },
+      {
+        "ticket_key": "SEC-1036",
+        "title": "Potential Business Logic Vulnerability - User Enumeration",
+        "severity": "low",
+        "sla": "30d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_7DE139264823"
+        ],
+        "remediation": "Review API responses for any information that could be used to enumerate users.  Implement generic error messages and avoid revealing specific user details in error responses."
+      },
+      {
+        "ticket_key": "SEC-1037",
+        "title": "Missing Protection Against Cross-Site Scripting (XSS)",
+        "severity": "medium",
+        "sla": "14d",
+        "owner_role": "appsec_champion",
+        "verification": "security_retest_required",
+        "linked_findings": [
+          "FDG_A19C11F80A35"
+        ],
+        "remediation": "Implement robust output encoding and sanitization to prevent XSS attacks.  Use a Content Security Policy (CSP) to restrict the sources of scripts that can be executed in the browser."
+      }
+    ],
+    "sla_policy": {
+      "critical": "24h",
+      "high": "72h",
+      "medium": "14d",
+      "low": "30d",
+      "info": "90d"
+    },
+    "executive_summary": {
+      "total_items": 37,
+      "critical_high_items": 11,
+      "status": "action_required"
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "detail": "llm_output_invalid_using_programmatic"
+    }
+  }
+}

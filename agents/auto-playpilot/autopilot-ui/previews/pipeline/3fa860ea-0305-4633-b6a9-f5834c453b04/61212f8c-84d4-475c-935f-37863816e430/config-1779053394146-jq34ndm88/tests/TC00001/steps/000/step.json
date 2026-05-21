@@ -1,0 +1,17 @@
+{
+  "index": 0,
+  "text": "Navigate to the application URL in the browser.",
+  "sourceStep": 0,
+  "action": {
+    "action": "goto",
+    "value": "https://www.saucedemo.com/",
+    "reasoning": "Navigate to the application URL from the current inventory page."
+  },
+  "locator": null,
+  "status": "success",
+  "durationMs": 1209,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/",
+  "title": "Swag Labs"
+}

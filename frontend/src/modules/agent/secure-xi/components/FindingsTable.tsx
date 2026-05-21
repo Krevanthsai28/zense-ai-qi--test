@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -58,6 +58,15 @@ export function FindingsTable({ agentResults }: FindingsTableProps) {
       .filter((f) => agentFilter === "all" || f.agent_id === agentFilter)
       .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   }, [allFindings, severityFilter, agentFilter]);
+
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleExpand = useCallback((id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
 
   if (allFindings.length === 0) {
     return (
@@ -126,50 +135,62 @@ export function FindingsTable({ agentResults }: FindingsTableProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((f) => (
-                <tr key={f.finding_id} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-3">
-                    <Badge className={`text-xs capitalize border ${SEVERITY_BADGE[f.severity]}`}>
-                      {f.severity}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium leading-snug">{f.title}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                      {f.description}
-                    </p>
-                    {f.remediation && (
-                      <p className="text-xs text-green-700 dark:text-green-400 mt-1 line-clamp-1">
-                        Fix: {f.remediation}
+              {filtered.map((f) => {
+                const isExpanded = expanded.has(f.finding_id);
+                return (
+                  <tr key={f.finding_id} className="hover:bg-muted/30 transition-colors">
+                    <td className="px-4 py-3 align-top">
+                      <Badge className={`text-xs capitalize border ${SEVERITY_BADGE[f.severity]}`}>
+                        {f.severity}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium leading-snug">{f.title}</p>
+                      <p className={`text-xs text-muted-foreground mt-0.5 ${isExpanded ? "" : "line-clamp-1"}`}>
+                        {f.description}
                       </p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 hidden md:table-cell">
-                    <span className="text-xs text-muted-foreground">
-                      {AGENT_DISPLAY[f.agent_id]?.label ?? f.agent_id}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 hidden lg:table-cell">
-                    <span className="text-xs text-muted-foreground capitalize">
-                      {f.category?.replace(/_/g, " ") ?? "—"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 hidden lg:table-cell">
-                    <div className="flex flex-col gap-1">
-                      {f.cwe_ids.slice(0, 2).map((id) => (
-                        <span key={id} className="text-[10px] bg-muted rounded px-1.5 py-0.5 w-fit">
-                          {id}
-                        </span>
-                      ))}
-                      {f.cve_ids.slice(0, 1).map((id) => (
-                        <span key={id} className="text-[10px] bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-400 rounded px-1.5 py-0.5 w-fit">
-                          {id}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      {f.remediation && (
+                        <p className={`text-xs text-green-700 dark:text-green-400 mt-1 ${isExpanded ? "" : "line-clamp-1"}`}>
+                          <span className="font-medium">Fix:</span> {f.remediation}
+                        </p>
+                      )}
+                      {(f.description.length > 120 || (f.remediation?.length ?? 0) > 80) && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(f.finding_id)}
+                          className="text-[11px] text-red-600 dark:text-red-400 hover:underline mt-1 font-medium"
+                        >
+                          {isExpanded ? "Show less" : "Show more"}
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top hidden md:table-cell">
+                      <span className="text-xs text-muted-foreground">
+                        {AGENT_DISPLAY[f.agent_id]?.label ?? f.agent_id}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 align-top hidden lg:table-cell">
+                      <span className="text-xs text-muted-foreground capitalize">
+                        {f.category?.replace(/_/g, " ") ?? "—"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 align-top hidden lg:table-cell">
+                      <div className="flex flex-col gap-1">
+                        {f.cwe_ids.slice(0, 2).map((id) => (
+                          <span key={id} className="text-[10px] bg-muted rounded px-1.5 py-0.5 w-fit">
+                            {id}
+                          </span>
+                        ))}
+                        {f.cve_ids.slice(0, 1).map((id) => (
+                          <span key={id} className="text-[10px] bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-400 rounded px-1.5 py-0.5 w-fit">
+                            {id}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

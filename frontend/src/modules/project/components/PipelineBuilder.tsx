@@ -339,16 +339,8 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                   const categoryInfo = CATEGORY_INFO[agent.category];
                   // Check if this exact agent is already added
                   const isAlreadyAdded = pipeline.some((p) => p.agentId === agent.id);
-                  // Framework-scripts and test-script are mutually exclusive (both generate scripts)
-                  const MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS = [
-                    "auto-playpilot:framework-scripts",
-                    "auto-playpilot:test-script",
-                  ];
-                  const isMutuallyExcluded =
-                    MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(agent.id) &&
-                    pipeline.some((p) => MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(p.agentId) && p.agentId !== agent.id);
                   const isComingSoon = COMING_SOON_IDS.includes(agent.id);
-                  const isDisabled = isAlreadyAdded || isMutuallyExcluded || isComingSoon;
+                  const isDisabled = isAlreadyAdded || isComingSoon;
 
                   return (
                     <button
@@ -392,11 +384,6 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                           <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
                             <Check className="w-3 h-3 mr-1" />
                             Already in pipeline
-                          </span>
-                        )}
-                        {isMutuallyExcluded && !isAlreadyAdded && (
-                          <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
-                            Alternate script mode already in pipeline
                           </span>
                         )}
                       </div>

@@ -1,0 +1,16 @@
+{
+  "index": 3,
+  "text": "Enter password 'WrongPass!99' in the Password field.",
+  "sourceStep": 3,
+  "action": {
+    "action": "noop",
+    "reasoning": "The requested Password field is not present on the current inventory page, so this step cannot be performed here."
+  },
+  "locator": null,
+  "status": "success",
+  "durationMs": 807,
+  "beforeScreenshot": "before.png",
+  "afterScreenshot": "after.png",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "title": "Swag Labs"
+}

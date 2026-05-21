@@ -312,20 +312,51 @@ echo "ENCRYPTION_KEY:     $(node -e "console.log(require('crypto').randomBytes(3
 
 ### 4c. Create `frontend/.env.local`
 
-Replace `<VM_IP>` with your actual VM IP address (e.g., `10.0.1.50`):
+> **Critical:** `NEXT_PUBLIC_*` URLs are visible to the browser. Use the **public
+> hostname** (the one users hit, e.g. `zenseai-qi.eastus.cloudapp.azure.com`),
+> **never the private VM IP**. Chrome's *Private Network Access* policy blocks
+> public origins from calling private-IP backends over plain HTTP, even with
+> CORS headers set.
+>
+> The browser always talks to nginx on the frontend VM; nginx is responsible
+> for routing `/api/` to the backend VM (private IP) internally.
+
+Replace `<PUBLIC_HOST>` with your frontend's public hostname (e.g.
+`zenseai-qi.eastus.cloudapp.azure.com`):
 
 ```bash
 cat > /opt/zenseai/frontend/.env.local << 'EOF'
-NEXT_PUBLIC_API_BASE_URL=http://<VM_IP>/api
-NEXT_PUBLIC_KB_URL=http://localhost:8009
+# Common Backend API — same-origin, proxied to the backend VM by nginx
+NEXT_PUBLIC_API_BASE_URL=http://<PUBLIC_HOST>/api
+
+# Agent service URLs — routed through Nginx /svc/<agent>/ proxy
+NEXT_PUBLIC_DEEPSPECI_URL=http://<PUBLIC_HOST>/svc/deepspeci
+NEXT_PUBLIC_CASEGENI_URL=http://<PUBLIC_HOST>/svc/casegeni
+NEXT_PUBLIC_AUTOPLAYPILOT_URL=http://<PUBLIC_HOST>/svc/auto-playpilot
+NEXT_PUBLIC_SECUREXI_URL=http://<PUBLIC_HOST>/svc/secure-xi
+NEXT_PUBLIC_ACCESSIBILITY_API_URL=http://<PUBLIC_HOST>/svc/accessibility
+NEXT_PUBLIC_GAMEXI_URL=http://<PUBLIC_HOST>/svc/game-xi
+NEXT_PUBLIC_DATAGENI_URL=http://<PUBLIC_HOST>/svc/datageni
+NEXT_PUBLIC_PERFXI_URL=http://<PUBLIC_HOST>/svc/perf-xi
+NEXT_PUBLIC_DEFECT_INTELLIGENCE_URL=http://<PUBLIC_HOST>/svc/defect-intelligence
+NEXT_PUBLIC_PAYMENTS_RAIL_URL=http://<PUBLIC_HOST>/svc/payments-rail
 EOF
 ```
 
-Then edit it to replace the placeholder:
+Then edit it to replace **all** `<PUBLIC_HOST>` placeholders:
 
 ```bash
 nano /opt/zenseai/frontend/.env.local
 ```
+
+> **Important:** `NEXT_PUBLIC_*` variables are baked into the frontend at build time.
+> After editing this file you **must** rebuild the frontend (Step 5).
+>
+> If you see browser errors like *"blocked by CORS policy: The request client
+> is not a secure context and the resource is in more-private address space
+> `local`"*, it means the build still has a private IP baked in — re-check
+> `.env.local`, rebuild (`cd /opt/zenseai/frontend && npm run build`), and
+> restart the frontend (`pm2 restart frontend`).
 
 ### 4d. Edit `agents/.env` — LLM Keys and Knowledge Base
 
@@ -415,6 +446,35 @@ cd /opt/zenseai/backend && npm run prisma:seed
 
 ## Step 7: Configure Nginx
 
+### 7a. Create the CORS snippet
+
+The frontend's public hostname differs from the agent service URLs only by path, but
+browsers still treat cross-origin preflights strictly. Create a reusable snippet that
+handles CORS for the API and every `/svc/<agent>/` proxy.
+
+> Replace `http://zenseai-qi.eastus.cloudapp.azure.com` with your actual frontend
+> origin if different (must match the `CORS_ORIGIN` value in `backend/.env`).
+
+```bash
+sudo mkdir -p /etc/nginx/snippets && sudo tee /etc/nginx/snippets/cors.conf > /dev/null << 'CORS'
+# ── CORS handling (shared across /api/ and /svc/<agent>/ locations) ──
+if ($request_method = 'OPTIONS') {
+    add_header 'Access-Control-Allow-Origin'      'http://zenseai-qi.eastus.cloudapp.azure.com' always;
+    add_header 'Access-Control-Allow-Methods'     'GET, POST, OPTIONS, PUT, DELETE, PATCH' always;
+    add_header 'Access-Control-Allow-Headers'     'Authorization,Content-Type,Accept,X-Requested-With' always;
+    add_header 'Access-Control-Allow-Credentials' 'true' always;
+    add_header 'Access-Control-Max-Age'           '86400' always;
+    add_header 'Content-Length'                   '0';
+    add_header 'Content-Type'                     'text/plain; charset=utf-8';
+    return 204;
+}
+add_header 'Access-Control-Allow-Origin'      'http://zenseai-qi.eastus.cloudapp.azure.com' always;
+add_header 'Access-Control-Allow-Credentials' 'true' always;
+CORS
+```
+
+### 7b. Write the main site config
+
 ```bash
 sudo tee /etc/nginx/conf.d/zenseai.conf > /dev/null << 'NGINX'
 upstream frontend    { server 127.0.0.1:3000; }
@@ -446,7 +506,10 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://backend_api;
+        include snippets/cors.conf;
+        # Backend runs on a separate VM (10.3.9.4). If you co-locate the
+        # backend on the same VM, use `proxy_pass http://backend_api;` instead.
+        proxy_pass http://10.3.9.4/api/;
         proxy_http_version 1.1;
         proxy_set_header Connection '';
         proxy_buffering off;
@@ -455,6 +518,122 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ─── Agent service proxies ────────────────────────────────
+    # The frontend makes direct HTTP calls to some agent endpoints
+    # (health checks, config, cancel, KB operations, file downloads).
+    # These Nginx locations proxy browser requests to internal agent
+    # ports so only port 80 needs to be exposed.
+
+    location /svc/deepspeci/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/casegeni/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8001/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/auto-playpilot/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8002/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/secure-xi/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8004/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/accessibility/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8005/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/game-xi/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8006/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/datageni/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8007/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/perf-xi/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8008/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/defect-intelligence/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8011/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /svc/payments-rail/ {
+        include snippets/cors.conf;
+        proxy_pass http://127.0.0.1:8012/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
     location /_next/static/ {

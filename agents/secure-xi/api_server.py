@@ -1,55 +1,141 @@
 from __future__ import annotations
 
-import sys
-
-# Force UTF-8 output on Windows (avoids UnicodeEncodeError with cp1252/charmap)
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-
+import os
 from pathlib import Path
-from dotenv import load_dotenv
-
-# Load shared agents/.env (one level up from this file)
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
 
+from config import settings as _settings
 from orchestrator import get_orchestrator
 from security_framework.internal_logging import configure_app_logging, get_logger, log_event
 from security_framework.jira import JiraConfig, JiraConnector
-from security_framework.llm import LlmClient, LlmConfig, resolve_timeout_seconds
+from security_framework.llm import LlmClient, LlmConfig
 from security_framework.local_docs import load_payload_from_local_path
+from security_framework.observability.metrics import MetricsRegistry
 from security_framework.prompts import AGENT_PROMPTS, GLOBAL_SYSTEM_PROMPT
+from security_framework.response import ApiError, ApiResponse
 
-ALLOWED_LLM_PROVIDERS = {"copilot_cli", "ollama_cli", "claude", "openai", "grok", "azure", "azure_foundry", "azure-foundry"}
+# --- Rate Limiting ---
+try:
+    from slowapi import Limiter, _rate_limit_exceeded_handler
+    from slowapi.errors import RateLimitExceeded
+    from slowapi.util import get_remote_address
+
+    _limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
+    _SLOWAPI_AVAILABLE = True
+except ImportError:
+    _SLOWAPI_AVAILABLE = False
+    _limiter = None  # type: ignore[assignment]
+
+# --- JWT Support ---
+try:
+    from jose import JWTError, jwt as jose_jwt  # type: ignore[import-untyped]
+
+    _JOSE_AVAILABLE = True
+except ImportError:
+    _JOSE_AVAILABLE = False
+
+
+_GATEWAY_API_KEY = _settings.api.gateway_api_key
+_JWT_SECRET = _settings.api.jwt_secret
+_JWT_ALGORITHM = _settings.api.jwt_algorithm
+_ALLOWED_FILE_DIRS = _settings.api.allowed_file_dirs or [str(Path.cwd())]
+
+
+def _verify_auth(request: Request) -> str:
+    # /health and /metrics are exempt
+    if request.url.path in {"/health", "/metrics"}:
+        return "anonymous"
+
+    # If no auth is configured, allow all (backward compatibility)
+    if not _GATEWAY_API_KEY and not _JWT_SECRET:
+        return "anonymous"
+
+    # Try X-API-Key header
+    api_key = request.headers.get("X-API-Key", "").strip()
+    if _GATEWAY_API_KEY and api_key:
+        if api_key == _GATEWAY_API_KEY:
+            return "api_key_user"
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+    # Try Bearer JWT token
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header.lower().startswith("bearer ") and _JWT_SECRET and _JOSE_AVAILABLE:
+        token = auth_header[7:].strip()
+        try:
+            payload = jose_jwt.decode(token, _JWT_SECRET, algorithms=[_JWT_ALGORITHM])
+            caller = payload.get("sub", "jwt_user")
+            return str(caller)
+        except JWTError:
+            raise HTTPException(status_code=401, detail="Invalid or expired JWT token")
+
+    if _GATEWAY_API_KEY or _JWT_SECRET:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Provide X-API-Key header or Authorization: Bearer <token>.",
+        )
+    return "anonymous"
+
+
+def _validate_file_path(file_path: str) -> Path:
+    resolved = Path(file_path).resolve()
+    for allowed_dir in _ALLOWED_FILE_DIRS:
+        allowed = Path(allowed_dir).resolve()
+        try:
+            resolved.relative_to(allowed)
+            return resolved
+        except ValueError:
+            continue
+    raise HTTPException(
+        status_code=403,
+        detail="File path not within allowed directories.",
+    )
 
 
 class LlmSettings(BaseModel):
-    provider: str = ""
+    """Accepts the structured ``llm`` object from Common Backend.
+
+    The backend sends camelCase keys (``apiKey``, ``endpoint``), so we use
+    Pydantic aliases to map them to the snake_case names the rest of the
+    secure-xi codebase expects.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    provider: str = "none"
     model: str = ""
-    api_key: str = ""
-    base_url: str = ""
-    timeout_seconds: int = 0
-    temperature: float = 0.1
+    api_key: str = Field(default="", alias="apiKey")
+    base_url: str = Field(default="", alias="endpoint")
+    timeout_seconds: int = 45
 
 
-class RunRequest(BaseModel):
+class _LlmFieldsMixin(BaseModel):
+    """Flat snake_case LLM fields injected by Common Backend alongside the
+    structured ``llm`` object.  Agents like deepspeci / casegeni / game-xi
+    consume these directly; secure-xi uses them as a fallback when the
+    structured object is absent or incomplete.
+    """
+
+    llm: Optional[LlmSettings] = None
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+
+    model_config = ConfigDict(extra="allow")
+
+
+class RunRequest(_LlmFieldsMixin):
     tenant_id: str = "TENANT_DEFAULT"
     payload: Dict[str, Any] = Field(default_factory=dict)
-    llm: Optional[LlmSettings] = None
-    eval_llm: Optional[LlmSettings] = None  # Evaluation LLM (LLM-as-a-Judge)
     selected_agents: Optional[List[str]] = None
-    kb_enabled: bool = True
-    kb_project_ids: List[str] = Field(default_factory=lambda: ["global"])
 
 
-class JiraRunRequest(BaseModel):
+class JiraRunRequest(_LlmFieldsMixin):
     tenant_id: str = "TENANT_DEFAULT"
     issue_key: str
     jira_base_url: str
@@ -58,129 +144,138 @@ class JiraRunRequest(BaseModel):
     jira_bearer_token: str = ""
     jira_verify_ssl: bool = True
     jira_acceptance_fields: List[str] = Field(default_factory=list)
-    llm: Optional[LlmSettings] = None
 
 
-class LocalFileRunRequest(BaseModel):
+class LocalFileRunRequest(_LlmFieldsMixin):
     tenant_id: str = "TENANT_DEFAULT"
     file_path: str
-    llm: Optional[LlmSettings] = None
 
 
 configure_app_logging()
 LOGGER = get_logger(__name__)
-app = FastAPI(title="Security Agent Mesh API", version="1.1.0")
+app = FastAPI(title="Security Agent Mesh API", version="2.0.0")
+
+# CORS middleware
+_cors_origins = _settings.api.cors_origins or ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Rate limiting
+if _SLOWAPI_AVAILABLE and _limiter is not None:
+    app.state.limiter = _limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
+
 default_orchestrator = get_orchestrator()
 
 
-def _build_orchestrator(llm: Optional[LlmSettings]):
-    if llm is None:
-        return get_orchestrator()
-    provider_value = (llm.provider or "").strip().lower()
-    if provider_value and provider_value not in ALLOWED_LLM_PROVIDERS:
-        raise ValueError(
-            f"Unsupported LLM provider `{llm.provider}`. "
-            f"Allowed providers: {sorted(ALLOWED_LLM_PROVIDERS)}."
+def _resolve_llm_config(body: _LlmFieldsMixin) -> Optional[LlmConfig]:
+    """Build an ``LlmConfig`` from the request, preferring the structured
+    ``llm`` object when present and falling back to flat snake_case fields.
+
+    The frontend may send a partial ``llm`` object (e.g. just model/temperature
+    from the LLM picker) which overrides the backend-injected full credentials.
+    Only trust a structured field when it holds a real value, not the Pydantic
+    default.
+    """
+    llm = body.llm
+    # A structured field is "real" only when it differs from the Pydantic default.
+    llm_provider_real = llm.provider if llm and llm.provider not in ("none", "") else None
+    llm_api_key_real = llm.api_key if llm and llm.api_key else None
+    llm_base_url_real = llm.base_url if llm and llm.base_url else None
+    llm_model_real = llm.model if llm and llm.model else None
+
+    provider = llm_provider_real or body.llm_provider or ""
+    model = llm_model_real or body.llm_model or ""
+    api_key = llm_api_key_real or body.llm_api_key or ""
+    base_url = llm_base_url_real or body.llm_endpoint or ""
+    timeout = llm.timeout_seconds if llm else 45
+
+    if not provider or provider == "none":
+        log_event(
+            LOGGER, "llm_config_resolved",
+            source="none", reason="no provider in request body",
+            had_llm_object=llm is not None,
+            had_flat_fields=body.llm_provider is not None,
         )
-    cfg = LlmConfig(
-        provider=provider_value,
-        model=llm.model,
-        api_key=llm.api_key,
-        base_url=llm.base_url,
-        timeout_seconds=resolve_timeout_seconds(provider_value, llm.timeout_seconds),
-        temperature=llm.temperature,
+        return None
+
+    log_event(
+        LOGGER, "llm_config_resolved",
+        source="structured_llm" if (llm and llm.provider and llm.provider != "none") else "flat_fields",
+        provider=provider, model=model,
+        api_key_present=bool(api_key), base_url_present=bool(base_url),
     )
+    return LlmConfig(
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
+        timeout_seconds=timeout,
+    )
+
+
+def _build_orchestrator(body: _LlmFieldsMixin):
+    cfg = _resolve_llm_config(body)
+    if cfg is None:
+        log_event(LOGGER, "orchestrator_init", llm_mode="deterministic", reason="no LLM config in request")
+        return get_orchestrator()
     client = LlmClient(cfg)
     provider = cfg.normalized_provider
-    if provider and not client.is_enabled:
+    if provider not in {"none", ""} and not client.is_enabled:
         raise ValueError(
             f"LLM provider `{provider}` is selected but not fully configured. "
             "Provide required model/key/base-url settings."
         )
+    log_event(
+        LOGGER, "orchestrator_init",
+        llm_mode="llm_only", provider=provider, model=cfg.model,
+        enabled=client.is_enabled,
+    )
     return get_orchestrator(llm_client=client)
 
 
 @app.get("/health")
 def health() -> Dict[str, str]:
     log_event(LOGGER, "api_health_check")
-    
-    result = {"status": "ok"}
-    
-    # Check KB connectivity
-    try:
-        from security_framework.knowledge_client import get_knowledge_client
-        kb_client = get_knowledge_client()
-        result["knowledge_base"] = "connected" if kb_client.health_check() else "unreachable"
-    except Exception:
-        result["knowledge_base"] = "unavailable"
-    
-    return result
+    return {"status": "ok"}
+
+
+@app.get("/metrics")
+def metrics_endpoint() -> PlainTextResponse:
+    return PlainTextResponse(MetricsRegistry.get().prometheus_text(), media_type="text/plain")
 
 
 @app.get("/agents")
-def list_agents() -> Dict[str, Any]:
-    return {
+def list_agents(caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    data = {
         "agents": list(default_orchestrator.registry.list_agents().keys()),
         "prompt_registry": sorted(AGENT_PROMPTS.keys()),
     }
+    return ApiResponse.ok(data).model_dump(mode="json")
 
 
 @app.get("/prompts")
-def get_prompts() -> Dict[str, Any]:
-    return {"global_system_prompt": GLOBAL_SYSTEM_PROMPT, "agent_prompts": AGENT_PROMPTS}
+def get_prompts(caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    data = {"global_system_prompt": GLOBAL_SYSTEM_PROMPT, "agent_prompts": AGENT_PROMPTS}
+    return ApiResponse.ok(data).model_dump(mode="json")
 
 
 @app.get("/llm/config")
-def llm_config() -> Dict[str, Any]:
-    return LlmClient.from_env().config.safe_dict()
+def llm_config(caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    data = LlmClient.from_env().config.safe_dict()
+    return ApiResponse.ok(data).model_dump(mode="json")
 
 
 @app.post("/run")
-def run_pipeline(body: RunRequest) -> Dict[str, Any]:
-    log_event(LOGGER, "api_run_start", source_type="payload", tenant_id=body.tenant_id)
-    
-    # Log received config similar to DeepSpeci
-    llm_info = body.llm
-    print(f"[Secure-Xi] Received config - llm_provider: {llm_info.provider if llm_info else 'default'}, llm_model: {llm_info.model if llm_info else 'default'}, tenant_id: {body.tenant_id}")
-    if body.eval_llm and body.eval_llm.provider:
-        print(f"[Secure-Xi] Eval LLM configured: provider={body.eval_llm.provider}, model={body.eval_llm.model}")
-    
-    # ── KB Retrieval (RAG) ──
-    kb_context = ""
-    if body.kb_enabled and body.kb_project_ids:
-        try:
-            from security_framework.knowledge_client import retrieve_knowledge_context
-            # Extract domain from payload if available
-            domain = body.payload.get("domain", "other")
-            # Build query from payload text (user stories, acceptance criteria)
-            query_parts = []
-            for story in body.payload.get("user_stories", []):
-                if isinstance(story, dict):
-                    query_parts.append(story.get("title", ""))
-                    query_parts.append(story.get("description", ""))
-                elif isinstance(story, str):
-                    query_parts.append(story)
-            query_text = " ".join(query_parts)[:500] if query_parts else None
-            kb_context = retrieve_knowledge_context(
-                domain=domain,
-                project_ids=body.kb_project_ids,
-                query=query_text,
-                enabled=True,
-            )
-            if kb_context:
-                print(f"[Secure-Xi] KB context retrieved: {len(kb_context)} chars")
-        except Exception as e:
-            print(f"[Secure-Xi] KB retrieval failed (non-fatal): {e}")
-    
-    orchestrator = _build_orchestrator(body.llm)
-    report = orchestrator.run(body.payload, tenant_id=body.tenant_id, selected_agents=body.selected_agents, kb_context=kb_context)
+def run_pipeline(body: RunRequest, caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    log_event(LOGGER, "api_run_start", source_type="payload", tenant_id=body.tenant_id, caller=caller)
+    orchestrator = _build_orchestrator(body)
+    report = orchestrator.run(body.payload, tenant_id=body.tenant_id, selected_agents=body.selected_agents)
     result = report.model_dump(mode="json")
     log_event(
         LOGGER,
@@ -190,14 +285,20 @@ def run_pipeline(body: RunRequest) -> Dict[str, Any]:
         failed_agents=result.get("failed_agents", []),
         tenant_id=body.tenant_id,
     )
-    return result
+    envelope = ApiResponse.from_pipeline_report(
+        result,
+        trace_id=result.get("run_id"),
+        failed_agents=result.get("failed_agents", []),
+    )
+    return envelope.model_dump(mode="json")
 
 
 @app.post("/run/source/local-file")
-def run_from_local_file(body: LocalFileRunRequest) -> Dict[str, Any]:
-    log_event(LOGGER, "api_run_start", source_type="local_file", tenant_id=body.tenant_id, file_path=body.file_path)
-    payload = load_payload_from_local_path(body.file_path)
-    orchestrator = _build_orchestrator(body.llm)
+def run_from_local_file(body: LocalFileRunRequest, caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    validated_path = _validate_file_path(body.file_path)
+    log_event(LOGGER, "api_run_start", source_type="local_file", tenant_id=body.tenant_id, file_path=str(validated_path))
+    payload = load_payload_from_local_path(str(validated_path))
+    orchestrator = _build_orchestrator(body)
     report = orchestrator.run(payload, tenant_id=body.tenant_id)
     result = report.model_dump(mode="json")
     result["input_source"] = {"type": "local_file", "file_path": body.file_path}
@@ -209,11 +310,16 @@ def run_from_local_file(body: LocalFileRunRequest) -> Dict[str, Any]:
         failed_agents=result.get("failed_agents", []),
         tenant_id=body.tenant_id,
     )
-    return result
+    envelope = ApiResponse.from_pipeline_report(
+        result,
+        trace_id=result.get("run_id"),
+        failed_agents=result.get("failed_agents", []),
+    )
+    return envelope.model_dump(mode="json")
 
 
 @app.post("/run/source/jira")
-def run_from_jira(body: JiraRunRequest) -> Dict[str, Any]:
+def run_from_jira(body: JiraRunRequest, caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
     log_event(
         LOGGER,
         "api_run_start",
@@ -233,7 +339,7 @@ def run_from_jira(body: JiraRunRequest) -> Dict[str, Any]:
         )
     )
     payload = connector.load_issue_payload(body.issue_key)
-    orchestrator = _build_orchestrator(body.llm)
+    orchestrator = _build_orchestrator(body)
     report = orchestrator.run(payload, tenant_id=body.tenant_id)
     result = report.model_dump(mode="json")
     result["input_source"] = {
@@ -250,149 +356,9 @@ def run_from_jira(body: JiraRunRequest) -> Dict[str, Any]:
         tenant_id=body.tenant_id,
         issue_key=body.issue_key,
     )
-    return result
-
-
-# ═══════════════════════════════════════════════════════════════════
-# Knowledge Base Integration
-# ═══════════════════════════════════════════════════════════════════
-
-class KBProjectCreate(BaseModel):
-    external_id: str
-    name: str
-    description: Optional[str] = None
-    domain: Optional[str] = "other"
-
-
-class KBBulkItem(BaseModel):
-    title: str
-    content: str
-    content_type: str = "security_finding"
-    external_id: Optional[str] = None
-    external_url: Optional[str] = None
-    metadata: Optional[Dict[str, Any]] = None
-
-
-class KBBulkSaveRequest(BaseModel):
-    project_id: str
-    agent_source: str = "secure-xi"
-    items: List[KBBulkItem]
-    skip_duplicates: bool = True
-    integration: Optional[Dict[str, Any]] = None
-
-
-@app.get("/kb/projects")
-def list_kb_projects() -> Dict[str, Any]:
-    """List available Knowledge Base projects for selection."""
-    try:
-        from security_framework.knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable", "projects": []}
-        
-        response = httpx.get(f"{client.base_url}/api/projects/", timeout=10)
-        response.raise_for_status()
-        data = response.json()
-        
-        return {
-            "projects": [
-                {
-                    "id": p.get("external_id"),
-                    "name": p.get("name"),
-                    "description": p.get("description", ""),
-                    "domain": p.get("domain", "other"),
-                    "document_count": p.get("items_count", 0),
-                }
-                for p in data.get("projects", [])
-            ],
-            "total": data.get("total", 0),
-        }
-    except Exception as e:
-        return {"error": str(e), "projects": []}
-
-
-@app.post("/kb/projects")
-def create_kb_project(request: KBProjectCreate) -> Dict[str, Any]:
-    """Create a new Knowledge Base project."""
-    try:
-        from security_framework.knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable"}
-        
-        response = httpx.post(
-            f"{client.base_url}/api/projects/",
-            json={
-                "external_id": request.external_id,
-                "name": request.name,
-                "description": request.description,
-                "domain": request.domain,
-            },
-            timeout=10
-        )
-        
-        if response.status_code == 409:
-            return {"error": f"Project '{request.external_id}' already exists"}
-        
-        response.raise_for_status()
-        data = response.json()
-        
-        return {
-            "success": True,
-            "project": {
-                "id": data.get("external_id"),
-                "name": data.get("name"),
-                "description": data.get("description"),
-                "domain": data.get("domain"),
-            }
-        }
-    except Exception as e:
-        return {"error": str(e)}
-
-
-@app.post("/kb/items/bulk")
-def bulk_save_kb_items(request: KBBulkSaveRequest) -> Dict[str, Any]:
-    """Bulk save security findings to Knowledge Base."""
-    try:
-        from security_framework.knowledge_client import get_knowledge_client
-        
-        client = get_knowledge_client()
-        if not client.health_check():
-            return {"error": "Knowledge Base service unavailable"}
-        
-        items_data = [
-            {
-                "title": item.title,
-                "content": item.content,
-                "content_type": item.content_type,
-                "external_id": item.external_id,
-                "external_url": item.external_url,
-                "metadata": item.metadata or {},
-            }
-            for item in request.items
-        ]
-        
-        payload = {
-                "project_id": request.project_id,
-                "agent_source": request.agent_source,
-                "items": items_data,
-                "skip_duplicates": request.skip_duplicates,
-            }
-        if request.integration:
-            payload["integration"] = request.integration
-        response = httpx.post(
-            f"{client.base_url}/api/projects/{request.project_id}/items/bulk",
-            json=payload,
-            timeout=300
-        )
-        
-        if response.status_code == 404:
-            return {"error": f"Project '{request.project_id}' not found"}
-        
-        response.raise_for_status()
-        return response.json()
-        
-    except Exception as e:
-        return {"error": str(e)}
+    envelope = ApiResponse.from_pipeline_report(
+        result,
+        trace_id=result.get("run_id"),
+        failed_agents=result.get("failed_agents", []),
+    )
+    return envelope.model_dump(mode="json")

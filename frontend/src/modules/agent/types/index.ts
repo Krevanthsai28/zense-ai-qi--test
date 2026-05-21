@@ -127,4 +127,11 @@ export const agents: Agent[] = [
       "Validates game accessibility against Xbox Accessibility Guidelines (XAG), Game Accessibility Guidelines (GAG), and IARC/ESA metadata standards",
     personas: ["test-analyst", "business-analyst"],
   },
+  {
+    id: "visual-detector",
+    name: "Visual Detector",
+    description:
+      "Compares Figma designs against live websites with AI-powered visual analysis, design compliance scoring, and CSS fix suggestions",
+    personas: ["test-analyst", "automation-engineer", "business-analyst"],
+  },
 ];

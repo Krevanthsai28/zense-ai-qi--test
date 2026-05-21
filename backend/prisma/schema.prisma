@@ -30,6 +30,11 @@ model Tenant {
   llmConfigs    TenantLLMConfig[]
   sourceConfigs TenantSourceConfig[]
 
+  // Visual Detector
+  visualDetectorRuns          VisualDetectorRun[]
+  visualDetectorIgnoreRegions VisualDetectorIgnoreRegion[]
+  visualDetectorSnapshots     VisualDetectorSnapshot[]
+
   @@map("tenants")
 }
 
@@ -466,6 +471,112 @@ model TenantSourceConfig {
   @@map("tenant_source_configs")
 }
 
+// ─── Visual Detector: Run records ─────────────────────────
+
+model VisualDetectorRun {
+  id              String                    @id @default(uuid())
+  tenantId        String                    @map("tenant_id")
+  projectId       String?                   @map("project_id")
+  pipelineRunId   String?                   @map("pipeline_run_id")
+  userId          String?                   @map("user_id")
+  label           String?
+  status          VisualDetectorRunStatus   @default(QUEUED)
+
+  // Input
+  figmaFileKey    String   @map("figma_file_key")
+  figmaNodeId     String   @map("figma_node_id")
+  targetUrl       String   @map("target_url")
+  deviceProfile   String   @default("desktop") @map("device_profile")
+  mobileMode      String?  @map("mobile_mode")
+  cloudPlatform   String?  @map("cloud_platform")
+  cloudDeviceId   String?  @map("cloud_device_id")
+  cloudBrowser    String?  @map("cloud_browser")
+
+  // Baseline
+  baselineJsonPath  String?  @map("baseline_json_path")
+  baselineImagePath String?  @map("baseline_image_path")
+  baselineCacheHit  Boolean  @default(false) @map("baseline_cache_hit")
+
+  // Execution
+  startedAt       DateTime? @map("started_at")
+  endedAt         DateTime? @map("ended_at")
+  exitCode        Int?      @map("exit_code")
+
+  // Summary
+  result          String?
+  totalTests      Int?      @map("total_tests")
+  passedTests     Int?      @map("passed_tests")
+  failedTests     Int?      @map("failed_tests")
+  durationMs      Int?      @map("duration_ms")
+
+  // Artifacts (paths relative to storage/)
+  reportDir       String?   @map("report_dir")
+  htmlReportPath  String?   @map("html_report_path")
+
+  // AI Analysis (full JSON result)
+  analysisResult  Json?     @map("analysis_result")
+
+  error           String?
+
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("visual_detector_runs")
+}
+
+// ─── Visual Detector: Ignore regions (per Figma page) ─────
+
+model VisualDetectorIgnoreRegion {
+  id              String   @id @default(uuid())
+  tenantId        String   @map("tenant_id")
+  figmaFileKey    String   @map("figma_file_key")
+  figmaNodeId     String   @map("figma_node_id")
+  x               Float
+  y               Float
+  width           Float
+  height          Float
+  label           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, figmaFileKey, figmaNodeId])
+  @@map("visual_detector_ignore_regions")
+}
+
+// ─── Visual Detector: Baseline snapshots ──────────────────
+
+model VisualDetectorSnapshot {
+  id              String    @id @default(uuid())
+  tenantId        String    @map("tenant_id")
+  figmaFileKey    String    @map("figma_file_key")
+  figmaNodeId     String    @map("figma_node_id")
+  versionId       String    @map("version_id")
+  imagePath       String    @map("image_path")
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  reviewedAt      DateTime? @map("reviewed_at")
+  reviewedBy      String?   @map("reviewed_by")
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, figmaFileKey, figmaNodeId])
+  @@map("visual_detector_snapshots")
+}
+
+enum VisualDetectorRunStatus {
+  QUEUED
+  RUNNING
+  ANALYSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
 // ─── Enums ────────────────────────────────────────────────
 
 enum UserRole {
@@ -524,6 +635,8 @@ enum SourceCategory {
   TESTING
   CICD
   VCS
+  DESIGN_TOOL
+  CLOUD_DEVICE
 }
 
 enum AuthMethod {

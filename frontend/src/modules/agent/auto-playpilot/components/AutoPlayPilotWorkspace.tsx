@@ -12,6 +12,7 @@ import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { ConfigForm } from "./ConfigForm";
 import { PipelineConfigForm } from "./PipelineConfigForm";
 import { GenerationResult } from "./GenerationResult";
+import { derivePushPrefill } from "../utils/push-prefill";
 import { GenerationProgress } from "./GenerationProgress";
 import { EntityPreviewTable } from "./DataGeniFixturePreview";
 import { getAgentIcon } from "../../agent-icons";
@@ -630,6 +631,7 @@ export function AutoPlayPilotWorkspace() {
             onReset={reset} 
             isViewingResults={isViewingPreviousResults.current}
             selectedRunId={selectedRunId}
+            pushPrefill={derivePushPrefill(config)}
           />
           {showSaveToKB && (
             <SharedSaveToKBPanel

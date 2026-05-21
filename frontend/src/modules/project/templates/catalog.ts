@@ -84,7 +84,7 @@ export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: {
           framework: "playwright",
           language: "typescript",
@@ -152,8 +152,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:framework-scripts",
-        config: { framework: "playwright", language: "typescript" },
+        agentId: "auto-playpilot",
+        config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
   },
@@ -335,8 +335,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:framework-scripts",
-        config: { framework: "playwright", language: "typescript" },
+        agentId: "auto-playpilot",
+        config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
   },
@@ -486,7 +486,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -509,7 +509,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "code-conversion" },
       },
     ],
@@ -532,7 +532,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot:framework-scripts",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
@@ -576,7 +576,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -833,7 +833,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     outcomes: [
       "Refined requirements with quality gates",
       "Prioritised test cases + automation scripts",
-      "Post-execution triage and suite optimisation",
+      "Post-execution defect triage",
     ],
     agents: [
       { agentId: "deepspeci" },
@@ -854,11 +854,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       { agentId: "defect-intelligence" },
-      { agentId: "test-optimization" },
     ],
   },
   {
@@ -896,7 +895,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       {

@@ -1,0 +1,216 @@
+{
+  "agent_id": "zap_scan",
+  "run_id": "RUN_ABB2098FC3",
+  "status": "completed",
+  "started_at": "2026-05-05T10:32:47.477210Z",
+  "finished_at": "2026-05-05T10:35:41.978854Z",
+  "attempts": 1,
+  "error": "",
+  "findings": [
+    {
+      "finding_id": "FDG_390859D607B7",
+      "agent_id": "zap_scan",
+      "title": "JWT Algorithm Confusion Vulnerability",
+      "description": "The service uses HS256 for JWT signing, which is susceptible to algorithm confusion attacks if not properly implemented.  An attacker could potentially manipulate the JWT header to use a different algorithm, leading to unauthorized access or data compromise.  This is exacerbated by the use of a short expiry time (10 minutes) which increases the attack surface.",
+      "severity": "critical",
+      "confidence": 0.8,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "cve_ids": [
+        "CVE-2022-23529"
+      ],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Authentication",
+        "OWASP ASVS 4.0.3 - 4.1.1",
+        "NIST SSDF - API01"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Migrate to asymmetric cryptography (e.g., RS256) and strictly validate the JWT algorithm on the server-side.  Store the private key securely in a secrets manager.  Implement robust JWT header validation to prevent algorithm manipulation.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_2D646DD0AE5D",
+      "agent_id": "zap_scan",
+      "title": "Missing Rate Limiting on Login Endpoint",
+      "description": "The /api/login endpoint lacks server-side rate limiting, making it vulnerable to brute-force attacks.  An attacker could repeatedly attempt login attempts, potentially exhausting resources or compromising user accounts.  This is a significant risk given the JWT authentication mechanism.",
+      "severity": "high",
+      "confidence": 0.9,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/login",
+      "cwe_ids": [
+        "CWE-287"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Authentication",
+        "NIST SSDF - API03"
+      ],
+      "evidence_refs": [
+        "story.description_masked"
+      ],
+      "remediation": "Implement server-side rate limiting on the /api/login endpoint, allowing a maximum of 5 failed attempts per IP address within a 60-second window.  Return an HTTP 429 status code with a Retry-After header to inform clients of the rate limit.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_C5035641A398",
+      "agent_id": "zap_scan",
+      "title": "Broken Access Control - User Profile Access",
+      "description": "The application appears to allow access to user profiles via the `/api/users/2` endpoint.  Without proper authorization checks, an attacker could potentially access or modify other users' data.  This is a classic example of broken access control.",
+      "severity": "high",
+      "confidence": 0.7,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users/2",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection",
+        "OWASP ASVS 4.0.3 - 4.2.1"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens[5]"
+      ],
+      "remediation": "Implement robust authorization checks on all endpoints that access user data.  Ensure that users can only access their own data and that appropriate permissions are enforced.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_514B95746DBA",
+      "agent_id": "zap_scan",
+      "title": "Insufficient Input Validation - Unknown Endpoint",
+      "description": "The `/api/unknown` endpoint is exposed without proper input validation.  This could allow attackers to inject malicious data, potentially leading to cross-site scripting (XSS) or other vulnerabilities.  The lack of validation is a significant security risk.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "input_validation",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/unknown",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection",
+        "NIST SSDF - API04"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens[6]"
+      ],
+      "remediation": "Implement strict input validation on all endpoints, including the `/api/unknown` endpoint.  Sanitize user input to prevent XSS and other injection attacks.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_C3D7E6986F8A",
+      "agent_id": "zap_scan",
+      "title": "Missing Output Encoding",
+      "description": "The application may be vulnerable to Cross-Site Scripting (XSS) due to missing output encoding. User-supplied data is likely being rendered in the browser without proper sanitization, allowing attackers to inject malicious scripts.",
+      "severity": "medium",
+      "confidence": 0.5,
+      "category": "output_encoding",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Authentication"
+      ],
+      "evidence_refs": [],
+      "remediation": "Implement proper output encoding on all user-supplied data before rendering it in the browser. Use a context-aware encoding library to prevent XSS attacks.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_15E59193E156",
+      "agent_id": "zap_scan",
+      "title": "Insecure Direct Object Reference (IDOR)",
+      "description": "The `/api/users/2 DELETE` endpoint allows deletion of a user profile based on a numeric ID. Without proper authorization checks, an attacker could potentially delete other users' profiles by manipulating the ID parameter.",
+      "severity": "medium",
+      "confidence": 0.6,
+      "category": "access_control",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/users/2 DELETE",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A03: Injection"
+      ],
+      "evidence_refs": [
+        "artifact.endpoint_tokens[7]"
+      ],
+      "remediation": "Implement robust authorization checks on all endpoints that modify data. Ensure that users can only modify their own data and that appropriate permissions are enforced. Use indirect object references instead of direct IDs.",
+      "needs_human_review": false
+    },
+    {
+      "finding_id": "FDG_C8722C4C99E5",
+      "agent_id": "zap_scan",
+      "title": "Potential Information Disclosure - Audit Log Service",
+      "description": "The AuditLogService is exposed.  It's crucial to ensure that sensitive information isn't logged or accessible to unauthorized users.  Review the service's logging practices and access controls.",
+      "severity": "medium",
+      "confidence": 0.4,
+      "category": "information_disclosure",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "API_DCB833D9",
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "NIST SSDF - API05"
+      ],
+      "evidence_refs": [],
+      "remediation": "Review the AuditLogService's logging practices to ensure that sensitive information is not logged. Implement strict access controls to prevent unauthorized access to audit logs.",
+      "needs_human_review": true
+    },
+    {
+      "finding_id": "FDG_6169811D3923",
+      "agent_id": "zap_scan",
+      "title": "Weak Password Policy",
+      "description": "The application likely lacks a strong password policy. This can lead to users choosing weak passwords that are easily compromised.",
+      "severity": "low",
+      "confidence": 0.3,
+      "category": "authentication",
+      "asset_token": "APP_33421D0A",
+      "endpoint_token": "https://HOST_4D529135/api/register",
+      "cwe_ids": [
+        "CWE-553"
+      ],
+      "cve_ids": [],
+      "standards_mapping": [
+        "OWASP API Security Top 10 (2023) - A01: Broken Authentication"
+      ],
+      "evidence_refs": [],
+      "remediation": "Enforce a strong password policy that requires users to create complex passwords and change them regularly.",
+      "needs_human_review": true
+    }
+  ],
+  "outputs": {
+    "scan_mode": "dry_run",
+    "alerts_count": 0,
+    "summary": {
+      "total_findings": 8,
+      "critical": 1,
+      "high": 3,
+      "medium": 3,
+      "low": 1
+    },
+    "_content_source": "llm",
+    "llm_generation": {
+      "status": "ok",
+      "provider": "openai_compatible",
+      "model": "gemma3:12b",
+      "generated_findings": 8,
+      "notes": [],
+      "prompt_injection_detected": false
+    }
+  }
+}

@@ -16,6 +16,42 @@ KNOWN_HIGH_RISK_TECH = {
 class DependencyCveAnalysisAgent(SecurityAgent):
     agent_id = "dependency_cve_analysis"
 
+    def output_contract(self) -> Dict[str, Any]:
+        return {
+            "dependency_risks": [
+                {
+                    "package": "",
+                    "ecosystem": "",
+                    "affected_versions": "",
+                    "cve_ids": [],
+                    "cvss_max": 0.0,
+                    "reachable": "unknown",
+                    "endpoint_tokens": [],
+                    "exploitability": "",
+                }
+            ],
+            "upgrade_paths": [
+                {
+                    "package": "",
+                    "from_version": "",
+                    "to_version": "",
+                    "breaking_changes": "",
+                    "priority": "",
+                    "notes": "",
+                }
+            ],
+            "compensating_controls": [{"control": "", "mitigates": "", "effort": ""}],
+            "summary": {
+                "total_findings": 0,
+                "critical": 0,
+                "high": 0,
+                "medium": 0,
+                "low": 0,
+                "overall_risk": "medium",
+                "needs_human_review": False,
+            },
+        }
+
     def _execute(
         self,
         request: AgentExecutionRequest,

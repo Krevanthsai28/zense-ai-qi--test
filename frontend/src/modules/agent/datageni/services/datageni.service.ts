@@ -3,6 +3,7 @@
  * (`/api/pipeline-runs/:runId/agents/datageni/stream`). Mirrors CaseGeni.
  */
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import { apiClient, getAuthToken } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   CompliancePackInfo,
@@ -14,8 +15,8 @@ import type {
 const BASE_URL =
   process.env.NEXT_PUBLIC_DATAGENI_URL ?? "http://localhost:8007";
 
-const KB_BASE_URL =
-  process.env.NEXT_PUBLIC_KNOWLEDGE_URL ?? "http://localhost:8009";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 const PROVIDER_MAP: Record<string, string> = {
   "azure-foundry": "azure_foundry",
@@ -46,7 +47,7 @@ export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | nul
 
 export async function checkDataGeniHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${BASE_URL}/health`);
+    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`);
     return r.ok;
   } catch {
     return false;
@@ -69,7 +70,13 @@ export interface KBProject {
  */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const r = await fetch(`${KB_BASE_URL}/projects`);
+    const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
+    const token = getAuthToken();
+    const r = await fetch(`${baseUrl}/kb/proxy/projects`, {
+      headers: {
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+    });
     if (!r.ok) return [];
     const data = await r.json();
     const raw = (data?.projects ?? data ?? []) as Record<string, unknown>[];
@@ -203,7 +210,7 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
 
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
-    await fetch(`${BASE_URL}/generate/cancel?task_id=${encodeURIComponent(taskId)}`, {
+    await fetch(`${API_BASE_URL}/agents/datageni/cancel?task_id=${encodeURIComponent(taskId)}`, {
       method: "POST",
     });
   } catch {

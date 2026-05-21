@@ -5,5 +5,29 @@
   "application-type": "web",
   "execution": {
     "useMCP": true
+  },
+  "repository": {
+    "provider": "github",
+    "url": "https://github.com/your-org/your-test-automation-repo",
+    "branch": "main",
+    "tokenEnvVar": "GITHUB_TOKEN",
+    "localPath": ".cache/target-repo"
+  },
+  "frameworkIntegration": {
+    "enabled": true,
+    "prLabels": ["auto-generated", "automation-tests"],
+    "reviewers": [],
+    "llm": {
+      "enabled": true,
+      "provider": "azure-openai",
+      "endpoint": "https://your-resource.openai.azure.com",
+      "deployment": "gpt-4o",
+      "model": "gpt-4o",
+      "apiVersion": "2024-08-01-preview",
+      "apiKeyEnvVar": "AZURE_OPENAI_API_KEY",
+      "temperature": 0.2,
+      "maxTokens": 2048,
+      "fallbackToHeuristic": true
+    }
   }
 }

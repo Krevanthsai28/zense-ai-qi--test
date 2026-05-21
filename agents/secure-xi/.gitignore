@@ -130,6 +130,11 @@ venv.bak/
 .dmypy.json
 dmypy.json
 
+# Runtime artifacts (generated during agent execution)
+internal_logs/
+reports/
+.masking_salt
+
 # Streamlit
 .streamlit/
 

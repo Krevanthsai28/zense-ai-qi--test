@@ -1,0 +1,324 @@
+{
+  "_comment": "SecureXi Pipeline – Enriched payload for reqres.in User Auth API (all 14 agents). Run: ./bin/python3 run_pipeline.py --source payload_json --input examples/learnsec_reqres_input.json --tenant 'COE Project ReqRes' --output /tmp/reqres_full_run.json",
+
+  "source_type": "jira",
+  "project": "LEARNSEC",
+  "issue_key": "LEARNSEC-101",
+
+  "summary": "Security hardening of UserDemoService – Login, Registration, and User Profile REST API (reqres.in backend)",
+
+  "description": "The UserDemoService wraps the reqres.in public demo REST API and exposes four primary operations to external users: POST /api/login (returns a short-lived JWT), POST /api/register (creates account + token), GET /api/users (paginated list, auth required), and GET /api/users/:id (profile fetch, auth required, BOLA-sensitive). The service is internet-exposed, running on Node.js 18 LTS + Express 4.x, containerised in Docker, and deployed on a cloud PaaS (Fly.io / Render). All four API methods are reachable without a VPN. The login endpoint currently has no server-side rate-limiting; bcrypt cost factor is 10; JWTs expire in 10 minutes with HS256 signing (no RS256 / asymmetric keys). No WAF or API gateway is in place. Logs are written to Winston but do not yet include a correlation/request-ID header. The CORS policy allows all origins (*) in the current config. No input-validation middleware (Joi/express-validator) is applied to unauthenticated endpoints. The /api/users/:id path parameter is an integer and susceptible to IDOR/BOLA because the authorisation check only verifies token presence, not token-user ↔ resource-user equality. Payload size limits are not enforced, leaving the service vulnerable to oversized body attacks. Dependency versions include jsonwebtoken 8.5.1 (CVE-2022-23529 affected branch), express 4.18.2 (patched), and body-parser 1.20.1 (CVE-2023-28155 known). The agreed security baseline is OWASP ASVS Level 2 and OWASP API Security Top 10 (2023).",
+
+  "acceptance_criteria": [
+    "JWT tokens must use HS256 with a minimum 256-bit secret stored in a secrets manager (not .env); token expiry set to 10 minutes; refresh token TTL 24 hours",
+    "POST /api/login must enforce server-side rate-limiting: max 5 failed attempts per IP per 60-second window; lockout must return HTTP 429 with Retry-After header",
+    "POST /api/register must validate email format (RFC 5322) and password strength (min 8 chars, upper + lower + digit + symbol) via Joi schema before any processing",
+    "GET /api/users/:id must verify that the authenticated user's JWT sub claim matches the requested :id (BOLA prevention); mismatches must return HTTP 403, not 404",
+    "CORS policy must restrict allowed origins to an explicit whitelist; wildcard (*) must not be used in any environment including development",
+    "HTTPS must be enforced on all endpoints; HTTP requests must redirect to HTTPS (301); HSTS header with min-age=31536000 must be present",
+    "All API responses must include security headers: X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Content-Security-Policy, Referrer-Policy",
+    "Passwords and tokens must never appear in application logs; Winston must use a custom format that redacts Authorization, password, and token fields",
+    "Structured request logs must capture: request-id (UUID v4, injected by middleware), timestamp (ISO 8601 UTC), HTTP method, path, response code, latency (ms), and masked user-id",
+    "jsonwebtoken dependency must be upgraded to >=9.0.0 to remediate CVE-2022-23529 (algorithm confusion); body-parser must be upgraded to >=1.20.2 to remediate CVE-2023-28155",
+    "Payload body size must be limited to 16 KB via express body-parser limit option to prevent oversized body attacks",
+    "The DELETE /api/users/:id and PUT /api/users/:id endpoints must require ownership validation (same user or admin role) and must not be accessible to unauthenticated callers",
+    "All error responses must use a uniform JSON error envelope with only code + message fields; stack traces must never appear in HTTP responses",
+    "Security regression tests must be added to CI: POST /api/login brute-force test, BOLA test for GET /api/users/:id, header-presence test, rate-limit response test"
+  ],
+
+  "artifact_type": "api",
+  "application_name": "UserDemoService",
+  "repo": "https://github.com/learnsec/user-demo-service",
+
+  "services": [
+    "AuthService",
+    "UserService",
+    "ReqResProxyGateway",
+    "TokenRotationService",
+    "AuditLogService"
+  ],
+
+  "api_inventory": [
+    "https://reqres.in/api/login",
+    "https://reqres.in/api/register",
+    "https://reqres.in/api/users",
+    "https://reqres.in/api/users/2",
+    "https://reqres.in/api/users/2 PUT",
+    "https://reqres.in/api/users/2 DELETE",
+    "https://reqres.in/api/unknown",
+    "https://reqres.in/api/unknown/2"
+  ],
+
+  "dependencies": [
+    { "package": "jsonwebtoken",       "version": "8.5.1",  "ecosystem": "npm", "known_cves": ["CVE-2022-23529"], "upgrade_to": "9.0.2" },
+    { "package": "express",            "version": "4.18.2",  "ecosystem": "npm" },
+    { "package": "body-parser",        "version": "1.20.1",  "ecosystem": "npm", "known_cves": ["CVE-2023-28155"], "upgrade_to": "1.20.3" },
+    { "package": "cors",               "version": "2.8.5",   "ecosystem": "npm" },
+    { "package": "dotenv",             "version": "16.0.3",  "ecosystem": "npm" },
+    { "package": "bcryptjs",           "version": "2.4.3",   "ecosystem": "npm", "note": "cost-factor 10; no pepper; upgrade to argon2 recommended" },
+    { "package": "express-rate-limit", "version": "6.7.0",   "ecosystem": "npm" },
+    { "package": "helmet",             "version": "7.0.0",   "ecosystem": "npm" },
+    { "package": "joi",                "version": "17.9.2",  "ecosystem": "npm" },
+    { "package": "winston",            "version": "3.9.0",   "ecosystem": "npm" },
+    { "package": "uuid",               "version": "9.0.0",   "ecosystem": "npm" },
+    { "package": "axios",              "version": "1.4.0",   "ecosystem": "npm", "note": "used to proxy requests to reqres.in; no timeout enforced" },
+    { "package": "mongoose",           "version": "7.4.0",   "ecosystem": "npm", "note": "planned migration from MongoDB Atlas" },
+    { "package": "express-validator",  "version": "7.0.1",   "ecosystem": "npm" },
+    { "package": "node",               "version": "18.17.1", "ecosystem": "runtime", "note": "LTS; verify no CVEs in OpenSSL bundled version" }
+  ],
+
+  "tags": [
+    "jwt-auth",
+    "rest-api",
+    "internet-exposed",
+    "public-api",
+    "learning",
+    "owasp-api-top10",
+    "bola-risk",
+    "rate-limit-missing",
+    "cors-open",
+    "nodejs",
+    "docker-containerized"
+  ],
+
+  "tech_stack": {
+    "languages":   ["javascript", "typescript"],
+    "frameworks":  ["nodejs", "expressjs", "express-validator", "joi"],
+    "infra":       ["cloud-hosted", "docker-containerized", "fly-io", "nginx-reverse-proxy"],
+    "auth":        ["jwt", "bearer-token", "hs256", "bcryptjs"],
+    "database":    ["mongodb-atlas", "redis-session-store"],
+    "runtime":     ["node-18-lts"],
+    "ci_cd":       ["github-actions", "docker-build", "npm-audit"],
+    "monitoring":  ["winston-logging", "no-apm-configured"]
+  },
+
+  "security_context": {
+    "data_classification":   "internal",
+    "internet_exposed":      true,
+    "business_criticality":  "medium",
+    "deployment_env":        "staging-public",
+    "has_pii":               true,
+    "pii_types":             ["email", "first_name", "last_name", "avatar_url"],
+    "external_users":        true,
+    "third_party_integrations": ["reqres.in public REST API"],
+    "authentication_mechanisms": ["JWT Bearer Token (HS256)", "bcryptjs password hash"],
+    "session_management":    "stateless-jwt",
+    "logging_framework":     "winston",
+    "compliance_tags":       ["owasp_asvs", "owasp_api_top10_2023", "nist_ssdf"],
+    "known_risks": [
+      "No rate-limiting on POST /api/login",
+      "BOLA risk on GET /api/users/:id – no ownership check",
+      "Wildcard CORS policy (*) active",
+      "jsonwebtoken 8.5.1 (CVE-2022-23529) – algorithm confusion",
+      "JWT signed with HS256 (symmetric) – not RS256",
+      "No WAF or API gateway",
+      "Verbose error messages in stack traces on unhandled exceptions",
+      "No request correlation ID injected in logs",
+      "body-parser 1.20.1 (CVE-2023-28155)"
+    ],
+    "existing_controls": [
+      "helmet middleware (basic HTTP security headers)",
+      "express-rate-limit package installed (not wired to auth routes yet)",
+      "HTTPS enforced via Fly.io edge (TLS 1.2+)",
+      "bcryptjs hashing with cost 10",
+      "JWT expiry 10 minutes",
+      "Winston structured logging (fields: method, path, status, latency)"
+    ]
+  },
+
+  "openapi_hints": {
+    "POST /api/login": {
+      "description":    "Authenticate user; returns a short-lived JWT on success.",
+      "request_body":   { "email": "string (required)", "password": "string (required)" },
+      "responses": {
+        "200": { "token": "string (JWT, HS256, 10-min TTL)" },
+        "400": { "error": "Missing email or password" }
+      },
+      "auth_required":  false,
+      "rate_limited":   false,
+      "known_risks":    ["No rate-limiting → credential brute-force", "No account-lockout", "Verbose error leaks email-existence"]
+    },
+    "POST /api/register": {
+      "description":    "Register new user; returns id + JWT token.",
+      "request_body":   { "email": "string (required)", "password": "string (required)" },
+      "responses": {
+        "201": { "id": "integer", "token": "string (JWT)" },
+        "400": { "error": "string" }
+      },
+      "auth_required":  false,
+      "rate_limited":   false,
+      "known_risks":    ["No password-strength validation", "No email domain verification", "Mass registration possible", "Missing CAPTCHA"]
+    },
+    "GET /api/users": {
+      "description":    "Returns paginated list of all user records.",
+      "query_params":   { "page": "integer (optional, default 1)", "per_page": "integer (optional, default 6)" },
+      "responses": {
+        "200": { "page": "integer", "per_page": "integer", "total": "integer", "total_pages": "integer", "data": "array of {id,email,first_name,last_name,avatar}" }
+      },
+      "auth_required":  true,
+      "auth_scheme":    "Bearer JWT",
+      "known_risks":    ["Returns all users' emails – excessive data exposure (API3:2023)", "No pagination limit enforcement → resource exhaustion"]
+    },
+    "GET /api/users/:id": {
+      "description":    "Fetch a single user profile by numeric ID.",
+      "path_params":    { "id": "integer (user id, 1-indexed sequential)" },
+      "responses": {
+        "200": { "data": { "id": "integer", "email": "string", "first_name": "string", "last_name": "string", "avatar": "string (URL)" } },
+        "404": { "error": "string" }
+      },
+      "auth_required":  true,
+      "auth_scheme":    "Bearer JWT",
+      "known_risks":    ["BOLA/IDOR – no ownership check; any authenticated user can fetch any other user's profile", "Sequential integer ID enables enumeration", "Avatar URL is external – SSRF vector if rendered server-side"]
+    },
+    "PUT /api/users/:id": {
+      "description":    "Update user record (name, job).",
+      "path_params":    { "id": "integer" },
+      "request_body":   { "name": "string (optional)", "job": "string (optional)" },
+      "responses": {
+        "200": { "name": "string", "job": "string", "updatedAt": "string (ISO datetime)" }
+      },
+      "auth_required":  true,
+      "auth_scheme":    "Bearer JWT",
+      "known_risks":    ["No ownership check – any authenticated user can update any profile", "Mass-assignment possible if additional fields accepted", "No audit trail for mutations"]
+    },
+    "DELETE /api/users/:id": {
+      "description":    "Delete user record by id.",
+      "path_params":    { "id": "integer" },
+      "responses": {
+        "204": "No content"
+      },
+      "auth_required":  true,
+      "auth_scheme":    "Bearer JWT",
+      "known_risks":    ["No ownership or admin-role check – BFLA (API5:2023)", "No soft-delete or audit log before hard-delete", "No CSRF token required for state-changing DELETE"]
+    },
+    "GET /api/unknown": {
+      "description":    "Returns a list of colour resources (secondary feature).",
+      "responses":      { "200": { "data": "array of {id,name,year,color,pantone_value}" } },
+      "auth_required":  false,
+      "known_risks":    ["Unauthenticated access to data endpoints"]
+    },
+    "GET /api/unknown/:id": {
+      "description":    "Fetch a single colour resource.",
+      "path_params":    { "id": "integer" },
+      "responses":      { "200": { "data": "object" }, "404": { "error": "string" } },
+      "auth_required":  false,
+      "known_risks":    ["IDOR on resource ID", "No auth requirement"]
+    }
+  },
+
+  "agent_hints": {
+    "asset_discovery": {
+      "focus_areas":    ["internet-facing attack surface", "ReqResProxyGateway as external dependency trust boundary", "MongoDB Atlas external data store", "Docker container egress paths"],
+      "critical_assets": ["POST /api/login", "GET /api/users/:id", "JWT signing secret", "MongoDB Atlas connection string"],
+      "expected_trust_boundaries": ["Internet → Nginx reverse proxy", "Nginx → Node.js Express app", "Express app → reqres.in external API", "Express app → MongoDB Atlas (cloud)", "Express app → Redis session store"]
+    },
+    "threat_modeling": {
+      "priority_threats": [
+        "T1110 Brute Force – no rate-limit on /api/login",
+        "T1078 Valid Accounts – BOLA on /api/users/:id",
+        "T1550.001 Token Impersonation – HS256 JWT algorithm confusion (CVE-2022-23529)",
+        "T1190 Exploit Public-Facing Application – oversized body, CORS bypass",
+        "T1566 Phishing – account enumeration via login error message",
+        "T1071 Web Protocols – SSRF via avatar URL rendered server-side"
+      ],
+      "stride_focus":   ["Spoofing (auth bypass)", "Elevation of Privilege (BOLA/BFLA)", "Information Disclosure (excessive data exposure)", "Denial of Service (no rate-limit, no body-size limit)"]
+    },
+    "sast_dast_orchestration": {
+      "sast_rulesets":  ["semgrep p/nodejs-security", "semgrep p/jwt", "semgrep p/owasp-top-ten", "eslint-plugin-security", "NodeJSScan"],
+      "dast_profiles":  ["OWASP ZAP API active scan", "ZAP authentication config: POST /api/login → extract token field", "Spider scope: reqres.in/api/"],
+      "ci_stages":      { "pre_commit": ["eslint-plugin-security", "semgrep p/jwt"], "pr": ["semgrep full scan", "npm audit --audit-level high"], "nightly": ["ZAP API scan", "Trivy container scan", "Snyk SCA"] },
+      "toolchain":      ["semgrep 1.45+", "eslint-plugin-security 1.7.x", "owasp-zap 2.15.x", "trivy 0.48+", "snyk", "bearer-cli 1.x", "npm-audit"]
+    },
+    "api_vulnerability_testing": {
+      "test_priority_order": [
+        "API1:2023 BOLA – GET /api/users/:id with mismatched JWT sub",
+        "API2:2023 Broken Auth – expired/tampered JWT, missing Authorization header",
+        "API4:2023 Unrestricted Consumption – loop 100x POST /api/login to trigger rate-limit (expected: 429)",
+        "API3:2023 Broken Object Property – PUT /api/users/:id with extra admin fields",
+        "API5:2023 BFLA – DELETE /api/users/:id with user-level token (not admin)",
+        "API7:2023 Security Misconfiguration – CORS wildcard, missing security headers, HTTP TRACE",
+        "API8:2023 Automated Threats – credential stuffing simulation",
+        "API6:2023 SSRF – avatar URL manipulation on profile fetch"
+      ],
+      "auth_config":    { "login_endpoint": "POST https://reqres.in/api/login", "token_field": "token", "header": "Authorization: Bearer <token>", "test_credentials": { "valid": { "email": "eve.holt@reqres.in", "password": "cityslicka" }, "invalid": { "email": "invalid@example.com", "password": "wrongpass" } } }
+    },
+    "fuzzing_pentest_automation": {
+      "fuzz_targets":   ["POST /api/login – body fields email/password", "POST /api/register – body fields email/password", "GET /api/users/:id – path param id (IDOR range 1-100)", "GET /api/users – query params page/per_page (integer overflow, negative values)", "PUT /api/users/:id – body fields (mass-assignment candidates)", "DELETE /api/users/:id – path param id"],
+      "fuzz_strategies": ["boundary values for integer IDs (0, -1, 2147483647, 2147483648)", "SQL injection payloads in email/password fields", "JWT algorithm confusion: change alg to 'none', to 'RS256' with HS256 secret as public key", "Oversized JSON bodies (>16KB, >1MB)", "Unicode/null-byte injection in string fields", "Content-Type confusion: application/xml, text/plain on JSON endpoints"],
+      "tools":          ["ffuf 2.x for endpoint fuzzing", "wfuzz for parameter fuzzing", "jwt_tool for JWT manipulation", "Burp Suite Intruder for credential brute-force simulation"]
+    },
+    "dependency_cve_analysis": {
+      "priority_packages": [
+        { "package": "jsonwebtoken", "version": "8.5.1", "cve": "CVE-2022-23529", "cvss": 9.8, "fix": "upgrade to 9.0.2" },
+        { "package": "body-parser",  "version": "1.20.1", "cve": "CVE-2023-28155", "cvss": 7.5, "fix": "upgrade to 1.20.3" },
+        { "package": "bcryptjs",     "version": "2.4.3",  "note": "argon2id preferred over bcrypt for new deployments (OWASP Password Storage Cheat Sheet)" },
+        { "package": "axios",        "version": "1.4.0",  "note": "no timeout set on proxy calls to reqres.in – SSRF / timeout amplification risk" }
+      ],
+      "sbom_format":    "CycloneDX",
+      "scan_scope":     "all npm dependencies including devDependencies (dev deps reachable in Docker build stage)"
+    },
+    "recon": {
+      "targets":        ["reqres.in", "UserDemoService staging host"],
+      "checks":         ["DNS records, ASN ownership", "TLS certificate (CN, SANs, expiry, grade)", "HTTP security headers (check for missing HSTS, CSP, X-Frame-Options)", "WAF fingerprint", "Open ports on staging host", "robots.txt / sitemap.xml", "Shodan/Censys exposure check for staging IP"],
+      "passive_only":   true
+    },
+    "zap_scan": {
+      "scan_mode":      "api",
+      "auth_script":    "zap-api-auth-postlogin",
+      "openapi_url":    "https://reqres.in/api-spec/v1",
+      "active_scan_policy": "API-Default",
+      "alert_threshold": "MEDIUM",
+      "targets":        ["https://reqres.in/api/login", "https://reqres.in/api/users", "https://reqres.in/api/users/2"]
+    },
+    "nuclei_scan": {
+      "template_tags":  ["jwt", "cors", "headers", "token", "auth-bypass", "idor", "owasp-top-10"],
+      "severity_filter": ["critical", "high", "medium"],
+      "targets":        ["https://reqres.in/api/login", "https://reqres.in/api/users/2"],
+      "custom_templates": ["jwt-algorithm-none.yaml", "bola-user-id-enumeration.yaml", "cors-wildcard.yaml", "missing-security-headers.yaml"]
+    },
+    "burp_scan": {
+      "scan_config":    "API_Audit",
+      "crawl_scope":    "https://reqres.in/api/",
+      "auth_type":      "bearer_token",
+      "login_macro":    "POST /api/login",
+      "active_checks":  ["SQLi", "XSS", "IDOR", "Auth bypass", "Parameter pollution"]
+    },
+    "api_fuzz": {
+      "protocol":       "REST",
+      "spec_type":      "manual",
+      "fuzz_categories": ["path-param-idor", "auth-token-manipulation", "mass-assignment", "content-type-confusion", "oversized-body"],
+      "endpoints":      ["GET /api/users/:id", "PUT /api/users/:id", "DELETE /api/users/:id", "POST /api/login", "POST /api/register"]
+    },
+    "findings_analysis": {
+      "correlation_strategy": "group by OWASP API category, deduplicate by endpoint+CWE, escalate findings from multiple scan agents",
+      "severity_override_rules": ["Escalate any BOLA/IDOR to HIGH if user PII is returned", "Escalate any CVE with CVSS >= 9.0 to CRITICAL", "Escalate missing rate-limit on auth endpoints to HIGH"]
+    },
+    "security_strategy": {
+      "frameworks":     ["OWASP ASVS Level 2", "OWASP API Security Top 10 (2023)", "NIST SSDF", "CIS Benchmarks for Node.js"],
+      "phased_approach": [
+        "Phase 1 (Sprint 1, 2 weeks): Upgrade jsonwebtoken + body-parser; enforce CORS whitelist; wire express-rate-limit to /api/login",
+        "Phase 2 (Sprint 2, 2 weeks): Implement BOLA ownership check on GET/PUT/DELETE /api/users/:id; add Joi validation on all unauthenticated endpoints",
+        "Phase 3 (Sprint 3, 2 weeks): Integrate ZAP + Semgrep into CI/CD; add request-ID middleware; configure security headers via helmet",
+        "Phase 4 (Sprint 4, ongoing): SBOM generation (CycloneDX), WAF/API gateway evaluation, secrets-manager migration for JWT secret"
+      ],
+      "tool_targets":   ["JWT RS256 migration", "Argon2id password hashing", "API gateway (Kong/AWS API GW)", "SIEM integration for audit logs"]
+    },
+    "remediation_dashboarding": {
+      "sla_policy": {
+        "critical": "24 hours",
+        "high":     "72 hours",
+        "medium":   "14 days",
+        "low":      "30 days"
+      },
+      "ticket_prefix":  "SEC",
+      "priority_queue": [
+        "CVE-2022-23529 – jsonwebtoken upgrade",
+        "BOLA on GET /api/users/:id",
+        "No rate-limit on POST /api/login",
+        "Wildcard CORS policy",
+        "CVE-2023-28155 – body-parser upgrade"
+      ],
+      "board_columns":  ["Backlog", "In Sprint", "In Review", "Done"]
+    }
+  }
+}
