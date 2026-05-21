@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
+import { useSector } from "@/modules/sector";
 
 /** Parse a visitor count string that may carry M / K / B suffixes.
  *  "5M" → 5_000_000,  "2.8m" → 2_800_000,  "500k" → 500_000,  "1200000" → 1_200_000 */
@@ -19,6 +20,45 @@ function parseVisitorCount(raw: string): number {
   if (lower.endsWith("m")) return (parseFloat(lower) || 0) * 1_000_000;
   if (lower.endsWith("k")) return (parseFloat(lower) || 0) * 1_000;
   return parseFloat(lower.replace(/[^0-9.]/g, "")) || 0;
+}
+
+// --- MAU Platform Benchmark data (from CPM reference table) -----------------
+
+type MauBenchmarkRow = {
+  category: string;
+  userType: string;
+  systems: string;
+  mauRange: string;
+  representativeMau: number;
+};
+
+const MAU_BENCHMARKS: Record<string, MauBenchmarkRow[]> = {
+  bfsi: [
+    { category: "Internal / Enterprise",         userType: "Employees, agents",  systems: "Core banking, underwriting",        mauRange: "50K – 300K",   representativeMau: 150_000    },
+    { category: "Mid-scale Customer Platforms",  userType: "Retail customers",   systems: "Mobile banking, insurance portals", mauRange: "200K – 1.5M", representativeMau: 800_000    },
+    { category: "High-scale Consumer Platforms", userType: "Global users",        systems: "Digital banks, super apps",         mauRange: "5M – 50M+",   representativeMau: 10_000_000 },
+  ],
+  mcs: [
+    { category: "Internal / Supply Chain",       userType: "Employees, vendors", systems: "SCM, POS, inventory",               mauRange: "50K – 300K",  representativeMau: 150_000    },
+    { category: "Mid-scale E-commerce",          userType: "Customers",          systems: "Regional retail, food apps",        mauRange: "200K – 800K", representativeMau: 500_000    },
+    { category: "High-scale Consumer Platforms", userType: "Mass users",          systems: "Amazon, Swiggy",                    mauRange: "5M – 100M+",  representativeMau: 15_000_000 },
+  ],
+  hls: [
+    { category: "Internal / Clinical Systems",   userType: "Doctors, staff",     systems: "EMR/EHR systems",                   mauRange: "20K – 150K",  representativeMau: 80_000     },
+    { category: "Mid-scale Patient Platforms",   userType: "Patients",           systems: "Appointment, health portals",       mauRange: "50K – 300K",  representativeMau: 150_000    },
+    { category: "High-scale Digital Health",     userType: "Population users",   systems: "National health apps",              mauRange: "1M – 10M+",   representativeMau: 3_000_000  },
+  ],
+  tmt: [
+    { category: "Internal / Enterprise Systems", userType: "Employees, ops",     systems: "OSS/BSS, CMS",                      mauRange: "50K – 300K",  representativeMau: 150_000    },
+    { category: "Mid-scale Consumer Platforms",  userType: "Subscribers",        systems: "Telecom apps, OTT",                 mauRange: "500K – 5M",   representativeMau: 2_000_000  },
+    { category: "High-scale Digital Platforms",  userType: "Global audience",    systems: "Netflix, YouTube",                  mauRange: "10M – 100M+", representativeMau: 25_000_000 },
+  ],
+};
+
+function fmtMau(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(0)}M`;
+  if (n >= 1_000)     return `${(n / 1_000).toFixed(0)}K`;
+  return String(n);
 }
 
 // --- Document type catalogue -------------------------------------------------
@@ -42,6 +82,9 @@ const DOC_TYPES: { key: DocTypeKey; label: string; shortLabel: string; accept: s
   { key: "nfr_strategy", label: "NFR Strategy Document",                            shortLabel: "NFR Strategy",  accept: ".pdf,.docx,.md,.txt" },
 ];
 
+export const ALL_TEST_TYPES = ["Baseline", "Soak", "Stress", "Peak (Burst)", "Spike"] as const;
+export type TestType = typeof ALL_TEST_TYPES[number];
+
 export interface GreenfieldRunItem {
   docType: DocTypeKey;
   label: string;
@@ -51,12 +94,16 @@ export interface GreenfieldRunItem {
 
 interface GreenfieldInputPanelProps {
   onBack: () => void;
-  onRun: (items: GreenfieldRunItem[], additionalContext: string, region: string) => void;
+  onRun: (items: GreenfieldRunItem[], additionalContext: string, region: string, selectedTestTypes: string[]) => void;
 }
 
 // --- Main Panel --------------------------------------------------------------
 
 export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProps) {
+  const { sectorConfig } = useSector();
+  const sectorId    = sectorConfig?.id    ?? "bfsi";
+  const sectorLabel = sectorConfig?.label ?? "BFSI";
+
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [checkedTypes, setCheckedTypes] = useState<Set<DocTypeKey>>(new Set());
   const [uploadedDocs, setUploadedDocs] = useState<Map<DocTypeKey, File>>(new Map());
@@ -64,8 +111,17 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   const [additionalContext, setAdditionalContext] = useState("");
   const [filePathMode, setFilePathMode] = useState(false);
   const [region, setRegion] = useState("");
+  // MAU input mode
+  const [mauInputMode, setMauInputMode] = useState<"volumetric" | "platform">("volumetric");
+  // Volumetric data state
   const [visitorType, setVisitorType] = useState<"monthly" | "daily">("monthly");
   const [visitorCount, setVisitorCount] = useState("");
+  // Platform Range state
+  const [selectedPlatformIdx, setSelectedPlatformIdx] = useState<number | null>(null);
+  // Test type selection
+  const [selectedTestTypes, setSelectedTestTypes] = useState<Set<string>>(new Set(ALL_TEST_TYPES));
+  const [testTypeDropdownOpen, setTestTypeDropdownOpen] = useState(false);
+  const testTypeDropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRefs = useRef<Map<DocTypeKey, HTMLInputElement | null>>(new Map());
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -74,7 +130,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   const canRun = selectedCount > 0 && readyCount > 0;
   const multiRun = readyCount > 1;
 
-  // Close dropdown on outside click
+  // Close doc-type dropdown on outside click
   useEffect(() => {
     if (!dropdownOpen) return;
     const handler = (e: MouseEvent) => {
@@ -85,6 +141,18 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, [dropdownOpen]);
+
+  // Close test-type dropdown on outside click
+  useEffect(() => {
+    if (!testTypeDropdownOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (testTypeDropdownRef.current && !testTypeDropdownRef.current.contains(e.target as Node)) {
+        setTestTypeDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [testTypeDropdownOpen]);
 
   const toggleType = (key: DocTypeKey) => {
     setCheckedTypes((prev) => {
@@ -137,33 +205,49 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
       }))
       .filter((item) => item.file || item.filePath);
 
-    // Inject visitor volume hint into additionalContext.
-    // BRD-extracted MAU/DAU always takes priority; this is a fallback only.
+    // Inject MAU hint into additionalContext.
+    // PATH B (Little's Law) is the ONLY calculation path — PATH A is not used.
+    // BRD-extracted MAU/DAU always takes priority over user-provided values.
     let contextWithVisitors = additionalContext.trim();
-    const num = parseVisitorCount(visitorCount);
-    if (num > 0) {
-      const isMonthly = visitorType === "monthly";
-      const visitorInstruction = [
+    let mauNum = 0;
+    let mauLabel = "";
+
+    if (mauInputMode === "volumetric") {
+      mauNum   = parseVisitorCount(visitorCount);
+      mauLabel = visitorType === "monthly" ? "Monthly Active Users (MAU)" : "Daily Active Users (DAU)";
+    } else if (mauInputMode === "platform" && selectedPlatformIdx !== null) {
+      const rows = MAU_BENCHMARKS[sectorId] ?? [];
+      const row  = rows[selectedPlatformIdx];
+      if (row) {
+        mauNum   = row.representativeMau;
+        mauLabel = `Monthly Active Users (MAU) [Platform Range — ${row.category}]`;
+      }
+    }
+
+    // Always inject PATH B enforcement
+    const pathEnforcement = [
+      "[WORKLOAD MODEL INSTRUCTION — MANDATORY]",
+      "Calculation path: PATH B — Little's Law  (N = \u03bb \u00d7 W)",
+      "Do NOT use Apps/min-based PATH A. Use Little's Law throughout.",
+      ...(mauNum > 0 ? [
+        "",
         "[USER-PROVIDED VISITOR VOLUME — use only if BRD/FRD does not explicitly state MAU or DAU]",
-        isMonthly
-          ? `Monthly Active Users (MAU) = ${num.toLocaleString()}`
-          : `Daily Active Users (DAU) = ${num.toLocaleString()}`,
-        "Calculation path: PATH B — Little's Law  (N = \u03bb \u00d7 W)",
-        isMonthly
-          ? `  DAU = MAU \u00f7 30 = ${Math.round(num / 30).toLocaleString()}`
-          : `  MAU \u2248 DAU \u00d7 30 = ${Math.round(num * 30).toLocaleString()}`,
+        `${mauLabel} = ${mauNum.toLocaleString()}`,
+        mauInputMode === "platform" || visitorType === "monthly"
+          ? `  DAU = MAU \u00f7 30 = ${Math.round(mauNum / 30).toLocaleString()}`
+          : `  MAU \u2248 DAU \u00d7 30 = ${Math.round(mauNum * 30).toLocaleString()}`,
         "  Peak Users = DAU \u00d7 peak_concentration_%",
         "  Arrival Rate \u03bb = Peak Users \u00f7 3600  (users/sec)",
         "  N (Concurrent Users) = \u03bb \u00d7 session_duration_sec",
         "  Backend TPS = \u03bb \u00d7 backend_calls_per_transaction",
-        "Do NOT use Apps/min-based PATH A for this domain — use Little's Law throughout.",
-      ].join("\n");
-      contextWithVisitors = contextWithVisitors
-        ? `${visitorInstruction}\n\n${contextWithVisitors}`
-        : visitorInstruction;
-    }
+      ] : []),
+    ].join("\n");
 
-    onRun(items, contextWithVisitors, region.trim());
+    contextWithVisitors = contextWithVisitors
+      ? `${pathEnforcement}\n\n${contextWithVisitors}`
+      : pathEnforcement;
+
+    onRun(items, contextWithVisitors, region.trim(), Array.from(selectedTestTypes));
   };
 
   const handleReset = () => {
@@ -172,8 +256,11 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
     setUploadedPaths(new Map());
     setAdditionalContext("");
     setRegion("");
+    setMauInputMode("volumetric");
     setVisitorType("monthly");
     setVisitorCount("");
+    setSelectedPlatformIdx(null);
+    setSelectedTestTypes(new Set(ALL_TEST_TYPES));
     setFilePathMode(false);
     fileInputRefs.current.forEach((ref) => { if (ref) ref.value = ""; });
   };
@@ -406,55 +493,148 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
 
         <hr className="border-border" />
 
-        {/* Visitor Volume */}
+        {/* MAU / Visitor Data */}
         <div className="space-y-3">
           <div>
             <Label className="text-sm font-medium">
-              Visitor Volume <span className="text-muted-foreground font-normal">(optional)</span>
+              MAU / Visitor Data <span className="text-muted-foreground font-normal">(optional)</span>
             </Label>
             <p className="text-xs text-muted-foreground mt-1">
-              Used for Little&apos;s Law concurrency (PATH B). If the BRD already contains MAU / DAU,
-              those take priority over this value.
+              Used for concurrency modelling via Little&apos;s Law (N = λ × W). If the BRD already
+              contains MAU / DAU, those take priority over this value.
             </p>
           </div>
 
-          {/* Radio buttons */}
-          <div className="flex gap-6">
-            {(["monthly", "daily"] as const).map((t) => (
-              <label key={t} className="flex items-center gap-2 cursor-pointer select-none">
+          {/* Top-level mode radio */}
+          <div className="flex gap-8">
+            {(["volumetric", "platform"] as const).map((mode) => (
+              <label
+                key={mode}
+                className="flex items-center gap-2 cursor-pointer select-none"
+                onClick={() => setMauInputMode(mode)}
+              >
                 <span
-                  onClick={() => setVisitorType(t)}
-                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                    visitorType === t ? "border-pink-500" : "border-border"
+                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                    mauInputMode === mode ? "border-pink-500" : "border-border"
                   }`}
                 >
-                  {visitorType === t && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
+                  {mauInputMode === mode && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
                 </span>
-                <span className="text-sm" onClick={() => setVisitorType(t)}>
-                  {t === "monthly" ? "Monthly visitors (MAU)" : "Daily visitors (DAU)"}
+                <span className="text-sm font-medium">
+                  {mode === "volumetric" ? "Volumetric data" : "Platform Range"}
                 </span>
               </label>
             ))}
           </div>
 
-          {/* Count input with live DAU/MAU preview */}
-          <div className="flex items-center gap-3">
-            <Input
-              type="text"
-              inputMode="numeric"
-              placeholder={visitorType === "monthly" ? "e.g. 2800000 or 2.8M" : "e.g. 91700"}
-              value={visitorCount}
-              onChange={(e) => setVisitorCount(e.target.value)}
-              className="text-sm max-w-xs"
-            />
-            {parseVisitorCount(visitorCount) > 0 && (
-              <span className="text-xs text-muted-foreground">
-                {visitorType === "monthly"
-                  ? `DAU \u2248 ${Math.round(parseVisitorCount(visitorCount) / 30).toLocaleString()}`
-                  : `MAU \u2248 ${Math.round(parseVisitorCount(visitorCount) * 30).toLocaleString()}`}
-              </span>
-            )}
-          </div>
+          {/* ── Option 1: Volumetric data ── */}
+          {mauInputMode === "volumetric" && (
+            <div className="rounded-lg border bg-muted/10 p-4 space-y-3">
+              <div className="flex gap-6">
+                {(["monthly", "daily"] as const).map((t) => (
+                  <label
+                    key={t}
+                    className="flex items-center gap-2 cursor-pointer select-none"
+                    onClick={() => setVisitorType(t)}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        visitorType === t ? "border-pink-500" : "border-border"
+                      }`}
+                    >
+                      {visitorType === t && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
+                    </span>
+                    <span className="text-sm">
+                      {t === "monthly" ? "Monthly visitors (MAU)" : "Daily visitors (DAU)"}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex items-center gap-3">
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={visitorType === "monthly" ? "e.g. 2800000 or 2.8M" : "e.g. 91700"}
+                  value={visitorCount}
+                  onChange={(e) => setVisitorCount(e.target.value)}
+                  className="text-sm max-w-xs"
+                />
+                {parseVisitorCount(visitorCount) > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {visitorType === "monthly"
+                      ? `DAU ≈ ${Math.round(parseVisitorCount(visitorCount) / 30).toLocaleString()}`
+                      : `MAU ≈ ${Math.round(parseVisitorCount(visitorCount) * 30).toLocaleString()}`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ── Option 2: Platform Range ── */}
+          {mauInputMode === "platform" && (() => {
+            const rows = MAU_BENCHMARKS[sectorId] ?? MAU_BENCHMARKS.bfsi;
+            return (
+              <div className="rounded-lg border bg-muted/10 p-4 space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  Select the platform category that best matches your application. The representative
+                  MAU will be used for concurrency modelling.
+                  <span className="ml-1.5 font-semibold text-foreground">Domain: {sectorLabel}</span>
+                </p>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-[#0d1b4b] text-white">
+                        <th className="w-8 px-3 py-2.5" />
+                        <th className="px-3 py-2.5 font-semibold uppercase tracking-wide text-[10px] text-left">Category</th>
+                        <th className="px-3 py-2.5 font-semibold uppercase tracking-wide text-[10px] text-left">User Type</th>
+                        <th className="px-3 py-2.5 font-semibold uppercase tracking-wide text-[10px] text-left">Typical Systems / Examples</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, idx) => {
+                        const isSelected = selectedPlatformIdx === idx;
+                        return (
+                          <tr
+                            key={idx}
+                            onClick={() => setSelectedPlatformIdx(idx)}
+                            className={cn(
+                              "border-b last:border-0 cursor-pointer transition-colors",
+                              isSelected
+                                ? "bg-pink-50 dark:bg-pink-950/20"
+                                : idx % 2 !== 0
+                                ? "bg-muted/20 hover:bg-muted/40"
+                                : "hover:bg-muted/20",
+                            )}
+                          >
+                            <td className="px-3 py-2.5 text-center">
+                              <span
+                                className={`inline-flex w-4 h-4 rounded-full border-2 items-center justify-center ${
+                                  isSelected ? "border-pink-500" : "border-border"
+                                }`}
+                              >
+                                {isSelected && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-medium">{row.category}</td>
+                            <td className="px-3 py-2.5 text-muted-foreground">{row.userType}</td>
+                            <td className="px-3 py-2.5 text-muted-foreground">{row.systems}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {selectedPlatformIdx !== null && (
+                  <div className="flex items-center gap-2 rounded-lg bg-pink-500/10 border border-pink-500/30 px-3 py-2">
+                    <span className="text-xs font-medium text-pink-600 dark:text-pink-400">
+                      Selected: {rows[selectedPlatformIdx].category} — MAU {fmtMau(rows[selectedPlatformIdx].representativeMau)}
+                      &nbsp;|&nbsp; DAU ≈ {fmtMau(Math.round(rows[selectedPlatformIdx].representativeMau / 30))}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         <hr className="border-border" />
@@ -476,6 +656,86 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
             onChange={(e) => setAdditionalContext(e.target.value)}
             className="resize-y text-sm"
           />
+        </div>
+
+        <hr className="border-border" />
+
+        {/* Performance Test Types */}
+        <div className="space-y-2">
+          <Label className="text-sm font-medium">
+            Performance Test Types
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Select which test types to include in the report. All are selected by default.
+          </p>
+          <div className="relative" ref={testTypeDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setTestTypeDropdownOpen((o) => !o)}
+              className="flex w-full items-center justify-between rounded-md border bg-background px-3 py-2 text-sm shadow-sm hover:bg-muted/30 transition-colors"
+            >
+              <span className="text-sm">
+                {selectedTestTypes.size === ALL_TEST_TYPES.length
+                  ? "All test types selected"
+                  : selectedTestTypes.size === 0
+                  ? "No test types selected"
+                  : `${selectedTestTypes.size} test type${selectedTestTypes.size > 1 ? "s" : ""} selected`}
+              </span>
+              <svg className={`w-4 h-4 text-muted-foreground transition-transform ${testTypeDropdownOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            {testTypeDropdownOpen && (
+              <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg py-1">
+                <button
+                  type="button"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/40 transition-colors border-b mb-1"
+                  onClick={() => {
+                    if (selectedTestTypes.size === ALL_TEST_TYPES.length) {
+                      setSelectedTestTypes(new Set());
+                    } else {
+                      setSelectedTestTypes(new Set(ALL_TEST_TYPES));
+                    }
+                  }}
+                >
+                  <span className="font-medium text-foreground">
+                    {selectedTestTypes.size === ALL_TEST_TYPES.length ? "Deselect all" : "Select all"}
+                  </span>
+                </button>
+                {ALL_TEST_TYPES.map((tt) => {
+                  const checked = selectedTestTypes.has(tt);
+                  return (
+                    <button
+                      key={tt}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTestTypes((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(tt)) { next.delete(tt); } else { next.add(tt); }
+                          return next;
+                        });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
+                    >
+                      <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${checked ? "border-pink-500 bg-pink-500" : "border-border bg-background"}`}>
+                        {checked && <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
+                      </span>
+                      <span>{tt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          {/* Selected test type chips */}
+          {selectedTestTypes.size > 0 && selectedTestTypes.size < ALL_TEST_TYPES.length && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {ALL_TEST_TYPES.filter(tt => selectedTestTypes.has(tt)).map(tt => (
+                <span key={tt} className="inline-flex items-center gap-1 rounded-full bg-pink-500/10 border border-pink-500/30 px-2 py-0.5 text-[11px] font-medium text-pink-600 dark:text-pink-400">
+                  {tt}
+                  <button type="button" className="hover:text-pink-800 dark:hover:text-pink-200" onClick={() => setSelectedTestTypes(prev => { const n = new Set(prev); n.delete(tt); return n; })}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <hr className="border-border" />

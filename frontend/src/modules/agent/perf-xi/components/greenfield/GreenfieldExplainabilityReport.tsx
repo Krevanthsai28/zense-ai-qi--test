@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import JSZip from "jszip";
@@ -245,7 +245,7 @@ function ConfidencePill({ zone }: { zone: string }) {
 // Main component
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function ExplainabilityReportView({ result }: { result: GreenfieldResult }) {
+export function ExplainabilityReportView({ result, selectedTestTypes }: { result: GreenfieldResult; selectedTestTypes?: string[] }) {
   const [downloading,    setDownloading]    = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -256,7 +256,13 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
   };
   const step2   = wl.step2_steady_state;
   const step3   = wl.step3_burst_workload;
-  const targets = wl.performance_test_targets ?? [];
+  const rawTargets = wl.performance_test_targets ?? [];
+  const targets = selectedTestTypes && selectedTestTypes.length > 0
+    ? rawTargets.filter(t => {
+        const tl = t.test_type.toLowerCase();
+        return selectedTestTypes.some(st => tl.includes(st.toLowerCase()) || st.toLowerCase().includes(tl));
+      })
+    : rawTargets;
   const confScore: CpmConfidenceScore | undefined =
     step1?.confidence_score ?? (wl.confidence_score as CpmConfidenceScore | undefined);
 
@@ -272,8 +278,16 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
   const isPathB     = !(step0.routing_path?.includes("A") ?? false);
   const peakConc    = step0.peak_concentration ?? 0.3;
   const peakPct     = Math.round(peakConc * 100);
-  const sessionMin  = (step1?.session_min as number | undefined) ?? 8;
+  const sessionMinRaw = step1?.session_min as number | undefined;
+  const sessionMin  = (sessionMinRaw != null && sessionMinRaw > 0) ? sessionMinRaw : 8;
   const sessionSec  = sessionMin * 60;
+
+  // MAU source label (USER → typed in input panel, BRD → extracted from document, DERIVED → inferred, DEFAULT → industry benchmark)
+  const mauSourceRaw   = step1?.mau_source as string | undefined;
+  const mauSourceLabel = mauSourceRaw === "USER"    ? "User Input"
+                       : mauSourceRaw === "BRD"     ? "BRD"
+                       : mauSourceRaw === "DERIVED"  ? "Derived"
+                       : "Industry Default";
 
   // PATH B (Little's Law)
   const mauRaw   = step1?.mau as { low?: number; mid?: number; high?: number } | number | undefined;
@@ -290,13 +304,13 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
   const beCallsPathA      = (step1?.backend_calls_per_app as number | undefined) ?? 10;
 
   // System totals
-  const ssApplicantCU = step2.total_applicant_cu ?? step2.total_system_cu ?? 0;
+  const ssApplicantCU = Math.round(step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
   const ssTPS         = step2.backend_tps ?? 0;
-  const journeys      = step2.journey_workload ?? [];
+  const journeys      = (step2.journey_workload ?? []).filter(j => (j.split_pct ?? 0) > 0);
 
   // Burst
-  const steadyCU_b  = step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu ?? 0;
-  const burstCU_b   = step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? 0;
+  const steadyCU_b  = Math.round(step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
+  const burstCU_b   = Math.round(step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? 0);
   const steadyTPS_b = step3?.steady_tps ?? ssTPS;
   const burstTPS_b  = step3?.burst_tps ?? 0;
   const burstAmpCU  = step3?.burst_amplification_cu ?? step3?.burst_multiplier ?? 2;
@@ -314,10 +328,11 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
 
   // ── Journey rows ──────────────────────────────────────────────────────────
   const journeyRows: React.ReactNode[][] = journeys.map((j) => {
+    const cu      = Math.round(j.concurrent_users);
     const split   = (j.split_pct ?? 0).toFixed(1);
     const formula = isPathB
-      ? `${fmt(ssApplicantCU)} × ${split}% = ${j.concurrent_users}`
-      : `(${appsPerMinMid} × ${split}%) × ${sessionMin} ÷ 60 = ${j.concurrent_users}`;
+      ? `${fmt(ssApplicantCU)} × ${split}% = ${cu}`
+      : `(${appsPerMinMid} × ${split}%) × ${sessionMin} ÷ 60 = ${cu}`;
     const tpsFormula = isPathB
       ? `${ssTPS.toFixed(3)} × ${split}% = ${(j.tps ?? 0).toFixed(3)}`
       : `(${appsPerMinMid} × ${split}%) ÷ 60 × ${beCallsPathA} = ${(j.tps ?? 0).toFixed(3)}`;
@@ -329,9 +344,9 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
       <span key="j" className="font-medium">{j.journey}</span>,
       `${split}%`,
       <code key="cu" className="text-[10px] font-mono text-muted-foreground">{formula}</code>,
-      <span key="cuv" className="font-mono font-semibold">{fmt(j.concurrent_users)}</span>,
+      <span key="cuv" className="font-mono font-semibold">{String(cu)}</span>,
       <code key="tps" className="text-[10px] font-mono text-muted-foreground">{tpsFormula}</code>,
-      <span key="tpsv" className="font-mono font-semibold">{(j.tps ?? 0).toFixed(3)}</span>,
+      <span key="tpsv" className="font-mono font-semibold">{String(Math.round(j.tps ?? 0))}</span>,
       <span key="sla" className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${j.sla_tier === "P1" ? "bg-rose-100 text-rose-700" : j.sla_tier === "P2" ? "bg-amber-100 text-amber-700" : "bg-sky-100 text-sky-700"}`}>
         {j.sla_tier}
       </span>,
@@ -344,7 +359,7 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
     "Algorithm : PATH B — Little's Law  N = λ × W",
     "",
     `Given:`,
-    `  MAU (Monthly Active Users) = ${fmt(mau)}  [BRD / industry default]`,
+    `  MAU (Monthly Active Users) = ${fmt(mau)}  [${mauSourceLabel}]`,
     `  DAU = MAU ÷ 30  = ${fmt(mau)} ÷ 30  = ${fmt(dau)}  users/day`,
     `  Peak Hour %  = ${peakPct}%  → Peak Users = DAU × ${peakPct}%  = ${fmt(dau)} × ${peakConc.toFixed(2)} = ${fmt(peakUsersB)}`,
     `  Arrival Rate λ = Peak Users ÷ 3600  = ${fmt(peakUsersB)} ÷ 3600  = ${arrRate.toFixed(4)} users/sec`,
@@ -397,7 +412,7 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
         appsPerMinMid, beCallsPathA, beCalls, mau, dau, peakUsersB, arrRate,
         ssApplicantCU, ssTPS, journeys, steadyCU_b, burstCU_b, steadyTPS_b, burstTPS_b,
         burstAmpCU, burstAmpTPS, burstModel, burstTrig, confScore, confZone, confPct,
-        targets, modelDate, step0, concurrencyLines, burstLines,
+        mauSourceLabel, targets, modelDate, step0, concurrencyLines, burstLines,
       });
       const url  = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -420,7 +435,7 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
         appsPerMinMid, beCallsPathA, beCalls, mau, dau, peakUsersB, arrRate,
         ssApplicantCU, ssTPS, journeys, steadyCU_b, burstCU_b, steadyTPS_b, burstTPS_b,
         burstAmpCU, burstAmpTPS, burstModel, burstTrig, confScore, confZone, confPct,
-        targets, modelDate, step0, concurrencyLines, burstLines,
+        mauSourceLabel, targets, modelDate, step0, concurrencyLines, burstLines,
       });
       const url  = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -553,7 +568,7 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
             <ETable
               headers={["Parameter", "Value", "Source", "Confidence"]}
               rows={[
-                ["Monthly Active Users (MAU)", fmt(mau),            "BRD / industry default", mau > 0 ? "MEDIUM" : "DEFAULT"],
+                ["Monthly Active Users (MAU)", fmt(mau),            mauSourceLabel, mau > 0 ? "MEDIUM" : "DEFAULT"],
                 ["Daily Active Users (DAU)",   fmt(dau),            "Derived: MAU ÷ 30",      "DERIVED"],
                 ["Peak Hour %",                `${peakPct}%`,       `${step0.geography ?? "Generic"} benchmark`,    "MEDIUM"],
                 ["Avg Session Duration",        `${sessionMin} min`, "BRD / domain benchmark", "MEDIUM"],
@@ -624,8 +639,8 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
           headers={["Journey", "Split%", "CU Formula", "CU", "TPS Formula", "TPS", "SLA", "SLA Basis"]}
           rows={journeyRows}
           totalRow={[
-            <strong key="t">TOTAL</strong>, "100%", "", <strong key="cu">{fmt(ssApplicantCU)}</strong>,
-            "", <strong key="tps">{ssTPS.toFixed(3)}</strong>, "—", "",
+            <strong key="t">TOTAL</strong>, "100%", "", <strong key="cu">{String(ssApplicantCU)}</strong>,
+            "", <strong key="tps">{String(Math.round(ssTPS))}</strong>, "—", "",
           ]}
         />
         <div className="grid grid-cols-3 gap-3 text-xs">
@@ -642,43 +657,9 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
         </div>
       </ExplainSection>
 
-      {/* ── Section 6: Burst / Festive Workload ── */}
-      {step3 && (
-        <ExplainSection num="6" title="Burst / Festive Workload Derivation" icon={Zap}>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            The burst model applies an amplification factor to the steady-state concurrency to simulate
-            campaign, festive, or flash-sale traffic spikes. CU amplification and TPS amplification are
-            modelled independently to reflect real-world burst behaviour patterns.
-          </p>
-          <FormulaBox lines={burstLines} />
-          <ETable
-            headers={["Metric", "Steady-State", "Burst", "Amplification", "Derivation"]}
-            rows={[
-              [
-                "Concurrent Users",
-                fmt(steadyCU_b),
-                <strong key="bcu" className="text-rose-600">{fmt(burstCU_b)}</strong>,
-                `${burstAmpCU}×`,
-                `Steady CU × ${burstAmpCU}`,
-              ],
-              [
-                "Backend TPS",
-                steadyTPS_b.toFixed(3),
-                <strong key="btps" className="text-rose-600">{burstTPS_b.toFixed(3)}</strong>,
-                `${burstAmpTPS}×`,
-                `Steady TPS × ${burstAmpTPS}`,
-              ],
-            ]}
-          />
-          {step3.india_api_ceiling_check?.triggered && (
-            <NoteBox text={`🚨 India API Ceiling: ${step3.india_api_ceiling_check.message}`} />
-          )}
-        </ExplainSection>
-      )}
-
-      {/* ── Section 7: CPM Confidence Score ── */}
+      {/* ── Section 6: CPM Confidence Score ── */}
       {confScore && (
-        <ExplainSection num={step3 ? "7" : "6"} title="CPM Confidence Score — Model Reliability" icon={TrendingUp}>
+        <ExplainSection num="6" title="CPM Confidence Score — Model Reliability" icon={TrendingUp}>
           <p className="text-xs text-muted-foreground leading-relaxed">
             The confidence score (ROC/AUC analogy) measures how reliably the model's workload parameters
             are sourced from the BRD vs. inferred from defaults. A score ≥ 0.80 indicates HIGH confidence;
@@ -733,9 +714,9 @@ export function ExplainabilityReportView({ result }: { result: GreenfieldResult 
         </ExplainSection>
       )}
 
-      {/* ── Section 8: Performance Test Sizing ── */}
+      {/* ── Section 7: Performance Test Sizing ── */}
       {targets.length > 0 && (
-        <ExplainSection num={step3 ? (confScore ? "8" : "7") : (confScore ? "7" : "6")} title="Performance Test Sizing Rationale" icon={Target}>
+        <ExplainSection num={confScore ? "7" : "6"} title="Performance Test Sizing Rationale" icon={Target}>
           <p className="text-xs text-muted-foreground leading-relaxed">
             VU and TPS targets are computed by the CPM Layer 5 test strategy generator from the
             workload model above. The <strong className="text-foreground">VU Derivation</strong> column
@@ -1053,6 +1034,7 @@ interface DocxBuildParams {
   steadyCU_b: number; burstCU_b: number; steadyTPS_b: number; burstTPS_b: number;
   burstAmpCU: number; burstAmpTPS: number; burstModel: string; burstTrig: string;
   confScore: CpmConfidenceScore | undefined; confZone: string; confPct: number;
+  mauSourceLabel: string;
   targets: Array<{ test_type: string; concurrent_users: number; tps_target: number; duration_min: number; acceptance_gate: string; formula?: string }>;
   modelDate: string;
   step0: NonNullable<GreenfieldResult["workload_model"]["step0_domain_classification"]>;
@@ -1121,7 +1103,7 @@ function buildDocumentXml(p: DocxBuildParams, result: GreenfieldResult): string 
     elems.push(wTable(
       ["Parameter", "Value", "Source", "Confidence"],
       [
-        ["Monthly Active Users (MAU)", fmt(p.mau),             "BRD / industry default",               p.mau > 0 ? "MEDIUM" : "DEFAULT"],
+        ["Monthly Active Users (MAU)", fmt(p.mau),             p.mauSourceLabel,                        p.mau > 0 ? "MEDIUM" : "DEFAULT"],
         ["Daily Active Users (DAU)",   fmt(p.dau),             "Derived: MAU ÷ 30",                    "DERIVED"],
         ["Peak Hour %",                `${p.peakPct}%`,        `${p.step0.geography ?? "Generic"} benchmark`, "MEDIUM"],
         ["Avg Session Duration",       `${p.sessionMin} min`,  "BRD / domain benchmark",               "MEDIUM"],
@@ -1172,33 +1154,18 @@ function buildDocumentXml(p: DocxBuildParams, result: GreenfieldResult): string 
       ...p.journeys.map((j) => [
         j.journey,
         `${(j.split_pct ?? 0).toFixed(1)}%`,
-        String(j.concurrent_users),
-        (j.tps ?? 0).toFixed(3),
+        String(Math.round(j.concurrent_users)),
+        String(Math.round(j.tps ?? 0)),
         j.sla_tier ?? "—",
         j.sla_tier === "P1" ? "≤ 200 ms p95" : j.sla_tier === "P2" ? "≤ 500 ms p95" : "≤ 1 s p95",
       ]),
-      ["TOTAL", "100%", fmt(p.ssApplicantCU), p.ssTPS.toFixed(3), "—", "—"],
+      ["TOTAL", "100%", String(p.ssApplicantCU), String(Math.round(p.ssTPS)), "—", "—"],
     ],
   ));
 
-  // ── Section 6: Burst Workload ─────────────────────────────────────────────
-  if (result.workload_model.step3_burst_workload) {
-    elems.push(h1("Section 6 — Burst / Festive Workload Derivation"));
-    elems.push(body(`The burst model applies an amplification factor (${p.burstAmpCU}×) to steady-state concurrency to simulate campaign or festive traffic spikes.`));
-    if (p.burstLines.length) elems.push(code(p.burstLines.join("\n")));
-    elems.push(sp());
-    elems.push(wTable(
-      ["Metric", "Steady-State", "Burst", "Amplification", "Derivation"],
-      [
-        ["Concurrent Users", fmt(p.steadyCU_b), fmt(p.burstCU_b), `${p.burstAmpCU}×`, `${fmt(p.steadyCU_b)} × ${p.burstAmpCU}`],
-        ["Backend TPS",      p.steadyTPS_b.toFixed(3), p.burstTPS_b.toFixed(3), `${p.burstAmpTPS}×`, `${p.steadyTPS_b.toFixed(3)} × ${p.burstAmpTPS}`],
-      ],
-    ));
-  }
-
-  // ── Section 7: Confidence Score ───────────────────────────────────────────
+  // ── Section 6: Confidence Score ──────────────────────────────────────────
   if (p.confScore) {
-    const sIdx = result.workload_model.step3_burst_workload ? 7 : 6;
+    const sIdx = 6;
     elems.push(h1(`Section ${sIdx} — CPM Confidence Score`));
     elems.push(body(
       `Overall confidence: ${p.confPct}% (${p.confZone}). ` +
@@ -1233,9 +1200,9 @@ function buildDocumentXml(p: DocxBuildParams, result: GreenfieldResult): string 
     }
   }
 
-  // ── Section 8: Performance Test Sizing ───────────────────────────────────
+  // ── Section 7: Performance Test Sizing ─────────────────────────────────
   if (p.targets.length) {
-    const sIdx = (result.workload_model.step3_burst_workload ? 7 : 6) + (p.confScore ? 1 : 0);
+    const sIdx = 6 + (p.confScore ? 1 : 0);
     elems.push(h1(`Section ${sIdx} — Performance Test Sizing Rationale`));
     elems.push(body(
       `VU and TPS targets are computed by CPM Layer 5 (test strategy generator) from the workload model. ` +
@@ -1463,7 +1430,7 @@ async function buildPdfBlob(result: GreenfieldResult, p: DocxBuildParams): Promi
   drawH1("Section 3 — Workload Input Parameters");
   if (p.isPathB) {
     drawTable(["Parameter", "Value", "Source", "Confidence"], [
-      ["Monthly Active Users (MAU)", fmt(p.mau),             "BRD / industry default",        p.mau > 0 ? "MEDIUM" : "DEFAULT"],
+      ["Monthly Active Users (MAU)", fmt(p.mau),             p.mauSourceLabel,                p.mau > 0 ? "MEDIUM" : "DEFAULT"],
       ["Daily Active Users (DAU)",   fmt(p.dau),             "Derived: MAU ÷ 30",             "DERIVED"],
       ["Peak Hour %",                `${p.peakPct}%`,        `${p.step0.geography ?? "Generic"} benchmark`, "MEDIUM"],
       ["Avg Session Duration",       `${p.sessionMin} min`,  "BRD / domain benchmark",        "MEDIUM"],
@@ -1503,27 +1470,16 @@ async function buildPdfBlob(result: GreenfieldResult, p: DocxBuildParams): Promi
   );
   drawTable(["Journey", "Split %", "CU", "TPS", "SLA Tier", "SLA Target"], [
     ...p.journeys.map((j) => [
-      j.journey, `${(j.split_pct ?? 0).toFixed(1)}%`, String(j.concurrent_users),
-      (j.tps ?? 0).toFixed(3), j.sla_tier ?? "—",
+      j.journey, `${(j.split_pct ?? 0).toFixed(1)}%`, String(Math.round(j.concurrent_users)),
+      String(Math.round(j.tps ?? 0)), j.sla_tier ?? "—",
       j.sla_tier === "P1" ? "≤ 200 ms p95" : j.sla_tier === "P2" ? "≤ 500 ms p95" : "≤ 1 s p95",
     ]),
-    ["TOTAL", "100%", fmt(p.ssApplicantCU), p.ssTPS.toFixed(3), "—", "—"],
+    ["TOTAL", "100%", String(p.ssApplicantCU), String(Math.round(p.ssTPS)), "—", "—"],
   ]);
 
-  // ── Section 6: Burst ──────────────────────────────────────────────────────
-  if (result.workload_model.step3_burst_workload) {
-    drawH1("Section 6 — Burst / Festive Workload Derivation");
-    drawBody(`The burst model applies an amplification factor (${p.burstAmpCU}×) to steady-state concurrency to simulate campaign or festive traffic spikes.`);
-    if (p.burstLines.length) drawCode(p.burstLines.join("\n"));
-    drawTable(["Metric", "Steady-State", "Burst", "Amplification", "Derivation"], [
-      ["Concurrent Users", fmt(p.steadyCU_b), fmt(p.burstCU_b), `${p.burstAmpCU}×`, `${fmt(p.steadyCU_b)} × ${p.burstAmpCU}`],
-      ["Backend TPS", p.steadyTPS_b.toFixed(3), p.burstTPS_b.toFixed(3), `${p.burstAmpTPS}×`, `${p.steadyTPS_b.toFixed(3)} × ${p.burstAmpTPS}`],
-    ]);
-  }
-
-  // ── Section 7: Confidence Score ───────────────────────────────────────────
+  // ── Section 6: Confidence Score ─────────────────────────────────────────
   if (p.confScore) {
-    const sIdx = result.workload_model.step3_burst_workload ? 7 : 6;
+    const sIdx = 6;
     drawH1(`Section ${sIdx} — CPM Confidence Score`);
     drawBody(`Overall confidence: ${p.confPct}% (${p.confZone}). The score measures how reliably workload parameters are sourced from the BRD vs. inferred from defaults.`);
     if (p.confScore.parameter_breakdown?.length) {
@@ -1542,9 +1498,9 @@ async function buildPdfBlob(result: GreenfieldResult, p: DocxBuildParams): Promi
     if (p.confScore.interpretation) drawBody(p.confScore.interpretation);
   }
 
-  // ── Section 8: Performance Test Sizing ───────────────────────────────────
+  // ── Section 7: Performance Test Sizing ─────────────────────────────────
   if (p.targets.length) {
-    const sIdx = (result.workload_model.step3_burst_workload ? 7 : 6) + (p.confScore ? 1 : 0);
+    const sIdx = 6 + (p.confScore ? 1 : 0);
     drawH1(`Section ${sIdx} — Performance Test Sizing Rationale`);
     drawBody(`VU and TPS targets computed by CPM Layer 5 from the workload model. SS reference: ${fmt(p.ssApplicantCU)} CU` +
       (p.burstCU_b > 0 ? ` | Burst: ${fmt(p.burstCU_b)} CU.` : "."));

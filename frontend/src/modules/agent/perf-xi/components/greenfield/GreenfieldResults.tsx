@@ -34,11 +34,12 @@ import type {
 interface GreenfieldResultsProps {
   result: GreenfieldResult;
   onReRun?: (additionalContext: string) => void;
+  selectedTestTypes?: string[];
 }
 
 type Tab = "summary" | "explainability" | "gaps";
 
-export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
+export function GreenfieldResults({ result, onReRun, selectedTestTypes }: GreenfieldResultsProps) {
   const [tab, setTab] = useState<Tab>("summary");
   const hasStructuredModel = !!result.workload_model.step0_domain_classification;
 
@@ -99,8 +100,8 @@ export function GreenfieldResults({ result, onReRun }: GreenfieldResultsProps) {
         ))}
       </div>
 
-      {tab === "summary"        && <ExecutiveSummary          result={result} />}
-      {tab === "explainability"  && <ExplainabilityReportView  result={result} />}
+      {tab === "summary"        && <ExecutiveSummary          result={result} selectedTestTypes={selectedTestTypes} />}
+      {tab === "explainability"  && <ExplainabilityReportView  result={result} selectedTestTypes={selectedTestTypes} />}
       {tab === "gaps"            && <GapAnalysisView           result={result} onReRun={onReRun} />}
     </div>
   );
@@ -955,17 +956,18 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const mauRaw     = step1.mau as { low?: number; mid?: number; high?: number } | number | undefined;
   const mau        = typeof mauRaw === "object" && mauRaw !== null ? (mauRaw.mid ?? 0) : (typeof mauRaw === "number" ? mauRaw : 0);
   const dau        = Math.round(mau / 30);
-  const sessionMin = (step1.session_min as number | undefined) ?? 8;
+  const sessionMinRaw = step1.session_min as number | undefined;
+  const sessionMin = (sessionMinRaw != null && sessionMinRaw > 0) ? sessionMinRaw : 8;
   const sessionSec = sessionMin * 60;
   const peakUsers  = Math.round(dau * peakConc);
   const arrRate    = peakUsers / 3600;
   const cu         = Math.round(arrRate * sessionSec);
   const beCalls    = (step1.backend_calls as number | undefined) ?? 5;
   const totalTps   = step2.backend_tps;
-  const journeys   = step2.journey_workload ?? [];
+  const journeys   = (step2.journey_workload ?? []).filter(j => (j.split_pct ?? 0) > 0);
   const burstMult  = step3?.burst_multiplier ?? 3;
-  const steadyCU   = step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu;
-  const burstCU    = step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult);
+  const steadyCU   = Math.round(step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
+  const burstCU    = Math.round(step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult));
   const steadyTPS  = step3?.steady_tps ?? totalTps;
   const burstTPS   = step3?.burst_tps ?? 0;
   const burstModel = step3?.model ?? "FOMO Concurrency";
@@ -982,10 +984,10 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const appsPerMinVals    = (appsPerMinDictRaw?.apps_per_min as { low?: number; mid?: number; high?: number } | undefined);
   const appsPerMinMid     = appsPerMinVals?.mid ?? 0;
   const beCallsPathA      = (step1.backend_calls_per_app as number | undefined) ?? 10;
-  const totalApplicantCU  = step2.total_applicant_cu ?? step2.total_system_cu;
+  const totalApplicantCU  = Math.round(step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
 
   const jTable = journeys.map(j =>
-    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(j.concurrent_users).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
+    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(Math.round(j.concurrent_users)).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
   ).join("\n");
 
   const burstSection = [
@@ -1826,7 +1828,7 @@ function PerformanceTestTargetsPanel({
 // WorkloadModelReport — HTML-style structured CPM report for Executive Summary
 // ---------------------------------------------------------------------------
 
-function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
+function WorkloadModelReport({ result, selectedTestTypes }: { result: GreenfieldResult; selectedTestTypes?: string[] }) {
   const [criticalNoticesOpen, setCriticalNoticesOpen] = useState(false);
   const wl = result.workload_model;
   const step0 = wl.step0_domain_classification;
@@ -1834,14 +1836,20 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
   const step2 = wl.step2_steady_state;
   const step3 = wl.step3_burst_workload;
   const step4 = wl.step4_master_workload_table;
-  const targets = wl.performance_test_targets;
+  const rawTargets = wl.performance_test_targets;
+  const targets = selectedTestTypes && selectedTestTypes.length > 0
+    ? (rawTargets ?? []).filter(t => {
+        const tl = t.test_type.toLowerCase();
+        return selectedTestTypes.some(st => tl.includes(st.toLowerCase()) || st.toLowerCase().includes(tl));
+      })
+    : rawTargets;
   const confScore: CpmConfidenceScore | undefined =
     step1?.confidence_score ?? (wl.confidence_score as CpmConfidenceScore | undefined);
 
   if (!step0) return null;
 
-  const ssCU         = step2?.total_system_cu ?? 0;
-  const ssApplicantCU = step2?.total_applicant_cu ?? ssCU;
+  const ssCU         = Math.round(step2?.total_system_cu ?? 0);
+  const ssApplicantCU = Math.round(step2?.total_applicant_cu ?? ssCU);
   const ssTPS   = step2?.backend_tps    ?? 0;
   const burstCU          = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
   const burstApplicantCU  = step3?.burst_applicant_cu ?? burstCU;
@@ -1887,14 +1895,11 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
       )}
 
       {/* ── KPI Strip ── */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <KpiCard label="SS Concurrent Users"  value={fmt(ssApplicantCU)}    />
         <KpiCard label="SS Backend TPS"        value={ssTPS.toFixed(2)} />
         <KpiCard label="Peak Hour Conc."
           value={`${Math.round((step0.peak_concentration ?? 0.3) * 100)}%`} />
-        <KpiCard label="Burst Conc. Users"    value={fmt(burstApplicantCU)}   burst />
-        <KpiCard label="Burst Backend TPS"    value={burstTPS.toFixed(2)} burst />
-        <KpiCard label="CU Burst Factor"      value={`${burstFactor}×`}   burst />
       </div>
 
       {/* ── Step 0 — Domain & Location Classification ── */}
@@ -1919,7 +1924,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
       <WorkloadOutputDropdown result={result} />
 
       {/* ── Step 2 — Steady-State Workload ── */}
-      {step2 && (step2.journey_workload?.length ?? 0) > 0 && (
+      {step2 && (step2.journey_workload?.filter(j => (j.split_pct ?? 0) > 0).length ?? 0) > 0 && (
         <CpmSectionCard title={`Steady-State Workload (${step0.routing_path ?? ""})`}>
           <div className="space-y-3">
             {step2.algorithm && (
@@ -1927,70 +1932,15 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
             )}
             <CpmTable
               headers={["Journey", "Funnel %", "Concurrent Users", "Backend TPS", "SLA"]}
-              rows={step2.journey_workload.map((j) => [
+              rows={step2.journey_workload.filter(j => (j.split_pct ?? 0) > 0).map((j) => [
                 j.journey,
                 `${j.split_pct ?? 0}%`,
-                fmt(j.concurrent_users),
-                (j.tps ?? 0).toFixed(2),
+                String(Math.round(j.concurrent_users)),
+                String(Math.round(j.tps ?? 0)),
                 <SlaBadge key={j.journey} tier={j.sla_tier} />,
               ])}
-              totalRow={["TOTAL", "100%", fmt(ssApplicantCU), ssTPS.toFixed(2), "—"]}
+              totalRow={["TOTAL", "100%", String(ssApplicantCU), String(Math.round(ssTPS)), "—"]}
             />
-          </div>
-        </CpmSectionCard>
-      )}
-
-      {/* ── Step 3 — Burst / Festive Workload ── */}
-      {step3 && (
-        <CpmSectionCard title={`${step3.burst_trigger ?? "Burst / Festive"} Workload`}>
-          <div className="space-y-3">
-            {step3.model && (
-              <div className="rounded-lg bg-[#1a1a2e] text-amber-400 text-xs font-semibold px-4 py-2.5">
-                ⚡ {step3.model}
-              </div>
-            )}
-            {/* Burst amplification cards */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg border bg-card p-4 text-center">
-                <div className="text-2xl font-extrabold text-rose-500">{burstFactor}×</div>
-                <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">
-                  CU Burst Amplification<br />({fmt(ssApplicantCU)} → {fmt(burstApplicantCU)})
-                </div>
-              </div>
-              <div className="rounded-lg border bg-card p-4 text-center">
-                <div className="text-2xl font-extrabold text-rose-500">
-                  {step3.burst_amplification_tps?.toFixed(2) ?? (ssTPS > 0 ? (burstTPS / ssTPS).toFixed(2) : "—")}×
-                </div>
-                <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wide">
-                  TPS Burst Ratio<br />({ssTPS.toFixed(2)} → {burstTPS.toFixed(2)} TPS)
-                </div>
-              </div>
-            </div>
-
-            {/* UIDAI ceiling notice */}
-            {step3.india_api_ceiling_check?.triggered && (
-              <div className="rounded-lg border border-rose-400 bg-rose-50 dark:bg-rose-950/20 p-3 text-xs text-rose-800 dark:text-rose-300 font-semibold">
-                🚨 India API Ceiling Triggered — {step3.india_api_ceiling_check.message}
-              </div>
-            )}
-
-            {/* Burst journey table */}
-            {(step3.journey_burst_breakdown?.length ?? 0) > 0 && (
-              <CpmTable
-                headers={["Journey", "Burst Funnel %", "Burst CU", "Burst TPS", "SLA", "Flags"]}
-                rows={step3.journey_burst_breakdown!.map((j) => [
-                  j.journey,
-                  `${j.split_pct ?? 0}%`,
-                  fmt(j.burst_cu),
-                  (j.burst_tps ?? 0).toFixed(2),
-                  <SlaBadge key={j.journey} tier={j.sla_tier ?? "P2"} />,
-                  <span key={j.journey + "f"}>
-                    {(j.burst_flags ?? []).map((f, fi) => <FlagBadge key={fi} flag={f} />)}
-                  </span>,
-                ])}
-                totalRow={["TOTAL", "100%", fmt(burstApplicantCU), burstTPS.toFixed(2), "—", ""]}
-              />
-            )}
           </div>
         </CpmSectionCard>
       )}
@@ -2007,7 +1957,7 @@ function WorkloadModelReport({ result }: { result: GreenfieldResult }) {
 // Executive Summary Tab
 // ---------------------------------------------------------------------------
 
-function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
+function ExecutiveSummary({ result, selectedTestTypes }: { result: GreenfieldResult; selectedTestTypes?: string[] }) {
   const conf         = result.explainability.confidence_scores?.overall;
   const confSections = result.explainability.confidence_scores?.sections;
   const summary      = result.gap_analysis.summary;
@@ -2129,7 +2079,7 @@ function ExecutiveSummary({ result }: { result: GreenfieldResult }) {
       </div>
 
       {/* ── Structured CPM report (new dual-path workload model) ── */}
-      {hasStructuredModel && <WorkloadModelReport result={result} />}
+      {hasStructuredModel && <WorkloadModelReport result={result} selectedTestTypes={selectedTestTypes} />}
 
       {/* ── Legacy sections — only shown when new structured data is absent ── */}
       {!hasStructuredModel && (wl.tps_bands?.system_tps || wl.concurrency_model || wl.traffic_distribution) && (

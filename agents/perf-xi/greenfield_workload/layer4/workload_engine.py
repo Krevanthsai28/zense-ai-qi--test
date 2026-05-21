@@ -34,6 +34,7 @@ from config.settings import (
     RETAIL_BURST_LOGGED_IN_RATIO,
     RETAIL_BURST_ACTIVE_RATIO,
     RETAIL_BURST_JOURNEY_FUNNEL,
+    DOMAIN_BURST_JOURNEY_FUNNELS,
     DEFAULT_BURST_MULTIPLIER,
     UIDAI_EKYC_RATE_LIMIT_PER_MIN,
     INDIA_FESTIVAL_CALENDAR,
@@ -1132,12 +1133,13 @@ class WorkloadEngine:
         steady_tps    = journey_workload.get("backend_tps", 0)
         burst_tps     = round(steady_tps * burst_mult, 2)
 
-        # Burst journey split (campaign-compressed funnel)
+        # Burst journey split — use domain-appropriate funnel, fall back to retail
+        burst_funnel = DOMAIN_BURST_JOURNEY_FUNNELS.get(self._domain, RETAIL_BURST_JOURNEY_FUNNEL)
         burst_journey: List[Dict[str, Any]] = []
         steady_journey_map = {
             j["journey"]: j for j in journey_workload.get("journey_breakdown", [])
         }
-        for jrn in RETAIL_BURST_JOURNEY_FUNNEL:
+        for jrn in burst_funnel:
             split = jrn["split_pct"] / 100.0
             b_cu  = round(active_burst_cu * split)
             b_tps = round(burst_tps * split, 2)
@@ -1268,7 +1270,6 @@ class WorkloadEngine:
     ) -> List[Dict[str, Any]]:
         """
         Generate standard performance test target table.
-        Source: prompt-engineered solution §4 performance test targets.
         """
         burst_cu  = burst_model.get("active_burst_cu") or burst_model.get("total_burst_system_cu", total_steady_cu * DEFAULT_BURST_MULTIPLIER)
         burst_tps = burst_model.get("burst_tps", steady_tps * DEFAULT_BURST_MULTIPLIER)
@@ -1281,19 +1282,19 @@ class WorkloadEngine:
         return [
             {
                 "test_type":        "Baseline",
-                "concurrent_users": int(ss_cu * 0.5),
-                "tps_target":       round(ss_tps * 0.5, 2),
+                "concurrent_users": ss_cu,
+                "tps_target":       ss_tps,
                 "duration_min":     30,
                 "acceptance_gate":  "0% error rate",
-                "formula":          "SS CU × 50%",
+                "formula":          "SS CU × 100%",
             },
             {
                 "test_type":        "Soak",
-                "concurrent_users": ss_cu,
-                "tps_target":       ss_tps,
+                "concurrent_users": int(ss_cu * 0.8),
+                "tps_target":       round(ss_tps * 0.8, 2),
                 "duration_min":     240,
                 "acceptance_gate":  "<0.1% error rate; no memory leak",
-                "formula":          "SS CU × 100%",
+                "formula":          "SS CU × 80%",
             },
             {
                 "test_type":        "Stress",
@@ -1477,8 +1478,15 @@ class WorkloadEngine:
             a_session = self._a("session", "duration") or self._a("average", "session")
             a_monthly = self._a("monthly", "visitor") or self._a("monthly", "user") or self._a("monthly")
             a_burst_a = self._a("burst", "multiplier") or self._a("campaign", "uplift")
-            mau_src   = (a_monthly or {}).get("provenance", "BENCHMARK_DEFAULT")
-            mau_src   = "BRD" if mau_src in ("BUSINESS_INPUT",) else ("DERIVED" if mau_src == "RAG_EXTRACTED" else "DEFAULT")
+            mau_prov_a = (a_monthly or {}).get("provenance", "BENCHMARK_DEFAULT")
+            if self._visitor_override_mau > 0:
+                mau_src = "USER"
+            elif mau_prov_a == "BUSINESS_INPUT":
+                mau_src = "BRD"
+            elif mau_prov_a == "RAG_EXTRACTED":
+                mau_src = "DERIVED"
+            else:
+                mau_src = "DEFAULT"
             sess_src  = "BRD" if a_session else "DEFAULT"
             burst_src = "BRD" if a_burst_a else "DEFAULT"
             funnel_src = "DEFAULT"  # Journey funnels are domain defaults unless BRD explicitly states splits
@@ -1487,7 +1495,7 @@ class WorkloadEngine:
 
             confidence = self._compute_parameter_confidence(
                 apps_per_min_source=apps_source,
-                mau_source=mau_src,
+                mau_source=mau_src if mau_src != "USER" else "DEFAULT",
                 burst_source=burst_src,
                 session_source=sess_src,
                 funnel_source=funnel_src,
@@ -1514,6 +1522,7 @@ class WorkloadEngine:
                     "burst_multiplier":       burst_model["burst_multiplier"],
                     "burst_multiplier_source": burst_model["burst_multiplier_source"],
                     "journey_funnel":         transactional_cu["journey_breakdown"],
+                    "mau_source":             mau_src,
                     "confidence_score":       confidence,
                 },
                 "step2_steady_state": {
@@ -1578,7 +1587,14 @@ class WorkloadEngine:
             a_burst_b = self._a("campaign", "uplift") or self._a("burst", "multiplier")
             a_session = self._a("session", "duration") or self._a("average", "session")
             mau_prov  = (a_monthly or {}).get("provenance", "BENCHMARK_DEFAULT")
-            mau_src   = "BRD" if mau_prov == "BUSINESS_INPUT" else ("DERIVED" if mau_prov == "RAG_EXTRACTED" else "DEFAULT")
+            if self._visitor_override_mau > 0:
+                mau_src = "USER"
+            elif mau_prov == "BUSINESS_INPUT":
+                mau_src = "BRD"
+            elif mau_prov == "RAG_EXTRACTED":
+                mau_src = "DERIVED"
+            else:
+                mau_src = "DEFAULT"
             ord_src   = "BRD" if a_orders else "DERIVED"
             burst_src = "BRD" if (a_burst_b and a_burst_b.get("provenance") in ("BUSINESS_INPUT", "RAG_EXTRACTED")) else "DEFAULT"
             sess_src  = "BRD" if a_session else "DEFAULT"
@@ -1588,7 +1604,7 @@ class WorkloadEngine:
 
             confidence = self._compute_parameter_confidence(
                 apps_per_min_source=ord_src,
-                mau_source=mau_src,
+                mau_source=mau_src if mau_src != "USER" else "DEFAULT",
                 burst_source=burst_src,
                 session_source=sess_src,
                 funnel_source=funnel_src,
@@ -1606,6 +1622,7 @@ class WorkloadEngine:
                 "step0_domain_classification": step0,
                 "step1_parameter_block": {
                     "mau":            traffic["monthly_visitors"],
+                    "mau_source":     mau_src,
                     "orders_per_min": journey_wl.get("orders_per_min"),
                     "session_min":    concurrency.get("session_duration_minutes"),
                     "journey_funnel": DOMAIN_JOURNEY_FUNNELS.get(self._domain, []),
