@@ -42,6 +42,14 @@ _CONTEXT_ALLOWED_KEYS = {
     "remediation_backlog", "all_findings", "error", "llm_generation",
     "llm_supplement", "exported_reports", "real_scan_findings",
     "endpoint_inventory", "scan_findings",
+    # SSO agents
+    "sso_indicators", "test_plan", "risk_priority",
+    "scan_mode", "tests_executed", "test_categories",
+    # SSO authentication & authenticated testing
+    "auth_session", "auth_attempted", "auth_success", "token_type", "token_obtained",
+    "authenticated_tests_executed", "tests_passed", "tests_failed",
+    # Request-scoped inputs forwarded from orchestrator (frontend payload pass-through)
+    "sso_credentials", "test_credentials",
 }
 
 _MAX_CONTEXT_BYTES_PER_AGENT = 32768

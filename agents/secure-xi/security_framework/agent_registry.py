@@ -5,6 +5,10 @@ from typing import Dict
 from security_framework.agents import (
     AnalysisAgent,
     ApiFuzzAgent,
+    SsoPlanningAgent,
+    SsoVulnScanAgent,
+    SsoAuthExecutorAgent,
+    AuthenticatedApiTestingAgent,
     ApiVulnerabilityTestingAgent,
     AssetDiscoveryAgent,
     BurpScanAgent,
@@ -32,6 +36,8 @@ class AgentRegistry:
             "fuzzing_pentest_automation": FuzzingPentestAutomationAgent(llm_client=llm_client),
             "dependency_cve_analysis": DependencyCveAnalysisAgent(llm_client=llm_client),
             "recon": ReconAgent(llm_client=llm_client),
+            "sso_auth_executor": SsoAuthExecutorAgent(llm_client=llm_client),
+            "authenticated_api_testing": AuthenticatedApiTestingAgent(llm_client=llm_client),
             "zap_scan": ZapScanAgent(llm_client=llm_client),
             "nuclei_scan": NucleiScanAgent(llm_client=llm_client),
             "burp_scan": BurpScanAgent(llm_client=llm_client),
@@ -39,6 +45,8 @@ class AgentRegistry:
             "findings_analysis": AnalysisAgent(llm_client=llm_client),
             "security_strategy": SecurityStrategyAgent(llm_client=llm_client),
             "remediation_dashboarding": RemediationDashboardingAgent(llm_client=llm_client),
+            "sso_planning": SsoPlanningAgent(llm_client=llm_client),
+            "sso_vuln_scan": SsoVulnScanAgent(llm_client=llm_client),
         }
 
     def get(self, agent_id: str) -> SecurityAgent:

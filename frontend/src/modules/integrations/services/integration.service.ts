@@ -807,3 +807,38 @@ export function getSecurityToolConfig(
     apiKey: (entry as unknown as Record<string, unknown>)._rawToken as string || "",
   };
 }
+
+/**
+ * Auto-populate a security tool's integration URL (and optional API key)
+ * from a detected local instance. Writes directly to localStorage so it is
+ * immediately visible in the Integrations page without a page reload.
+ */
+export function autoConfigureSecurityTool(
+  toolId: SecurityToolId,
+  url: string,
+  apiKey?: string,
+): void {
+  if (typeof window === "undefined") return;
+  const sources = getConnectedSources();
+  const existing = sources.find((s) => s.id === toolId);
+  if (existing) {
+    existing.email = url;
+    if (apiKey) {
+      existing.apiTokenMasked = `${apiKey.slice(0, 4)}****`;
+      (existing as unknown as Record<string, unknown>)["_rawToken"] = apiKey;
+    }
+  } else {
+    const entry: ConnectedSource & Record<string, unknown> = {
+      id: toolId,
+      name: toolId,
+      description: "",
+      logo: "",
+      category: "security",
+      email: url,
+      apiTokenMasked: apiKey ? `${apiKey.slice(0, 4)}****` : "none",
+    };
+    if (apiKey) entry["_rawToken"] = apiKey;
+    sources.push(entry as ConnectedSource);
+  }
+  saveConnectedSources(sources);
+}

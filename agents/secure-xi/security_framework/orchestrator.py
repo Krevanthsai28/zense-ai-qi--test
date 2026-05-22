@@ -546,7 +546,26 @@ class SecurityOrchestrator:
         correlation_id = set_correlation_id()
         metadata = self.normalize_input(payload, tenant_id=tenant_id)
         run_id = self._new_run_id(metadata.tenant_id)
-        route_plan = build_route_plan(metadata, run_id)
+
+        # Extract request-scoped SSO + scan-mode hints from raw payload so they
+        # can drive routing and reach the auth/api-testing agents (these fields
+        # are stripped during canonical normalization).
+        raw_sso_creds: Dict[str, Any] = {}
+        raw_scan_mode: Dict[str, Any] = {}
+        if isinstance(payload, dict):
+            sc = payload.get("sso_credentials") or payload.get("test_credentials")
+            if isinstance(sc, dict):
+                raw_sso_creds = sc
+            sm = payload.get("scan_mode")
+            if isinstance(sm, dict):
+                raw_scan_mode = sm
+
+        route_plan = build_route_plan(
+            metadata,
+            run_id,
+            sso_credentials=raw_sso_creds,
+            scan_mode=raw_scan_mode,
+        )
         route_plan = self._apply_selected_agents(route_plan, selected_agents)
         strategy_report_dir = os.getenv("STRATEGY_REPORT_DIR", "reports")
         llm_provider = self.llm_client.config.normalized_provider
@@ -566,6 +585,10 @@ class SecurityOrchestrator:
         all_results: List[AgentExecutionResult] = []
         all_findings: List[Finding] = []
         shared_context: Dict[str, Any] = {}
+        if raw_sso_creds:
+            shared_context["sso_credentials"] = raw_sso_creds
+        if raw_scan_mode:
+            shared_context["scan_mode"] = raw_scan_mode
         failed_agents: List[str] = []
         execution_events: List[Dict[str, Any]] = []
         aborted = False
