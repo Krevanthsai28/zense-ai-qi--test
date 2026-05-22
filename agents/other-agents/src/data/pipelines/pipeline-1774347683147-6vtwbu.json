@@ -1,0 +1,119 @@
+{
+  "name": "My Pipeline 2",
+  "description": "Generated via PipelineBuilder",
+  "nodes": [
+    {
+      "id": "node-1-1774347664274",
+      "agentId": 1,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Requirement Intelligence",
+        "description": "Analyzes and refines user stories with business analyst and quality analyst expertise",
+        "icon": "📋",
+        "color": "#3B82F6",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-2-1774347664625",
+      "agentId": 2,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Test Intelligence",
+        "description": "Generates comprehensive test cases and scenarios based on requirements",
+        "icon": "🧪",
+        "color": "#10B981",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-3-1774347665025",
+      "agentId": 3,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Automation",
+        "description": "Creates Playwright test automation scripts from test cases",
+        "icon": "🤖",
+        "color": "#F59E0B",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-4-1774347665346",
+      "agentId": 4,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Defect Intelligence",
+        "description": "Analyzes test execution results and provides root cause analysis",
+        "icon": "🔍",
+        "color": "#EF4444",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-5-1774347665714",
+      "agentId": 5,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Predictive Intelligence",
+        "description": "Provides predictive insights and recommendations based on historical data",
+        "icon": "🔮",
+        "color": "#8B5CF6",
+        "status": "idle"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "id": "conn-1774347669908",
+      "source": "node-1-1774347664274",
+      "target": "node-2-1774347664625",
+      "animated": true
+    },
+    {
+      "id": "conn-1774347673718",
+      "source": "node-2-1774347664625",
+      "target": "node-3-1774347665025",
+      "animated": true
+    },
+    {
+      "id": "conn-1774347677107",
+      "source": "node-3-1774347665025",
+      "target": "node-4-1774347665346",
+      "animated": true
+    },
+    {
+      "id": "conn-1774347680090",
+      "source": "node-4-1774347665346",
+      "target": "node-5-1774347665714",
+      "animated": true
+    }
+  ],
+  "metadata": {
+    "estimatedTime": 210,
+    "totalAgents": 5,
+    "categories": [
+      "analysis",
+      "generation",
+      "intelligence"
+    ]
+  },
+  "id": "pipeline-1774347683147-6vtwbu",
+  "created": "2026-03-24T10:21:23.147Z",
+  "modified": "2026-03-24T10:21:23.147Z"
+}

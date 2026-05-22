@@ -97,8 +97,8 @@ export function TestReviewerWorkspace() {
   const { Icon, gradient } = getAgentIcon("test-reviewer");
   const {
     context: pipelineContext,
-    hydrated,
     backUrl,
+    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -135,12 +135,9 @@ export function TestReviewerWorkspace() {
     return count;
   }, [selectedPackIds, availablePacks]);
 
-  // Load CaseGeni output from pipeline data.
-  // Wait for `hydrated` so the in-memory cache is populated from the backend
-  // (avoids a race when landing here from a fresh page load or directly after
-  // CaseGeni completion before localStorage has caught up).
+  // Load CaseGeni output from pipeline data
   useEffect(() => {
-    if (!pipelineContext || !hydrated) return;
+    if (!pipelineContext) return;
     const input = getInputFromPreviousAgent("test-reviewer");
     if (input?.data) {
       const cg = input.data as CaseGeniResult;
@@ -148,7 +145,7 @@ export function TestReviewerWorkspace() {
         setTestSuite(cg.test_cases);
       }
     }
-  }, [pipelineContext, hydrated, getInputFromPreviousAgent]);
+  }, [pipelineContext, getInputFromPreviousAgent]);
 
   // Restore saved report when launched in viewResults mode
   useEffect(() => {
@@ -277,6 +274,7 @@ export function TestReviewerWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
+      clearContext();
       router.push(backUrl);
     }
   };
@@ -342,7 +340,7 @@ export function TestReviewerWorkspace() {
       </div>
 
       {/* No upstream data warning (within a pipeline) */}
-      {pipelineContext && hydrated && testSuite.length === 0 && !report && (
+      {pipelineContext && testSuite.length === 0 && !report && (
         <div className="rounded-xl border-2 border-dashed border-border bg-muted/20 p-8 text-center space-y-3">
           <ClipboardCheck className="w-10 h-10 mx-auto text-muted-foreground/50" />
           <p className="font-medium">No test cases available</p>

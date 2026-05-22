@@ -7,8 +7,7 @@ dynamic RAG pipeline (intent classification → query rewriting →
 adaptive retrieval → re-ranking → multi-hop).
 
 Connects to Azure AI Foundry (GPT / Claude) for LLM responses.
-LLM config is injected per-request by the Common Backend (port 3001)
-which resolves tenant credentials from PostgreSQL.
+Reads LLM config from the Knowledge Base PostgreSQL DB.
 """
 
 import os
@@ -38,43 +37,52 @@ if os.path.exists(ENV_PATH):
 logger = logging.getLogger("ria")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
 
-# Knowledge Base API URL — used for RAG retrieval (search/retrieve), NOT for LLM config.
-KB_API_URL = os.getenv("KB_API_URL", "http://localhost:8009")
-
 # ── LLM Config Cache ──────────────────────────────────────────────────────────
-# The Common Backend (port 3001) injects `llm_config` into every request it
-# forwards to RIA.  We cache the most recent per-request config so that
-# internal helpers (lightweight_llm_call, lifespan) can use it without an
-# external fetch.  There is no longer a dependency on the Knowledge Base's
-# llm_configurations table.
 
 _llm_cache: dict = {}
+_llm_cache_ts: float = 0
+LLM_CACHE_TTL = 60  # seconds
 
-
-def update_llm_cache_from_request(llm_config) -> dict:
-    """Update the in-memory LLM cache from a per-request LLMConfig object."""
-    global _llm_cache
-    if llm_config and getattr(llm_config, "api_key", None):
-        _llm_cache = {
-            "provider": llm_config.provider_id,
-            "endpoint": getattr(llm_config, "endpoint", "") or "",
-            "api_key": llm_config.api_key,
-            "default_model": llm_config.model,
-            "available_models": [llm_config.model] + (
-                [llm_config.light_model] if getattr(llm_config, "light_model", None) else []
-            ),
-            "extra_config": {},
-        }
-    return _llm_cache
+KB_API_URL = os.getenv("KB_API_URL", "http://localhost:8009")
 
 
 async def get_llm_config() -> dict:
-    """Return the cached LLM config (populated from per-request injection).
+    """Fetch LLM config from Knowledge Base API, cached for 60s."""
+    global _llm_cache, _llm_cache_ts
+    now = time.time()
+    if _llm_cache and (now - _llm_cache_ts) < LLM_CACHE_TTL:
+        return _llm_cache
 
-    The Common Backend resolves tenant LLM credentials from PostgreSQL and
-    injects them as ``llm_config`` in every chat request body.  This function
-    simply returns the cache — no external service calls needed.
-    """
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{KB_API_URL}/api/integrations/llm")
+            if resp.status_code == 200:
+                data = resp.json()
+                providers = data.get("providers", [])
+                azure = next((p for p in providers if p["provider_id"] == "azure-foundry"), None)
+                if azure:
+                    _llm_cache = {
+                        "provider": "azure-foundry",
+                        "endpoint": azure.get("endpoint", ""),
+                        "api_key": azure.get("api_key", ""),
+                        "default_model": azure.get("default_model", ""),
+                        "available_models": azure.get("available_models", []),
+                        "extra_config": azure.get("extra_config", {}),
+                    }
+                elif providers:
+                    p = providers[0]
+                    _llm_cache = {
+                        "provider": p["provider_id"],
+                        "endpoint": p.get("endpoint", ""),
+                        "api_key": p.get("api_key", ""),
+                        "default_model": p.get("default_model", ""),
+                        "available_models": p.get("available_models", []),
+                        "extra_config": p.get("extra_config", {}),
+                    }
+                _llm_cache_ts = now
+    except Exception as e:
+        logger.warning(f"Failed to fetch LLM config from KB: {e}")
+
     return _llm_cache
 
 
@@ -413,13 +421,15 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("ZenRia — ZenseAI.QI In-App Assistant Starting...")
     logger.info("  Dynamic RAG: KB /api/smart-retrieve → local pipeline fallback")
-    logger.info("  LLM config: injected per-request by Common Backend (port 3001)")
     logger.info("=" * 60)
     cfg = await get_llm_config()
     if cfg:
-        logger.info(f"[OK] Cached LLM provider: {cfg.get('provider')} / {cfg.get('default_model')}")
+        logger.info(f"[OK] LLM provider: {cfg.get('provider')} / {cfg.get('default_model')}")
+        available = cfg.get("available_models", [])
+        fast = next((m for m in ["gpt-5.4-nano", "gpt-4o-mini", "gpt-5.4-mini"] if m in available), None)
+        logger.info(f"[OK] RAG pipeline model: {fast or cfg.get('default_model')} (for intent/rewrite/rerank)")
     else:
-        logger.info("[OK] LLM config will be injected per-request by Common Backend")
+        logger.warning("[!] No LLM config found — will retry on first request")
     logger.info("[OK] ZenRia running on port 8010")
     logger.info("=" * 60)
     yield
@@ -457,9 +467,15 @@ async def health():
 @app.post("/api/ria/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     """Non-streaming chat endpoint with dynamic RAG."""
-    # Populate cache from per-request config (injected by Common Backend)
     if req.llm_config and req.llm_config.api_key:
-        cfg = update_llm_cache_from_request(req.llm_config)
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
     else:
         cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):
@@ -540,10 +556,17 @@ async def chat(req: ChatRequest):
 @app.post("/api/ria/chat/stream")
 async def chat_stream(req: ChatRequest):
     """Streaming chat endpoint with dynamic RAG. Sends SSE events including RAG metadata."""
-    # ── Resolve LLM config: per-request injection from Common Backend ──
+    # ── Resolve LLM config: frontend-sent takes priority over KB-fetched ──
     if req.llm_config and req.llm_config.api_key:
-        cfg = update_llm_cache_from_request(req.llm_config)
-        logger.info(f"Using injected LLM config: provider={cfg['provider']} model={cfg['default_model']}")
+        cfg = {
+            "provider": req.llm_config.provider_id,
+            "endpoint": req.llm_config.endpoint or "",
+            "api_key": req.llm_config.api_key,
+            "default_model": req.llm_config.model,
+            "available_models": [req.llm_config.model] + ([req.llm_config.light_model] if req.llm_config.light_model else []),
+            "extra_config": {},
+        }
+        logger.info(f"Using frontend-sent LLM config: provider={cfg['provider']} model={cfg['default_model']}")
     else:
         cfg = await get_llm_config()
     if not cfg or not cfg.get("api_key"):

@@ -1,0 +1,12 @@
+{
+  "id": "ea-games-2026-04-07T17-41-39",
+  "auditId": "2c06eb47-d133-4d22-a750-c09f8b57e8d4",
+  "name": "EA Games",
+  "websiteUrl": "https://www.ea.com",
+  "wcagLevel": "wcag2aa",
+  "createdAt": "2026-04-07T17:42:33.881Z",
+  "lastAuditAt": "2026-04-07T17:42:33.881Z",
+  "totalViolations": 0,
+  "passRate": 100,
+  "reportPath": "/Users/mazelon/Workarea/zense_ai_qi_wrapper/agents/Accessibility/reports/ea-games-2026-04-07T17-41-39"
+}

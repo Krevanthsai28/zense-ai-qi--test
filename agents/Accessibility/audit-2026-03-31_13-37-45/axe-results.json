@@ -1,0 +1,1269 @@
+[
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/",
+    "slug": "home",
+    "title": "Cynergy Bank | Specialist UK Business Banking, Mortgages, Loans and Savings",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 3,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          },
+          {
+            "html": "<button type=\"button\" class=\"Carousel-module__VifvCW__dot Carousel-module__VifvCW__dotActive\"></button>",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".Carousel-module__VifvCW__dotActive"
+          },
+          {
+            "html": "<button type=\"button\" class=\"Carousel-module__VifvCW__dot\"></button>",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".Carousel-module__VifvCW__dot[type=\"button\"]:nth-child(2)"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/business/business-current-account\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(1) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/business/business-saver\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(2) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/property-finance/property-financing\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(3) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/personal/online-isa\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(2) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(1) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 43,
+    "incomplete": 2,
+    "inapplicable": 46
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/property-finance//property-financing",
+    "slug": "property-financing",
+    "title": "Residential purchase or refinancing, buy-to-let, mixed-use & commercial properties | Property Finance | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"firstName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          },
+          {
+            "html": "<input id=\"lastName\" placeholder=\"Last name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"lastName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#lastName"
+          },
+          {
+            "html": "<input id=\"contactPhone\" placeholder=\"Enter phone number\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"tel\" value=\"\" name=\"contactPhone\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactPhone"
+          },
+          {
+            "html": "<input id=\"contactEmail\" placeholder=\"Enter email address\" required=\"\" autocomplete=\"email\" class=\"ContactForm-module__dpvvQW__input\" type=\"email\" value=\"\" name=\"contactEmail\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactEmail"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 9,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(1) > div:nth-child(2) > a[href$=\"cynergybank.co.uk/\"][rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(2) > div:nth-child(2) > a[href$=\"cynergybank.co.uk/\"][rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(3) > div:nth-child(2) > a[href$=\"cynergybank.co.uk/\"][rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(4) > div:nth-child(2) > a[href$=\"cynergybank.co.uk/\"][rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 47,
+    "incomplete": 2,
+    "inapplicable": 42
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/property-finance//business-lending",
+    "slug": "business-lending",
+    "title": "Business Lending | Grow Your Business | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"firstName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          },
+          {
+            "html": "<input id=\"lastName\" placeholder=\"Last name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"lastName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#lastName"
+          },
+          {
+            "html": "<input id=\"contactPhone\" placeholder=\"Enter phone number\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"tel\" value=\"\" name=\"contactPhone\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactPhone"
+          },
+          {
+            "html": "<input id=\"contactEmail\" placeholder=\"Enter email address\" required=\"\" autocomplete=\"email\" class=\"ContactForm-module__dpvvQW__input\" type=\"email\" value=\"\" name=\"contactEmail\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactEmail"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">Combined receivables and business assets</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": "div:nth-child(10) > div > .SingleColumnLinks-module__qDdLna__linkContainer > .SingleColumnLinks-module__qDdLna__linkBox > .Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">Interest cost</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".PageContent-module__oWTp2q__pageContent > div:nth-child(1) > .SingleColumnLinks-module__qDdLna__linkContainer > .SingleColumnLinks-module__qDdLna__linkBox > .Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 48,
+    "incomplete": 2,
+    "inapplicable": 41
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/property-finance//loan-completions-property-finance",
+    "slug": "loan-completions-property-finance",
+    "title": "Loan Completions | Property Finance | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"firstName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          },
+          {
+            "html": "<input id=\"lastName\" placeholder=\"Last name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"lastName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#lastName"
+          },
+          {
+            "html": "<input id=\"contactPhone\" placeholder=\"Enter phone number\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"tel\" value=\"\" name=\"contactPhone\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactPhone"
+          },
+          {
+            "html": "<input id=\"contactEmail\" placeholder=\"Enter email address\" required=\"\" autocomplete=\"email\" class=\"ContactForm-module__dpvvQW__input\" type=\"email\" value=\"\" name=\"contactEmail\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactEmail"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 51,
+    "incomplete": 2,
+    "inapplicable": 38
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/about-us//news",
+    "slug": "news",
+    "title": "News | Latest News, Articles, Deals, Case Studies | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" type=\"text\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" name=\"firstName\" value=\"\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          },
+          {
+            "html": "<input id=\"lastName\" type=\"text\" placeholder=\"Last name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" name=\"lastName\" value=\"\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#lastName"
+          },
+          {
+            "html": "<input id=\"contactPhone\" type=\"tel\" placeholder=\"Enter phone number\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" name=\"contactPhone\" value=\"\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactPhone"
+          },
+          {
+            "html": "<input id=\"contactEmail\" type=\"email\" placeholder=\"Enter email address\" required=\"\" autocomplete=\"email\" class=\"ContactForm-module__dpvvQW__input\" name=\"contactEmail\" value=\"\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactEmail"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"FeaturedNews-module__YCZI3G__cardTitle\">A relationship bank in the digital age</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".FeaturedNews-module__YCZI3G__cardTitle"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeading\">Intermediaries</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(1) > div > .ListsSection-module__PLzLra__listHeading.Heading-module__ugj8rG__h4"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 48,
+    "incomplete": 1,
+    "inapplicable": 41
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/private-banking//meet-the-private-banking-team",
+    "slug": "meet-the-private-banking-team",
+    "title": "Meet our Private Banking team | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"firstName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          },
+          {
+            "html": "<input id=\"lastName\" placeholder=\"Last name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"lastName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#lastName"
+          },
+          {
+            "html": "<input id=\"contactPhone\" placeholder=\"Enter phone number\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"tel\" value=\"\" name=\"contactPhone\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactPhone"
+          },
+          {
+            "html": "<input id=\"contactEmail\" placeholder=\"Enter email address\" required=\"\" autocomplete=\"email\" class=\"ContactForm-module__dpvvQW__input\" type=\"email\" value=\"\" name=\"contactEmail\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#contactEmail"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<h3 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h3 EmployeeCard-module__1fQv8a__textSectionname\">Liam Hutchings</h3>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".OurEmployee-module__Kr12Ia__ourEmployeeGrid > .EmployeeCard-module__1fQv8a__employeeCardContainer:nth-child(1) > .EmployeeCard-module__1fQv8a__detailsSection > .EmployeeCard-module__1fQv8a__conatent > div:nth-child(1) > .Heading-module__ugj8rG__h3.EmployeeCard-module__1fQv8a__textSectionname"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 47,
+    "incomplete": 2,
+    "inapplicable": 42
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/business//business-current-account",
+    "slug": "business-current-account",
+    "title": "Business Current Account | Fee-free for 12 months | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 11,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 CardSlider-module__KuvIVG__designation\">Relationship Director</h4>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.34 (foreground color: #859ca5, background color: #0a384b, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".TextCardsSlider-module__I4tvva__previewCard > .CardSlider-module__KuvIVG__cardContainer > .CardSlider-module__KuvIVG__detailsSection > .CardSlider-module__KuvIVG__content > div:nth-child(2) > .CardSlider-module__KuvIVG__designation.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<div class=\"CardSlider-module__KuvIVG__employeeDescription\">Paul is an experienced banking director with over 20 years of expertise working with regulated entities and professional services firms.</di",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.34 (foreground color: #859ca5, background color: #0a384b, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".TextCardsSlider-module__I4tvva__previewCard > .CardSlider-module__KuvIVG__cardContainer > .CardSlider-module__KuvIVG__detailsSection > .CardSlider-module__KuvIVG__content > .CardSlider-module__KuvIVG__employeeDescription"
+          },
+          {
+            "html": "<button type=\"button\" class=\"Button-module__4Lvuhq__button Button-module__4Lvuhq__primary undefined CardSlider-module__KuvIVG__meetEmployeeButton Button-module__4Lvuhq__uppercase  \n      Button-module",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.69 (foreground color: #053b4c, background color: #058581, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".TextCardsSlider-module__I4tvva__previewCard > .CardSlider-module__KuvIVG__cardContainer > .CardSlider-module__KuvIVG__detailsSection > a[target=\"_blank\"][rel=\"noopener noreferrer\"] > .CardSlider-module__KuvIVG__meetEmployeeButton.Button-module__4Lvuhq__uppercase.Button-module__4Lvuhq__primary"
+          },
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          },
+          {
+            "html": "<input id=\"firstName\" placeholder=\"First name\" required=\"\" class=\"ContactForm-module__dpvvQW__input\" type=\"text\" value=\"\" name=\"firstName\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#firstName"
+          }
+        ]
+      },
+      {
+        "id": "empty-heading",
+        "impact": "minor",
+        "description": "Ensure headings have discernible text",
+        "help": "Headings should not be empty",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/empty-heading?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<h2 class=\"DetilsTitleText-module__sC49Fq__maintitle\"></h2>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": "div:nth-child(11) > div > .DetilsTitleText-module__sC49Fq__detilsTitleTextContainer > .DetilsTitleText-module__sC49Fq__DetilsTitleTextBox > .DetilsTitleText-module__sC49Fq__maintitle"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 5,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"MiddlePageBanner-module__vCkkla__eyebrow\">Ready to get started?</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": "#\\34 YXheVTJm4KAfkWyaGpnJ5 > .MiddlePageBanner-module__vCkkla__innerContent > .MiddlePageBanner-module__vCkkla__content > .MiddlePageBanner-module__vCkkla__eyebrow"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">What's the Cynergy Business Current Account? </h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": "div:nth-child(10) > div > .SingleColumnLinks-module__qDdLna__linkContainer > .SingleColumnLinks-module__qDdLna__linkBox > .Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 TextCardsSlider-module__I4tvva__textInitialTitle\">A team that knows your business</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".TextCardsSlider-module__I4tvva__textInitialTitle"
+          },
+          {
+            "html": "<h4 class=\"MiddlePageBanner-module__vCkkla__eyebrow\">Apply in minutes</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": "#\\33 s0EUBTUQYkyXCWlLH1M0g > .MiddlePageBanner-module__vCkkla__innerContent > .MiddlePageBanner-module__vCkkla__content > .MiddlePageBanner-module__vCkkla__eyebrow"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">What's the Cynergy Business Current Account? </h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": "div:nth-child(2) > .SingleColumnLinks-module__qDdLna__linkContainer > .SingleColumnLinks-module__qDdLna__linkBox > .Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question.Heading-module__ugj8rG__h4"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 49,
+    "incomplete": 4,
+    "inapplicable": 40
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/cynergy-business-finance",
+    "slug": "cynergy-business-finance",
+    "title": "Cynergy Business Finance | Cynergy Bank",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "empty-heading",
+        "impact": "minor",
+        "description": "Ensure headings have discernible text",
+        "help": "Headings should not be empty",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/empty-heading?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 4,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(1) > div > .ListsSection-module__PLzLra__listHeadingFinance"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(2) > div > .ListsSection-module__PLzLra__listHeadingFinance"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(3) > div > .ListsSection-module__PLzLra__listHeadingFinance"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(4) > div > .ListsSection-module__PLzLra__listHeadingFinance"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">Combined receivables and business assets</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/cynergy-business-finance\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/cynergy-business-finance\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href$=\"cynergy-business-finance\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 43,
+    "incomplete": 1,
+    "inapplicable": 46
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/cynergy-business-finance//finance-solutions",
+    "slug": "finance-solutions",
+    "title": "Finance Solutions | inc. receivables finance, multi-asset finance and block discounting | Cynergy Business Finance",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 12,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"Button-module__4Lvuhq__button Button-module__4Lvuhq__primary undefined CardSlider-module__KuvIVG__meetEmployeeButton Button-module__4Lvuhq__uppercase  \n      Button-module",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.92 (foreground color: #8e8f9e, background color: #3b3d8e, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".TextCardsSlider-module__I4tvva__previewCard > .CardSlider-module__KuvIVG__cardContainer > .CardSlider-module__KuvIVG__detailsSection > a[rel=\"noopener noreferrer\"][target=\"_blank\"] > .CardSlider-module__KuvIVG__meetEmployeeButton.Button-module__4Lvuhq__uppercase.Button-module__4Lvuhq__primary"
+          },
+          {
+            "html": "<span>London</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(1) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<span>Midlands</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(2) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<span> London</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(3) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<select id=\"salutation\" name=\"salutation\" required=\"\" class=\"FormControls-module__LIzojW__selectControl ContactForm-module__dpvvQW__select\">",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 4.18 (foreground color: #7a8a90, background color: #0d2a36, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": "#salutation"
+          }
+        ]
+      },
+      {
+        "id": "empty-heading",
+        "impact": "minor",
+        "description": "Ensure headings have discernible text",
+        "help": "Headings should not be empty",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/empty-heading?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 13,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(4) > div > .Accordion-module__j7z2kG__question"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(5) > div > .Accordion-module__j7z2kG__question"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(6) > div > .Accordion-module__j7z2kG__question"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(7) > div > .Accordion-module__j7z2kG__question"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\"></h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 8,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/cynergy-business-finance\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/business/business-current-account\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(1) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/business/business-saver\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(2) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/property-finance/property-financing\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(1) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(3) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          },
+          {
+            "html": "<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://www.cynergybank.co.uk/personal/online-isa\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".DoubleColoumnLinks-module__NBX2kG__linksBox:nth-child(2) > .DoubleColoumnLinks-module__NBX2kG__coustemLink:nth-child(1) > div:nth-child(2) > a[rel=\"noopener noreferrer\"][target=\"_blank\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 49,
+    "incomplete": 3,
+    "inapplicable": 40
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/cynergy-business-finance//deal-completions",
+    "slug": "deal-completions",
+    "title": "Our Latest Loan Completions | Cynergy Business Finance",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/color-contrast?application=axeAPI",
+        "wcagTags": [
+          "wcag2aa",
+          "wcag143"
+        ],
+        "nodeCount": 5,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"Button-module__4Lvuhq__button Button-module__4Lvuhq__primary undefined CardSlider-module__KuvIVG__meetEmployeeButton Button-module__4Lvuhq__uppercase  \n      Button-module",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.92 (foreground color: #8e8f9e, background color: #3b3d8e, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".TextCardsSlider-module__I4tvva__previewCard > .CardSlider-module__KuvIVG__cardContainer > .CardSlider-module__KuvIVG__detailsSection > a[target=\"_blank\"][rel=\"noopener noreferrer\"] > .CardSlider-module__KuvIVG__meetEmployeeButton.Button-module__4Lvuhq__uppercase.Button-module__4Lvuhq__primary"
+          },
+          {
+            "html": "<span>London</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(1) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<span>Midlands</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(2) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<span> London</span>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.41 (foreground color: #cdcef5, background color: #595cdf, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".Testimonials-module__3Z1FKa__card:nth-child(3) > .Testimonials-module__3Z1FKa__author > span"
+          },
+          {
+            "html": "<p class=\"RelatedServices-module__l0y6Sa__subtitle\">explore accounts and services that may suit your business</p>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 3.08 (foreground color: #595cdf, background color: #1d1e3c, font size: 12.0pt (16px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "target": ".RelatedServices-module__l0y6Sa__subtitle"
+          }
+        ]
+      },
+      {
+        "id": "empty-heading",
+        "impact": "minor",
+        "description": "Ensure headings have discernible text",
+        "help": "Headings should not be empty",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/empty-heading?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 4,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(1) > div > .ListsSection-module__PLzLra__listHeadingFinance.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(2) > div > .ListsSection-module__PLzLra__listHeadingFinance.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(3) > div > .ListsSection-module__PLzLra__listHeadingFinance.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 ListsSection-module__PLzLra__listHeadingFinance\"> </h4>",
+            "failureSummary": "Fix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute",
+            "target": ".ListsSection-module__PLzLra__listContainer:nth-child(4) > div > .ListsSection-module__PLzLra__listHeadingFinance.Heading-module__ugj8rG__h4"
+          }
+        ]
+      },
+      {
+        "id": "heading-order",
+        "impact": "moderate",
+        "description": "Ensure the order of headings is semantically correct",
+        "help": "Heading levels should only increase by one",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/heading-order?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 3,
+        "nodeDetails": [
+          {
+            "html": "<h4 class=\"MiddlePageBanner-module__vCkkla__eyebrow\">Ready to get started?</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".MiddlePageBanner-module__vCkkla__eyebrow"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 Accordion-module__j7z2kG__question\">What's the Cynergy Business Current Account? </h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".Accordion-module__j7z2kG__links:nth-child(3) > div > .Accordion-module__j7z2kG__question.Heading-module__ugj8rG__h4"
+          },
+          {
+            "html": "<h4 class=\"Heading-module__ugj8rG__heading Heading-module__ugj8rG__h4 TextCardsSlider-module__I4tvva__textInitialTitleFinance\">A team that knows your business</h4>",
+            "failureSummary": "Fix any of the following:\n  Heading order invalid",
+            "target": ".TextCardsSlider-module__I4tvva__textInitialTitleFinance"
+          }
+        ]
+      },
+      {
+        "id": "landmark-unique",
+        "impact": "moderate",
+        "description": "Ensure landmarks are unique",
+        "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/landmark-unique?application=axeAPI",
+        "wcagTags": [
+          "best-practice"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<section data-layer=\"header-banner\" class=\"Banner-module__LqqnRW__banner\" aria-label=\"Header banner\">",
+            "failureSummary": "Fix any of the following:\n  The landmark must have a unique aria-label, aria-labelledby, or title to make landmarks distinguishable",
+            "target": "div:nth-child(2) > div > .Banner-module__LqqnRW__desktopBanner > .Banner-module__LqqnRW__banner[data-layer=\"header-banner\"][aria-label=\"Header banner\"]"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/cynergy-business-finance\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/cynergy-business-finance\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href$=\"cynergy-business-finance\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 44,
+    "incomplete": 4,
+    "inapplicable": 45
+  },
+  {
+    "url": "https://loquacious-melba-cd77d6.netlify.app/cynergy-business-finance//deal-completion",
+    "slug": "deal-completion",
+    "title": "Cynergy Bank | Specialist UK Business Banking, Mortgages, Loans and Savings",
+    "violations": [
+      {
+        "id": "button-name",
+        "impact": "critical",
+        "description": "Ensure buttons have discernible text",
+        "help": "Buttons must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/button-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag412"
+        ],
+        "nodeCount": 1,
+        "nodeDetails": [
+          {
+            "html": "<button type=\"button\" class=\"MenuItem-module__xF-_Ya__menuItem    HeaderV2-module__rNQ62G__searchMenuItem\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  ",
+            "target": ".HeaderV2-module__rNQ62G__searchMenuItem"
+          }
+        ]
+      },
+      {
+        "id": "link-name",
+        "impact": "serious",
+        "description": "Ensure links have discernible text",
+        "help": "Links must have discernible text",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.11/link-name?application=axeAPI",
+        "wcagTags": [
+          "wcag2a",
+          "wcag244",
+          "wcag412"
+        ],
+        "nodeCount": 2,
+        "nodeDetails": [
+          {
+            "html": "<a data-name=\"logo\" href=\"/\" class=\"HeaderV2-module__rNQ62G__logo\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".HeaderV2-module__rNQ62G__logo"
+          },
+          {
+            "html": "<a data-name=\"logo\" href=\"/\">",
+            "failureSummary": "Fix all of the following:\n  Element is in tab order and does not have accessible text\n\nFix any of the following:\n  Element does not have text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do no",
+            "target": ".Footer-module__rnk_JG__iconSection > a[data-name=\"logo\"][href=\"/\"]"
+          }
+        ]
+      }
+    ],
+    "passes": 41,
+    "incomplete": 1,
+    "inapplicable": 48
+  }
+]

@@ -4,7 +4,6 @@
  */
 
 const path = require('path');
-const fs = require('fs');
 const mcpClient = require('./mcp-client');
 
 // Load shared agents/.env first
@@ -658,42 +657,10 @@ async function generateTestScript(testCase, config) {
       '- Password: ' + credentials.password + '\n' +
       'Use these credentials when the test requires login or authentication. Store them in constants or environment variables in the generated code.';
   }
-
-  // When generating against an existing framework, surface its conventions,
-  // sample spec, and LLM-recommended style guide so generated code blends in.
-  let existingFrameworkSection = '';
-  if (config.existingContext) {
-    const ec = config.existingContext;
-    const parts = [];
-    if (ec.conventions) {
-      parts.push('Conventions: ' + JSON.stringify(ec.conventions));
-    }
-    if (ec.locatorStrategy) parts.push('Preferred locator strategy: ' + ec.locatorStrategy);
-    if (ec.importStyle) parts.push('Import style: ' + ec.importStyle);
-    if (ec.pathAliases && Object.keys(ec.pathAliases).length) {
-      parts.push('Path aliases: ' + JSON.stringify(ec.pathAliases));
-    }
-    if (ec.styleGuide) {
-      parts.push('LLM-recommended style guide: ' + JSON.stringify(ec.styleGuide));
-    }
-    if (ec.architecturePatterns && ec.architecturePatterns.length) {
-      parts.push('Architecture patterns in use: ' + ec.architecturePatterns.join(', '));
-    }
-    if (ec.sampleSpec) {
-      parts.push('REFERENCE — existing spec from the repo (mimic this structure, imports, and naming):\n```\n' + ec.sampleSpec.slice(0, 2500) + '\n```');
-    }
-    if (parts.length > 0) {
-      existingFrameworkSection = '\n\nEXISTING FRAMEWORK CONTEXT (MUST FOLLOW):\n' +
-        'You are adding a NEW test file to an existing automation repo. Match the existing code style exactly.\n' +
-        parts.join('\n') + '\n' +
-        'Do NOT introduce new helpers, fixtures, or imports that do not already exist in the repo unless strictly necessary.\n';
-    }
-  }
-
+  
   const systemPrompt = 'You are an expert test automation engineer. Generate production-ready ' + framework + ' test code in ' + language + '.\n\n' +
     'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
     structureHints +
-    existingFrameworkSection +
     'REQUIREMENTS:\n' +
     '- Use proper ' + framework + ' + ' + language + ' syntax and best practices\n' +
     '- Include proper imports at the top\n' +
@@ -717,13 +684,11 @@ async function generateTestScript(testCase, config) {
     'TEST CASE:\n' +
     'Title: ' + testCase.title + '\n' +
     'Description: ' + (testCase.description || testCase.title) + '\n' +
-    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n' +
+    'Application URL: ' + (appUrl || 'https://example.com') + '\n' +
     credentialsInfo + '\n\n' +
     'TEST STEPS:\n' + stepsText + '\n\n' +
     'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully and all steps pass') + '\n\n' +
-    (appUrl
-      ? 'CRITICAL URL RULE: The ONLY URL allowed anywhere in the generated test is "' + appUrl + '". Do NOT invent, substitute, shorten, or normalize this URL. Do NOT use example.com, playwright.dev, localhost, or any other host. Every navigation, every config baseURL, every assertion against href/url MUST use exactly "' + appUrl + '".\n\n'
-      : 'CRITICAL: No Application URL was supplied. Do NOT invent one — use a single placeholder constant `APPLICATION_URL` at the top of the file and reference it for navigation.\n\n') +
+    'IMPORTANT: Use the Application URL "' + (appUrl || 'https://example.com') + '" as the base URL in the test. Do NOT use example.com or any placeholder URL.\n\n' +
     'Generate the complete, working test file code in ' + outputLangLabel + ' using ' + framework + '. Output ONLY ' + outputLangLabel + ' code — no other language.';
 
   try {
@@ -1292,8 +1257,8 @@ async function generateCapabilityUtils(capabilitiesInput, config) {
  * Returns a validation report with scores and recommendations
  */
 async function validateFramework(filesCreated, config) {
-  const { framework, language, projectPath, bddEnabled } = config;
-
+  const { framework, language } = config;
+  
   if (!isConfigured()) {
     console.log('[LLM] Not configured - returning default validation');
     return getDefaultValidation(filesCreated, framework);
@@ -1301,86 +1266,7 @@ async function validateFramework(filesCreated, config) {
 
   console.log('[LLM] Validating framework against best practices...');
 
-  // ── Sample real file contents so the LLM can SEE what we generated ────
-  // Without this it only had filenames and would fabricate "no config
-  // file content was provided", "no sample step definition", "no helpers
-  // layer evident", etc. — pure absence-of-evidence findings.
-  const sampledFiles = [];
-  const MAX_BYTES = 2500;
-  const seen = new Set();
-  const pushFile = (relPath) => {
-    if (!relPath || seen.has(relPath)) return;
-    if (!projectPath) return;
-    const abs = path.isAbsolute(relPath) ? relPath : path.join(projectPath, relPath);
-    let content;
-    try { content = fs.readFileSync(abs, 'utf-8'); } catch { return; }
-    seen.add(relPath);
-    const trimmed = content.length > MAX_BYTES ? content.slice(0, MAX_BYTES) + '\n…[truncated]' : content;
-    sampledFiles.push({ relPath, content: trimmed });
-  };
-
-  // Targeted picks: framework config, BDD wiring, one sample of each layer.
-  const CONFIG_BASENAMES = [
-    'playwright.config.ts', 'playwright.config.js',
-    'cypress.config.ts', 'cypress.config.js',
-    'wdio.conf.ts', 'wdio.conf.js',
-    'codecept.conf.ts', 'codecept.conf.js',
-    'cucumber.js', 'cucumber.cjs', 'cucumber.json',
-    'package.json', 'tsconfig.json',
-    '.env.example',
-  ];
-  for (const base of CONFIG_BASENAMES) {
-    if (filesCreated.some((f) => f === base || f.endsWith('/' + base))) pushFile(base);
-  }
-  // Categorized picks from filesCreated.
-  const pickByPattern = (pattern, limit) => {
-    let count = 0;
-    for (const rel of filesCreated) {
-      if (count >= limit) break;
-      if (pattern.test(rel)) {
-        pushFile(rel);
-        count += 1;
-      }
-    }
-  };
-  pickByPattern(/(^|\/)features\/.*\.feature$/i, 1);                      // feature file
-  pickByPattern(/(^|\/)(features|tests|cypress)\/step-definitions\/.*\.(ts|js)$/i, 1); // step defs
-  pickByPattern(/(^|\/)tests\/.*\.spec\.(ts|js)$/i, 1);                   // spec
-  pickByPattern(/(^|\/)cypress\/e2e\/.*\.cy\.(ts|js)$/i, 1);              // cypress spec
-  pickByPattern(/(^|\/)(pages|page-objects|pageobjects)\/.*\.(ts|js)$/i, 1); // POM
-  pickByPattern(/(^|\/)(utils|helpers|support)\/.*\.(ts|js)$/i, 1);       // helper
-  pickByPattern(/(^|\/)fixtures\/.*\.(ts|js)$/i, 1);                      // fixture
-  pickByPattern(/(^|\/)(test-data|testdata|data)\/.*\.(json|ts|js|yaml|yml)$/i, 1); // test data
-
-  const sampledPaths = sampledFiles.map((f) => f.relPath);
-  const layersPresent = {
-    hasPlaywrightConfig: filesCreated.some((f) => /playwright\.config\.(ts|js)$/i.test(f)),
-    hasCypressConfig: filesCreated.some((f) => /cypress\.config\.(ts|js)$/i.test(f)),
-    hasCucumberConfig: filesCreated.some((f) => /cucumber\.(js|cjs|json)$/i.test(f)),
-    hasFeatures: filesCreated.some((f) => /\.feature$/i.test(f)),
-    hasStepDefs: filesCreated.some((f) => /step-definitions\/.*\.(ts|js)$/i.test(f)),
-    hasPages: filesCreated.some((f) => /(\/pages\/|\/page-objects\/|\/pageobjects\/)/i.test(f)),
-    hasUtils: filesCreated.some((f) => /(\/utils\/|\/helpers\/|\/support\/)/i.test(f)),
-    hasFixtures: filesCreated.some((f) => /\/fixtures\//i.test(f)),
-    hasTestData: filesCreated.some((f) => /(\/test-data\/|\/testdata\/|\/data\/)/i.test(f)),
-    hasCI: filesCreated.some((f) => /(\.github\/workflows\/|Jenkinsfile|\.gitlab-ci\.yml|azure-pipelines\.yml|\.circleci\/)/i.test(f)),
-    hasDocs: filesCreated.some((f) => /(README|docs\/)/i.test(f)),
-    hasEnv: filesCreated.some((f) => /\.env(\.|$)/i.test(f)),
-    bddEnabled: !!bddEnabled,
-  };
-
   const systemPrompt = 'You are an expert test automation architect and code quality reviewer. Analyze the generated test framework structure and validate it against industry best practices.\n\n' +
-    'CRITICAL GROUNDING RULES — READ FIRST:\n' +
-    '- "layersPresent" tells you EXACTLY what exists in the generated repo (true=present, false=absent). Trust it.\n' +
-    '- "sampledFilesShown" is what we included contents for. Other files exist but we did NOT show their contents to save tokens.\n' +
-    '- ABSENCE OF EVIDENCE IS NOT EVIDENCE OF ABSENCE. Never write findings like ' +
-    '"no config file content was provided", "no sample step definition was provided", ' +
-    '"no helpers/test-data layer is evident", "no Playwright config excerpt visible", ' +
-    '"potential duplication between features and specs without visible synchronization mechanism" — ' +
-    'these are about what WE didn\'t show you, not about what\'s actually missing.\n' +
-    '- If layersPresent says a layer IS present, score that category well even if we did not include its contents in sampledFiles.\n' +
-    '- When bddEnabled is true, having BOTH .feature files AND step-definition files is the CORRECT pattern — not duplication. Do not flag this.\n' +
-    '- Strengths and improvements must reference observable facts from layersPresent or sampledFiles, not absences.\n\n' +
     'VALIDATION CRITERIA (score each 1-10):\n\n' +
     '1. **Project Structure** (10 points)\n' +
     '   - Proper folder organization (tests, pages, utils, fixtures, docs)\n' +
@@ -1437,27 +1323,18 @@ async function validateFramework(filesCreated, config) {
     '}\n\n' +
     'Be thorough but fair in your assessment. Return ONLY valid JSON.';
 
-  const userPrompt =
+  const userPrompt = 'Validate this ' + framework + ' test framework generated in ' + language + '.\n\n' +
+    'FILES GENERATED:\n' + filesCreated.join('\n') + '\n\n' +
     'FRAMEWORK: ' + framework + '\n' +
     'LANGUAGE: ' + language + '\n' +
     'TEST TYPES: ' + (config.testTypes || []).join(', ') + '\n' +
     'REPORTS: ' + (config.reports || []).join(', ') + '\n' +
     'CI/CD PIPELINE: ' + (config.pipeline || 'None') + '\n\n' +
-    'LAYERS PRESENT IN GENERATED REPO (authoritative — trust these flags):\n' +
-    JSON.stringify(layersPresent, null, 2) + '\n\n' +
-    'SAMPLED FILE PATHS (contents shown below): ' + JSON.stringify(sampledPaths) + '\n\n' +
-    'ALL GENERATED FILES (' + filesCreated.length + ' total, paths only):\n' +
-    filesCreated.join('\n') + '\n\n' +
-    (sampledFiles.length > 0
-      ? 'SAMPLED FILE CONTENTS (truncated):\n' +
-        sampledFiles.map((f) => `--- ${f.relPath} ---\n${f.content}`).join('\n\n')
-      : '(no file contents available)') + '\n\n' +
-    'Analyze the framework structure and provide a detailed validation report. ' +
-    'Remember: do not raise concerns about files we did NOT show you if "layersPresent" says they exist.';
+    'Analyze the framework structure and provide a detailed validation report.';
 
   try {
     const result = await generateJson(systemPrompt, userPrompt, { maxTokens: 8192 });
-
+    
     // Ensure all required fields exist
     result.overallScore = result.overallScore || 0;
     result.grade = result.grade || calculateGrade(result.overallScore);
@@ -1468,20 +1345,7 @@ async function validateFramework(filesCreated, config) {
     result.summary = result.summary || 'Framework validation complete.';
     result.validatedAt = new Date().toISOString();
     result.validatedBy = 'LLM';
-
-    // Defence-in-depth: strip any absence-of-evidence text the model still emits.
-    const ABSENCE_RE = /\b(no|not)\b.{0,60}\b(visible|provided|shown|evident|present|included|sample|excerpt|implementation|detected|found|defined|wiring)\b/i;
-    const DUPE_BETWEEN_RE = /duplication.{0,40}(between|across).{0,40}(feature|scenario).{0,40}(spec|test)/i;
-    const isHallucinatedAbsence = (s) =>
-      typeof s === 'string' && (ABSENCE_RE.test(s) || (layersPresent.bddEnabled && DUPE_BETWEEN_RE.test(s)));
-    result.improvements = result.improvements.filter((s) => !isHallucinatedAbsence(s));
-    if (Array.isArray(result.categories)) {
-      result.categories = result.categories.map((c) => ({
-        ...c,
-        feedback: isHallucinatedAbsence(c.feedback) ? (c.feedback || '').replace(ABSENCE_RE, '').trim() || 'Layer is present in the generated framework.' : c.feedback,
-      }));
-    }
-
+    
     console.log('[LLM] Framework validation complete. Score: ' + result.overallScore + '/100 (' + result.grade + ')');
     return result;
   } catch (error) {
@@ -1580,10 +1444,9 @@ async function generateFeatureFile(testCase, config) {
     '- Do NOT add data-driven Scenario Outline/Examples unless the test case explicitly contains parameterized data\n' +
     '- Do NOT add API verification scenarios unless the test case explicitly mentions API calls\n' +
     '- Use Given/When/Then/And/But steps with clear, reusable phrasing\n' +
-    '- Tags (e.g. @smoke, @regression) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin and will fail to parse.\n' +
-    '- Any URL, file path, email, or value containing forward slashes ("/"), colons, or special characters MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "<APPLICATION_URL>"`. Bare URLs in step text are forbidden.\n' +
+    '- Add tags that match the test case context (e.g. @smoke, @regression)\n' +
     '- Steps should be concrete and map to real UI actions (clicks, fills, navigations)\n' +
-    '- Use the provided Application URL in Background steps, wrapped in double quotes\n' +
+    '- Use the provided Application URL in Background steps\n' +
     '- Each step should be atomic and independently testable\n' +
     '- Stick strictly to the test case content — do not add extra scenarios or embellish\n\n' +
     'OUTPUT FORMAT:\n' +
@@ -1594,13 +1457,10 @@ async function generateFeatureFile(testCase, config) {
     'ID: ' + (testCase.id || 'TC-001') + '\n' +
     'Title: ' + testCase.title + '\n' +
     'Description: ' + (testCase.description || testCase.title) + '\n' +
-    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n\n' +
+    'Application URL: ' + (appUrl || 'https://example.com') + '\n\n' +
     'TEST STEPS:\n' + stepsText + '\n\n' +
     'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully') + '\n\n' +
     'Framework: ' + (framework || 'playwright') + '\n\n' +
-    (appUrl
-      ? 'CRITICAL URL RULE: The ONLY URL allowed in the .feature file is "' + appUrl + '". Do NOT invent, substitute, or use any other host (no example.com, no playwright.dev, no localhost). Use exactly this URL in Background/Given navigation steps.\n'
-      : '') +
     'IMPORTANT: The Feature name MUST be derived from the test case Title above — do NOT use generic names like "Sample Application Tests". ' +
     'For example, if the title is "Login with valid credentials", the feature should be "Feature: Login with valid credentials".\n' +
     'Generate a complete, production-ready .feature file with proper Gherkin syntax.';
@@ -1620,66 +1480,9 @@ async function generateFeatureFile(testCase, config) {
 }
 
 /**
- * Generate a SINGLE .feature file containing MULTIPLE scenarios for related
- * test cases. Used when grouping by functional area (e.g. "Authentication"
- * feature with multiple login/logout scenarios).
+ * Generate step definition code from a feature file using LLM
  */
-async function generateFeatureFileMulti(featureName, description, testCases, config) {
-  const { framework, appUrl } = config;
-  const tcBlocks = testCases.map((tc, i) => {
-    const stepsText = (tc.steps && tc.steps.length > 0)
-      ? tc.steps.map((s, j) => (j + 1) + '. ' + s).join('\n')
-      : '1. Navigate to the application\n2. Verify the page loads correctly';
-    return (
-      '--- TEST CASE ' + (i + 1) + ' ---\n' +
-      'ID: ' + (tc.id || ('TC-' + String(i + 1).padStart(3, '0'))) + '\n' +
-      'Title: ' + (tc.title || '') + '\n' +
-      'Steps:\n' + stepsText + '\n' +
-      'Expected: ' + (tc.expected_result || tc.expectedResult || tc.expected || '')
-    );
-  }).join('\n\n');
-
-  const systemPrompt =
-    'You are an expert BDD/Gherkin author. Generate ONE .feature file containing MULTIPLE Scenarios — one per test case.\n\n' +
-    'REQUIREMENTS:\n' +
-    '- Single `Feature:` block whose name is the functional area provided.\n' +
-    '- One `Background:` if multiple scenarios share the same starting state (navigation, login etc.).\n' +
-    '- One `Scenario:` per supplied test case, in the same order, using the test case Title as the scenario name.\n' +
-    '- Each Scenario MUST faithfully reflect ONLY that test case\'s steps — no invented assertions.\n' +
-    '- Tags (@smoke / @regression / @<area>) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin.\n' +
-    '- Any URL, file path, or value containing forward slashes ("/") MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "<APPLICATION_URL>"`. Bare URLs are forbidden.\n' +
-    '- Use Given/When/Then/And consistently. Keep step phrasing reusable across scenarios.\n' +
-    '- Use the provided Application URL in Background steps, wrapped in double quotes.\n' +
-    '- Output ONLY valid Gherkin content. No markdown fences, no explanations.';
-
-  const userPrompt =
-    'FEATURE NAME: ' + featureName + '\n' +
-    'DESCRIPTION: ' + (description || '') + '\n' +
-    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n' +
-    'Framework: ' + (framework || 'playwright') + '\n\n' +
-    (appUrl
-      ? 'CRITICAL URL RULE: The ONLY URL allowed in the .feature file is "' + appUrl + '". Do NOT invent or substitute any other host.\n\n'
-      : '') +
-    'TEST CASES TO COVER:\n\n' + tcBlocks;
-
-  try {
-    const content = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: config.temperature });
-    return stripCodeFences(content);
-  } catch (error) {
-    console.error('[LLM] generateFeatureFileMulti failed:', error.message);
-    throw error;
-  }
-}
-
-/**
- * Generate step definition code from a feature file using LLM.
- *
- * When `extras.pageObjects` is provided, the LLM MUST drive every step
- * through the supplied Page Object methods — raw `page.locator(...)`,
- * `page.getByRole(...)`, `page.getByText(...)` etc. are FORBIDDEN. The
- * Page Objects are imported and instantiated once in a Before hook.
- */
-async function generateStepDefinitions(featureContent, config, extras = {}) {
+async function generateStepDefinitions(featureContent, config) {
   const { framework, language } = config;
   const isTs = language && language.toLowerCase() === 'typescript';
   const fw = (framework || 'playwright').toLowerCase();
@@ -1687,47 +1490,7 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const frameworkGuide = getFrameworkGuide(fw, language);
   const langLabel = isTs ? 'TypeScript' : 'JavaScript';
 
-  const appUrl = (config.appUrl && config.appUrl.trim()) ? config.appUrl.trim() : '';
-  const pageObjects = Array.isArray(extras.pageObjects) ? extras.pageObjects : [];
-  const dslTestCase = extras.dslTestCase || null;
-  const commonStepPatterns = Array.isArray(extras.commonStepPatterns) ? extras.commonStepPatterns : [];
-
-  const importBlock = pageObjects
-    .map(function (po) {
-      return isTs
-        ? "import " + po.className + " from '../../pages/" + po.file.replace(/\.(ts|js)$/, '') + "';"
-        : "const " + po.className + " = require('../../pages/" + po.file.replace(/\.(ts|js)$/, '') + "');";
-    })
-    .join('\n');
-
-  const instanceList = pageObjects
-    .map(function (po) {
-      var v = po.className.charAt(0).toLowerCase() + po.className.slice(1);
-      return '- const ' + v + ' = new ' + po.className + '(this.page);  // url: ' + po.url;
-    })
-    .join('\n');
-
-  const methodCatalogue = pageObjects
-    .map(function (po) {
-      var lines = (po.elements || []).map(function (el) {
-        return '    * ' + el.actionMethod + (el.kind === 'input' ? '(value)' : '()') + '  // ' + el.kind + ', getter: ' + el.name;
-      }).join('\n');
-      return '  - ' + po.className + ' (' + po.url + '):\n' + lines;
-    })
-    .join('\n');
-
-  const pomRules = pageObjects.length > 0
-    ? '\n\nPAGE OBJECT MANDATE (NON-NEGOTIABLE):\n' +
-      '- Import every Page Object listed below at the top of the file.\n' +
-      '- Declare module-level variables for each Page Object instance, INITIALISED to `null` (TypeScript: typed `<ClassName> | null`).\n' +
-      '- DO NOT use a `Before` hook to instantiate Page Objects — instead, at the top of every step body, lazily assign `if (!<varName>) <varName> = new <ClassName>(this.page);` before calling its methods. This avoids any need to import `Before` from `@cucumber/cucumber`.\n' +
-      '- Every Given/When/Then step body MUST call a Page Object action method. NEVER use `this.page.locator`, `this.page.getByRole`, `this.page.getByText`, `this.page.getByLabel`, `expect(this.page.*)`, or any direct DOM query.\n' +
-      '- For navigation steps, call `<varName>.goto()` on the Page Object that owns the URL (typically the first imported Page Object for the home page).\n' +
-      '- For input steps (e.g. "I enter X in the Y field"), match the field name to the appropriate `enter<Name>(value)` method and call it on the right Page Object instance.\n' +
-      '- For click steps, call the matching `click<Name>Button()` or `open<Name>()` method.\n' +
-      '- For visibility/assertion steps, call `expect<Name>Visible()`.\n' +
-      '- If a Gherkin step does not map to any Page Object method, add a step body that calls `expect(<varName>.<closestMatchingGetter>).toBeVisible();` instead of inventing a raw locator.'
-    : '';
+  const appUrl = config.appUrl || 'https://example.com';
 
   const systemPrompt = 'You are an expert test automation engineer specializing in BDD/Cucumber.\n\n' +
     'FRAMEWORK: ' + framework + ' with Cucumber\n' +
@@ -1736,594 +1499,33 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
     'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
     'REQUIREMENTS:\n' +
     '- Generate step definitions that match ALL Given/When/Then steps in the feature file\n' +
-    '- Cucumber import line MUST be EXACTLY: `import { Given, When, Then } from \'@cucumber/cucumber\';` and nothing else from `@cucumber/cucumber`.\n' +
-    '- DO NOT call `Before(...)`, `After(...)`, `BeforeAll(...)`, `AfterAll(...)`, `BeforeStep(...)`, `AfterStep(...)`, `setWorldConstructor(...)`, or `setDefaultTimeout(...)` anywhere in this file. Hooks live in `features/support/world.' + (isTs ? 'ts' : 'js') + '` only. Page Object instantiation must happen INSIDE each step body using `this.page` (lazily on first use), NEVER in a Before hook here.\n' +
-    '- If you absolutely need a hook (you should not), you MUST add its symbol to the cucumber import line — calling `Before(...)` without importing `Before` throws `ReferenceError: Before is not defined` and aborts the entire test run.\n' +
-    '- Use ONLY this import for Playwright primitives: `import { expect } from \'@playwright/test\';` \u2014 NEVER `from \'playwright\'`.\n' +
-    '- DO NOT declare module-level `let browser`, `let page`, `let context`. The shared World already exposes `this.page`, `this.context`, `this.browser`. Use `this.page` inside every step body.\n' +
-    '- Use the APPLICATION URL (' + (appUrl || '<APPLICATION_URL>') + ') as the base URL — this is the ONLY URL allowed; do NOT invent or substitute any other host\n' +
-    '- Use Cucumber expressions with {string}, {int}, {float} parameters AND pass those parameters through to the Page Object call. Example: `When(\'I enter {string} in the username field\', async function (value) { await loginPage.enterUsername(value); });` — NEVER hard-code values when the step provides a parameter.\n' +
-    '- Step pattern strings (the first argument to Given/When/Then) MUST NEVER contain literal forward slashes ("/"), URLs, or file paths. Cucumber-expressions treats "/" as an alternation delimiter and will reject patterns like `Given(\'the user navigates to <URL>\')`. Instead, use a `{string}` placeholder and pass the URL as a parameter: `Given(\'the user navigates to {string}\', async function (url) { ... })`.\n' +
-    '- Add proper assertions using `expect()` from @playwright/test\n' +
-    '- Make code production-ready and immediately executable\n' +
-    '- CRITICAL — DO NOT DEFINE these step patterns. They are ALREADY defined in `common.steps` and redefining them causes a fatal "Ambiguous step" Cucumber error that aborts the entire test run:\n' +
-    (commonStepPatterns.length > 0
-      ? commonStepPatterns.map(function (p) { return '    * `' + p + '`'; }).join('\n') + '\n'
-      : '    * `the user navigates to {string}`\n    * `I navigate to {string}`\n    * `I am on the {string} page`\n    * `I am on the application home page`\n    * `I click the {string} button`\n    * `I click on {string}`\n    * `I enter {string} in the {string} field`\n    * `I wait for {int} seconds`\n    * `I should see {string}`\n    * `I should see the {string} element`\n') +
-    '  If a Gherkin step in the feature file matches one of the patterns above, do NOT emit a Given/When/Then definition for it — `common.steps` already handles it. Only define steps that are UNIQUE to this specific feature.' +
-    pomRules + '\n\n' +
+    '- Use @cucumber/cucumber imports (Given, When, Then, Before, After)\n' +
+    '- Use ' + framework + ' for browser automation inside steps\n' +
+    '- Include Before/After hooks for browser setup/teardown\n' +
+    '- Use the APPLICATION URL (' + appUrl + ') as the base URL — do NOT use example.com or placeholders\n' +
+    '- Use Cucumber expressions with {string}, {int}, {float} parameters\n' +
+    '- Add proper assertions using expect()\n' +
+    '- Use robust locator strategies (data-testid, role, text)\n' +
+    '- Add appropriate waits for elements\n' +
+    '- Make code production-ready and immediately executable\n\n' +
     'OUTPUT FORMAT:\n' +
     'Return ONLY the complete step definition file code. No markdown fences, no explanations.';
 
   const userPrompt = 'Generate step definitions in ' + langLabel + ' for this feature file:\n\n' +
-    featureContent +
-    (importBlock ? '\n\nPAGE OBJECT IMPORTS (use these EXACTLY):\n' + importBlock : '') +
-    (instanceList ? '\n\nPAGE OBJECT INSTANCES (declare each ONCE at module scope, init in Before):\n' + instanceList : '') +
-    (methodCatalogue ? '\n\nAVAILABLE PAGE OBJECT METHODS — call these from your step bodies:\n' + methodCatalogue : '') +
-    (dslTestCase ? '\n\nORIGINAL DSL (each step.locator already maps to a Page Object element):\n' + JSON.stringify(dslTestCase, null, 2) : '') +
-    '\n\nGenerate complete, working step definition code using ' + framework + ' + Cucumber.';
+    featureContent + '\n\n' +
+    'Generate complete, working step definition code using ' + framework + ' + Cucumber.';
 
   try {
     const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: config.temperature });
-    return stripCodeFences(code);
+    let clean = code.trim();
+    if (clean.startsWith('```')) {
+      clean = clean.replace(/^```(?:typescript|javascript)?\s*\n?/, '');
+      clean = clean.replace(/\n?```\s*$/, '');
+    }
+    return clean;
   } catch (error) {
     console.error('[LLM] Failed to generate step definitions:', error.message);
     throw error;
-  }
-}
-
-/**
- * ============================================================================
- * DSL-aware helpers (used by src/dsl-manager.js)
- * ============================================================================
- */
-
-/**
- * Convert raw uploaded test-case text into a DSL JSON array that strictly
- * matches agents/auto-playpilot/governance/dsl-schema.json.
- * Returns `null` on failure so callers can fall back to a regex parser.
- */
-async function parseTestCasesToDSL(rawText, appUrl) {
-  if (!isConfigured()) return null;
-
-  const systemPrompt =
-    'You are an expert QA engineer. Convert the raw test cases below into a JSON array that strictly matches this schema:\n\n' +
-    '{\n' +
-    '  "testCaseId": "TC001",                  // preserve the original ID exactly as it appears between [ID:...] markers\n' +
-    '  "testCaseName": "Descriptive name",     // exact title from the source (the text after the ID)\n' +
-    '  "description": "Optional",\n' +
-    '  "steps": [\n' +
-    '    { "action": "navigate", "value": "https://..." },\n' +
-    '    { "action": "type",    "locator": "<short hint>", "value": "<text>" },\n' +
-    '    { "action": "click",   "locator": "<short hint>" },\n' +
-    '    { "action": "select",  "locator": "<short hint>", "value": "<option>" },\n' +
-    '    { "action": "check",   "locator": "<short hint>" },\n' +
-    '    { "action": "assert_visible", "locator": "<short hint>" }\n' +
-    '  ]\n' +
-    '}\n\n' +
-    'CRITICAL STEP-SPLITTING RULES:\n' +
-    '- Every numbered line under "Steps:" in the source is ONE atomic DSL step. Do NOT merge multiple steps into one. Do NOT drop any step.\n' +
-    '- If a single source step describes more than one action (e.g. "Enter X into the email field and click Login"), split it into separate DSL steps preserving order.\n' +
-    '- The output `steps` array MUST contain at least as many entries as the numbered source steps (plus the leading navigate).\n' +
-    '- action MUST be one of: navigate, type, click, select, check, assert_visible.\n' +
-    '- Every test case starts with a navigate step. If no URL is present in the source, use the application URL provided.\n' +
-    '- locator is a SHORT human hint copied from the source text (e.g. "Email field", "Login button", "Welcome banner"). Do NOT invent CSS selectors.\n' +
-    '- For type/select steps, the `value` MUST be the exact literal value from the source (preserve quotes, special characters, casing).\n' +
-    '- For assertion-style source steps ("Verify ...", "Check that ...", "is displayed"), emit assert_visible with the element being asserted as the locator.\n' +
-    '- Preserve the original testCaseId and testCaseName verbatim from the source.\n' +
-    '- Output ONLY a JSON array. No markdown fences, no commentary.';
-
-  const userPrompt =
-    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n\n' +
-    'TEST CASE CONTENT:\n' + rawText;
-
-  try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 8192, temperature: 0.2 });
-    const json = extractJson(text);
-    const parsed = JSON.parse(json);
-    if (!Array.isArray(parsed)) throw new Error('LLM returned non-array DSL');
-    console.log('[LLM] parseTestCasesToDSL → ' + parsed.length + ' test case(s)');
-    return parsed;
-  } catch (err) {
-    console.warn('[LLM] parseTestCasesToDSL failed:', err.message);
-    return null;
-  }
-}
-
-/**
- * Generate a Playwright Page Object class from the elements MCP captured for
- * one URL. Returns the source as a string, or null on failure.
- *
- * If a `catalogue` array is provided (the canonical name/method mapping
- * computed by generator.js), the LLM MUST use those exact getter and
- * action-method names so the spec generator can call them back without
- * guesswork.
- */
-async function generatePageObjectFromExtractedPage(pageInfo) {
-  if (!isConfigured()) return null;
-  const { className, url, language, elements, catalogue } = pageInfo;
-  const isTs = (language || 'typescript').toLowerCase() === 'typescript';
-  const langLabel = isTs ? 'TypeScript' : 'JavaScript';
-
-  const elementSummary = (elements || []).map(function (el) {
-    return {
-      purpose: el.purpose,
-      suggestedLocator: el.suggestedLocator,
-      text: el.text || el.placeholder || el.ariaLabel || el.name || '',
-      kind: el._kind || el.tag,
-    };
-  });
-
-  const catalogueBlock = (catalogue && catalogue.length)
-    ? '\n\nCANONICAL ELEMENT CATALOGUE (use these EXACT names — getter and action method):\n' +
-      JSON.stringify(catalogue.map(function (c) {
-        return { name: c.name, actionMethod: c.actionMethod, kind: c.kind, locator: c.locator };
-      }), null, 2)
-    : '';
-
-  const systemPrompt =
-    'You are an expert Playwright automation engineer. Generate a single Page Object class in ' + langLabel + '.\n\n' +
-    'STRICT RULES:\n' +
-    '- Export a class named exactly as requested (default export).\n' +
-    '- Constructor accepts a Playwright `page` and stores it.\n' +
-    '- Provide a typed getter for every element using the EXACT suggestedLocator string AND the EXACT getter name from the canonical catalogue below.\n' +
-    '- Provide ONE action method per element using the EXACT actionMethod name from the catalogue.\n' +
-    '- Locator getter naming convention (MANDATORY when no catalogue is provided): camelCase purpose followed by an element-kind suffix.\n' +
-    '    input  → <name>Input         e.g. usernameInput, passwordInput, searchInput\n' +
-    '    button → <name>Button        e.g. loginButton, addToCartButton\n' +
-    '    link   → <name>Link          e.g. menuLink, logoutLink\n' +
-    '    heading→ <name>Heading       e.g. productsHeading, cartHeading\n' +
-    '    select → <name>Dropdown      e.g. sortDropdown\n' +
-    '    checkbox/radio → <name>Checkbox / <name>Radio\n' +
-    '  Names MUST be camelCase, MUST end with the suffix, MUST be unique within the class, and MUST NOT contain abbreviations like "btn" or "txt".\n' +
-    '- Action method naming convention (MANDATORY when no catalogue is provided):\n' +
-    '    inputs   → enter<Name>(value)        e.g. enterUsername(value)\n' +
-    '    buttons  → click<Name>Button()       e.g. clickLoginButton()\n' +
-    '    links    → open<Name>()              e.g. openCart()\n' +
-    '    headings → expect<Name>Visible()     e.g. expectProductsVisible() — implementation should await visible state\n' +
-    '- Provide a `goto()` method that navigates to the page URL.\n' +
-    '- ' + (isTs ? 'Use proper TypeScript types from @playwright/test (Page, Locator).' : 'Use JSDoc annotations.') + '\n' +
-    '- Output ONLY the source file. No markdown fences, no extra prose.';
-
-  const userPrompt =
-    'CLASS NAME: ' + className + '\n' +
-    'PAGE URL: ' + url + '\n' +
-    'EXTRACTED ELEMENTS (use their suggestedLocator verbatim):\n' +
-    JSON.stringify(elementSummary, null, 2) +
-    catalogueBlock;
-
-  try {
-    const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: 0.2 });
-    return stripCodeFences(code);
-  } catch (err) {
-    console.warn('[LLM] generatePageObjectFromExtractedPage failed:', err.message);
-    return null;
-  }
-}
-
-/**
- * Generate a Playwright spec file from a DSL test case whose locators are
- * already resolved AND each step is annotated with `_po` metadata
- * (className, file, method, getter) by the generator.
- *
- * The spec MUST call Page Object methods only — raw `page.locator(...)`,
- * `page.getByRole(...)`, `expect(page.*)` etc. are FORBIDDEN. Page Object
- * instances are constructed once at the top of the test and reused for every
- * step that targets the same page.
- */
-async function generateSpecFromDSL(dsl, ctx) {
-  if (!isConfigured()) return null;
-  const { language, appUrl, pageObjects, dslSource } = ctx;
-  const isTs = (language || 'typescript').toLowerCase() === 'typescript';
-  const langLabel = isTs ? 'TypeScript' : 'JavaScript';
-
-  // Collect every page-object referenced by the DSL via `_po`.
-  const usedClasses = new Set();
-  for (const step of dsl.steps || []) {
-    if (step._po && step._po.className) usedClasses.add(step._po.className);
-  }
-  const importBlock = (pageObjects || [])
-    .filter(function (po) { return usedClasses.has(po.className); })
-    .map(function (po) { return 'import ' + po.className + " from '../pages/" + po.file.replace(/\.(ts|js)$/, '') + "';"; })
-    .join('\n');
-
-  const poInstanceMap = {};
-  for (const cls of usedClasses) {
-    poInstanceMap[cls] = cls.charAt(0).toLowerCase() + cls.slice(1);
-  }
-
-  const systemPrompt =
-    'You are an expert Playwright automation engineer. Generate a single ' + langLabel + ' spec file from the annotated DSL below.\n\n' +
-    'NON-NEGOTIABLE RULES:\n' +
-    '1. Use `import { test, expect } from "@playwright/test";` and the provided Page Object imports.\n' +
-    '2. Inside the test, instantiate every Page Object EXACTLY ONCE at the top, using the variable names listed in INSTANCES.\n' +
-    '3. For every DSL step that has `_po`, you MUST call `<instance>.<_po.method>(...)`. NEVER inline the locator.\n' +
-    '4. Map DSL `value` → first argument of the Page Object method ONLY for `type` and `select` actions.\n' +
-    '5. RAW LOCATORS ARE FORBIDDEN. Do NOT use `page.locator`, `page.getByRole`, `page.getByText`, `page.getByLabel`, `page.locator(...).fill`, `expect(page.*)`, or any direct DOM selector. The spec must rely entirely on the Page Object API.\n' +
-    '6. Emit EXACTLY ONE statement per DSL step, in the same order. Do NOT repeat any step. Do NOT add waits, assertions, or actions beyond what the DSL specifies.\n' +
-    '7. Test name MUST be the DSL `testCaseName`. Test ID MUST appear in a leading comment.\n' +
-    '8. Wrap everything in `test.describe(testCaseName, () => { test(testCaseId, async ({ page }) => { ... }) })`.\n' +
-    '9. If a step lacks `_po` (e.g. unmatched assertion), and only then, you may use `await expect(page.locator(<DSL.locator>)).toBeVisible();` — but prefer the Page Object whenever possible.\n' +
-    '10. Output ONLY the source file. No markdown fences, no commentary.';
-
-  const userPrompt =
-    'DSL SOURCE FILE: ' + (dslSource || 'inline') + '\n' +
-    'BASE URL: ' + (appUrl || '') + '\n' +
-    (importBlock ? 'PAGE OBJECT IMPORTS (use these):\n' + importBlock + '\n' : '') +
-    (Object.keys(poInstanceMap).length
-      ? 'INSTANCES (declare each ONCE, then reuse):\n' +
-        Object.entries(poInstanceMap)
-          .map(function ([cls, varName]) { return '- const ' + varName + ' = new ' + cls + '(page);'; })
-          .join('\n') +
-        '\n'
-      : '') +
-    (pageObjects && pageObjects.length
-      ? 'AVAILABLE PAGE OBJECT METHODS:\n' +
-        pageObjects
-          .filter(function (po) { return usedClasses.has(po.className); })
-          .map(function (po) { return '- ' + po.className + ' (' + po.url + '): ' + (po.methods || []).join(', '); })
-          .join('\n') +
-        '\n'
-      : '') +
-    'ANNOTATED DSL (each step has `_po` telling you exactly which method to call):\n' +
-    JSON.stringify(dsl, null, 2);
-
-  try {
-    const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: 0.2 });
-    return stripCodeFences(code);
-  } catch (err) {
-    console.warn('[LLM] generateSpecFromDSL failed for ' + dsl.testCaseId + ':', err.message);
-    return null;
-  }
-}
-
-/**
- * Ask the LLM to spot and fix obvious compile/syntax issues in a generated
- * file. Best-effort — returns the original code if LLM is not configured.
- */
-async function verifyAndFixCode(code, language) {
-  if (!code || !isConfigured()) return code;
-  const langLabel = (language || 'typescript').toLowerCase() === 'typescript' ? 'TypeScript' : 'JavaScript';
-  const systemPrompt =
-    'You are a strict ' + langLabel + ' compiler. Review the file for syntax/compile errors only.\n' +
-    'If the file already compiles, return it unchanged. Otherwise return a corrected version.\n' +
-    'Do NOT add commentary. Do NOT wrap in markdown fences. Output the file content only.';
-  try {
-    const fixed = await generate(systemPrompt, code, { maxTokens: 4096, temperature: 0 });
-    const stripped = stripCodeFences(fixed);
-    return stripped && stripped.trim().length > 0 ? stripped : code;
-  } catch (err) {
-    console.warn('[LLM] verifyAndFixCode skipped:', err.message);
-    return code;
-  }
-}
-
-function stripCodeFences(text) {
-  let s = (text || '').trim();
-  if (s.startsWith('```')) {
-    s = s.replace(/^```[a-zA-Z]*\s*\n?/, '');
-    s = s.replace(/\n?```\s*$/, '');
-  }
-  return s.trim();
-}
-
-/**
- * Group test cases by functional area / feature. Returns:
- *   [{ featureName, slug, description, testCaseIds: [...] }, ...]
- * `testCaseIds` reference the `id` field of input items. Returns null on
- * failure so callers can fall back to one-feature-per-test-case.
- */
-async function groupTestCasesByFeature(testCases) {
-  if (!isConfigured() || !Array.isArray(testCases) || testCases.length === 0) return null;
-  const condensed = testCases.map((tc) => ({
-    id: tc.id || null,
-    title: tc.title || '',
-    preconditions: tc.preconditions || '',
-    steps: Array.isArray(tc.steps) ? tc.steps.slice(0, 8) : [],
-    expected: tc.expected_result || tc.expectedResult || tc.expected || '',
-  }));
-
-  const systemPrompt =
-    'You are a senior QA architect. Group the supplied test cases into functional features (e.g. "Authentication", "Cart Management", "Checkout", "Product Search"). Multiple related scenarios MUST share one feature.\n\n' +
-    'RULES:\n' +
-    '- Each feature MUST contain ALL related test cases — do NOT split a workflow across features.\n' +
-    '- Use 1-4 features for up to ~10 test cases. Up to 8 features for larger sets.\n' +
-    '- Each feature has a short noun phrase title (TitleCase, 2-4 words).\n' +
-    '- `slug` is kebab-case derived from the title.\n' +
-    '- `description` is one short sentence stating the business capability.\n' +
-    '- Every input testCaseId MUST appear in exactly ONE feature.\n' +
-    '- Output ONLY a JSON array, no markdown fences, no commentary.\n\n' +
-    'OUTPUT SCHEMA:\n' +
-    '[ { "featureName": "...", "slug": "...", "description": "...", "testCaseIds": ["TC001", "TC002"] } ]';
-
-  const userPrompt = 'TEST CASES:\n' + JSON.stringify(condensed, null, 2);
-
-  try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 2048, temperature: 0.1 });
-    const parsed = JSON.parse(extractJson(text));
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed;
-  } catch (err) {
-    console.warn('[LLM] groupTestCasesByFeature failed:', err.message);
-    return null;
-  }
-}
-
-/**
- * Decide which captured page maps to which existing Page Object file (if any).
- * Input:
- *   capturedPages: [{ url, suggestedClassName, elementSummary: ['username input', 'login button', ...] }]
- *   existingPages: [{ relPath, className, snippet }]  (truncated source for context)
- * Output:
- *   [{ url, decision: 'reuse'|'create', existingFile: '<relPath or null>', existingClassName: '<name or null>', rationale: '...' }]
- * Returns null on failure so the caller falls back to "always create new".
- */
-async function matchPagesToExistingPOMs(capturedPages, existingPages) {
-  if (!isConfigured()) return null;
-  if (!Array.isArray(capturedPages) || capturedPages.length === 0) return null;
-  if (!Array.isArray(existingPages) || existingPages.length === 0) {
-    // Nothing to reuse — short-circuit, all "create".
-    return capturedPages.map((p) => ({
-      url: p.url,
-      decision: 'create',
-      existingFile: null,
-      existingClassName: null,
-      rationale: 'No existing Page Objects in the repo.',
-    }));
-  }
-
-  const systemPrompt =
-    'You are a senior test-automation architect. For each captured page, decide whether it should reuse an EXISTING Page Object from the repo or be created as a NEW Page Object.\n\n' +
-    'RULES:\n' +
-    '- Reuse when the existing Page Object clearly covers the same URL OR the same set of elements (e.g. same login form fields, same product list, same checkout buttons).\n' +
-    '- Prefer reuse over duplication — if an existing file already represents this page, the new spec MUST reuse it.\n' +
-    '- Create only when no existing class is a good match.\n' +
-    '- `existingFile` must be one of the supplied `relPath` values when decision="reuse", otherwise null.\n' +
-    '- `existingClassName` matches the chosen existingFile, otherwise null.\n' +
-    '- Output ONLY a JSON array with one entry per capturedPage, same order.\n\n' +
-    'OUTPUT SCHEMA:\n' +
-    '[ { "url": "...", "decision": "reuse"|"create", "existingFile": "...|null", "existingClassName": "...|null", "rationale": "..." } ]';
-
-  const userPrompt =
-    'CAPTURED PAGES:\n' + JSON.stringify(capturedPages, null, 2) + '\n\n' +
-    'EXISTING PAGE OBJECTS IN REPO:\n' + JSON.stringify(existingPages, null, 2);
-
-  try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 2048, temperature: 0.1 });
-    const parsed = JSON.parse(extractJson(text));
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed;
-  } catch (err) {
-    console.warn('[LLM] matchPagesToExistingPOMs failed:', err.message);
-    return null;
-  }
-}
-
-/**
- * Review an EXISTING test-automation framework for code-quality issues.
- *
- * Inputs:
- *   profile       — framework-analyzer profile (framework, language, inventory)
- *   sampledFiles  — [{ relPath, content }] (already truncated by caller)
- *
- * Output (or null on failure):
- *   {
- *     scorecard:  { standardization, bestPractices, deadCode, duplication, overall, grade },
- *     summary:    "...",
- *     findings:   [{ id, file, line?, severity, category, title, rationale,
- *                    suggestion, effort, currentCode?, suggestedCode?, confidence? }],
- *     crossFileInsights: [{ title, files, suggestion }]
- *   }
- *
- * The `currentCode` / `suggestedCode` pair is what the Apply-Fix flow uses
- * to perform a verbatim replacement, so the model is told to keep them
- * literal and minimal (a few lines, not an entire file).
- */
-async function reviewExistingFramework({ profile, sampledFiles }) {
-  if (!isConfigured()) return null;
-  if (!Array.isArray(sampledFiles) || sampledFiles.length === 0) return null;
-
-  // What the repo actually contains. We tell the LLM about these explicitly
-  // so it doesn't fabricate "no helpers / no config / no test-data layer"
-  // findings just because we didn't include those files in the sample.
-  const sampledPaths = new Set(sampledFiles.map((f) => f.relPath));
-  const inventoryNote = {
-    framework: profile.framework,
-    language: profile.language,
-    bddEnabled: !!(profile.bdd && profile.bdd.enabled),
-    pageCount: profile.inventory && profile.inventory.pageCount,
-    specCount: profile.inventory && profile.inventory.specCount,
-    detectedDirectories: profile.structure || {},
-    // Help the model distinguish "I didn't see this file" from "this file
-    // doesn't exist in the repo".
-    sampledFilesShown: Array.from(sampledPaths),
-  };
-
-  const profileSummary = inventoryNote;
-
-  const systemPrompt =
-    'You are a principal QA architect reviewing an existing test-automation framework. ' +
-    'Identify CONCRETE, ACTIONABLE issues you can SEE in the supplied file snippets: ' +
-    'standardization, best practices, dead/unused code, duplication, anti-patterns, maintainability.\n\n' +
-    'RULES:\n' +
-    '- ABSENCE OF EVIDENCE IS NOT EVIDENCE OF ABSENCE. Never raise a finding that says ' +
-    '"no X is visible", "no Y was provided", "no config file shown", "no helpers/test-data layer evident" ' +
-    'or anything that depends on a file we did NOT include in the sample. ' +
-    'The "detectedDirectories" + "sampledFilesShown" fields tell you what exists vs what we showed you. ' +
-    'If a directory like helpers/utils/fixtures/testData/config exists in detectedDirectories but no file from it is in sampledFilesShown, ASSUME IT IS CORRECTLY IMPLEMENTED — do not flag it.\n' +
-    '- Each finding MUST reference a specific file from sampledFilesShown by exact path.\n' +
-    '- Each finding MUST quote real code from that file in "currentCode". Do not invent code that is not in the snippet.\n' +
-    '- Prefer SMALL, ATOMIC fixes (1-15 lines) that can be auto-applied via verbatim string replacement.\n' +
-    '- When you can, provide BOTH "currentCode" (exact verbatim snippet present in the file) and "suggestedCode" (the replacement).\n' +
-    '- IF a finding cannot be expressed as a verbatim string replacement (e.g. "add a helpers/ folder", "externalize hard-coded credentials", "deduplicate scenarios across files"), STILL include it — but the "suggestion" field MUST be a concrete fix recipe the user can act on in the CURRENT framework: which file(s) to create or edit, what to add (with a short inline example if helpful), and the order of steps. Do NOT just say "refactor X".\n' +
-    '- "currentCode" and "suggestedCode" must NEVER be identical. If you cannot change the snippet meaningfully, omit both fields.\n' +
-    '- Set confidence 0-100 based on how safe the replacement is.\n' +
-    '- Cross-file refactors (e.g. extract BasePage) go in crossFileInsights, NOT findings.\n' +
-    '- "Potential duplication between feature files and spec tests" is NOT a finding when bddEnabled is true and the framework intentionally uses both — only flag duplication if two snippets in sampledFilesShown clearly assert the same behavior.\n' +
-    '- Scorecard axes are 0-100. Grade is A/B/C/D mapped from overall.\n' +
-    '- If there are genuinely no concrete issues you can ground in the snippets, return an empty findings array and a high score. Do NOT pad with speculative findings.\n' +
-    '- Output ONLY valid JSON matching the schema. No commentary.\n\n' +
-    'SCHEMA:\n' +
-    '{\n' +
-    '  "scorecard": { "standardization": 0-100, "bestPractices": 0-100, "deadCode": 0-100, "duplication": 0-100, "overall": 0-100, "grade": "A"|"B"|"C"|"D" },\n' +
-    '  "summary": "2-3 sentences",\n' +
-    '  "findings": [\n' +
-    '    {\n' +
-    '      "id": "f1",\n' +
-    '      "file": "<relPath>",\n' +
-    '      "line": 42,\n' +
-    '      "severity": "info"|"warning"|"critical",\n' +
-    '      "category": "standardization"|"best-practice"|"unused-code"|"duplication"|"anti-pattern"|"maintainability",\n' +
-    '      "title": "short",\n' +
-    '      "rationale": "1-2 sentences",\n' +
-    '      "suggestion": "1-2 sentences of HOW to fix",\n' +
-    '      "effort": "low"|"medium"|"high",\n' +
-    '      "currentCode": "verbatim snippet from the file (optional)",\n' +
-    '      "suggestedCode": "replacement (optional, must pair with currentCode)",\n' +
-    '      "confidence": 0-100\n' +
-    '    }\n' +
-    '  ],\n' +
-    '  "crossFileInsights": [ { "title": "...", "files": ["..."], "suggestion": "..." } ]\n' +
-    '}';
-
-  const userPrompt =
-    'FRAMEWORK PROFILE (use this to understand what exists in the repo even if not shown below):\n' +
-    JSON.stringify(profileSummary, null, 2) + '\n\n' +
-    'FILES TO REVIEW (truncated):\n' +
-    sampledFiles.map((f) => `--- ${f.relPath} ---\n${f.content}`).join('\n\n');
-
-  try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: 0.1 });
-    const parsed = JSON.parse(extractJson(text));
-    if (!parsed || typeof parsed !== 'object') return null;
-    // Normalize: ensure arrays exist and findings have stable ids.
-    parsed.findings = (parsed.findings || []).map((f, i) => ({
-      id: f.id || `f${i + 1}`,
-      ...f,
-    }));
-
-    // Defence-in-depth: even with the prompt rule, models occasionally
-    // emit "no X visible" findings. Drop anything that looks like an
-    // absence-claim with no concrete currentCode.
-    const ABSENCE_RE = /\b(no|not)\b.{0,40}\b(visible|provided|shown|evident|present|included|sample|excerpt|implementation|detected|found|defined)\b/i;
-    parsed.findings = parsed.findings.filter((f) => {
-      const text = `${f.title || ''} ${f.rationale || ''}`;
-      if (!f.currentCode && ABSENCE_RE.test(text)) return false;
-      // Also drop findings whose file isn't in the sampled set (the model
-      // referenced a file we never showed it).
-      if (f.file && !sampledPaths.has(f.file)) return false;
-      return true;
-    });
-
-    // Strip no-op currentCode/suggestedCode pairs so the UI doesn't show
-    // identical Current and Suggested blocks. Keep the finding (it's still a
-    // real gap), just drop the auto-fix half so it falls through to the
-    // manual-fix recommendation path.
-    const normCode = (s) => String(s || '').replace(/\s+/g, ' ').replace(/[;,]\s*$/g, '').trim();
-    parsed.findings = parsed.findings.map((f) => {
-      if (f.currentCode && f.suggestedCode && normCode(f.currentCode) === normCode(f.suggestedCode)) {
-        return { ...f, currentCode: undefined, suggestedCode: undefined };
-      }
-      return f;
-    });
-
-    parsed.crossFileInsights = parsed.crossFileInsights || [];
-    return parsed;
-  } catch (err) {
-    console.warn('[LLM] reviewExistingFramework failed:', err.message);
-    return null;
-  }
-}
-
-/**
- * Validate the locators inside an EXISTING Page Object against a live page
- * snapshot captured by MCP. Surfaces locators that no longer resolve and
- * suggests a replacement using the elements actually present on the page.
- *
- * Inputs:
- *   pomFile         — relative path of the POM (for the report)
- *   pomContent      — full source of the POM file
- *   capturedPageData — MCP page snapshot: { inputs, buttons, links, headings }
- *
- * Output (or [] on failure):
- *   [{ id, pomFile, memberName, currentLocator, currentCode, suggestedLocator,
- *      suggestedCode, status: 'valid'|'stale'|'ambiguous', confidence, rationale }]
- *
- * Only entries with status !== 'valid' are returned so the UI doesn't drown
- * in noise — caller can derive "X of Y locators valid" by comparing counts.
- */
-async function validatePOMLocators({ pomFile, pomContent, capturedPageData }) {
-  if (!isConfigured()) return [];
-  if (!pomContent || !capturedPageData) return [];
-
-  // Build a tight element catalogue the LLM can match against.
-  const cat = [];
-  const push = (arr, kind) => {
-    for (const e of arr || []) {
-      cat.push({
-        kind,
-        text: e.text || e.placeholder || e.ariaLabel || e.name || '',
-        suggestedLocator: e.suggestedLocator || e.locator || '',
-        role: e.role || '',
-      });
-    }
-  };
-  push(capturedPageData.inputs, 'input');
-  push(capturedPageData.buttons, 'button');
-  push(capturedPageData.links, 'link');
-  push(capturedPageData.headings, 'heading');
-  if (cat.length === 0) return [];
-
-  const systemPrompt =
-    'You audit existing Page Object locators against a live page snapshot.\n' +
-    'For EACH locator/selector used in the Page Object source, classify it as:\n' +
-    '  - "valid":     element clearly exists in the snapshot.\n' +
-    '  - "stale":     element is missing or its selector has drifted.\n' +
-    '  - "ambiguous": multiple elements would match.\n\n' +
-    'RULES:\n' +
-    '- Return ONLY entries with status="stale" or "ambiguous". Skip valid ones.\n' +
-    '- "currentCode" must be a verbatim snippet present in the POM (so we can string-replace it). Keep it short (the single line that defines the locator).\n' +
-    '- "suggestedCode" is the replacement line using the suggestedLocator from the snapshot.\n' +
-    '- "suggestedLocator" comes from the snapshot, NOT invented.\n' +
-    '- confidence 0-100; only suggest a replacement when confidence >= 60.\n' +
-    '- Output ONLY a JSON array.\n\n' +
-    'SCHEMA:\n' +
-    '[ { "memberName": "...", "currentLocator": "...", "currentCode": "...",\n' +
-    '    "suggestedLocator": "...", "suggestedCode": "...",\n' +
-    '    "status": "stale"|"ambiguous", "confidence": 0-100, "rationale": "..." } ]';
-
-  const userPrompt =
-    'POM FILE: ' + pomFile + '\n\n' +
-    'POM SOURCE:\n```\n' + pomContent.slice(0, 4000) + '\n```\n\n' +
-    'LIVE PAGE ELEMENTS:\n' + JSON.stringify(cat.slice(0, 40), null, 2);
-
-  try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 2048, temperature: 0.1 });
-    const parsed = JSON.parse(extractJson(text));
-    if (!Array.isArray(parsed)) return [];
-    // Drop no-op suggestions where current and suggested code are effectively
-    // identical (normalize whitespace + trailing punctuation/semicolons).
-    // These add noise without actionable change.
-    const norm = (s) => String(s || '').replace(/\s+/g, ' ').replace(/[;,]\s*$/g, '').trim();
-    const cleaned = parsed.filter((p) => {
-      if (!p) return false;
-      if (p.status === 'valid') return false;
-      const a = norm(p.currentCode);
-      const b = norm(p.suggestedCode);
-      if (!a || !b) return false;
-      if (a === b) return false; // no-op suggestion — drop
-      // Also drop if only the locator string itself is unchanged.
-      if (norm(p.currentLocator) && norm(p.currentLocator) === norm(p.suggestedLocator)) return false;
-      return true;
-    });
-    return cleaned.map((p, i) => ({
-      id: `loc-${i + 1}`,
-      pomFile,
-      ...p,
-    }));
-  } catch (err) {
-    console.warn('[LLM] validatePOMLocators failed for ' + pomFile + ':', err.message);
-    return [];
   }
 }
 
@@ -2339,16 +1541,7 @@ module.exports = {
   generateCapabilityUtils,
   validateFramework,
   generateFeatureFile,
-  generateFeatureFileMulti,
   generateStepDefinitions,
-  parseTestCasesToDSL,
-  generatePageObjectFromExtractedPage,
-  generateSpecFromDSL,
-  verifyAndFixCode,
-  groupTestCasesByFeature,
-  matchPagesToExistingPOMs,
-  reviewExistingFramework,
-  validatePOMLocators,
   // Runtime configuration for frontend integration
   configure,
   clearConfig,

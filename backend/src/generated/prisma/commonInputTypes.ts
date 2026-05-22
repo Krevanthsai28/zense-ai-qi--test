@@ -457,50 +457,6 @@ export type EnumAuthMethodWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumAuthMethodFilter<$PrismaModel>
 }
 
-export type EnumVisualDetectorRunStatusFilter<$PrismaModel = never> = {
-  equals?: $Enums.VisualDetectorRunStatus | Prisma.EnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  in?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  notIn?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel> | $Enums.VisualDetectorRunStatus
-}
-
-export type EnumVisualDetectorRunStatusWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: $Enums.VisualDetectorRunStatus | Prisma.EnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  in?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  notIn?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedEnumVisualDetectorRunStatusWithAggregatesFilter<$PrismaModel> | $Enums.VisualDetectorRunStatus
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _min?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel>
-  _max?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel>
-}
-
-export type FloatFilter<$PrismaModel = never> = {
-  equals?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  in?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  notIn?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  lt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  lte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedFloatFilter<$PrismaModel> | number
-}
-
-export type FloatWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  in?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  notIn?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  lt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  lte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedFloatWithAggregatesFilter<$PrismaModel> | number
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _avg?: Prisma.NestedFloatFilter<$PrismaModel>
-  _sum?: Prisma.NestedFloatFilter<$PrismaModel>
-  _min?: Prisma.NestedFloatFilter<$PrismaModel>
-  _max?: Prisma.NestedFloatFilter<$PrismaModel>
-}
-
 export type NestedStringFilter<$PrismaModel = never> = {
   equals?: string | Prisma.StringFieldRefInput<$PrismaModel>
   in?: string[] | Prisma.ListStringFieldRefInput<$PrismaModel>
@@ -901,39 +857,6 @@ export type NestedEnumAuthMethodWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumAuthMethodFilter<$PrismaModel>
   _max?: Prisma.NestedEnumAuthMethodFilter<$PrismaModel>
-}
-
-export type NestedEnumVisualDetectorRunStatusFilter<$PrismaModel = never> = {
-  equals?: $Enums.VisualDetectorRunStatus | Prisma.EnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  in?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  notIn?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel> | $Enums.VisualDetectorRunStatus
-}
-
-export type NestedEnumVisualDetectorRunStatusWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: $Enums.VisualDetectorRunStatus | Prisma.EnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  in?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  notIn?: $Enums.VisualDetectorRunStatus[] | Prisma.ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedEnumVisualDetectorRunStatusWithAggregatesFilter<$PrismaModel> | $Enums.VisualDetectorRunStatus
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _min?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel>
-  _max?: Prisma.NestedEnumVisualDetectorRunStatusFilter<$PrismaModel>
-}
-
-export type NestedFloatWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  in?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  notIn?: number[] | Prisma.ListFloatFieldRefInput<$PrismaModel>
-  lt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  lte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gt?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  gte?: number | Prisma.FloatFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedFloatWithAggregatesFilter<$PrismaModel> | number
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _avg?: Prisma.NestedFloatFilter<$PrismaModel>
-  _sum?: Prisma.NestedFloatFilter<$PrismaModel>
-  _min?: Prisma.NestedFloatFilter<$PrismaModel>
-  _max?: Prisma.NestedFloatFilter<$PrismaModel>
 }
 
 

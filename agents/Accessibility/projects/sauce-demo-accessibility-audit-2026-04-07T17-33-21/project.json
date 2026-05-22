@@ -1,0 +1,12 @@
+{
+  "id": "sauce-demo-accessibility-audit-2026-04-07T17-33-21",
+  "auditId": "305913d9-42cc-4086-ab95-fe9dfe0efd1f",
+  "name": "Sauce Demo Accessibility Audit",
+  "websiteUrl": "https://www.saucedemo.com",
+  "wcagLevel": "wcag2aa",
+  "createdAt": "2026-04-07T17:33:32.489Z",
+  "lastAuditAt": "2026-04-07T17:33:32.489Z",
+  "totalViolations": 3,
+  "passRate": 83,
+  "reportPath": "/Users/mazelon/Workarea/zense_ai_qi_wrapper/agents/Accessibility/reports/sauce-demo-accessibility-audit-2026-04-07T17-33-21"
+}

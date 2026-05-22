@@ -3,29 +3,7 @@ import { resolveBaseUrl } from "./upstream-http.client.js";
 import { logger } from "../../core/logger/index.js";
 import { AppError } from "../../core/errors/index.js";
 
-const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000; // 20 min — cloud device runs (Visual Detector + LambdaTest) can take 15+ min
-
-// ─── In-memory progress store for SSE streams ─────────────────────────────
-// Allows the frontend to poll for progress while SSE data is buffered by
-// corporate proxies / load-balancers and hasn't reached the browser yet.
-
-export interface StreamProgressEntry {
-  stage: string;
-  percent: number;
-  updatedAt: number;
-}
-
-const activeStreamProgress = new Map<string, StreamProgressEntry>();
-
-/** Read current progress for a stream. Returns `undefined` when no entry exists. */
-export function getStreamProgress(id: string): StreamProgressEntry | undefined {
-  return activeStreamProgress.get(id);
-}
-
-/** Remove a stream's progress entry (called when the stream ends). */
-export function clearStreamProgress(id: string): void {
-  activeStreamProgress.delete(id);
-}
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 min — streams can be long
 
 export interface SSERelayArgs {
   baseUrlEnv: string;
@@ -37,13 +15,6 @@ export interface SSERelayArgs {
   timeoutMs?: number;
   /** Forwarded as upstream HTTP headers. */
   headers?: Record<string, string>;
-  /**
-   * When provided, progress events from the upstream stream are stored in the
-   * in-memory progress map under this key. The frontend can poll
-   * `GET /api/agents/:code/progress/:progressKey` to read them even when
-   * corporate proxies buffer the SSE connection.
-   */
-  progressKey?: string;
 }
 
 export interface SSERelayOutcome {
@@ -76,8 +47,6 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
   const label = args.label ?? "sse-upstream";
   const startedAt = Date.now();
 
-  logger.info(`[${label}] SSE relay start → ${url}`);
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -92,10 +61,8 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
   let finalEventName: string | null = null;
   let rawFinalData: string | null = null;
   let buffer = "";
-  let chunkCount = 0;
 
   try {
-    const fetchStarted = Date.now();
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -106,7 +73,6 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
       body: JSON.stringify(args.body),
       signal: controller.signal,
     });
-    logger.info(`[${label}] upstream responded ${response.status} in ${Date.now() - fetchStarted}ms`);
 
     // Set SSE response headers (only if upstream is OK so callers can return JSON errors otherwise).
     if (response.ok && response.body) {
@@ -115,24 +81,9 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
       args.res.setHeader("Connection", "keep-alive");
       args.res.setHeader("X-Accel-Buffering", "no"); // disable nginx buffering
       args.res.flushHeaders?.();
-
-      // Disable Nagle's algorithm for real-time SSE delivery
-      const socket = args.res.socket;
-      if (socket && "setNoDelay" in socket) {
-        (socket as import("net").Socket).setNoDelay(true);
-      }
-
-      // Send a large SSE comment to flush corporate proxy / load-balancer
-      // buffers that hold small responses before forwarding.  The ":" prefix
-      // is an SSE comment — browsers ignore it, but the 2 KB of padding
-      // exceeds typical proxy buffer thresholds and forces them to start
-      // streaming.
-      const padding = ": " + "x".repeat(2048) + "\n\n";
-      args.res.write(padding);
     } else {
       const text = await response.text();
       logger.warn(`[${label}] upstream returned ${response.status}`, { body: text.slice(0, 500) });
-      if (args.progressKey) clearStreamProgress(args.progressKey);
       return {
         kind: "error",
         finalEventName: null,
@@ -150,21 +101,10 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      chunkCount++;
       const chunk = decoder.decode(value, { stream: true });
 
-      // Forward raw chunk to the client and flush immediately for SSE
+      // Forward raw chunk to the client
       args.res.write(chunk);
-      if (typeof (args.res as unknown as { flush?: () => void }).flush === "function") {
-        (args.res as unknown as { flush: () => void }).flush();
-      }
-
-      // Log first few chunks and milestones for SSE timing diagnostics
-      if (chunkCount <= 3 || chunkCount % 5 === 0) {
-        const elapsed = Date.now() - startedAt;
-        const preview = chunk.replace(/\n/g, "\\n").slice(0, 120);
-        logger.info(`[${label}] chunk#${chunkCount} +${elapsed}ms len=${chunk.length} ${preview}`);
-      }
 
       // Track events for persistence
       buffer += chunk;
@@ -176,27 +116,11 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
         if (parsed.data !== null) {
           if (parsed.event !== null) finalEventName = parsed.event;
           rawFinalData = parsed.data;
-
-          // Store progress events in the in-memory map so the frontend can
-          // poll for them when the SSE connection is buffered by a proxy.
-          if (args.progressKey && parsed.event === "progress") {
-            try {
-              const payload = JSON.parse(parsed.data) as Record<string, unknown>;
-              activeStreamProgress.set(args.progressKey, {
-                stage: typeof payload.stage === "string" ? payload.stage : "",
-                percent: typeof payload.percent === "number" ? payload.percent : 0,
-                updatedAt: Date.now(),
-              });
-            } catch {
-              // Non-JSON progress event — ignore.
-            }
-          }
         }
       }
     }
 
-    // End of stream — clean up progress entry.
-    if (args.progressKey) clearStreamProgress(args.progressKey);
+    // End of stream
     args.res.end();
     return {
       kind: "complete",
@@ -207,7 +131,6 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
     };
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
-    if (args.progressKey) clearStreamProgress(args.progressKey);
 
     if (clientDisconnected) {
       logger.info(`[${label}] client disconnected; upstream aborted`);

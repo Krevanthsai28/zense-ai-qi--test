@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo } from "react";
 import { Sparkles, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { LLMConfigWarning } from "./llm-config-warning";
 import {
   getConfiguredLLMProviders,
   setGlobalLLMProvider,
-  onConnectedLLMsChange,
 } from "@/modules/integrations/services/integration.service";
 import { getDefaultTemperature, getMaxTemperature } from "@/modules/integrations/data";
 import { useLLMStatus } from "@/hooks/use-llm-status";
@@ -33,10 +32,7 @@ interface Props {
  *   2+ providers           → provider dropdown, model dropdown, temp slider
  */
 export function LLMProviderModelPicker({ value, onChange, className = "" }: Props) {
-  // Re-read providers when the backend cache refreshes (e.g. after startup hydration).
-  const [_tick, setTick] = useState(0);
-  useEffect(() => onConnectedLLMsChange(() => setTick((t) => t + 1)), []);
-  const providers = useMemo(() => getConfiguredLLMProviders(), [_tick]);
+  const providers = useMemo(() => getConfiguredLLMProviders(), []);
   const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
 
   if (providers.length === 0) {

@@ -544,7 +544,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                       variant="outline"
                       disabled={!hasAtLeastOneApproval}
                       onClick={() => {
-                        updateOutput("deepspeci", buildOutputPayload(acApprovals, true), selectedRunId ?? undefined);
+                        updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
                         validateOutput("deepspeci", selectedRunId ?? undefined);
                         router.push(backUrl);
                       }}

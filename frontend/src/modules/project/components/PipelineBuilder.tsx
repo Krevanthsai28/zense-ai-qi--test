@@ -21,7 +21,6 @@ import { COMING_SOON_IDS } from "@/modules/agent/components/OnboardingHome";
 import { useSector } from "@/modules/sector";
 import type { AvailableAgent, PipelineAgent } from "../types";
 import { AVAILABLE_AGENTS } from "../data/available-agents";
-import { resolveAgentConfig } from "../data/default-agent-configs";
 import type { PipelineTemplate } from "../templates/catalog";
 import { PipelineTemplatePicker } from "./PipelineTemplatePicker";
 
@@ -55,15 +54,13 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   };
 
   const addAgentToPipeline = (agent: AvailableAgent) => {
-    const { config, configured } = resolveAgentConfig(agent.id);
     const newAgent: PipelineAgent = {
       id: `${agent.id}-${Date.now()}`,
       agentId: agent.id,
       name: agent.name,
       description: agent.description,
       order: pipeline.length,
-      configured,
-      config,
+      configured: false,
     };
     updatePipeline([...pipeline, newAgent]);
     setShowAgentPicker(false);
@@ -72,15 +69,14 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
   const applyTemplate = (tpl: PipelineTemplate) => {
     const agents: PipelineAgent[] = tpl.agents.map((a, i) => {
       const reg = AVAILABLE_AGENTS.find((r) => r.id === a.agentId);
-      const { config, configured } = resolveAgentConfig(a.agentId, a.config);
       return {
         id: `${a.agentId}-${Date.now()}-${i}`,
         agentId: a.agentId,
         name: reg?.name ?? a.agentId,
         description: reg?.description ?? "",
         order: i,
-        configured,
-        config,
+        configured: false,
+        config: a.config,
       };
     });
     updatePipeline(agents);
@@ -343,8 +339,16 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                   const categoryInfo = CATEGORY_INFO[agent.category];
                   // Check if this exact agent is already added
                   const isAlreadyAdded = pipeline.some((p) => p.agentId === agent.id);
+                  // Framework-scripts and test-script are mutually exclusive (both generate scripts)
+                  const MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS = [
+                    "auto-playpilot:framework-scripts",
+                    "auto-playpilot:test-script",
+                  ];
+                  const isMutuallyExcluded =
+                    MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(agent.id) &&
+                    pipeline.some((p) => MUTUALLY_EXCLUSIVE_SCRIPT_AGENTS.includes(p.agentId) && p.agentId !== agent.id);
                   const isComingSoon = COMING_SOON_IDS.includes(agent.id);
-                  const isDisabled = isAlreadyAdded || isComingSoon;
+                  const isDisabled = isAlreadyAdded || isMutuallyExcluded || isComingSoon;
 
                   return (
                     <button
@@ -388,6 +392,11 @@ export function PipelineBuilder({ projectId, initialPipeline, onSave }: Pipeline
                           <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
                             <Check className="w-3 h-3 mr-1" />
                             Already in pipeline
+                          </span>
+                        )}
+                        {isMutuallyExcluded && !isAlreadyAdded && (
+                          <span className="inline-flex items-center mt-2 text-xs text-muted-foreground">
+                            Alternate script mode already in pipeline
                           </span>
                         )}
                       </div>

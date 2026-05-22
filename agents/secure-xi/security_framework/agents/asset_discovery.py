@@ -9,32 +9,6 @@ from security_framework.schemas import AgentExecutionRequest, Finding, Severity
 class AssetDiscoveryAgent(SecurityAgent):
     agent_id = "asset_discovery"
 
-    def output_contract(self) -> Dict[str, Any]:
-        return {
-            "asset_graph": {"nodes": [], "edges": []},
-            "trust_boundaries": [
-                {
-                    "id": "",
-                    "label": "",
-                    "from_zone": "",
-                    "to_zone": "",
-                    "controls_present": [],
-                    "controls_missing": [],
-                    "endpoints_crossing": [],
-                }
-            ],
-            "unknown_assets": [{"description": "", "risk": "medium", "needs_human_review": True}],
-            "summary": {
-                "total_findings": 0,
-                "critical": 0,
-                "high": 0,
-                "medium": 0,
-                "low": 0,
-                "overall_risk": "medium",
-                "needs_human_review": False,
-            },
-        }
-
     def _execute(
         self,
         request: AgentExecutionRequest,

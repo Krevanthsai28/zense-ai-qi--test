@@ -1,16 +1,15 @@
 "use client";
 
-import { Check, X, Info, AlertTriangle, ShieldAlert, Edit2, ExternalLink } from "lucide-react";
+import { Check, X, Info, AlertTriangle, ShieldAlert, Edit2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import type { SecureXiInput, CapabilityId, WizardStep } from "../types";
+import { CAPABILITIES, resolveAgents } from "../types";
 import { hasLLMConfigured } from "@/modules/integrations/services/integration.service";
-import { isSecurityToolConfigured } from "@/modules/integrations/services/integration.service";
-import type { SecureXiInput, SecureXiAgentId, WizardStep } from "../types";
-import { SECUREXI_AGENTS, resolveAgents } from "../types";
 
 interface ReviewConfirmProps {
   form: SecureXiInput;
-  selectedAgents: SecureXiAgentId[];
+  selectedCapabilities: CapabilityId[];
   onNavigate: (step: WizardStep) => void;
   onRun: () => void;
 }
@@ -71,29 +70,14 @@ function ValidationItem({
 
 export function ReviewConfirm({
   form,
-  selectedAgents,
+  selectedCapabilities,
   onNavigate,
   onRun,
 }: ReviewConfirmProps) {
-  const finalAgents = resolveAgents(selectedAgents);
+  const agents = resolveAgents(selectedCapabilities);
   const llmConfigured = hasLLMConfigured();
 
-  // Group selected agents by category
-  const advisory = selectedAgents.filter((id) => SECUREXI_AGENTS.find((a) => a.id === id)?.category === "advisory");
-  const execution = selectedAgents.filter((id) => SECUREXI_AGENTS.find((a) => a.id === id)?.category === "execution");
-  const strategy = selectedAgents.filter((id) => SECUREXI_AGENTS.find((a) => a.id === id)?.category === "strategy" && !SECUREXI_AGENTS.find((a) => a.id === id)?.auto);
-  const autoAgents = finalAgents.filter((id) => !selectedAgents.includes(id as SecureXiAgentId));
-
-  // Integration checks
-  const integrationIssues = selectedAgents
-    .map((id) => SECUREXI_AGENTS.find((a) => a.id === id))
-    .filter((a) => a?.requiresIntegration && !isSecurityToolConfigured(a.requiresIntegration!))
-    .map((a) => a!);
-
-  const hasBlockers =
-    !llmConfigured ||
-    !form.application_name.trim() ||
-    integrationIssues.length > 0;
+  const hasBlockers = !llmConfigured || !form.summary.trim() || !form.application_name.trim();
 
   // Build SAST ruleset hint from languages
   const sastRulesets: string[] = [];
@@ -106,11 +90,9 @@ export function ReviewConfirm({
   if (form.tech_stack.languages.some((l) => ["java", "kotlin", "spring"].includes(l.toLowerCase()))) {
     sastRulesets.push("jvm_secure_coding");
   }
-  if (sastRulesets.length === 0 && selectedAgents.includes("sast_dast_orchestration")) {
+  if (sastRulesets.length === 0 && selectedCapabilities.includes("sast-dast")) {
     sastRulesets.push("generic_secure_coding");
   }
-
-  const getLabel = (id: string) => SECUREXI_AGENTS.find((a) => a.id === id)?.label ?? id;
 
   return (
     <div className="space-y-5">
@@ -121,67 +103,22 @@ export function ReviewConfirm({
         </p>
       </div>
 
-      {/* Selected Agents */}
-      <ReviewCard title="Selected Agents" onEdit={() => onNavigate("agents")}>
-        <div className="space-y-3">
-          {advisory.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Advisory</p>
-              {advisory.map((id) => (
-                <div key={id} className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-green-500" />
-                  <span className="text-sm">{getLabel(id)}</span>
-                </div>
-              ))}
+      {/* Capabilities */}
+      <ReviewCard title="Selected Capabilities" onEdit={() => onNavigate("capabilities")}>
+        <div className="space-y-2">
+          {CAPABILITIES.filter((c) => selectedCapabilities.includes(c.id)).map((cap) => (
+            <div key={cap.id} className="flex items-center gap-2">
+              <Check className="w-3.5 h-3.5 text-green-500" />
+              <span className="text-sm">{cap.title}</span>
             </div>
-          )}
-          {execution.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Execution</p>
-              {execution.map((id) => {
-                const agent = SECUREXI_AGENTS.find((a) => a.id === id);
-                const configured = agent?.requiresIntegration ? isSecurityToolConfigured(agent.requiresIntegration) : true;
-                return (
-                  <div key={id} className="flex items-center gap-2">
-                    {configured ? (
-                      <Check className="w-3.5 h-3.5 text-green-500" />
-                    ) : (
-                      <X className="w-3.5 h-3.5 text-destructive" />
-                    )}
-                    <span className="text-sm">{getLabel(id)}</span>
-                    {!configured && (
-                      <Badge variant="destructive" className="text-[10px]">Integration required</Badge>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {strategy.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Strategy</p>
-              {strategy.map((id) => (
-                <div key={id} className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-green-500" />
-                  <span className="text-sm">{getLabel(id)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {autoAgents.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Auto-added</p>
-              {autoAgents.map((id) => (
-                <div key={id} className="flex items-center gap-2 text-muted-foreground">
-                  <Check className="w-3.5 h-3.5" />
-                  <span className="text-sm">{getLabel(id)}</span>
-                  <Badge variant="secondary" className="text-[10px]">auto</Badge>
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <Check className="w-3.5 h-3.5 text-muted-foreground" />
+            <span className="text-sm">Remediation Dashboarding</span>
+            <Badge variant="secondary" className="text-[10px]">auto</Badge>
+          </div>
           <div className="pt-2 border-t border-border text-xs text-muted-foreground">
-            {finalAgents.length} agents will run
+            {agents.length} agents will run
           </div>
         </div>
       </ReviewCard>
@@ -192,12 +129,7 @@ export function ReviewConfirm({
           <p><span className="text-muted-foreground">Name:</span> {form.application_name}</p>
           <p><span className="text-muted-foreground">Type:</span> {form.artifact_type.replace("_", " ")}</p>
         </div>
-        {form.app_url && (
-          <p className="text-muted-foreground mt-1">URL: <span className="text-foreground font-mono text-xs">{form.app_url}</span></p>
-        )}
-        {form.summary && (
-          <p className="text-muted-foreground mt-1">Summary: <span className="text-foreground">{form.summary}</span></p>
-        )}
+        <p className="text-muted-foreground mt-1">Summary: <span className="text-foreground">{form.summary}</span></p>
         {form.acceptance_criteria.length > 0 && (
           <p className="text-muted-foreground">{form.acceptance_criteria.length} acceptance criteria defined</p>
         )}
@@ -253,36 +185,34 @@ export function ReviewConfirm({
             )}
           </p>
         </div>
+        {form.security_context.internet_exposed &&
+          ["confidential", "restricted"].includes(form.security_context.data_classification) && (
+            <div className="flex items-start gap-2 mt-3 p-2.5 rounded-lg bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800">
+              <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-yellow-600 flex-shrink-0" />
+              <span className="text-xs text-yellow-700 dark:text-yellow-400">
+                Internet-exposed + {form.security_context.data_classification} data will trigger elevated threat severity and pen-test recommendations.
+              </span>
+            </div>
+          )}
       </ReviewCard>
 
       {/* Validation */}
       <div className="rounded-xl border border-border bg-card p-4 space-y-2">
         <h3 className="text-sm font-semibold mb-2">Pre-flight Check</h3>
-        <ValidationItem ok={!!form.application_name.trim()}>
-          Application name provided
+        <ValidationItem ok={!!form.application_name.trim() && !!form.summary.trim()}>
+          All required fields provided
         </ValidationItem>
         <ValidationItem ok={llmConfigured}>
           {llmConfigured
             ? "LLM provider configured"
             : "No LLM provider configured — go to Integrations"}
         </ValidationItem>
-        {integrationIssues.length > 0 && integrationIssues.map((agent) => (
-          <ValidationItem key={agent.id} ok={false}>
-            {agent.label} requires {agent.requiresIntegration === "owasp-zap" ? "OWASP ZAP" : "Burp Suite"} —{" "}
-            <a href="/integrations" className="underline inline-flex items-center gap-0.5">
-              Configure <ExternalLink className="w-3 h-3" />
-            </a>
-          </ValidationItem>
-        ))}
-        {integrationIssues.length === 0 && execution.length > 0 && (
-          <ValidationItem ok={true}>All required scan tools configured</ValidationItem>
-        )}
         {form.api_inventory.length > 0 && (
           <ValidationItem info>
             {form.api_inventory.length} API endpoint{form.api_inventory.length > 1 ? "s" : ""} will be tested for OWASP API Top 10
           </ValidationItem>
         )}
-        {sastRulesets.length > 0 && selectedAgents.includes("sast_dast_orchestration") && (
+        {sastRulesets.length > 0 && selectedCapabilities.includes("sast-dast") && (
           <ValidationItem info>
             SAST rulesets: {sastRulesets.join(", ")}
           </ValidationItem>

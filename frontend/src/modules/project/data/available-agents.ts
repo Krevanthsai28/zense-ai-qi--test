@@ -52,10 +52,16 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     category: "analysis",
   },
   {
-    id: "auto-playpilot",
-    name: "Auto-PlayPilot",
-    description:
-      "Generate test scripts — create a new automation framework or use an existing one (upload folder / Git repo connect).",
+    id: "auto-playpilot:framework-scripts",
+    name: "Auto-PlayPilot\nFramework & Scripts",
+    description: "Generate a complete test automation framework with scripts from test cases",
+    route: "/agents/auto-playpilot/framework",
+    category: "generation",
+  },
+  {
+    id: "auto-playpilot:test-script",
+    name: "Auto-PlayPilot\nScripts (Existing Framework)",
+    description: "Generate test scripts into an existing framework via upload or Git repo connect",
     route: "/agents/auto-playpilot/test-script",
     category: "generation",
   },
@@ -63,7 +69,7 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     id: "auto-playpilot:execution",
     name: "Auto-PlayPilot\nTest Execution",
     description: "Execute generated tests and produce execution reports for analysis",
-    route: "/agents/auto-playpilot/test-execution",
+    route: "/agents/auto-playpilot",
     category: "execution",
   },
   {
@@ -106,13 +112,6 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     name: "SecureXI",
     description: "Security testing and vulnerability analysis",
     route: "/agents/secure-xi",
-    category: "execution",
-  },
-  {
-    id: "visual-detector",
-    name: "Visual Detector",
-    description: "Figma-to-live visual comparison with AI-powered design analysis",
-    route: "/agents/visual-detector",
     category: "execution",
   },
 ];

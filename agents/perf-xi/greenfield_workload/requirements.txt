@@ -1,0 +1,17 @@
+# ── Core RAG + Embeddings ─────────────────────────────────────────────────
+chromadb>=0.4.0             # includes built-in ONNXMiniLM embedder — no Ollama needed
+
+# ── LLM Providers ────────────────────────────────────────────────────────
+anthropic>=0.25.0           # Anthropic Claude
+openai>=1.30.0              # OpenAI, GitHub Copilot, Azure OpenAI, Ollama (OpenAI-compat)
+
+# ── Document reading ──────────────────────────────────────────────────────
+python-docx>=1.1.0
+pypdf>=3.0.0
+
+# ── CLI output ────────────────────────────────────────────────────────────
+rich>=13.0.0
+pandas>=2.0.0
+
+# ── Utilities ────────────────────────────────────────────────────────────
+python-dotenv>=1.0.0

@@ -1,0 +1,368 @@
+{
+  "meta": {
+    "scenario": "GenPerfScripts",
+    "generated_at": "2024-09-16T14:30:00Z",
+    "agent": "Agent 2 (API)"
+  },
+  "analysis": {
+    "workflow_pattern": "Hybrid",
+    "primary_operation": "Pet Management",
+    "system_operation": "API Testing"
+  },
+  "base_url": "https://petstore.swagger.io/v2",
+  "auth": {
+    "type": "oauth2"
+  },
+  "default_headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+  },
+  "steps": [
+    {
+      "number": 1,
+      "action": "T01_Upload_Pet_Image",
+      "request": {
+        "method": "POST",
+        "endpoint": "/pet/{petId}/uploadImage",
+        "headers": {},
+        "payload": {
+          "additionalMetadata": "",
+          "file": ""
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 2,
+      "action": "T02_Add_Pet",
+      "request": {
+        "method": "POST",
+        "endpoint": "/pet",
+        "headers": {},
+        "payload": {
+          "name": "",
+          "photoUrls": []
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 3,
+      "action": "T03_Update_Pet",
+      "request": {
+        "method": "PUT",
+        "endpoint": "/pet",
+        "headers": {},
+        "payload": {
+          "name": "",
+          "photoUrls": []
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 4,
+      "action": "T04_Find_Pets_By_Status",
+      "request": {
+        "method": "GET",
+        "endpoint": "/pet/findByStatus",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 5,
+      "action": "T05_Find_Pets_By_Tags",
+      "request": {
+        "method": "GET",
+        "endpoint": "/pet/findByTags",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 6,
+      "action": "T06_Get_Pet_By_ID",
+      "request": {
+        "method": "GET",
+        "endpoint": "/pet/{petId}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 7,
+      "action": "T07_Update_Pet_With_Form",
+      "request": {
+        "method": "POST",
+        "endpoint": "/pet/{petId}",
+        "headers": {},
+        "payload": {
+          "name": "",
+          "status": ""
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 8,
+      "action": "T08_Delete_Pet",
+      "request": {
+        "method": "DELETE",
+        "endpoint": "/pet/{petId}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 9,
+      "action": "T09_Get_Inventory",
+      "request": {
+        "method": "GET",
+        "endpoint": "/store/inventory",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 10,
+      "action": "T10_Place_Order",
+      "request": {
+        "method": "POST",
+        "endpoint": "/store/order",
+        "headers": {},
+        "payload": {
+          "petId": 0,
+          "quantity": 0,
+          "shipDate": "",
+          "status": "",
+          "complete": false
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 11,
+      "action": "T11_Get_Order_By_ID",
+      "request": {
+        "method": "GET",
+        "endpoint": "/store/order/{orderId}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 12,
+      "action": "T12_Delete_Order",
+      "request": {
+        "method": "DELETE",
+        "endpoint": "/store/order/{orderId}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 13,
+      "action": "T13_Create_Users_With_List",
+      "request": {
+        "method": "POST",
+        "endpoint": "/user/createWithList",
+        "headers": {},
+        "payload": [
+          {
+            "id": 0,
+            "username": "",
+            "firstName": "",
+            "lastName": "",
+            "email": "",
+            "password": "",
+            "phone": "",
+            "userStatus": 0
+          }
+        ]
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 14,
+      "action": "T14_Get_User_By_Name",
+      "request": {
+        "method": "GET",
+        "endpoint": "/user/{username}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 15,
+      "action": "T15_Update_User",
+      "request": {
+        "method": "PUT",
+        "endpoint": "/user/{username}",
+        "headers": {},
+        "payload": {
+          "id": 0,
+          "username": "",
+          "firstName": "",
+          "lastName": "",
+          "email": "",
+          "password": "",
+          "phone": "",
+          "userStatus": 0
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 16,
+      "action": "T16_Delete_User",
+      "request": {
+        "method": "DELETE",
+        "endpoint": "/user/{username}",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 17,
+      "action": "T17_Login_User",
+      "request": {
+        "method": "GET",
+        "endpoint": "/user/login",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 18,
+      "action": "T18_Logout_User",
+      "request": {
+        "method": "GET",
+        "endpoint": "/user/logout",
+        "headers": {},
+        "payload": {}
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 19,
+      "action": "T19_Create_Users_With_Array",
+      "request": {
+        "method": "POST",
+        "endpoint": "/user/createWithArray",
+        "headers": {},
+        "payload": [
+          {
+            "id": 0,
+            "username": "",
+            "firstName": "",
+            "lastName": "",
+            "email": "",
+            "password": "",
+            "phone": "",
+            "userStatus": 0
+          }
+        ]
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    },
+    {
+      "number": 20,
+      "action": "T20_Create_User",
+      "request": {
+        "method": "POST",
+        "endpoint": "/user",
+        "headers": {},
+        "payload": {
+          "id": 0,
+          "username": "",
+          "firstName": "",
+          "lastName": "",
+          "email": "",
+          "password": "",
+          "phone": "",
+          "userStatus": 0
+        }
+      },
+      "think_time": false,
+      "extract": [],
+      "validate": [],
+      "use": []
+    }
+  ],
+  "correlation_points": [],
+  "dynamic_data": [],
+  "assumptions": [
+    "The workflow order was inferred from the Swagger specification and may need manual review to match actual business flows."
+  ],
+  "journey_id": "GenPerfScripts",
+  "input_kind": "api",
+  "edge_cases": []
+}

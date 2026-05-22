@@ -1,0 +1,76 @@
+{
+  "agent_id": "remediation_dashboarding",
+  "output_contract": {
+    "remediation_backlog": [],
+    "sla_policy": {
+      "critical": "24h",
+      "high": "72h",
+      "medium": "14d",
+      "low": "30d",
+      "info": "90d"
+    },
+    "executive_summary": {
+      "total_items": 0,
+      "critical_high_items": 0,
+      "status": "action_required"
+    }
+  },
+  "llm_response_schema": {
+    "findings": [
+      {
+        "title": "string",
+        "description": "string",
+        "severity": "critical|high|medium|low|info",
+        "confidence": "number",
+        "category": "string",
+        "remediation": "string",
+        "asset_token": "string",
+        "endpoint_token": "string",
+        "cwe_ids": [
+          "string"
+        ],
+        "cve_ids": [
+          "string"
+        ],
+        "standards_mapping": [
+          "string"
+        ],
+        "evidence_refs": [
+          "string"
+        ],
+        "needs_human_review": "bool"
+      }
+    ],
+    "outputs": {
+      "remediation_backlog": [
+        {
+          "ticket_key": "string",
+          "title": "string",
+          "severity": "critical|high|medium|low|info",
+          "sla": "string",
+          "owner_role": "string",
+          "verification": "string",
+          "linked_findings": [
+            "string"
+          ],
+          "remediation": "string"
+        }
+      ],
+      "sla_policy": {
+        "critical": "string",
+        "high": "string",
+        "medium": "string",
+        "low": "string",
+        "info": "string"
+      },
+      "executive_summary": {
+        "total_items": "number",
+        "critical_high_items": "number",
+        "status": "string"
+      }
+    },
+    "notes": [
+      "string"
+    ]
+  }
+}

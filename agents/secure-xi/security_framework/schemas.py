@@ -156,8 +156,8 @@ class PipelineReport(BaseModel):
     findings_by_severity: Dict[str, int]
     correlated_risk: CorrelatedRisk
     remediation_backlog: List[Dict[str, Any]]
-    content_source_mode: str = "deterministic"
-    llm_provider: str = "none"
+    content_source_mode: str = "llm_only"
+    llm_provider: str = ""
     llm_model: str = ""
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

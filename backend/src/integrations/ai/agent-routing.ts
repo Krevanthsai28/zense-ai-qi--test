@@ -18,12 +18,6 @@ export interface AgentRouting {
   cancelPath?: string | undefined;
   /** Named alternate paths — selected via `?subPath=<key>` on execute calls. */
   altPaths?: Record<string, string> | undefined;
-  /**
-   * Per-agent sync HTTP timeout in ms. Overrides the default 5-min upstream
-   * timeout in `upstream-http.client.ts`. Use for long-running generators
-   * (e.g. auto-playpilot framework-scripts can take 10-15 min for 30+ TCs).
-   */
-  timeoutMs?: number | undefined;
 }
 
 export const AGENT_ROUTING: Record<string, AgentRouting> = {
@@ -42,14 +36,9 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
   "auto-playpilot": {
     baseUrlEnv: "AUTO_PLAYPILOT_URL",
     syncPath: "/api/generate",
-    // Framework-script generation runs one LLM call per test case; 30+ TCs
-    // can take 10-15 min wall-clock. Default 5-min timeout is too tight.
-    timeoutMs: 20 * 60 * 1000,
     altPaths: {
       generate: "/api/generate",
       "save-config": "/api/save-config",
-      "detect-framework": "/api/detect-framework",
-      "list-branches": "/api/list-branches",
     },
   },
   "defect-intelligence": {
@@ -112,34 +101,6 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     cancelPath: "/generate/cancel",
     altPaths: {
       chat: "/chat/stream",
-    },
-  },
-  "visual-detector": {
-    baseUrlEnv: "VISUAL_DETECTOR_URL",
-    syncPath: "/run",
-    streamPath: "/run/stream",
-    altPaths: {
-      // Run management
-      "runs-list": "/api/runs",
-      "run-status": "/api/runs",
-      "run-cancel": "/api/runs",
-      // AI Analysis
-      analysis: "/api/analysis",
-      // Visual Eyes
-      comparison: "/api/comparison",
-      "comparison-onion": "/api/comparison",
-      "comparison-heatmap": "/api/comparison",
-      // Reports
-      "report-summary": "/api/reports",
-      "report-html": "/api/reports",
-      // Artifacts (image/file serving)
-      artifacts: "/api/artifacts",
-      // Ignore regions
-      "ignore-regions": "/api/ignore-regions",
-      // Snapshots
-      snapshots: "/api/snapshots",
-      // Cloud device catalog
-      "cloud-devices": "/api/cloud-devices",
     },
   },
   // insights360 is a placeholder — no upstream wired yet.

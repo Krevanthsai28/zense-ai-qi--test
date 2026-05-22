@@ -15,9 +15,6 @@ import type {
 const BASE_URL =
   process.env.NEXT_PUBLIC_DATAGENI_URL ?? "http://localhost:8007";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
-
 const PROVIDER_MAP: Record<string, string> = {
   "azure-foundry": "azure_foundry",
   "google-gemini": "google",
@@ -47,7 +44,7 @@ export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | nul
 
 export async function checkDataGeniHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`);
+    const r = await fetch(`${BASE_URL}/health`);
     return r.ok;
   } catch {
     return false;
@@ -157,10 +154,9 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
         sector_hint: args.sectorHint ?? null,
         use_llm: args.useLLM,
         llm_provider: mappedProvider,
-        // LLM credentials (api key / endpoint) are injected by the Common
-        // Backend at /api/agents/datageni/stream — DO NOT send sentinel nulls
-        // here, those would clobber the backend-injected values.
         llm_model: args.llmModel ?? null,
+        llm_api_key: null,
+        llm_endpoint: null,
         llm_temperature: args.llmTemperature ?? 0.4,
         engine: args.engine ?? "faker",
         kb_project_ids: args.kbProjectIds ?? [],
@@ -211,7 +207,7 @@ export function streamGenerate(args: StreamGenerateArgs, callbacks: StreamCallba
 
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
-    await fetch(`${API_BASE_URL}/agents/datageni/cancel?task_id=${encodeURIComponent(taskId)}`, {
+    await fetch(`${BASE_URL}/generate/cancel?task_id=${encodeURIComponent(taskId)}`, {
       method: "POST",
     });
   } catch {

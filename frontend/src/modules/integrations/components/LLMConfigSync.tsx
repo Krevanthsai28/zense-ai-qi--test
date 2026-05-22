@@ -1,18 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
-import { refreshLLMCache } from "../services/integration.service";
+import { loadLLMConfigsFromDB } from "../services/integration.service";
 
 /**
- * Invisible component that populates the in-memory LLM config cache from
- * the Common Backend API on app startup.  Mount this once in the root
- * layout — it triggers the one-time localStorage → backend migration and
- * then fetches the authoritative config from PostgreSQL.
+ * Invisible component that hydrates the masked LLM-config display cache
+ * (`zenseai_llm_integrations`) from the Node backend on app startup. The
+ * backend is the single source of truth for tenant LLM configurations.
  */
 export function LLMConfigSync() {
   useEffect(() => {
-    refreshLLMCache().catch(() => {
-      // Backend offline — UI shows "no providers" until next refresh.
+    loadLLMConfigsFromDB().catch(() => {
+      // Backend offline — UI falls back to whatever's already cached locally.
     });
   }, []);
 

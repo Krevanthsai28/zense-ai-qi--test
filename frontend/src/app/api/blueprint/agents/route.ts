@@ -23,7 +23,6 @@ const AGENT_DIRS: Record<string, string> = {
   "predictive-intelligence": "other-agents",
   "test-optimization": "other-agents",
   "knowledge-graph": "other-agents",
-  "visual-detector": "visual-detector",
 };
 
 async function listFilesRecursive(dir: string, base = ""): Promise<string[]> {

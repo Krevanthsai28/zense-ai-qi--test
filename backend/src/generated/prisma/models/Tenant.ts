@@ -202,9 +202,6 @@ export type TenantWhereInput = {
   agentOutputs?: Prisma.AgentOutputListRelationFilter
   llmConfigs?: Prisma.TenantLLMConfigListRelationFilter
   sourceConfigs?: Prisma.TenantSourceConfigListRelationFilter
-  visualDetectorRuns?: Prisma.VisualDetectorRunListRelationFilter
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionListRelationFilter
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotListRelationFilter
 }
 
 export type TenantOrderByWithRelationInput = {
@@ -226,9 +223,6 @@ export type TenantOrderByWithRelationInput = {
   agentOutputs?: Prisma.AgentOutputOrderByRelationAggregateInput
   llmConfigs?: Prisma.TenantLLMConfigOrderByRelationAggregateInput
   sourceConfigs?: Prisma.TenantSourceConfigOrderByRelationAggregateInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunOrderByRelationAggregateInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionOrderByRelationAggregateInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotOrderByRelationAggregateInput
 }
 
 export type TenantWhereUniqueInput = Prisma.AtLeast<{
@@ -253,9 +247,6 @@ export type TenantWhereUniqueInput = Prisma.AtLeast<{
   agentOutputs?: Prisma.AgentOutputListRelationFilter
   llmConfigs?: Prisma.TenantLLMConfigListRelationFilter
   sourceConfigs?: Prisma.TenantSourceConfigListRelationFilter
-  visualDetectorRuns?: Prisma.VisualDetectorRunListRelationFilter
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionListRelationFilter
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotListRelationFilter
 }, "id" | "slug">
 
 export type TenantOrderByWithAggregationInput = {
@@ -301,9 +292,6 @@ export type TenantCreateInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateInput = {
@@ -325,9 +313,6 @@ export type TenantUncheckedCreateInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUpdateInput = {
@@ -349,9 +334,6 @@ export type TenantUpdateInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateInput = {
@@ -373,9 +355,6 @@ export type TenantUncheckedUpdateInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateManyInput = {
@@ -617,48 +596,6 @@ export type TenantUpdateOneRequiredWithoutSourceConfigsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.TenantUpdateToOneWithWhereWithoutSourceConfigsInput, Prisma.TenantUpdateWithoutSourceConfigsInput>, Prisma.TenantUncheckedUpdateWithoutSourceConfigsInput>
 }
 
-export type TenantCreateNestedOneWithoutVisualDetectorRunsInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorRunsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorRunsInput
-  connect?: Prisma.TenantWhereUniqueInput
-}
-
-export type TenantUpdateOneRequiredWithoutVisualDetectorRunsNestedInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorRunsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorRunsInput
-  upsert?: Prisma.TenantUpsertWithoutVisualDetectorRunsInput
-  connect?: Prisma.TenantWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.TenantUpdateToOneWithWhereWithoutVisualDetectorRunsInput, Prisma.TenantUpdateWithoutVisualDetectorRunsInput>, Prisma.TenantUncheckedUpdateWithoutVisualDetectorRunsInput>
-}
-
-export type TenantCreateNestedOneWithoutVisualDetectorIgnoreRegionsInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorIgnoreRegionsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorIgnoreRegionsInput
-  connect?: Prisma.TenantWhereUniqueInput
-}
-
-export type TenantUpdateOneRequiredWithoutVisualDetectorIgnoreRegionsNestedInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorIgnoreRegionsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorIgnoreRegionsInput
-  upsert?: Prisma.TenantUpsertWithoutVisualDetectorIgnoreRegionsInput
-  connect?: Prisma.TenantWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.TenantUpdateToOneWithWhereWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUpdateWithoutVisualDetectorIgnoreRegionsInput>, Prisma.TenantUncheckedUpdateWithoutVisualDetectorIgnoreRegionsInput>
-}
-
-export type TenantCreateNestedOneWithoutVisualDetectorSnapshotsInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorSnapshotsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorSnapshotsInput
-  connect?: Prisma.TenantWhereUniqueInput
-}
-
-export type TenantUpdateOneRequiredWithoutVisualDetectorSnapshotsNestedInput = {
-  create?: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorSnapshotsInput>
-  connectOrCreate?: Prisma.TenantCreateOrConnectWithoutVisualDetectorSnapshotsInput
-  upsert?: Prisma.TenantUpsertWithoutVisualDetectorSnapshotsInput
-  connect?: Prisma.TenantWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.TenantUpdateToOneWithWhereWithoutVisualDetectorSnapshotsInput, Prisma.TenantUpdateWithoutVisualDetectorSnapshotsInput>, Prisma.TenantUncheckedUpdateWithoutVisualDetectorSnapshotsInput>
-}
-
 export type TenantCreateWithoutUsersInput = {
   id?: string
   name: string
@@ -677,9 +614,6 @@ export type TenantCreateWithoutUsersInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutUsersInput = {
@@ -700,9 +634,6 @@ export type TenantUncheckedCreateWithoutUsersInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutUsersInput = {
@@ -739,9 +670,6 @@ export type TenantUpdateWithoutUsersInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutUsersInput = {
@@ -762,9 +690,6 @@ export type TenantUncheckedUpdateWithoutUsersInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutSessionsInput = {
@@ -785,9 +710,6 @@ export type TenantCreateWithoutSessionsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutSessionsInput = {
@@ -808,9 +730,6 @@ export type TenantUncheckedCreateWithoutSessionsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutSessionsInput = {
@@ -847,9 +766,6 @@ export type TenantUpdateWithoutSessionsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutSessionsInput = {
@@ -870,9 +786,6 @@ export type TenantUncheckedUpdateWithoutSessionsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutAgentsInput = {
@@ -893,9 +806,6 @@ export type TenantCreateWithoutAgentsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutAgentsInput = {
@@ -916,9 +826,6 @@ export type TenantUncheckedCreateWithoutAgentsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutAgentsInput = {
@@ -955,9 +862,6 @@ export type TenantUpdateWithoutAgentsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutAgentsInput = {
@@ -978,9 +882,6 @@ export type TenantUncheckedUpdateWithoutAgentsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutExecutionsInput = {
@@ -1001,9 +902,6 @@ export type TenantCreateWithoutExecutionsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutExecutionsInput = {
@@ -1024,9 +922,6 @@ export type TenantUncheckedCreateWithoutExecutionsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutExecutionsInput = {
@@ -1063,9 +958,6 @@ export type TenantUpdateWithoutExecutionsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutExecutionsInput = {
@@ -1086,9 +978,6 @@ export type TenantUncheckedUpdateWithoutExecutionsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutSectorsInput = {
@@ -1109,9 +998,6 @@ export type TenantCreateWithoutSectorsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutSectorsInput = {
@@ -1132,9 +1018,6 @@ export type TenantUncheckedCreateWithoutSectorsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutSectorsInput = {
@@ -1171,9 +1054,6 @@ export type TenantUpdateWithoutSectorsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutSectorsInput = {
@@ -1194,9 +1074,6 @@ export type TenantUncheckedUpdateWithoutSectorsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutProjectsInput = {
@@ -1217,9 +1094,6 @@ export type TenantCreateWithoutProjectsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutProjectsInput = {
@@ -1240,9 +1114,6 @@ export type TenantUncheckedCreateWithoutProjectsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutProjectsInput = {
@@ -1279,9 +1150,6 @@ export type TenantUpdateWithoutProjectsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutProjectsInput = {
@@ -1302,9 +1170,6 @@ export type TenantUncheckedUpdateWithoutProjectsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutPipelinesInput = {
@@ -1325,9 +1190,6 @@ export type TenantCreateWithoutPipelinesInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutPipelinesInput = {
@@ -1348,9 +1210,6 @@ export type TenantUncheckedCreateWithoutPipelinesInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutPipelinesInput = {
@@ -1387,9 +1246,6 @@ export type TenantUpdateWithoutPipelinesInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutPipelinesInput = {
@@ -1410,9 +1266,6 @@ export type TenantUncheckedUpdateWithoutPipelinesInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutActivitiesInput = {
@@ -1433,9 +1286,6 @@ export type TenantCreateWithoutActivitiesInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutActivitiesInput = {
@@ -1456,9 +1306,6 @@ export type TenantUncheckedCreateWithoutActivitiesInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutActivitiesInput = {
@@ -1495,9 +1342,6 @@ export type TenantUpdateWithoutActivitiesInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutActivitiesInput = {
@@ -1518,9 +1362,6 @@ export type TenantUncheckedUpdateWithoutActivitiesInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutPipelineRunsInput = {
@@ -1541,9 +1382,6 @@ export type TenantCreateWithoutPipelineRunsInput = {
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutPipelineRunsInput = {
@@ -1564,9 +1402,6 @@ export type TenantUncheckedCreateWithoutPipelineRunsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutPipelineRunsInput = {
@@ -1603,9 +1438,6 @@ export type TenantUpdateWithoutPipelineRunsInput = {
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutPipelineRunsInput = {
@@ -1626,9 +1458,6 @@ export type TenantUncheckedUpdateWithoutPipelineRunsInput = {
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutAgentOutputsInput = {
@@ -1649,9 +1478,6 @@ export type TenantCreateWithoutAgentOutputsInput = {
   pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutAgentOutputsInput = {
@@ -1672,9 +1498,6 @@ export type TenantUncheckedCreateWithoutAgentOutputsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutAgentOutputsInput = {
@@ -1711,9 +1534,6 @@ export type TenantUpdateWithoutAgentOutputsInput = {
   pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutAgentOutputsInput = {
@@ -1734,9 +1554,6 @@ export type TenantUncheckedUpdateWithoutAgentOutputsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutLlmConfigsInput = {
@@ -1757,9 +1574,6 @@ export type TenantCreateWithoutLlmConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutLlmConfigsInput = {
@@ -1780,9 +1594,6 @@ export type TenantUncheckedCreateWithoutLlmConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutLlmConfigsInput = {
@@ -1819,9 +1630,6 @@ export type TenantUpdateWithoutLlmConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutLlmConfigsInput = {
@@ -1842,9 +1650,6 @@ export type TenantUncheckedUpdateWithoutLlmConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantCreateWithoutSourceConfigsInput = {
@@ -1865,9 +1670,6 @@ export type TenantCreateWithoutSourceConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
   agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
 }
 
 export type TenantUncheckedCreateWithoutSourceConfigsInput = {
@@ -1888,9 +1690,6 @@ export type TenantUncheckedCreateWithoutSourceConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
   agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
 }
 
 export type TenantCreateOrConnectWithoutSourceConfigsInput = {
@@ -1927,9 +1726,6 @@ export type TenantUpdateWithoutSourceConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
   agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
 }
 
 export type TenantUncheckedUpdateWithoutSourceConfigsInput = {
@@ -1950,333 +1746,6 @@ export type TenantUncheckedUpdateWithoutSourceConfigsInput = {
   pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
   agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
   llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantCreateWithoutVisualDetectorRunsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
-}
-
-export type TenantUncheckedCreateWithoutVisualDetectorRunsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserUncheckedCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorUncheckedCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineUncheckedCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
-}
-
-export type TenantCreateOrConnectWithoutVisualDetectorRunsInput = {
-  where: Prisma.TenantWhereUniqueInput
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorRunsInput>
-}
-
-export type TenantUpsertWithoutVisualDetectorRunsInput = {
-  update: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorRunsInput>
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorRunsInput>
-  where?: Prisma.TenantWhereInput
-}
-
-export type TenantUpdateToOneWithWhereWithoutVisualDetectorRunsInput = {
-  where?: Prisma.TenantWhereInput
-  data: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorRunsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorRunsInput>
-}
-
-export type TenantUpdateWithoutVisualDetectorRunsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantUncheckedUpdateWithoutVisualDetectorRunsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUncheckedUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUncheckedUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUncheckedUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUncheckedUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUncheckedUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUncheckedUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantCreateWithoutVisualDetectorIgnoreRegionsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotCreateNestedManyWithoutTenantInput
-}
-
-export type TenantUncheckedCreateWithoutVisualDetectorIgnoreRegionsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserUncheckedCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorUncheckedCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineUncheckedCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedCreateNestedManyWithoutTenantInput
-}
-
-export type TenantCreateOrConnectWithoutVisualDetectorIgnoreRegionsInput = {
-  where: Prisma.TenantWhereUniqueInput
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorIgnoreRegionsInput>
-}
-
-export type TenantUpsertWithoutVisualDetectorIgnoreRegionsInput = {
-  update: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorIgnoreRegionsInput>
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorIgnoreRegionsInput>
-  where?: Prisma.TenantWhereInput
-}
-
-export type TenantUpdateToOneWithWhereWithoutVisualDetectorIgnoreRegionsInput = {
-  where?: Prisma.TenantWhereInput
-  data: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorIgnoreRegionsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorIgnoreRegionsInput>
-}
-
-export type TenantUpdateWithoutVisualDetectorIgnoreRegionsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantUncheckedUpdateWithoutVisualDetectorIgnoreRegionsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUncheckedUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUncheckedUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUncheckedUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUncheckedUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUncheckedUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUncheckedUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorSnapshots?: Prisma.VisualDetectorSnapshotUncheckedUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantCreateWithoutVisualDetectorSnapshotsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionCreateNestedManyWithoutTenantInput
-}
-
-export type TenantUncheckedCreateWithoutVisualDetectorSnapshotsInput = {
-  id?: string
-  name: string
-  slug: string
-  isActive?: boolean
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  users?: Prisma.UserUncheckedCreateNestedManyWithoutTenantInput
-  agents?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutTenantInput
-  sectors?: Prisma.TenantSectorUncheckedCreateNestedManyWithoutTenantInput
-  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutTenantInput
-  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutTenantInput
-  projects?: Prisma.ProjectUncheckedCreateNestedManyWithoutTenantInput
-  pipelines?: Prisma.PipelineUncheckedCreateNestedManyWithoutTenantInput
-  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutTenantInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedCreateNestedManyWithoutTenantInput
-  agentOutputs?: Prisma.AgentOutputUncheckedCreateNestedManyWithoutTenantInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutTenantInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedCreateNestedManyWithoutTenantInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedCreateNestedManyWithoutTenantInput
-}
-
-export type TenantCreateOrConnectWithoutVisualDetectorSnapshotsInput = {
-  where: Prisma.TenantWhereUniqueInput
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorSnapshotsInput>
-}
-
-export type TenantUpsertWithoutVisualDetectorSnapshotsInput = {
-  update: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorSnapshotsInput>
-  create: Prisma.XOR<Prisma.TenantCreateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedCreateWithoutVisualDetectorSnapshotsInput>
-  where?: Prisma.TenantWhereInput
-}
-
-export type TenantUpdateToOneWithWhereWithoutVisualDetectorSnapshotsInput = {
-  where?: Prisma.TenantWhereInput
-  data: Prisma.XOR<Prisma.TenantUpdateWithoutVisualDetectorSnapshotsInput, Prisma.TenantUncheckedUpdateWithoutVisualDetectorSnapshotsInput>
-}
-
-export type TenantUpdateWithoutVisualDetectorSnapshotsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUpdateManyWithoutTenantNestedInput
-}
-
-export type TenantUncheckedUpdateWithoutVisualDetectorSnapshotsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  slug?: Prisma.StringFieldUpdateOperationsInput | string
-  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  users?: Prisma.UserUncheckedUpdateManyWithoutTenantNestedInput
-  agents?: Prisma.TenantAgentUncheckedUpdateManyWithoutTenantNestedInput
-  sectors?: Prisma.TenantSectorUncheckedUpdateManyWithoutTenantNestedInput
-  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutTenantNestedInput
-  sessions?: Prisma.SessionUncheckedUpdateManyWithoutTenantNestedInput
-  projects?: Prisma.ProjectUncheckedUpdateManyWithoutTenantNestedInput
-  pipelines?: Prisma.PipelineUncheckedUpdateManyWithoutTenantNestedInput
-  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutTenantNestedInput
-  pipelineRuns?: Prisma.PipelineRunUncheckedUpdateManyWithoutTenantNestedInput
-  agentOutputs?: Prisma.AgentOutputUncheckedUpdateManyWithoutTenantNestedInput
-  llmConfigs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutTenantNestedInput
-  sourceConfigs?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorRuns?: Prisma.VisualDetectorRunUncheckedUpdateManyWithoutTenantNestedInput
-  visualDetectorIgnoreRegions?: Prisma.VisualDetectorIgnoreRegionUncheckedUpdateManyWithoutTenantNestedInput
 }
 
 
@@ -2297,9 +1766,6 @@ export type TenantCountOutputType = {
   agentOutputs: number
   llmConfigs: number
   sourceConfigs: number
-  visualDetectorRuns: number
-  visualDetectorIgnoreRegions: number
-  visualDetectorSnapshots: number
 }
 
 export type TenantCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2315,9 +1781,6 @@ export type TenantCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions
   agentOutputs?: boolean | TenantCountOutputTypeCountAgentOutputsArgs
   llmConfigs?: boolean | TenantCountOutputTypeCountLlmConfigsArgs
   sourceConfigs?: boolean | TenantCountOutputTypeCountSourceConfigsArgs
-  visualDetectorRuns?: boolean | TenantCountOutputTypeCountVisualDetectorRunsArgs
-  visualDetectorIgnoreRegions?: boolean | TenantCountOutputTypeCountVisualDetectorIgnoreRegionsArgs
-  visualDetectorSnapshots?: boolean | TenantCountOutputTypeCountVisualDetectorSnapshotsArgs
 }
 
 /**
@@ -2414,27 +1877,6 @@ export type TenantCountOutputTypeCountSourceConfigsArgs<ExtArgs extends runtime.
   where?: Prisma.TenantSourceConfigWhereInput
 }
 
-/**
- * TenantCountOutputType without action
- */
-export type TenantCountOutputTypeCountVisualDetectorRunsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.VisualDetectorRunWhereInput
-}
-
-/**
- * TenantCountOutputType without action
- */
-export type TenantCountOutputTypeCountVisualDetectorIgnoreRegionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.VisualDetectorIgnoreRegionWhereInput
-}
-
-/**
- * TenantCountOutputType without action
- */
-export type TenantCountOutputTypeCountVisualDetectorSnapshotsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.VisualDetectorSnapshotWhereInput
-}
-
 
 export type TenantSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2455,9 +1897,6 @@ export type TenantSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   agentOutputs?: boolean | Prisma.Tenant$agentOutputsArgs<ExtArgs>
   llmConfigs?: boolean | Prisma.Tenant$llmConfigsArgs<ExtArgs>
   sourceConfigs?: boolean | Prisma.Tenant$sourceConfigsArgs<ExtArgs>
-  visualDetectorRuns?: boolean | Prisma.Tenant$visualDetectorRunsArgs<ExtArgs>
-  visualDetectorIgnoreRegions?: boolean | Prisma.Tenant$visualDetectorIgnoreRegionsArgs<ExtArgs>
-  visualDetectorSnapshots?: boolean | Prisma.Tenant$visualDetectorSnapshotsArgs<ExtArgs>
   _count?: boolean | Prisma.TenantCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["tenant"]>
 
@@ -2502,9 +1941,6 @@ export type TenantInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   agentOutputs?: boolean | Prisma.Tenant$agentOutputsArgs<ExtArgs>
   llmConfigs?: boolean | Prisma.Tenant$llmConfigsArgs<ExtArgs>
   sourceConfigs?: boolean | Prisma.Tenant$sourceConfigsArgs<ExtArgs>
-  visualDetectorRuns?: boolean | Prisma.Tenant$visualDetectorRunsArgs<ExtArgs>
-  visualDetectorIgnoreRegions?: boolean | Prisma.Tenant$visualDetectorIgnoreRegionsArgs<ExtArgs>
-  visualDetectorSnapshots?: boolean | Prisma.Tenant$visualDetectorSnapshotsArgs<ExtArgs>
   _count?: boolean | Prisma.TenantCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type TenantIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -2525,9 +1961,6 @@ export type $TenantPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     agentOutputs: Prisma.$AgentOutputPayload<ExtArgs>[]
     llmConfigs: Prisma.$TenantLLMConfigPayload<ExtArgs>[]
     sourceConfigs: Prisma.$TenantSourceConfigPayload<ExtArgs>[]
-    visualDetectorRuns: Prisma.$VisualDetectorRunPayload<ExtArgs>[]
-    visualDetectorIgnoreRegions: Prisma.$VisualDetectorIgnoreRegionPayload<ExtArgs>[]
-    visualDetectorSnapshots: Prisma.$VisualDetectorSnapshotPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2942,9 +2375,6 @@ export interface Prisma__TenantClient<T, Null = never, ExtArgs extends runtime.T
   agentOutputs<T extends Prisma.Tenant$agentOutputsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$agentOutputsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AgentOutputPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   llmConfigs<T extends Prisma.Tenant$llmConfigsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$llmConfigsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantLLMConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   sourceConfigs<T extends Prisma.Tenant$sourceConfigsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$sourceConfigsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantSourceConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  visualDetectorRuns<T extends Prisma.Tenant$visualDetectorRunsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$visualDetectorRunsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$VisualDetectorRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  visualDetectorIgnoreRegions<T extends Prisma.Tenant$visualDetectorIgnoreRegionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$visualDetectorIgnoreRegionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$VisualDetectorIgnoreRegionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  visualDetectorSnapshots<T extends Prisma.Tenant$visualDetectorSnapshotsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Tenant$visualDetectorSnapshotsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$VisualDetectorSnapshotPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3658,78 +3088,6 @@ export type Tenant$sourceConfigsArgs<ExtArgs extends runtime.Types.Extensions.In
   take?: number
   skip?: number
   distinct?: Prisma.TenantSourceConfigScalarFieldEnum | Prisma.TenantSourceConfigScalarFieldEnum[]
-}
-
-/**
- * Tenant.visualDetectorRuns
- */
-export type Tenant$visualDetectorRunsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the VisualDetectorRun
-   */
-  select?: Prisma.VisualDetectorRunSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the VisualDetectorRun
-   */
-  omit?: Prisma.VisualDetectorRunOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.VisualDetectorRunInclude<ExtArgs> | null
-  where?: Prisma.VisualDetectorRunWhereInput
-  orderBy?: Prisma.VisualDetectorRunOrderByWithRelationInput | Prisma.VisualDetectorRunOrderByWithRelationInput[]
-  cursor?: Prisma.VisualDetectorRunWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.VisualDetectorRunScalarFieldEnum | Prisma.VisualDetectorRunScalarFieldEnum[]
-}
-
-/**
- * Tenant.visualDetectorIgnoreRegions
- */
-export type Tenant$visualDetectorIgnoreRegionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the VisualDetectorIgnoreRegion
-   */
-  select?: Prisma.VisualDetectorIgnoreRegionSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the VisualDetectorIgnoreRegion
-   */
-  omit?: Prisma.VisualDetectorIgnoreRegionOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.VisualDetectorIgnoreRegionInclude<ExtArgs> | null
-  where?: Prisma.VisualDetectorIgnoreRegionWhereInput
-  orderBy?: Prisma.VisualDetectorIgnoreRegionOrderByWithRelationInput | Prisma.VisualDetectorIgnoreRegionOrderByWithRelationInput[]
-  cursor?: Prisma.VisualDetectorIgnoreRegionWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.VisualDetectorIgnoreRegionScalarFieldEnum | Prisma.VisualDetectorIgnoreRegionScalarFieldEnum[]
-}
-
-/**
- * Tenant.visualDetectorSnapshots
- */
-export type Tenant$visualDetectorSnapshotsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the VisualDetectorSnapshot
-   */
-  select?: Prisma.VisualDetectorSnapshotSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the VisualDetectorSnapshot
-   */
-  omit?: Prisma.VisualDetectorSnapshotOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.VisualDetectorSnapshotInclude<ExtArgs> | null
-  where?: Prisma.VisualDetectorSnapshotWhereInput
-  orderBy?: Prisma.VisualDetectorSnapshotOrderByWithRelationInput | Prisma.VisualDetectorSnapshotOrderByWithRelationInput[]
-  cursor?: Prisma.VisualDetectorSnapshotWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.VisualDetectorSnapshotScalarFieldEnum | Prisma.VisualDetectorSnapshotScalarFieldEnum[]
 }
 
 /**

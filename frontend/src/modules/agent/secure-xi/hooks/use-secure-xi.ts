@@ -24,15 +24,12 @@ export interface UseSecureXiReturn {
 
 // Simulated progress stages (backend is synchronous, no SSE)
 const STAGES: Array<{ stage: string; percent: number }> = [
-  { stage: "discovering_assets", percent: 8 },
-  { stage: "threat_modeling", percent: 16 },
-  { stage: "sast_dast", percent: 24 },
-  { stage: "api_testing", percent: 32 },
-  { stage: "fuzzing", percent: 40 },
-  { stage: "cve_analysis", percent: 48 },
-  { stage: "recon", percent: 56 },
-  { stage: "scanning", percent: 64 },
-  { stage: "findings_analysis", percent: 74 },
+  { stage: "discovering_assets", percent: 10 },
+  { stage: "threat_modeling", percent: 22 },
+  { stage: "sast_dast", percent: 34 },
+  { stage: "api_testing", percent: 46 },
+  { stage: "fuzzing", percent: 58 },
+  { stage: "cve_analysis", percent: 70 },
   { stage: "security_strategy", percent: 82 },
   { stage: "remediation", percent: 92 },
 ];

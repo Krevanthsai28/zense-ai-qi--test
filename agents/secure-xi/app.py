@@ -3,18 +3,26 @@ from __future__ import annotations
 import csv
 import io
 import json
-import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Optional
 
 import streamlit as st
 
 from orchestrator import get_orchestrator
+from security_framework.agent_schemas import load_agent_validation_rules
 from security_framework.constants import AGENT_ORDER
 from security_framework.internal_logging import get_logger, log_event
 from security_framework.jira import JiraConfig, JiraConnector
-from security_framework.llm import DEFAULT_BASE_URLS, DEFAULT_MODELS, PROVIDER_MODEL_OPTIONS, LlmClient, LlmConfig
+from security_framework.llm import (
+    DEFAULT_BASE_URLS,
+    DEFAULT_MODELS,
+    PROVIDER_MODEL_OPTIONS,
+    LlmClient,
+    LlmConfig,
+    default_timeout_for_provider,
+    resolve_timeout_seconds,
+)
 from security_framework.local_docs import load_payload_from_local_path, load_payload_from_uploaded_file
 from security_framework.prompts import AGENT_PROMPTS, GLOBAL_SYSTEM_PROMPT
 
@@ -103,28 +111,9 @@ AGENT_LABELS: Dict[str, str] = {
     "dependency_cve_analysis": "Dependency & CVE Risk Analysis",
     "security_strategy": "Security Strategy & Test Plan",
     "remediation_dashboarding": "Remediation & Security Dashboarding",
-    "recon": "Recon & Endpoint Discovery",
-    "zap_scan": "OWASP ZAP Scan",
-    "nuclei_scan": "Nuclei Vulnerability Scan",
-    "burp_scan": "Burp Suite Enterprise Scan",
-    "api_fuzz": "API Fuzzing",
-    "findings_analysis": "Findings Aggregation & Analysis",
 }
 
-# Scan agents that are children of "API & Endpoint Vulnerability Testing"
-SCAN_AGENT_IDS: List[str] = [
-    "recon",
-    "zap_scan",
-    "nuclei_scan",
-    "burp_scan",
-    "api_fuzz",
-    "findings_analysis",
-]
-
-# Advisory agents shown in the main checklist (excludes scan agents)
-ADVISORY_AGENT_IDS: List[str] = [
-    aid for aid in AGENT_ORDER if aid not in SCAN_AGENT_IDS
-]
+LLM_PROVIDER_OPTIONS: List[str] = ["copilot_cli", "ollama_cli", "claude", "openai", "grok"]
 
 DEFAULT_PAYLOAD: Dict[str, Any] = {
     "source_type": "jira",
@@ -168,6 +157,12 @@ if "ui_page" not in st.session_state:
     st.session_state.ui_page = "Control Center"
 if "last_run_events" not in st.session_state:
     st.session_state.last_run_events = []
+if "cc_llm_provider" not in st.session_state or st.session_state.cc_llm_provider not in LLM_PROVIDER_OPTIONS:
+    st.session_state.cc_llm_provider = "copilot_cli"
+if "cc_timeout_seconds" not in st.session_state:
+    st.session_state.cc_timeout_seconds = default_timeout_for_provider(st.session_state.cc_llm_provider)
+if "cc_llm_provider_prev" not in st.session_state:
+    st.session_state.cc_llm_provider_prev = st.session_state.cc_llm_provider
 if "requested_page" in st.session_state:
     requested_page = str(st.session_state.pop("requested_page"))
     if requested_page in {"Control Center", "Analysis Dashboard"}:
@@ -175,8 +170,7 @@ if "requested_page" in st.session_state:
 for _agent_id in AGENT_ORDER:
     key = f"agent_enabled_{_agent_id}"
     if key not in st.session_state:
-        # Scan agents default to off; advisory agents default to on
-        st.session_state[key] = _agent_id not in SCAN_AGENT_IDS
+        st.session_state[key] = True
 
 
 def _safe_text(value: Any) -> str:
@@ -205,7 +199,7 @@ def _badge(severity: str) -> str:
     return f"<span class='badge {css}'>{severity.upper()}</span>"
 
 
-def _score_value(raw_score: Any) -> float | None:
+def _score_value(raw_score: Any) -> Optional[float]:
     try:
         if raw_score is None:
             return None
@@ -232,7 +226,7 @@ def _score_band(raw_score: Any) -> str:
 def _score_chip(raw_score: Any) -> str:
     band = _score_band(raw_score)
     score = _score_value(raw_score)
-    score_text = f"{score:.2f}" if score is not None else _safe_text(raw_score) or "N/A"
+    score_text = f"{score:.2f}" if score is not None else _safe_text(raw_score)
     return (
         f"<span class='score-chip score-{band}'>"
         f"RISK SCORE {score_text}"
@@ -287,8 +281,8 @@ def _flatten_findings(report: Dict[str, Any], id_resolution: Dict[str, str]) -> 
                     "confidence": finding.get("confidence", ""),
                     "asset_token": asset_token,
                     "endpoint_token": endpoint_token,
-                    "asset_display": _resolve_display(asset_token, id_resolution) or "N/A",
-                    "endpoint_display": _resolve_display(endpoint_token, id_resolution) or "N/A",
+                    "asset_display": _resolve_display(asset_token, id_resolution),
+                    "endpoint_display": _resolve_display(endpoint_token, id_resolution),
                     "cwe_ids": _safe_text(finding.get("cwe_ids", [])),
                     "cve_ids": _safe_text(finding.get("cve_ids", [])),
                     "standards_mapping": _safe_text(finding.get("standards_mapping", [])),
@@ -304,17 +298,17 @@ def _flatten_findings(report: Dict[str, Any], id_resolution: Dict[str, str]) -> 
 def _summary_rows(report: Dict[str, Any]) -> List[Dict[str, str]]:
     route = report.get("route_plan", {})
     display = _report_display(report)
-    correlated_score = report.get("correlated_risk", {}).get("score", "N/A")
-    content_mode = _safe_text(report.get("content_source_mode", "deterministic"))
-    llm_provider = _safe_text(report.get("llm_provider", "none"))
-    llm_model = _safe_text(report.get("llm_model", "")) or "N/A"
+    correlated_score = report.get("correlated_risk", {}).get("score", "")
+    content_mode = _safe_text(report.get("content_source_mode", ""))
+    llm_provider = _safe_text(report.get("llm_provider", ""))
+    llm_model = _safe_text(report.get("llm_model", ""))
     e2e_duration = _duration_label(_report_duration_seconds(report))
-    run_status = _safe_text(report.get("run_status", "success"))
+    run_status = _safe_text(report.get("run_status", ""))
     failed_agents = _safe_text(report.get("failed_agents", []))
     return [
         {"Metric": "Run ID", "Value": str(report.get("run_id", ""))},
         {"Metric": "Run Status", "Value": run_status},
-        {"Metric": "Failed Agents", "Value": failed_agents or "None"},
+        {"Metric": "Failed Agents", "Value": failed_agents},
         {"Metric": "Application", "Value": _safe_text(display.get("artifact_name", ""))},
         {"Metric": "Project", "Value": _safe_text(display.get("project", ""))},
         {"Metric": "Issue", "Value": _safe_text(display.get("issue_key", ""))},
@@ -332,7 +326,7 @@ def _summary_rows(report: Dict[str, Any]) -> List[Dict[str, str]]:
     ]
 
 
-def _parse_iso_timestamp(value: Any) -> datetime | None:
+def _parse_iso_timestamp(value: Any) -> Optional[datetime]:
     text = _safe_text(value).strip()
     if not text:
         return None
@@ -344,7 +338,7 @@ def _parse_iso_timestamp(value: Any) -> datetime | None:
         return None
 
 
-def _duration_seconds(started_at: Any, finished_at: Any) -> float | None:
+def _duration_seconds(started_at: Any, finished_at: Any) -> Optional[float]:
     started = _parse_iso_timestamp(started_at)
     finished = _parse_iso_timestamp(finished_at)
     if not started or not finished:
@@ -353,7 +347,7 @@ def _duration_seconds(started_at: Any, finished_at: Any) -> float | None:
     return round(max(delta, 0.0), 2)
 
 
-def _report_duration_seconds(report: Dict[str, Any]) -> float | None:
+def _report_duration_seconds(report: Dict[str, Any]) -> Optional[float]:
     raw = report.get("duration_seconds")
     try:
         if raw is not None and str(raw).strip() != "":
@@ -382,9 +376,9 @@ def _report_duration_seconds(report: Dict[str, Any]) -> float | None:
     return None
 
 
-def _duration_label(seconds: float | None) -> str:
+def _duration_label(seconds: Optional[float]) -> str:
     if seconds is None:
-        return "N/A"
+        return ""
     return f"{seconds:.2f} sec"
 
 
@@ -395,7 +389,7 @@ def _preview_values(values: List[str], max_items: int = 3) -> str:
         if text and text not in unique:
             unique.append(text)
     if not unique:
-        return "N/A"
+        return ""
     head = unique[:max_items]
     suffix = f" (+{len(unique) - len(head)} more)" if len(unique) > max_items else ""
     return ", ".join(head) + suffix
@@ -433,11 +427,11 @@ def _agent_touch_rows(report: Dict[str, Any], id_resolution: Dict[str, str]) -> 
             {
                 "agent_id": agent_id,
                 "status": "executed" if result else "planned",
-                "content_source": _safe_text(outputs.get("_content_source", "deterministic")),
+                "content_source": _safe_text(outputs.get("_content_source", "")),
                 "findings": len(findings),
                 "touched_assets": _preview_values(touched_assets),
                 "touched_endpoints": _preview_values(touched_endpoints),
-                "duration_sec": duration if duration is not None else "N/A",
+                "duration_sec": duration if duration is not None else "",
                 "llm_provider": _safe_text(llm_generation.get("provider", "")),
                 "llm_model": _safe_text(llm_generation.get("model", "")),
                 "output_keys": _preview_values(sorted(outputs.keys()), max_items=4),
@@ -575,88 +569,11 @@ def _is_missing_value(value: Any) -> bool:
     return text in {"", "n/a", "na", "none", "null", "unknown"}
 
 
-def _first_non_missing(*values: Any, default: Any = "N/A") -> Any:
+def _first_non_missing(*values: Any, default: Any = "") -> Any:
     for value in values:
         if not _is_missing_value(value):
             return value
     return default
-
-
-def _to_float_or_none(value: Any) -> float | None:
-    if _is_missing_value(value):
-        return None
-    try:
-        return float(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
-def _build_remediation_fallback_from_findings(findings_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    if not findings_rows:
-        return []
-
-    severity_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
-    sla_map = {"critical": "24h", "high": "72h", "medium": "14d", "low": "30d", "info": "90d"}
-    grouped: Dict[str, Dict[str, Any]] = {}
-
-    for finding in findings_rows:
-        if not isinstance(finding, dict):
-            continue
-        title = _safe_text(finding.get("title", "")).strip()
-        category = _safe_text(finding.get("category", "")).strip()
-        if not title:
-            continue
-        key = f"{category}::{title.lower()}"
-        severity = _safe_text(finding.get("severity", "info")).lower()
-        severity = severity if severity in severity_rank else "info"
-        confidence = _to_float_or_none(finding.get("confidence", "")) or 0.0
-        if key not in grouped:
-            grouped[key] = {
-                "title": title,
-                "severity": severity,
-                "category": category or "security",
-                "confidence": confidence,
-                "remediation": _safe_text(finding.get("remediation", "")),
-                "finding_ids": [],
-            }
-        current = grouped[key]
-        if severity_rank.get(severity, 4) < severity_rank.get(str(current.get("severity", "info")), 4):
-            current["severity"] = severity
-        if confidence > float(current.get("confidence", 0.0)):
-            current["confidence"] = confidence
-        remediation_text = _safe_text(finding.get("remediation", ""))
-        if remediation_text and len(remediation_text) > len(_safe_text(current.get("remediation", ""))):
-            current["remediation"] = remediation_text
-        finding_id = _safe_text(finding.get("finding_id", "")).strip()
-        if finding_id and finding_id not in current["finding_ids"]:
-            current["finding_ids"].append(finding_id)
-
-    ordered = sorted(
-        grouped.values(),
-        key=lambda item: (
-            severity_rank.get(_safe_text(item.get("severity", "info")).lower(), 4),
-            -(float(item.get("confidence", 0.0)) if isinstance(item.get("confidence", 0.0), (int, float)) else 0.0),
-        ),
-    )
-
-    rows: List[Dict[str, Any]] = []
-    for idx, item in enumerate(ordered, start=1):
-        severity = _safe_text(item.get("severity", "info")).lower()
-        rows.append(
-            {
-                "ticket_key": f"AUTO-SEC-{1000 + idx}",
-                "title": _safe_text(item.get("title", "")),
-                "severity": severity,
-                "sla": sla_map.get(severity, "30d"),
-                "owner_role": "appsec_champion",
-                "verification": "security_retest_required",
-                "linked_findings": item.get("finding_ids", []),
-                "remediation": _safe_text(item.get("remediation", "")) or "Review finding and apply secure remediation controls.",
-                "category": _safe_text(item.get("category", "security")),
-                "confidence": item.get("confidence", 0.0),
-            }
-        )
-    return rows
 
 
 def _strategy_risk_and_estimation(
@@ -667,21 +584,18 @@ def _strategy_risk_and_estimation(
 ) -> Tuple[str, Any, Dict[str, Any], Dict[str, Any]]:
     risk = test_plan_doc.get("risk_assessment", {}) if isinstance(test_plan_doc.get("risk_assessment", {}), dict) else {}
     risk_summary = strategy_doc.get("risk_summary", {}) if isinstance(strategy_doc.get("risk_summary", {}), dict) else {}
-    correlated = report.get("correlated_risk", {}) if isinstance(report.get("correlated_risk", {}), dict) else {}
 
     overall_risk_raw = _first_non_missing(
         risk.get("overall_risk"),
         risk_summary.get("overall_risk"),
-        correlated.get("severity"),
-        default="info",
+        default="",
     )
-    overall_risk = _safe_text(overall_risk_raw).lower() or "info"
+    overall_risk = _safe_text(overall_risk_raw).lower()
 
     overall_score = _first_non_missing(
         risk.get("overall_score"),
         risk_summary.get("overall_score"),
-        correlated.get("score"),
-        default="N/A",
+        default="",
     )
 
     strategy_estimate_report = (
@@ -703,35 +617,35 @@ def _strategy_risk_and_estimation(
             test_plan_summary.get("risk_multiplier"),
             strategy_estimate_report.get("risk_multiplier"),
             test_plan_estimate_report.get("risk_multiplier"),
-            default="N/A",
+            default="",
         ),
         "total_effort_days": _first_non_missing(
             strategy_summary.get("total_effort_days"),
             test_plan_summary.get("total_effort_days"),
             strategy_estimate_report.get("total_effort_days"),
             test_plan_estimate_report.get("total_effort_days"),
-            default="N/A",
+            default="",
         ),
         "total_effort_hours": _first_non_missing(
             strategy_summary.get("total_effort_hours"),
             test_plan_summary.get("total_effort_hours"),
             strategy_estimate_report.get("total_effort_hours"),
             test_plan_estimate_report.get("total_effort_hours"),
-            default="N/A",
+            default="",
         ),
         "timeline_weeks": _first_non_missing(
             strategy_summary.get("timeline_weeks"),
             test_plan_summary.get("timeline_weeks"),
             strategy_estimate_report.get("timeline_weeks"),
             test_plan_estimate_report.get("timeline_weeks"),
-            default="N/A",
+            default="",
         ),
         "confidence": _first_non_missing(
             strategy_summary.get("confidence"),
             test_plan_summary.get("confidence"),
             strategy_estimate_report.get("confidence"),
             test_plan_estimate_report.get("confidence"),
-            default="N/A",
+            default="",
         ),
     }
 
@@ -758,37 +672,30 @@ def _strategy_risk_and_estimation(
             else []
         )
 
-    if _is_missing_value(estimate_summary.get("total_effort_days")):
-        effort_total = 0.0
-        for row in phase_effort_rows:
-            if not isinstance(row, dict):
-                continue
-            value = _to_float_or_none(row.get("effort_days", row.get("estimated_effort_days")))
-            if value is not None:
-                effort_total += max(0.0, value)
-        if effort_total <= 0:
-            phased_rows = strategy_doc.get("phased_strategy", []) if isinstance(strategy_doc.get("phased_strategy", []), list) else []
-            for row in phased_rows:
-                if not isinstance(row, dict):
-                    continue
-                value = _to_float_or_none(row.get("estimated_effort_days"))
-                if value is not None:
-                    effort_total += max(0.0, value)
-        if effort_total > 0:
-            estimate_summary["total_effort_days"] = round(effort_total, 2)
-
-    days_value = _to_float_or_none(estimate_summary.get("total_effort_days"))
-    if _is_missing_value(estimate_summary.get("total_effort_hours")) and days_value is not None:
-        estimate_summary["total_effort_hours"] = round(days_value * 8.0, 2)
-    if _is_missing_value(estimate_summary.get("timeline_weeks")) and days_value is not None:
-        estimate_summary["timeline_weeks"] = round(max(days_value / 5.0, 0.2), 2)
-
     estimate_report: Dict[str, Any] = {
         "summary": estimate_summary,
         "phase_effort_breakdown": phase_effort_rows,
         "resource_plan": resource_rows,
     }
     return overall_risk, overall_score, estimate_report, estimate_summary
+
+
+def _missing_strategy_sections(strategy_doc: Dict[str, Any], test_plan_doc: Dict[str, Any]) -> List[str]:
+    schema_rules = load_agent_validation_rules("security_strategy")
+    strategy_required = schema_rules.get("strategy_required_keys", [])
+    test_plan_required = schema_rules.get("test_plan_required_keys", [])
+    if not isinstance(strategy_required, list):
+        strategy_required = []
+    if not isinstance(test_plan_required, list):
+        test_plan_required = []
+    missing: List[str] = []
+    for key in strategy_required:
+        if key not in strategy_doc:
+            missing.append(f"security_test_strategy_document.{key}")
+    for key in test_plan_required:
+        if key not in test_plan_doc:
+            missing.append(f"security_test_plan_document.{key}")
+    return missing
 
 
 def _to_csv_bytes(rows: List[Dict[str, Any]]) -> bytes:
@@ -803,7 +710,7 @@ def _to_csv_bytes(rows: List[Dict[str, Any]]) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
-def _to_excel_bytes(summary_rows: List[Dict[str, Any]], findings_rows: List[Dict[str, Any]], remediation_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[bytes | None, str | None]:
+def _to_excel_bytes(summary_rows: List[Dict[str, Any]], findings_rows: List[Dict[str, Any]], remediation_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
     try:
         from openpyxl import Workbook  # type: ignore
         from openpyxl.styles import Font, PatternFill  # type: ignore
@@ -863,7 +770,7 @@ def _to_excel_bytes(summary_rows: List[Dict[str, Any]], findings_rows: List[Dict
     return out.getvalue(), None
 
 
-def _to_pdf_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[bytes | None, str | None]:
+def _to_pdf_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
     try:
         from reportlab.lib.pagesizes import letter  # type: ignore
         from reportlab.pdfgen import canvas  # type: ignore
@@ -875,14 +782,14 @@ def _to_pdf_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], s
     width, height = letter
     y = height - 40
 
-    correlated_score = report.get("correlated_risk", {}).get("score", "N/A")
-    llm_model = _safe_text(report.get("llm_model", "")) or "N/A"
+    correlated_score = report.get("correlated_risk", {}).get("score", "")
+    llm_model = _safe_text(report.get("llm_model", ""))
     e2e_duration = _duration_label(_report_duration_seconds(report))
     lines = [
         "Security Agent Mesh - Demo Report",
         f"Run ID: {report.get('run_id', '')}",
-        f"Content Source Mode: {_safe_text(report.get('content_source_mode', 'deterministic'))}",
-        f"LLM Provider: {_safe_text(report.get('llm_provider', 'none'))}",
+        f"Content Source Mode: {_safe_text(report.get('content_source_mode', ''))}",
+        f"LLM Provider: {_safe_text(report.get('llm_provider', ''))}",
         f"LLM Model: {llm_model}",
         f"End-to-End Analysis Time: {e2e_duration}",
         f"Total Findings: {report.get('total_findings', 0)}",
@@ -898,7 +805,7 @@ def _to_pdf_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], s
             "",
             "Strategy Snapshot:",
             f"- Overall Risk: {strategy_doc.get('risk_assessment', {}).get('overall_risk', '')}",
-            f"- Estimated Effort Days: {strategy_doc.get('detailed_estimation_report', {}).get('summary', {}).get('total_effort_days', 'N/A')}",
+            f"- Estimated Effort Days: {strategy_doc.get('detailed_estimation_report', {}).get('summary', {}).get('total_effort_days', '')}",
         ])
 
     for line in lines:
@@ -912,20 +819,20 @@ def _to_pdf_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], s
     return out.getvalue(), None
 
 
-def _to_docx_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[bytes | None, str | None]:
+def _to_docx_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], strategy_doc: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
     try:
         from docx import Document  # type: ignore
     except Exception:
         return None, "python-docx not installed"
 
-    correlated_score = report.get("correlated_risk", {}).get("score", "N/A")
-    llm_model = _safe_text(report.get("llm_model", "")) or "N/A"
+    correlated_score = report.get("correlated_risk", {}).get("score", "")
+    llm_model = _safe_text(report.get("llm_model", ""))
     e2e_duration = _duration_label(_report_duration_seconds(report))
     doc = Document()
     doc.add_heading("Security Agent Mesh - Demo Report", level=1)
     doc.add_paragraph(f"Run ID: {report.get('run_id', '')}")
-    doc.add_paragraph(f"Content Source Mode: {_safe_text(report.get('content_source_mode', 'deterministic'))}")
-    doc.add_paragraph(f"LLM Provider: {_safe_text(report.get('llm_provider', 'none'))}")
+    doc.add_paragraph(f"Content Source Mode: {_safe_text(report.get('content_source_mode', ''))}")
+    doc.add_paragraph(f"LLM Provider: {_safe_text(report.get('llm_provider', ''))}")
     doc.add_paragraph(f"LLM Model: {llm_model}")
     doc.add_paragraph(f"End-to-End Analysis Time: {e2e_duration}")
     doc.add_paragraph(f"Total Findings: {report.get('total_findings', 0)}")
@@ -942,7 +849,7 @@ def _to_docx_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], 
         doc.add_heading("Strategy Snapshot", level=2)
         doc.add_paragraph(f"Overall Risk: {strategy_doc.get('risk_assessment', {}).get('overall_risk', '')}")
         doc.add_paragraph(
-            f"Estimated Effort Days: {strategy_doc.get('detailed_estimation_report', {}).get('summary', {}).get('total_effort_days', 'N/A')}"
+            f"Estimated Effort Days: {strategy_doc.get('detailed_estimation_report', {}).get('summary', {}).get('total_effort_days', '')}"
         )
 
     out = io.BytesIO()
@@ -951,20 +858,15 @@ def _to_docx_bytes(report: Dict[str, Any], findings_rows: List[Dict[str, Any]], 
 
 
 def _build_llm_client(provider: str, model: str, api_key: str, base_url: str, timeout_seconds: int) -> LlmClient:
-    if provider == "env_auto":
-        return LlmClient.from_env()
-    if provider == "none":
-        return LlmClient(LlmConfig(provider="none"))
-
     cfg = LlmConfig(
         provider=provider,
         model=model or DEFAULT_MODELS.get(provider, ""),
         api_key=api_key,
         base_url=base_url or DEFAULT_BASE_URLS.get(provider, ""),
-        timeout_seconds=int(timeout_seconds),
+        timeout_seconds=resolve_timeout_seconds(provider, timeout_seconds),
     )
     client = LlmClient(cfg)
-    if provider not in {"none", "env_auto"} and not client.is_enabled:
+    if not client.is_enabled:
         raise ValueError(
             f"LLM provider `{provider}` is selected but not fully configured. "
             "Provide the required model/key/base-url settings."
@@ -1063,23 +965,32 @@ if page_mode == "Control Center":
     with left_col:
         tenant_id = st.text_input("Tenant ID", value="TENANT_DEFAULT", key="cc_tenant_id")
 
-        llm_tab, input_tab, scan_tab = st.tabs(["LLM Setup", "Input Setup", "Scan Config"])
+        llm_tab, input_tab = st.tabs(["LLM Setup", "Input Setup"])
 
         with llm_tab:
             llm_c1, llm_c2 = st.columns(2)
             provider = llm_c1.selectbox(
                 "Provider",
-                options=["env_auto", "ollama_cli", "none", "openai", "groq", "anthropic", "gemini", "openai_compatible", "copilot_cli"],
-                index=0,
+                options=LLM_PROVIDER_OPTIONS,
+                index=LLM_PROVIDER_OPTIONS.index(st.session_state.cc_llm_provider),
                 key="cc_llm_provider",
             )
-            timeout_seconds = llm_c2.number_input("Timeout (sec)", min_value=10, max_value=180, value=45, key="cc_timeout_seconds")
+            previous_provider = str(st.session_state.get("cc_llm_provider_prev", provider))
+            if previous_provider != provider:
+                previous_default = default_timeout_for_provider(previous_provider)
+                current_timeout = int(st.session_state.get("cc_timeout_seconds", previous_default))
+                if current_timeout == previous_default:
+                    st.session_state.cc_timeout_seconds = default_timeout_for_provider(provider)
+                st.session_state.cc_llm_provider_prev = provider
+            timeout_seconds = llm_c2.number_input(
+                "Timeout (sec)",
+                min_value=10,
+                max_value=3600,
+                value=int(st.session_state.get("cc_timeout_seconds", default_timeout_for_provider(provider))),
+                key="cc_timeout_seconds",
+            )
 
-            if provider == "env_auto":
-                st.caption("Model/API key/base URL are read from environment variables.")
-            elif provider == "none":
-                st.caption("LLM calls are disabled for this run.")
-            elif provider == "copilot_cli":
+            if provider == "copilot_cli":
                 model_options = _provider_models(provider)
                 if model_options:
                     preferred = _default_model_pick(provider, model_options)
@@ -1095,13 +1006,6 @@ if page_mode == "Control Center":
                     model = st.text_input("Model (optional)", value="", key="cc_copilot_model")
                 base_url = st.text_input("Copilot CLI Command", value="", key="cc_copilot_cmd")
             elif provider == "ollama_cli":
-                st.info(
-                    "**Local Ollama** — runs fully on-device, no API key required.  \n"
-                    "**Recommended**: `gemma3:12b` (Google Gemma 3 · 8.1 GB · 128K context · vision-capable)  \n"
-                    "Already installed on this machine: `gemma3:12b`, `qwen3.5:latest`, `llama3.1:8b`, `qwen2.5-coder:7b`  \n"
-                    "Install a model: `ollama pull gemma3:12b`",
-                    icon="🦙",
-                )
                 model_options = _provider_models(provider)
                 if model_options:
                     preferred = _default_model_pick(provider, model_options)
@@ -1111,16 +1015,15 @@ if page_mode == "Control Center":
                         options=picker_options,
                         index=picker_options.index(preferred) if preferred in picker_options else 0,
                         key="cc_ollama_model_choice",
-                        help="Gemma 3 12B is the recommended model for security analysis tasks.",
                     )
-                    model = st.text_input("Custom Model Name", value="", key="cc_ollama_custom_model") if selected_model == "Custom" else selected_model
+                    model = st.text_input("Custom Model", value="", key="cc_ollama_custom_model") if selected_model == "Custom" else selected_model
                 else:
-                    model = st.text_input("Model", value="gemma3:12b", key="cc_ollama_model")
+                    model = st.text_input("Model", value="qwen2.5-coder:7b", key="cc_ollama_model")
                 base_url = st.text_input(
                     "Ollama CLI Command (optional)",
                     value="",
                     key="cc_ollama_cmd",
-                    help="Leave empty to auto-run `ollama run <model>`. Override only if using a custom Ollama binary path.",
+                    help="Leave empty to run `ollama run <model>` automatically.",
                 )
             else:
                 model_options = _provider_models(provider)
@@ -1137,7 +1040,14 @@ if page_mode == "Control Center":
                 else:
                     model = st.text_input("Model (optional)", value="", key="cc_model")
                 llm_auth_1, llm_auth_2 = st.columns(2)
-                api_key_label = "Groq API Key" if provider == "groq" else "API Key"
+                if provider == "grok":
+                    api_key_label = "Grok API Key"
+                elif provider == "claude":
+                    api_key_label = "Claude API Key"
+                elif provider == "openai":
+                    api_key_label = "OpenAI API Key"
+                else:
+                    api_key_label = "API Key"
                 api_key = llm_auth_1.text_input(api_key_label, value="", type="password", key="cc_api_key")
                 base_url = llm_auth_2.text_input("Base URL (optional)", value="", key="cc_base_url")
 
@@ -1182,122 +1092,20 @@ if page_mode == "Control Center":
                     help="You can paste a GitHub repository URL (e.g. https://github.com/org/repo).",
                 )
 
-        with scan_tab:
-            _any_scan_selected = any(
-                st.session_state.get(f"agent_enabled_{sid}", False)
-                for sid in SCAN_AGENT_IDS
-            )
-            if not _any_scan_selected:
-                st.info(
-                    "Enable **API & Endpoint Vulnerability Testing** and select one or more scan agents "
-                    "in the Agent Selection panel to configure scanner inputs here."
-                )
-            else:
-                st.markdown("##### Global Scan Settings")
-                _gs1, _gs2 = st.columns(2)
-                scan_execution_enabled = _gs1.checkbox(
-                    "Enable live scan execution",
-                    value=False,
-                    key="cc_scan_execution_enabled",
-                    help="When enabled, scans will run against real targets. Otherwise dry-run mode is used.",
-                )
-                scan_dry_run = _gs2.checkbox(
-                    "Dry-run mode",
-                    value=True,
-                    key="cc_scan_dry_run",
-                    help="Produce synthetic findings without contacting any target.",
-                )
-
-                # --- ZAP inputs ---
-                if st.session_state.get("agent_enabled_zap_scan", False):
-                    st.markdown("---")
-                    st.markdown("##### OWASP ZAP Configuration")
-                    _zap1, _zap2 = st.columns(2)
-                    zap_api_url = _zap1.text_input(
-                        "ZAP API URL",
-                        value="http://localhost:8080",
-                        key="cc_zap_api_url",
-                        help="Base URL of the ZAP proxy API.",
-                    )
-                    zap_api_key = _zap2.text_input(
-                        "ZAP API Key",
-                        value="",
-                        type="password",
-                        key="cc_zap_api_key",
-                    )
-                    zap_scan_depth = st.number_input(
-                        "ZAP Scan Depth",
-                        min_value=1,
-                        max_value=20,
-                        value=5,
-                        key="cc_zap_scan_depth",
-                    )
-
-                # --- Nuclei inputs ---
-                if st.session_state.get("agent_enabled_nuclei_scan", False):
-                    st.markdown("---")
-                    st.markdown("##### Nuclei Configuration")
-                    nuclei_templates_dir = st.text_input(
-                        "Nuclei Templates Directory",
-                        value="",
-                        key="cc_nuclei_templates_dir",
-                        help="Custom templates directory. Leave empty for default templates.",
-                    )
-
-                # --- Burp inputs ---
-                if st.session_state.get("agent_enabled_burp_scan", False):
-                    st.markdown("---")
-                    st.markdown("##### Burp Suite Enterprise Configuration")
-                    _burp1, _burp2 = st.columns(2)
-                    burp_enterprise_url = _burp1.text_input(
-                        "Burp Enterprise URL",
-                        value="",
-                        key="cc_burp_enterprise_url",
-                        help="Base URL of the Burp Suite Enterprise server.",
-                    )
-                    burp_api_key = _burp2.text_input(
-                        "Burp API Key",
-                        value="",
-                        type="password",
-                        key="cc_burp_api_key",
-                    )
-
-                # --- API Fuzz inputs ---
-                if st.session_state.get("agent_enabled_api_fuzz", False):
-                    st.markdown("---")
-                    st.markdown("##### API Fuzzing Configuration")
-                    _fuzz1, _fuzz2 = st.columns(2)
-                    openapi_spec_url = _fuzz1.text_input(
-                        "OpenAPI Spec URL",
-                        value="",
-                        key="cc_openapi_spec_url",
-                        help="URL to the target OpenAPI/Swagger spec (JSON or YAML).",
-                    )
-                    fuzz_concurrency = _fuzz2.number_input(
-                        "Fuzz Concurrency",
-                        min_value=1,
-                        max_value=50,
-                        value=5,
-                        key="cc_fuzz_concurrency",
-                    )
-
     with right_col:
         st.markdown("#### Agent Selection")
         select_col_1, select_col_2 = st.columns(2)
         if select_col_1.button("Select All", use_container_width=True, key="cc_select_all_agents"):
-            for _agent_id in ADVISORY_AGENT_IDS:
+            for _agent_id in AGENT_ORDER:
                 st.session_state[f"agent_enabled_{_agent_id}"] = True
             st.rerun()
         if select_col_2.button("Clear", use_container_width=True, key="cc_clear_all_agents"):
-            for _agent_id in ADVISORY_AGENT_IDS:
-                st.session_state[f"agent_enabled_{_agent_id}"] = False
-            for _agent_id in SCAN_AGENT_IDS:
+            for _agent_id in AGENT_ORDER:
                 st.session_state[f"agent_enabled_{_agent_id}"] = False
             st.rerun()
 
-        # --- Advisory agent checkboxes (excludes scan agents) ---
         check_col_1, check_col_2 = st.columns(2)
-        for idx, agent_id in enumerate(ADVISORY_AGENT_IDS):
+        for idx, agent_id in enumerate(AGENT_ORDER):
             prompt_hint = AGENT_PROMPTS.get(agent_id, "").strip().splitlines()[0] if AGENT_PROMPTS.get(agent_id, "") else ""
             with (check_col_1 if idx % 2 == 0 else check_col_2):
                 st.checkbox(
@@ -1305,34 +1113,6 @@ if page_mode == "Control Center":
                     key=f"agent_enabled_{agent_id}",
                     help=prompt_hint,
                 )
-
-        # --- Scan agent sub-selection (visible only when api_vulnerability_testing is enabled) ---
-        api_vuln_enabled = st.session_state.get("agent_enabled_api_vulnerability_testing", False)
-        if api_vuln_enabled:
-            st.markdown("---")
-            st.markdown("##### Active Scan Agents")
-            st.caption("These scanning agents run under API & Endpoint Vulnerability Testing.")
-            scan_sel_1, scan_sel_2 = st.columns(2)
-            if scan_sel_1.button("Select All Scanners", use_container_width=True, key="cc_select_all_scan"):
-                for _agent_id in SCAN_AGENT_IDS:
-                    st.session_state[f"agent_enabled_{_agent_id}"] = True
-                st.rerun()
-            if scan_sel_2.button("Clear Scanners", use_container_width=True, key="cc_clear_all_scan"):
-                for _agent_id in SCAN_AGENT_IDS:
-                    st.session_state[f"agent_enabled_{_agent_id}"] = False
-                st.rerun()
-
-            for scan_id in SCAN_AGENT_IDS:
-                prompt_hint = AGENT_PROMPTS.get(scan_id, "").strip().splitlines()[0] if AGENT_PROMPTS.get(scan_id, "") else ""
-                st.checkbox(
-                    f"↳ {_agent_label(scan_id)}",
-                    key=f"agent_enabled_{scan_id}",
-                    help=prompt_hint,
-                )
-        else:
-            # Disable scan agents when parent is unchecked
-            for _agent_id in SCAN_AGENT_IDS:
-                st.session_state[f"agent_enabled_{_agent_id}"] = False
 
         selected_agents = [agent_id for agent_id in AGENT_ORDER if st.session_state.get(f"agent_enabled_{agent_id}", False)]
         coverage_ratio = len(selected_agents) / max(len(AGENT_ORDER), 1)
@@ -1382,7 +1162,7 @@ if page_mode == "Control Center":
                     total = int(event.get("total_agents", len(selected_agents) or 1) or 1)
                     index = int(event.get("agent_index", 0) or 0)
                     agent_id = str(event.get("agent_id", "") or "")
-                    agent_label = _agent_label(agent_id) if agent_id else "N/A"
+                    agent_label = _agent_label(agent_id) if agent_id else ""
                     message = _safe_text(event.get("message", ""))
 
                     if stage == "run_started":
@@ -1414,24 +1194,6 @@ if page_mode == "Control Center":
                         )
                     elif message:
                         run_status.write(message)
-
-                # Inject scan-agent configuration from UI into env vars
-                _any_scan = any(aid in selected_agents for aid in SCAN_AGENT_IDS)
-                if _any_scan:
-                    os.environ["SCAN_EXECUTION_ENABLED"] = "true" if st.session_state.get("cc_scan_execution_enabled", False) else "false"
-                    os.environ["SCAN_DRY_RUN"] = "true" if st.session_state.get("cc_scan_dry_run", True) else "false"
-                    if "zap_scan" in selected_agents:
-                        os.environ["ZAP_API_URL"] = st.session_state.get("cc_zap_api_url", "") or ""
-                        os.environ["ZAP_API_KEY"] = st.session_state.get("cc_zap_api_key", "") or ""
-                        os.environ["ZAP_SCAN_DEPTH"] = str(st.session_state.get("cc_zap_scan_depth", 5))
-                    if "nuclei_scan" in selected_agents:
-                        os.environ["NUCLEI_TEMPLATES_DIR"] = st.session_state.get("cc_nuclei_templates_dir", "") or ""
-                    if "burp_scan" in selected_agents:
-                        os.environ["BURP_ENTERPRISE_URL"] = st.session_state.get("cc_burp_enterprise_url", "") or ""
-                        os.environ["BURP_API_KEY"] = st.session_state.get("cc_burp_api_key", "") or ""
-                    if "api_fuzz" in selected_agents:
-                        os.environ["OPENAPI_SPEC_URL"] = st.session_state.get("cc_openapi_spec_url", "") or ""
-                        os.environ["FUZZ_CONCURRENCY"] = str(st.session_state.get("cc_fuzz_concurrency", 5))
 
                 report = orchestrator.run(
                     payload,
@@ -1469,11 +1231,10 @@ if page_mode == "Control Center":
     st.stop()
 
 
-tab_exec, tab_findings, tab_vuln, tab_remediation, tab_strategy, tab_downloads, tab_source, tab_agents = st.tabs(
+tab_exec, tab_findings, tab_remediation, tab_strategy, tab_downloads, tab_source, tab_agents = st.tabs(
     [
         "Executive View",
         "Findings Explorer",
-        "Vulnerability Findings",
         "Remediation Board",
         "Strategy Studio",
         "Download Center",
@@ -1491,8 +1252,6 @@ summary_rows = _summary_rows(report) if report else []
 remediation_rows = report.get("remediation_backlog", []) if report else []
 if not isinstance(remediation_rows, list):
     remediation_rows = []
-if report and not remediation_rows:
-    remediation_rows = _build_remediation_fallback_from_findings(findings_rows)
 strategy_output = _agent_output(report, "security_strategy") if report else {}
 strategy_doc = strategy_output.get("security_test_strategy_document", {}) if strategy_output else {}
 test_plan_doc = strategy_output.get("security_test_plan_document", {}) if strategy_output else {}
@@ -1502,7 +1261,7 @@ with tab_exec:
     if not report:
         st.info("No run loaded. Use the Control Center page to execute a run.")
     else:
-        correlated_score = report["correlated_risk"].get("score", "N/A")
+        correlated_score = report["correlated_risk"].get("score", "")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Run ID", report["run_id"])
         c2.metric("Total Findings", report["total_findings"])
@@ -1511,10 +1270,10 @@ with tab_exec:
         c4.markdown(_score_chip(correlated_score), unsafe_allow_html=True)
         e2e_duration = _duration_label(_report_duration_seconds(report))
         st.caption(
-            f"Run Status: {report.get('run_status', 'success')} | "
-            f"Content Source: {report.get('content_source_mode', 'deterministic')} | "
-            f"LLM Provider: {report.get('llm_provider', 'none')} | "
-            f"Model: {report.get('llm_model', '') or 'N/A'} | "
+            f"Run Status: {report.get('run_status', '')} | "
+            f"Content Source: {report.get('content_source_mode', '')} | "
+            f"LLM Provider: {report.get('llm_provider', '')} | "
+            f"Model: {report.get('llm_model', '')} | "
             f"End-to-End Time: {e2e_duration}"
         )
 
@@ -1527,7 +1286,7 @@ with tab_exec:
             agent_id = agent_pick.split(" (")[0]
             agent_row = next(row for row in agent_rows if row["agent_id"] == agent_id)
             st.markdown(f"**Agent**: `{agent_row['agent_id']}`")
-            st.markdown(f"**Content Source**: {agent_row.get('content_source', 'deterministic')}")
+            st.markdown(f"**Content Source**: {agent_row.get('content_source', '')}")
             if _safe_text(agent_row.get("llm_provider", "")):
                 st.markdown(f"**LLM Provider**: {agent_row.get('llm_provider', '')}")
             if _safe_text(agent_row.get("llm_model", "")):
@@ -1617,185 +1376,6 @@ with tab_findings:
             st.markdown("**Evidence**")
             st.write(finding["evidence_refs"])
 
-with tab_vuln:
-    st.subheader("Vulnerability Findings")
-    if not report:
-        st.info("No vulnerability data available. Run analysis from the Control Center first.")
-    else:
-        # Collect agent results, group by agent
-        _vuln_result_map: Dict[str, Dict[str, Any]] = {}
-        for _result in report.get("agent_results", []):
-            if isinstance(_result, dict) and _result.get("agent_id"):
-                _vuln_result_map[_result["agent_id"]] = _result
-
-        # Determine which agents produced findings
-        _vuln_agents = [
-            aid for aid in AGENT_ORDER
-            if aid in _vuln_result_map
-            and isinstance(_vuln_result_map[aid].get("findings", []), list)
-            and len(_vuln_result_map[aid]["findings"]) > 0
-        ]
-
-        if not _vuln_agents:
-            st.info("No agents produced vulnerability findings in this run.")
-        else:
-            # --- Overview metrics ---
-            _all_vuln_findings = []
-            for aid in _vuln_agents:
-                for f in _vuln_result_map[aid].get("findings", []):
-                    if isinstance(f, dict):
-                        _all_vuln_findings.append({**f, "_source_agent": aid})
-
-            _sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
-            for f in _all_vuln_findings:
-                sev = str(f.get("severity", "info")).lower()
-                if sev in _sev_counts:
-                    _sev_counts[sev] += 1
-
-            mc1, mc2, mc3, mc4, mc5, mc6 = st.columns(6)
-            mc1.metric("Total Findings", len(_all_vuln_findings))
-            mc2.metric("Critical", _sev_counts["critical"])
-            mc3.metric("High", _sev_counts["high"])
-            mc4.metric("Medium", _sev_counts["medium"])
-            mc5.metric("Low", _sev_counts["low"])
-            mc6.metric("Contributing Agents", len(_vuln_agents))
-
-            # Severity distribution bar
-            _sev_bar_html = ""
-            _sev_colors = {"critical": "#B91C1C", "high": "#EA580C", "medium": "#CA8A04", "low": "#16A34A", "info": "#0284C7"}
-            _total_f = max(len(_all_vuln_findings), 1)
-            for sev_key in ["critical", "high", "medium", "low", "info"]:
-                pct = (_sev_counts[sev_key] / _total_f) * 100
-                if pct > 0:
-                    _sev_bar_html += (
-                        f"<div style='display:inline-block;height:8px;width:{pct}%;background:{_sev_colors[sev_key]};' "
-                        f"title='{sev_key.upper()}: {_sev_counts[sev_key]}'></div>"
-                    )
-            st.markdown(
-                f"<div style='border-radius:6px;overflow:hidden;margin:4px 0 12px 0;'>{_sev_bar_html}</div>",
-                unsafe_allow_html=True,
-            )
-
-            # --- Per-agent sub-tabs ---
-            _vuln_tab_labels = [_agent_label(aid) for aid in _vuln_agents]
-            _vuln_sub_tabs = st.tabs(_vuln_tab_labels)
-
-            for _vt_idx, _vt_agent_id in enumerate(_vuln_agents):
-                with _vuln_sub_tabs[_vt_idx]:
-                    _agent_result = _vuln_result_map[_vt_agent_id]
-                    _agent_findings = _agent_result.get("findings", [])
-                    _agent_outputs = _agent_result.get("outputs", {}) if isinstance(_agent_result.get("outputs", {}), dict) else {}
-                    _agent_summary = _agent_outputs.get("summary", {}) if isinstance(_agent_outputs.get("summary", {}), dict) else {}
-                    _agent_duration = _duration_seconds(_agent_result.get("started_at"), _agent_result.get("finished_at"))
-                    _scan_mode = _agent_outputs.get("scan_mode", "")
-
-                    # Agent header metrics
-                    _ah1, _ah2, _ah3, _ah4 = st.columns(4)
-                    _ah1.metric("Findings", len(_agent_findings))
-                    _ah2.metric("Duration", _duration_label(_agent_duration))
-                    if _scan_mode:
-                        _ah3.metric("Scan Mode", str(_scan_mode).replace("_", " ").title())
-                    else:
-                        _ah3.metric("Agent", _vt_agent_id)
-                    _content_src = _safe_text(_agent_outputs.get("_content_source", "deterministic")) or "deterministic"
-                    _ah4.metric("Content Source", _content_src)
-
-                    # Agent-specific summary info
-                    if _agent_summary:
-                        _summary_items = []
-                        for _sk, _sv in _agent_summary.items():
-                            if _sk != "total_findings":
-                                _summary_items.append(f"**{_sk.replace('_', ' ').title()}**: {_sv}")
-                        if _summary_items:
-                            st.caption(" · ".join(_summary_items))
-
-                    # Agent-specific extra outputs (endpoint_inventory, dedup_stats, etc.)
-                    _extra_keys = [
-                        k for k in sorted(_agent_outputs.keys())
-                        if k not in {"summary", "scan_mode", "alerts_count", "targets_scanned",
-                                     "_content_source", "llm_generation", "real_scan_findings"}
-                    ]
-                    if _extra_keys:
-                        with st.expander("Agent Output Details", expanded=False):
-                            for _ek in _extra_keys:
-                                _ev = _agent_outputs[_ek]
-                                st.markdown(f"**{_ek.replace('_', ' ').title()}**")
-                                if isinstance(_ev, (dict, list)):
-                                    st.json(_ev)
-                                else:
-                                    st.write(_safe_text(_ev))
-
-                    # Severity filter for this agent
-                    _agent_sevs = sorted({str(f.get("severity", "info")).lower() for f in _agent_findings if isinstance(f, dict)})
-                    _selected_sevs = st.multiselect(
-                        "Filter by Severity",
-                        options=[s.upper() for s in _agent_sevs],
-                        default=[s.upper() for s in _agent_sevs],
-                        key=f"vuln_sev_filter_{_vt_agent_id}",
-                    )
-                    _selected_sevs_lower = {s.lower() for s in _selected_sevs}
-
-                    _filtered = [
-                        f for f in _agent_findings
-                        if isinstance(f, dict) and str(f.get("severity", "info")).lower() in _selected_sevs_lower
-                    ]
-
-                    # Findings table
-                    if _filtered:
-                        _table_rows = []
-                        for _f in _filtered:
-                            _table_rows.append({
-                                "Severity": str(_f.get("severity", "info")).upper(),
-                                "Title": _f.get("title", ""),
-                                "Category": _f.get("category", ""),
-                                "Confidence": _f.get("confidence", ""),
-                                "CWE": _safe_text(_f.get("cwe_ids", [])),
-                                "CVE": _safe_text(_f.get("cve_ids", [])),
-                                "Endpoint": _resolve_display(_f.get("endpoint_token", ""), id_resolution) or "N/A",
-                                "Review": "Yes" if _f.get("needs_human_review") else "No",
-                            })
-                        st.dataframe(_table_rows, use_container_width=True, hide_index=True)
-
-                        # Detail drill-down
-                        _detail_options = [
-                            f"{_f.get('finding_id', f'F-{i+1}')} | {_f.get('title', 'Untitled')}"
-                            for i, _f in enumerate(_filtered)
-                        ]
-                        _detail_choice = st.selectbox(
-                            "View Finding Details",
-                            options=_detail_options,
-                            key=f"vuln_detail_{_vt_agent_id}",
-                        )
-                        _detail_id = _detail_choice.split(" | ")[0]
-                        _detail = next(
-                            (_f for _f in _filtered if _f.get("finding_id") == _detail_id),
-                            _filtered[0],
-                        )
-
-                        st.markdown(_badge(str(_detail.get("severity", "info"))), unsafe_allow_html=True)
-                        st.markdown(f"### {_detail.get('title', '')}")
-
-                        _d1, _d2 = st.columns(2)
-                        with _d1:
-                            st.write(f"**Finding ID**: {_detail.get('finding_id', 'N/A')}")
-                            st.write(f"**Category**: {_detail.get('category', 'N/A')}")
-                            st.write(f"**Confidence**: {_detail.get('confidence', 'N/A')}")
-                            st.write(f"**CWE IDs**: {_safe_text(_detail.get('cwe_ids', []))}")
-                            st.write(f"**CVE IDs**: {_safe_text(_detail.get('cve_ids', []))}")
-                        with _d2:
-                            st.write(f"**Asset**: {_resolve_display(_detail.get('asset_token', ''), id_resolution) or 'N/A'}")
-                            st.write(f"**Endpoint**: {_resolve_display(_detail.get('endpoint_token', ''), id_resolution) or 'N/A'}")
-                            st.write(f"**Human Review Required**: {'Yes' if _detail.get('needs_human_review') else 'No'}")
-                            st.write(f"**Standards**: {_safe_text(_detail.get('standards_mapping', []))}")
-                            st.write(f"**Evidence**: {_safe_text(_detail.get('evidence_refs', []))}")
-
-                        st.markdown("**Description**")
-                        st.info(_safe_text(_detail.get("description", "No description provided.")))
-                        st.markdown("**Remediation**")
-                        st.success(_safe_text(_detail.get("remediation", "No remediation guidance available.")))
-                    else:
-                        st.caption("No findings match the selected severity filter.")
-
 with tab_remediation:
     st.subheader("Remediation Board")
     if not report:
@@ -1810,7 +1390,7 @@ with tab_remediation:
         st.dataframe(remediation_rows, use_container_width=True, hide_index=True)
 
         if remediation_rows:
-            rem_keys = [f"{item.get('ticket_key', 'N/A')} | {item.get('title', '')}" for item in remediation_rows]
+            rem_keys = [f"{item.get('ticket_key', '')} | {item.get('title', '')}" for item in remediation_rows]
             rem_choice = st.selectbox("Open Remediation Item", options=rem_keys)
             rem_id = rem_choice.split(" | ")[0]
             rem_item = next(
@@ -1820,9 +1400,9 @@ with tab_remediation:
 
             st.markdown(f"### {rem_item.get('title', '')}")
             st.write(f"**Severity**: {str(rem_item.get('severity', '')).upper()}")
-            st.write(f"**SLA**: {rem_item.get('sla', 'N/A')}")
-            st.write(f"**Owner Role**: {rem_item.get('owner_role', 'N/A')}")
-            st.write(f"**Verification**: {rem_item.get('verification', 'N/A')}")
+            st.write(f"**SLA**: {rem_item.get('sla', '')}")
+            st.write(f"**Owner Role**: {rem_item.get('owner_role', '')}")
+            st.write(f"**Verification**: {rem_item.get('verification', '')}")
             st.markdown("**Remediation Guidance**")
             st.write(rem_item.get("remediation", ""))
 
@@ -1831,19 +1411,36 @@ with tab_strategy:
     if not strategy_doc:
         st.info("Strategy output not available for this run.")
     else:
+        missing_sections = _missing_strategy_sections(
+            strategy_doc if isinstance(strategy_doc, dict) else {},
+            test_plan_doc if isinstance(test_plan_doc, dict) else {},
+        )
+        if missing_sections:
+            st.error(
+                "Security strategy output is incomplete for strict LLM mode. "
+                "Re-run the pipeline and ensure the strategy agent succeeds."
+            )
+            st.dataframe([{"missing_section": item} for item in missing_sections], use_container_width=True, hide_index=True)
+            st.stop()
+
         overall_risk, overall_score, estimate_report, estimate = _strategy_risk_and_estimation(
             report=report,
             strategy_doc=strategy_doc if isinstance(strategy_doc, dict) else {},
             test_plan_doc=test_plan_doc if isinstance(test_plan_doc, dict) else {},
         )
-        strategy_meta = strategy_doc.get("metadata", {})
+        strategy_meta = strategy_doc.get("metadata", {}) if isinstance(strategy_doc.get("metadata", {}), dict) else {}
+        strategy_control = (
+            strategy_doc.get("document_control", {})
+            if isinstance(strategy_doc.get("document_control", {}), dict)
+            else {}
+        )
         strategy_findings = test_plan_doc.get("vulnerability_findings_strategy_driven", []) if test_plan_doc else []
-        if not strategy_findings and test_plan_doc:
-            strategy_findings = _strategy_findings_rows(test_plan_doc)
+        if not strategy_findings:
+            strategy_findings = []
         tool_rows = _tool_mapping_rows(strategy_doc)
         threat_rows = test_plan_doc.get("threat_mapping_to_features", []) if test_plan_doc else []
         coverage_rows = strategy_doc.get("coverage_matrix", [])
-        phased_rows = strategy_doc.get("phased_strategy", [])
+        phased_rows = strategy_doc.get("action_plan_and_phased_approach", strategy_doc.get("phased_strategy", []))
         resource_rows = estimate_report.get("resource_plan", [])
         effort_rows = estimate_report.get("phase_effort_breakdown", [])
         exports = strategy_output.get("exported_reports", {})
@@ -1852,8 +1449,8 @@ with tab_strategy:
         c1.metric("Overall Risk", overall_risk.upper())
         c2.metric("Risk Score", overall_score)
         c2.markdown(_score_chip(overall_score), unsafe_allow_html=True)
-        c3.metric("Effort (days)", estimate.get("total_effort_days", "N/A"))
-        c4.metric("Timeline (weeks)", estimate.get("timeline_weeks", "N/A"))
+        c3.metric("Effort (days)", estimate.get("total_effort_days", ""))
+        c4.metric("Timeline (weeks)", estimate.get("timeline_weeks", ""))
         section_tabs = st.tabs(
             [
                 "Overview",
@@ -1870,76 +1467,61 @@ with tab_strategy:
 
         with section_tabs[0]:
             st.markdown(_score_chip(overall_score), unsafe_allow_html=True)
-            strategy_duration_raw = strategy_meta.get("analysis_duration_seconds", "")
-            try:
-                strategy_duration_text = (
-                    f"{float(strategy_duration_raw):.2f} sec"
-                    if str(strategy_duration_raw).strip() not in {"", "None"}
-                    else _duration_label(_report_duration_seconds(report))
-                )
-            except (TypeError, ValueError):
+            strategy_duration_text = _safe_text(
+                strategy_control.get("end_to_end_analysis_time", strategy_meta.get("analysis_duration_seconds", ""))
+            )
+            if not strategy_duration_text:
                 strategy_duration_text = _duration_label(_report_duration_seconds(report))
             overview_rows = [
-                {"Field": "Run ID", "Value": report.get("run_id", "")},
-                {"Field": "Tenant", "Value": strategy_meta.get("tenant_id", "")},
-                {"Field": "Source Type", "Value": strategy_meta.get("source_type", "")},
-                {"Field": "Content Source", "Value": strategy_meta.get("content_source", report.get("content_source_mode", "deterministic"))},
-                {"Field": "LLM Provider", "Value": strategy_meta.get("llm_provider", report.get("llm_provider", "none"))},
-                {"Field": "LLM Model", "Value": strategy_meta.get("llm_model", report.get("llm_model", "") or "N/A")},
+                {"Field": "Run ID", "Value": strategy_control.get("run_id", report.get("run_id", ""))},
+                {"Field": "Tenant", "Value": strategy_control.get("tenant", strategy_meta.get("tenant_id", ""))},
+                {"Field": "Source Type", "Value": strategy_control.get("source_type", strategy_meta.get("source_type", ""))},
+                {"Field": "Content Source", "Value": strategy_control.get("content_source", strategy_meta.get("content_source", report.get("content_source_mode", "")))},
+                {"Field": "LLM Provider", "Value": strategy_control.get("llm_provider", strategy_meta.get("llm_provider", report.get("llm_provider", "")))},
+                {"Field": "LLM Model", "Value": strategy_control.get("llm_model", strategy_meta.get("llm_model", report.get("llm_model", "")))},
                 {"Field": "End-to-End Analysis Time", "Value": strategy_duration_text},
-                {"Field": "Project", "Value": strategy_meta.get("project", "")},
-                {"Field": "Issue", "Value": strategy_meta.get("issue_token", "")},
-                {"Field": "Application", "Value": strategy_meta.get("artifact_name", "")},
-                {"Field": "Artifact Type", "Value": strategy_meta.get("artifact_type", "")},
+                {"Field": "Analysis Window", "Value": strategy_control.get("analysis_window", strategy_meta.get("analysis_window", ""))},
+                {"Field": "Project", "Value": strategy_control.get("project", strategy_meta.get("project", ""))},
+                {"Field": "Issue", "Value": strategy_control.get("issue_story_token", strategy_meta.get("issue_token", ""))},
+                {"Field": "Application", "Value": strategy_control.get("artifact_name", strategy_meta.get("artifact_name", ""))},
+                {"Field": "Artifact Type", "Value": strategy_control.get("artifact_type", strategy_meta.get("artifact_type", ""))},
                 {"Field": "Overall Risk", "Value": f"{overall_risk.upper()} ({overall_score}/100)"},
             ]
             st.dataframe(overview_rows, use_container_width=True, hide_index=True)
             st.markdown("**Section Index**")
-            section_index = [
-                "Executive Summary",
-                "Scope of Security Testing",
-                "Architecture & Attack Surface Overview",
-                "Vulnerability Findings (Strategy-Driven)",
-                "Threat Mapping to Features",
-                "Tool Recommendation Matrix",
-                "Coverage Matrix",
-                "Assumptions, Limitations, Exit & Acceptance Criteria",
-                "Detailed Estimation",
-            ]
+            section_index = strategy_doc.get("table_of_contents", [])
+            if not isinstance(section_index, list) or not section_index:
+                section_index = []
             selected_section = st.selectbox(
                 "Open Section Content",
                 options=section_index,
                 key="strategy_section_index_dropdown",
             )
+            section_label = selected_section.split(". ", 1)[1] if ". " in selected_section else selected_section
+            section_key = section_label.strip().lower()
 
-            if selected_section == "Executive Summary":
-                st.markdown(_score_chip(overall_score), unsafe_allow_html=True)
-                st.write(
-                    "The strategy baseline is generated from masked upstream metadata and prioritized for "
-                    "risk-driven testing with measurable security gates."
-                )
-                st.dataframe(overview_rows, use_container_width=True, hide_index=True)
-            elif selected_section == "Scope of Security Testing":
-                scope_items = strategy_doc.get("scope_of_testing", [])
-                if scope_items:
-                    for item in scope_items:
+            if section_key == "executive summary":
+                executive_summary = strategy_doc.get("executive_summary", {})
+                st.write(_safe_text(executive_summary.get("summary_text", "")))
+                st.markdown(_score_chip(executive_summary.get("overall_score", overall_score)), unsafe_allow_html=True)
+                st.markdown(f"**Overall Risk**: {_safe_text(executive_summary.get('overall_risk', overall_risk)).upper()}")
+                st.markdown(f"**Interpretation**: {_safe_text(executive_summary.get('interpretation', ''))}")
+            elif section_key == "scope of security testing":
+                for item in strategy_doc.get("scope_of_security_testing", []):
+                    st.markdown(f"- {item}")
+            elif section_key == "architecture & attack surface overview":
+                architecture = strategy_doc.get("architecture_attack_surface_overview", {})
+                if isinstance(architecture, dict):
+                    st.write(_safe_text(architecture.get("description", "")))
+                    for item in architecture.get("attack_surface", []):
                         st.markdown(f"- {item}")
-                else:
-                    st.caption("No scope items provided.")
-            elif selected_section == "Architecture & Attack Surface Overview":
-                st.write(strategy_doc.get("architecture_attack_surface_overview", ""))
-            elif selected_section == "Vulnerability Findings (Strategy-Driven)":
-                st.dataframe(strategy_findings, use_container_width=True, hide_index=True)
-            elif selected_section == "Threat Mapping to Features":
-                st.dataframe(threat_rows, use_container_width=True, hide_index=True)
-            elif selected_section == "Tool Recommendation Matrix":
+            elif section_key == "tool recommendations":
                 st.dataframe(tool_rows, use_container_width=True, hide_index=True)
-            elif selected_section == "Coverage Matrix":
+            elif section_key == "coverage matrix":
                 st.dataframe(coverage_rows, use_container_width=True, hide_index=True)
-                st.markdown("**Historical Incident Lessons**")
-                for lesson in strategy_doc.get("historical_incident_lessons", []):
-                    st.markdown(f"- {lesson}")
-            elif selected_section == "Assumptions, Limitations, Exit & Acceptance Criteria":
+            elif section_key == "action plan and phased approach":
+                st.dataframe(phased_rows, use_container_width=True, hide_index=True)
+            elif section_key == "assumptions, limitations, exit & acceptance criteria":
                 col_a, col_b = st.columns(2)
                 with col_a:
                     st.markdown("**Assumptions**")
@@ -1955,35 +1537,41 @@ with tab_strategy:
                     st.markdown("**Global Acceptance Criteria**")
                     for item in strategy_doc.get("global_acceptance_criteria", []):
                         st.markdown(f"- {item}")
-            elif selected_section == "Detailed Estimation":
+            elif section_key == "detailed estimation":
                 estimate_summary_rows = [
-                    {"Metric": "Risk Multiplier", "Value": estimate.get("risk_multiplier", "N/A")},
-                    {"Metric": "Total Effort (days)", "Value": estimate.get("total_effort_days", "N/A")},
-                    {"Metric": "Total Effort (hours)", "Value": estimate.get("total_effort_hours", "N/A")},
-                    {"Metric": "Timeline (weeks)", "Value": estimate.get("timeline_weeks", "N/A")},
-                    {"Metric": "Confidence", "Value": estimate.get("confidence", "N/A")},
+                    {"Metric": "Total Effort (days)", "Value": estimate.get("total_effort_days", "")},
+                    {"Metric": "Total Effort (hours)", "Value": estimate.get("total_effort_hours", "")},
+                    {"Metric": "Timeline (weeks)", "Value": estimate.get("timeline_weeks", "")},
+                    {"Metric": "Confidence", "Value": estimate.get("confidence", "")},
                 ]
                 st.dataframe(estimate_summary_rows, use_container_width=True, hide_index=True)
                 st.markdown("**Phase Effort Breakdown**")
                 st.dataframe(effort_rows, use_container_width=True, hide_index=True)
                 st.markdown("**Resource Plan**")
                 st.dataframe(resource_rows, use_container_width=True, hide_index=True)
+            elif section_key == "conclusion and appendix":
+                st.markdown("**Conclusion**")
+                st.write(_safe_text(strategy_doc.get("conclusion", "")))
+                st.markdown("**Appendix**")
+                for item in strategy_doc.get("appendix", []):
+                    st.markdown(f"- {item}")
 
         with section_tabs[1]:
-            scope_items = strategy_doc.get("scope_of_testing", [])
-            if scope_items:
-                for item in scope_items:
-                    st.markdown(f"- {item}")
-            else:
-                st.caption("No scope items provided.")
+            scope_items = strategy_doc.get("scope_of_security_testing", [])
+            for item in scope_items:
+                st.markdown(f"- {item}")
             st.markdown("**Architecture & Attack Surface Overview**")
-            st.write(strategy_doc.get("architecture_attack_surface_overview", ""))
+            architecture = strategy_doc.get("architecture_attack_surface_overview", {})
+            if isinstance(architecture, dict):
+                st.write(_safe_text(architecture.get("description", "")))
+                for item in architecture.get("attack_surface", []):
+                    st.markdown(f"- {item}")
 
         with section_tabs[2]:
             st.dataframe(strategy_findings, use_container_width=True, hide_index=True)
             if strategy_findings:
                 options = [
-                    f"{item.get('finding_id', item.get('id', 'N/A'))} | {item.get('feature', item.get('title', 'Feature'))}"
+                    f"{item.get('finding_id', item.get('id', ''))} | {item.get('feature', item.get('title', ''))}"
                     for item in strategy_findings
                 ]
                 selected = st.selectbox("Open Strategy Finding", options=options)
@@ -1998,9 +1586,9 @@ with tab_strategy:
                 )
                 severity = str(row.get("severity", "info"))
                 st.markdown(_badge(severity), unsafe_allow_html=True)
-                st.markdown(f"**Feature**: {row.get('feature', row.get('title', 'N/A'))}")
-                st.markdown(f"**Threat Indicator**: {row.get('threat', 'N/A')}")
-                st.markdown(f"**Validation Plan**: {row.get('validation_plan', row.get('validation', 'N/A'))}")
+                st.markdown(f"**Feature**: {row.get('feature', row.get('title', ''))}")
+                st.markdown(f"**Threat Indicator**: {row.get('threat', '')}")
+                st.markdown(f"**Validation Plan**: {row.get('validation_plan', row.get('validation', ''))}")
 
         with section_tabs[3]:
             st.dataframe(threat_rows, use_container_width=True, hide_index=True)
@@ -2053,11 +1641,11 @@ with tab_strategy:
 
         with section_tabs[7]:
             estimate_summary_rows = [
-                {"Metric": "Risk Multiplier", "Value": estimate.get("risk_multiplier", "N/A")},
-                {"Metric": "Total Effort (days)", "Value": estimate.get("total_effort_days", "N/A")},
-                {"Metric": "Total Effort (hours)", "Value": estimate.get("total_effort_hours", "N/A")},
-                {"Metric": "Timeline (weeks)", "Value": estimate.get("timeline_weeks", "N/A")},
-                {"Metric": "Confidence", "Value": estimate.get("confidence", "N/A")},
+                {"Metric": "Risk Multiplier", "Value": estimate.get("risk_multiplier", "")},
+                {"Metric": "Total Effort (days)", "Value": estimate.get("total_effort_days", "")},
+                {"Metric": "Total Effort (hours)", "Value": estimate.get("total_effort_hours", "")},
+                {"Metric": "Timeline (weeks)", "Value": estimate.get("timeline_weeks", "")},
+                {"Metric": "Confidence", "Value": estimate.get("confidence", "")},
             ]
             st.dataframe(estimate_summary_rows, use_container_width=True, hide_index=True)
             st.markdown("**Phase Effort Breakdown**")
@@ -2212,8 +1800,8 @@ with tab_source:
     st.write(
         {
             "source_mode": st.session_state.last_source_mode,
-            "content_source_mode": report.get("content_source_mode", "deterministic") if report else "deterministic",
-            "llm_provider": report.get("llm_provider", "none") if report else "none",
+            "content_source_mode": report.get("content_source_mode", "") if report else "",
+            "llm_provider": report.get("llm_provider", "") if report else "",
             "llm_model": report.get("llm_model", "") if report else "",
             "started_at": report.get("started_at", "") if report else "",
             "finished_at": report.get("finished_at", "") if report else "",
@@ -2255,11 +1843,11 @@ with tab_agents:
                     m1, m2, m3, m4 = st.columns(4)
                     m1.metric("Agent ID", agent_id)
                     m2.metric("Findings", len(findings))
-                    m3.metric("Content Source", _safe_text(outputs.get("_content_source", "deterministic")) or "deterministic")
+                    m3.metric("Content Source", _safe_text(outputs.get("_content_source", "")))
                     m4.metric("Duration", _duration_label(duration))
                     st.caption(
-                        f"LLM Provider: {_safe_text(llm_generation.get('provider', '')) or report.get('llm_provider', 'none')} | "
-                        f"Model: {_safe_text(llm_generation.get('model', '')) or report.get('llm_model', '') or 'N/A'}"
+                        f"LLM Provider: {_safe_text(llm_generation.get('provider', '')) or report.get('llm_provider', '')} | "
+                        f"Model: {_safe_text(llm_generation.get('model', '')) or report.get('llm_model', '')}"
                     )
 
                     if findings:
@@ -2273,8 +1861,8 @@ with tab_agents:
                                     "title": finding.get("title", ""),
                                     "category": finding.get("category", ""),
                                     "confidence": finding.get("confidence", ""),
-                                    "asset": _resolve_display(finding.get("asset_token", ""), id_resolution) or "N/A",
-                                    "endpoint": _resolve_display(finding.get("endpoint_token", ""), id_resolution) or "N/A",
+                                    "asset": _resolve_display(finding.get("asset_token", ""), id_resolution),
+                                    "endpoint": _resolve_display(finding.get("endpoint_token", ""), id_resolution),
                                 }
                             )
                         st.markdown("#### Findings Produced")

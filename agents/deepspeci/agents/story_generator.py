@@ -50,57 +50,7 @@ Items to convert (create one story per item):
     response_text = generate_response(prompt, model_config={"temperature": 0.15, "task": "story_generation", "json_mode": True})
     try:
         data = parse_json_response(response_text)
-        stories = data.get("user_stories", [])
-        return _sanitize_stories(stories)
+        return data.get("user_stories", [])
     except Exception as e:
         print(f"Story generation parse error: {e}")
         return []
-
-
-# ── Sanity checks on parsed stories ─────────────────────────────────────────
-#
-# Even after `parse_json_response` succeeds, the parsed payload can be
-# corrupted if the LLM emitted a malformed JSON document that the cleaner
-# "repaired" by collapsing several stories into a single oversized
-# acceptance-criterion string. This validator drops obviously-broken stories
-# rather than passing the corruption downstream to CaseGeni / Payments Rail
-# (where it surfaces as one story whose AC contains the raw JSON for stories
-# 2..N).
-import re as _re_sanity
-
-_NEXT_STORY_MARKER = _re_sanity.compile(
-    r'"story_id"\s*:|"acceptance_criteria"\s*:|"description"\s*:',
-    _re_sanity.IGNORECASE,
-)
-
-
-def _looks_corrupted(story: dict) -> bool:
-    """Heuristic: does this story's AC list smuggle another story inside it?"""
-    acs = story.get("acceptance_criteria") or []
-    for ac in acs:
-        if not isinstance(ac, str):
-            continue
-        # An AC of >2 KB almost certainly contains spillover content.
-        if len(ac) > 2000:
-            return True
-        # An AC that contains JSON field markers (story_id":, description":,
-        # acceptance_criteria":) is carrying a follow-up story as text.
-        if _NEXT_STORY_MARKER.search(ac):
-            return True
-    return False
-
-
-def _sanitize_stories(stories: list) -> list:
-    """Drop stories with corrupted acceptance criteria and log loudly."""
-    clean: list = []
-    for s in stories:
-        if not isinstance(s, dict):
-            continue
-        if _looks_corrupted(s):
-            print(
-                f"   [story_gen] ⚠️ dropping corrupted story "
-                f"{s.get('story_id') or '<no id>'} — AC contains spillover"
-            )
-            continue
-        clean.append(s)
-    return clean

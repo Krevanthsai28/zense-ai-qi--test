@@ -96,41 +96,6 @@ function styleForCategory(cat: ScenarioCategory | string | undefined) {
   }
   return DEFAULT_CATEGORY_STYLE;
 }
-
-/** Defensive cleanup for acceptance-criteria lists.
- *
- * If an upstream parsing failure delivers a single AC string containing
- * multiple AC<n>: items (e.g. because the LLM JSON cleaner collapsed two
- * stories into one string), split it back into individual bullets so the
- * UI / downloads degrade gracefully instead of rendering a wall of text.
- *
- * Also trims obviously bogus content (raw JSON markers) and de-duplicates.
- */
-function normalizeAcceptanceCriteria(raw: string[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const item of raw) {
-    if (typeof item !== "string") continue;
-    // Drop anything that looks like the next story's raw JSON leaked in.
-    const cleaned = item
-      .replace(/"\s*\]\s*\}\s*,?\s*\{[^]*$/g, "") // strip "]},{..." tail
-      .trim();
-    if (!cleaned) continue;
-    // Split on AC<n>: boundaries when multiple are concatenated.
-    const parts = cleaned
-      .split(/(?=\bAC\d+\s*:)/i)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    for (const p of parts) {
-      // Skip pure header markers like "ACCEPTANCE CRITERIA" alone.
-      if (/^acceptance\s+criteria$/i.test(p)) continue;
-      if (seen.has(p)) continue;
-      seen.add(p);
-      out.push(p);
-    }
-  }
-  return out;
-}
 const CATEGORY_ORDER: ScenarioCategory[] = [
   "happy_path", "negative", "boundary", "regulatory", "operational",
 ];
@@ -179,7 +144,7 @@ const STAGE_MESSAGES: Record<string, string> = {
   story_drafted:    "Drafting the user story…",
   scenarios_generated: "Building test scenarios…",
   kb_retrieved:     "Pulling knowledge base context…",
-  enriching:        "Cooking up the details with DeepSpeci and CaseGeni agents…",
+  enriching:        "Cooking up the details with DeepSpecI and CaseGenI agents…",
   enriched:         "Polishing Given / When / Then…",
   gap_analysis:     "Comparing against your existing tests…",
 };
@@ -400,8 +365,8 @@ export function PaymentsRailWorkspace() {
           content:
             "Hey there! I'm the **Payments Rail QE** assistant. Here's how I work:\n\n" +
             "1. You provide a scenario as input.\n" +
-            "2. I generate User Stories with Acceptance Criteria using the Payments Knowledge Base (via DeepSpeci).\n" +
-            "3. The Acceptance Criteria are converted into Test Scenarios covering Positive, Negative, Boundary, Regulatory, etc. (via CaseGeni).\n\n" +
+            "2. I generate User Stories with Acceptance Criteria using the Payments Knowledge Base (via DeepSpecI).\n" +
+            "3. The Acceptance Criteria are converted into Test Scenarios covering Positive, Negative, Boundary, Regulatory, etc. (via CaseGenI).\n\n" +
             "Try a brief like *\"" + (REGION_SAMPLES[selectedRegion]?.[0] ?? "R50,000 cross-border EFT to Namibia") + "\"* to get started.",
         });
         return;
@@ -833,15 +798,6 @@ export function PaymentsRailWorkspace() {
           {/* Composer */}
           <div className="shrink-0 border-t bg-card px-6 py-3">
             <div className="mx-auto max-w-3xl">
-              {/* Context strip — at-a-glance status of what will be sent */}
-              <ComposerContextStrip
-                region={selectedRegion}
-                rails={selectedRails}
-                kbCount={kbProjectIds.length}
-                attachmentCount={attachments.length}
-                onOpenKB={() => setShowKnowledge(true)}
-                onOpenAttach={() => setShowSettings(true)}
-              />
               <div className="relative rounded-2xl border bg-background focus-within:ring-2 focus-within:ring-sky-500">
                 <textarea
                   value={input}
@@ -929,11 +885,6 @@ export function PaymentsRailWorkspace() {
                   </div>
                 </div>
               </div>
-              <div className="mx-auto mt-1.5 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-[10px] text-muted-foreground">
-                <span><kbd className="rounded border bg-muted px-1 font-mono text-[10px]">Enter</kbd> to send</span>
-                <span><kbd className="rounded border bg-muted px-1 font-mono text-[10px]">Shift</kbd>+<kbd className="rounded border bg-muted px-1 font-mono text-[10px]">Enter</kbd> new line</span>
-                <span>Attach .xlsx / .csv for gap analysis</span>
-              </div>
             </div>
             {error && (
               <div className="mx-auto mt-2 max-w-3xl rounded-md border border-rose-500/40 bg-rose-50 px-3 py-1.5 text-xs text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">
@@ -985,11 +936,11 @@ function EmptyState({
         </li>
         <li>
           <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">2</span>
-          The system generates <b>User Stories</b> with <b>Acceptance Criteria</b> using the Payments Knowledge Base (via <b>DeepSpeci</b>).
+          The system generates <b>User Stories</b> with <b>Acceptance Criteria</b> using the Payments Knowledge Base (via <b>DeepSpecI</b>).
         </li>
         <li>
           <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-100 text-[11px] font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">3</span>
-          The Acceptance Criteria are converted into <b>Test Scenarios</b> covering Positive, Negative, Boundary, Regulatory, etc. (via <b>CaseGeni</b>).
+          The Acceptance Criteria are converted into <b>Test Scenarios</b> covering Positive, Negative, Boundary, Regulatory, etc. (via <b>CaseGenI</b>).
         </li>
       </ol>
       <p className="mt-5 text-xs text-muted-foreground">
@@ -1079,9 +1030,12 @@ function ArtifactPane({
   const scenarioCount = result.scenarios.length;
   return (
     <div className={cn("space-y-4", !expanded && "mx-auto max-w-3xl")}>
-      {/* Header: title + download + expand */}
+      {/* Header: counts + download + expand */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-muted-foreground">Session output</h2>
+        <h2 className="text-sm font-semibold text-muted-foreground">
+          {storyCount} user stor{storyCount === 1 ? "y" : "ies"} · {scenarioCount} scenario
+          {scenarioCount === 1 ? "" : "s"}
+        </h2>
         <div className="flex items-center gap-2">
           <DownloadMenu result={result} groups={groups} />
           <button
@@ -1095,17 +1049,6 @@ function ArtifactPane({
           </button>
         </div>
       </div>
-
-      {/* Session stats — 2×2 quick view */}
-      <SessionStatsCard
-        storyCount={storyCount}
-        scenarioCount={scenarioCount}
-        railCount={result.detected_context.rails.length}
-        gapStats={result.gap_analysis?.stats}
-      />
-
-      {/* Coverage breakdown */}
-      <CoverageBars scenarios={result.scenarios} />
 
       {/* Context chips */}
       <div className="flex flex-wrap items-center gap-1 rounded-xl border bg-card px-3 py-2 text-[11px] shadow-sm">
@@ -1189,9 +1132,7 @@ function StorySection({
             <div className="pt-1">
               <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Acceptance criteria</div>
               <ul className="mt-1 list-inside list-disc space-y-0.5">
-                {normalizeAcceptanceCriteria(story.acceptance_criteria).map((c, i) => (
-                  <li key={i}>{c}</li>
-                ))}
+                {story.acceptance_criteria.map((c, i) => (<li key={i}>{c}</li>))}
               </ul>
             </div>
           )}
@@ -1378,9 +1319,8 @@ function _contextHeaderHtml(result: PaymentsRailResult): string {
 function downloadStoriesWord(groups: StoryGroup[], result: PaymentsRailResult, filename: string) {
   const sections = groups
     .map((g, idx) => {
-      const acList = normalizeAcceptanceCriteria(g.story.acceptance_criteria);
-      const acHtml = acList.length
-        ? `<ul>${acList.map((c) => `<li>${_esc(c)}</li>`).join("")}</ul>`
+      const acHtml = g.story.acceptance_criteria.length
+        ? `<ul>${g.story.acceptance_criteria.map((c) => `<li>${_esc(c)}</li>`).join("")}</ul>`
         : "<p><i>No acceptance criteria.</i></p>";
       return `
         <h2 style="margin-top:24px;">User Story ${idx + 1} — ${_esc(g.story.id)}: ${_esc(g.story.title)}</h2>
@@ -1441,7 +1381,7 @@ function downloadStoriesExcel(groups: StoryGroup[], result: PaymentsRailResult, 
     "As a": g.story.as_a,
     "I want": g.story.i_want,
     "So that": g.story.so_that,
-    "Acceptance criteria": normalizeAcceptanceCriteria(g.story.acceptance_criteria).join("\n"),
+    "Acceptance criteria": g.story.acceptance_criteria.join("\n"),
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(storyRows), "User Stories");
 
@@ -1615,177 +1555,5 @@ function SourceBasisBadges({ basis }: { basis?: SourceBasis[] }) {
         </span>
       ))}
     </>
-  );
-}
-
-// ─── Context strip above composer ───────────────────────────────────────────
-
-function ComposerContextStrip({
-  region,
-  rails,
-  kbCount,
-  attachmentCount,
-  onOpenKB,
-  onOpenAttach,
-}: {
-  region: string;
-  rails: string[];
-  kbCount: number;
-  attachmentCount: number;
-  onOpenKB: () => void;
-  onOpenAttach: () => void;
-}) {
-  return (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-      {/* Region · Rails (read-only) */}
-      <span
-        className="inline-flex h-6 items-center gap-1 rounded-full border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 px-2 leading-none text-sky-900 dark:border-sky-900/40 dark:from-sky-900/30 dark:to-indigo-900/30 dark:text-sky-100"
-        title={`Region ${region} · Rails: ${rails.join(", ") || "none"}`}
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
-        <Globe className="h-3 w-3" />
-        <span className="font-medium">{REGION_LABELS[region] ?? region}</span>
-        <span className="opacity-60">·</span>
-        <span>{rails.length === 0 ? "no rail" : rails.join(", ")}</span>
-      </span>
-
-      {/* Knowledge */}
-      <button
-        type="button"
-        onClick={onOpenKB}
-        title={kbCount > 0 ? `${kbCount} knowledge base${kbCount === 1 ? "" : "s"} selected` : "No knowledge base selected"}
-        className="inline-flex h-6 items-center gap-1 rounded-full border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 px-2 text-[11px] leading-none text-sky-900 transition hover:from-sky-100 hover:to-indigo-100 dark:border-sky-900/40 dark:from-sky-900/30 dark:to-indigo-900/30 dark:text-sky-100 dark:hover:from-sky-900/50 dark:hover:to-indigo-900/50"
-      >
-        <span className={cn("h-1.5 w-1.5 rounded-full", kbCount > 0 ? "bg-emerald-500" : "bg-slate-400")} />
-        <Sparkles className="h-3 w-3" />
-        <span className="font-medium">
-          KB · {kbCount > 0 ? `${kbCount} source${kbCount === 1 ? "" : "s"}` : "off"}
-        </span>
-      </button>
-
-      {/* Attachments */}
-      <button
-        type="button"
-        onClick={onOpenAttach}
-        title={attachmentCount > 0 ? `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}` : "No attachments"}
-        className="inline-flex h-6 items-center gap-1 rounded-full border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50 px-2 text-[11px] leading-none text-sky-900 transition hover:from-sky-100 hover:to-indigo-100 dark:border-sky-900/40 dark:from-sky-900/30 dark:to-indigo-900/30 dark:text-sky-100 dark:hover:from-sky-900/50 dark:hover:to-indigo-900/50"
-      >
-        <span className={cn("h-1.5 w-1.5 rounded-full", attachmentCount > 0 ? "bg-emerald-500" : "bg-slate-400")} />
-        <FileText className="h-3 w-3" />
-        <span className="font-medium">
-          {attachmentCount > 0 ? `${attachmentCount} file${attachmentCount === 1 ? "" : "s"}` : "No files"}
-        </span>
-      </button>
-    </div>
-  );
-}
-
-// ─── Session stats card ─────────────────────────────────────────────────────
-
-function SessionStatsCard({
-  storyCount,
-  scenarioCount,
-  railCount,
-  gapStats,
-}: {
-  storyCount: number;
-  scenarioCount: number;
-  railCount: number;
-  gapStats?: GapAnalysis["stats"];
-}) {
-  const gapsTotal = gapStats
-    ? gapStats.duplicate_count + gapStats.new_coverage_count + gapStats.uncovered_count
-    : null;
-  return (
-    <div className="grid grid-cols-2 gap-2 rounded-xl border bg-card p-3 shadow-sm sm:grid-cols-4">
-      <StatTile label="User stories" value={storyCount} accent="text-sky-700 dark:text-sky-400" />
-      <StatTile label="Test scenarios" value={scenarioCount} accent="text-emerald-700 dark:text-emerald-400" />
-      <StatTile
-        label="Gap items"
-        value={gapsTotal ?? 0}
-        accent="text-amber-700 dark:text-amber-400"
-        hint={gapStats ? `${gapStats.duplicate_count} dup · ${gapStats.new_coverage_count} new · ${gapStats.uncovered_count} unc` : "no upload to compare"}
-      />
-      <StatTile label="Rails in scope" value={railCount} accent="text-violet-700 dark:text-violet-400" />
-    </div>
-  );
-}
-
-function StatTile({
-  label,
-  value,
-  accent,
-  hint,
-}: {
-  label: string;
-  value: number;
-  accent: string;
-  hint?: string;
-}) {
-  return (
-    <div className="rounded-lg border bg-background px-3 py-2">
-      <div className={cn("font-mono text-xl font-semibold", accent)}>{value}</div>
-      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
-      {hint && <div className="mt-0.5 text-[10px] text-muted-foreground/80">{hint}</div>}
-    </div>
-  );
-}
-
-// ─── Scenario coverage bars ─────────────────────────────────────────────────
-
-function CoverageBars({ scenarios }: { scenarios: TestScenario[] }) {
-  const counts: Record<string, number> = {};
-  for (const s of scenarios) {
-    const key = (s.category as string) ?? "other";
-    counts[key] = (counts[key] ?? 0) + 1;
-  }
-  const total = scenarios.length;
-  if (total === 0) return null;
-
-  const orderedKeys: string[] = [
-    ...CATEGORY_ORDER,
-    ...Object.keys(counts).filter((k) => !CATEGORY_ORDER.includes(k as ScenarioCategory)),
-  ];
-
-  // Tailwind palette per category (background of bar fill).
-  const fillFor = (cat: string): string => {
-    switch (cat) {
-      case "happy_path": return "bg-emerald-500";
-      case "negative":   return "bg-rose-500";
-      case "boundary":   return "bg-amber-500";
-      case "regulatory": return "bg-violet-500";
-      case "operational":return "bg-sky-500";
-      default:           return "bg-slate-400";
-    }
-  };
-
-  return (
-    <div className="rounded-xl border bg-card p-3 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <div className="text-xs font-semibold text-muted-foreground">Scenario coverage</div>
-        <div className="text-[10px] text-muted-foreground">{total} total</div>
-      </div>
-      <div className="space-y-1.5">
-        {orderedKeys.map((cat) => {
-          const n = counts[cat] ?? 0;
-          if (n === 0) return null;
-          const pct = total > 0 ? Math.round((n / total) * 100) : 0;
-          return (
-            <div key={cat} className="flex items-center gap-2 text-[11px]">
-              <div className="w-24 shrink-0 text-muted-foreground">{styleForCategory(cat).label}</div>
-              <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn("absolute inset-y-0 left-0 rounded-full", fillFor(cat))}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              <div className="w-12 shrink-0 text-right font-mono text-muted-foreground">
-                {n} · {pct}%
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }

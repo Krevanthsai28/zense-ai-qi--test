@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,17 +18,6 @@ SLA_BY_SEVERITY = {
 
 class RemediationDashboardingAgent(SecurityAgent):
     agent_id = "remediation_dashboarding"
-
-    def output_contract(self) -> Dict[str, Any]:
-        return {
-            "remediation_backlog": [],
-            "sla_policy": SLA_BY_SEVERITY,
-            "executive_summary": {
-                "total_items": 0,
-                "critical_high_items": 0,
-                "status": "action_required",
-            },
-        }
 
     def _execute(
         self,
@@ -97,93 +85,3 @@ class RemediationDashboardingAgent(SecurityAgent):
             },
         }
         return findings, outputs
-
-    def _execute_llm_only(
-        self,
-        request: AgentExecutionRequest,
-        shared_context: Dict[str, Any],
-    ) -> Tuple[List[Finding], Dict[str, Any], Dict[str, Any]]:
-        """Override LLM-only to first build programmatic backlog, then enhance via LLM."""
-        # Step 1: Build programmatic backlog from all_findings
-        prog_findings, prog_outputs = self._execute(request, shared_context)
-
-        backlog = prog_outputs.get("remediation_backlog", [])
-        if not backlog:
-            # No findings to work with — fall back to pure base LLM path
-            return super()._execute_llm_only(request, shared_context)
-
-        if not self.llm_client:
-            prog_outputs["_content_source"] = "deterministic"
-            return prog_findings, prog_outputs, {"status": "ok", "detail": "no_llm_client"}
-
-        # Step 2: Ask LLM to enhance the backlog with detailed steps, epics, and summary
-        condensed_backlog = json.dumps(backlog[:30], indent=None)  # cap to 30 tickets for context
-        system_prompt = self.prompt("LLM-only execution")
-        user_prompt = (
-            "You are a senior DevSecOps engineer. Enhance the REMEDIATION_BACKLOG below into a structured JSON object.\n"
-            "Return a single valid JSON object with these top-level keys:\n"
-            '1. "outputs": {\n'
-            '     "remediation_backlog": [ ... enhanced tickets with: ticket_key, title, severity, sla, priority_label (P1/P2/P3), '
-            "owner_role, effort_hours, affected_components (list), remediation_steps (numbered list, 3-5 steps), "
-            "verification_steps (list of concrete test commands), standards_addressed (OWASP/CWE refs), "
-            "epic_link, linked_findings (copy from input) ],\n"
-            '     "epics": { "Authentication Hardening": [], "API Authorization Controls": [], "Dependency & SCA Remediation": [], '
-            '"Security Monitoring & Logging": [], "Security Pipeline & Tooling": [] },\n'
-            '     "dashboard_summary": { "total_tickets": N, "by_severity": {Critical: N, High: N, Medium: N, Low: N}, '
-            '"total_effort_hours": N, "sla_compliance_note": "..." },\n'
-            '     "deduplication_notes": [],\n'
-            '     "executive_summary": { "total_items": N, "critical_high_items": N, "status": "action_required", "key_risks": "..." }\n'
-            "   }\n"
-            '2. "findings": []\n'
-            '3. "notes": []\n'
-            "CRITICAL: Preserve ALL ticket_key and linked_findings values from input. Add specific steps for reqres.in Node.js/Express app.\n"
-            "Do NOT include markdown fences or text outside the JSON object.\n\n"
-            f"REMEDIATION_BACKLOG:\n{condensed_backlog}"
-        )
-
-        context_limit = self._context_limit_tokens(request)
-        max_tokens = self._fit_output_budget(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            desired_max_tokens=4096,
-            context_limit_tokens=context_limit,
-        )
-        if max_tokens <= 0:
-            prog_outputs["_content_source"] = "deterministic"
-            return prog_findings, prog_outputs, {"status": "ok", "detail": "context_limit_exceeded"}
-
-        try:
-            response = self.llm_client.generate_json(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                temperature=0.1,
-                max_tokens=max_tokens,
-            )
-        except Exception as exc:  # noqa: BLE001
-            prog_outputs["_content_source"] = "deterministic_fallback"
-            return prog_findings, prog_outputs, {"status": "error", "detail": str(exc)}
-
-        if "_error" in response:
-            prog_outputs["_content_source"] = "deterministic_fallback"
-            return prog_findings, prog_outputs, {"status": "error", "detail": str(response.get("_error"))}
-
-        llm_outputs = response.get("outputs", {})
-        if isinstance(llm_outputs, dict) and llm_outputs.get("remediation_backlog"):
-            # LLM enhanced successfully — merge programmatic sla_policy into LLM outputs
-            llm_outputs.setdefault("sla_policy", SLA_BY_SEVERITY)
-            # Ensure executive_summary is populated
-            if not llm_outputs.get("executive_summary", {}).get("total_items"):
-                llm_outputs["executive_summary"] = prog_outputs["executive_summary"]
-            llm_outputs["_content_source"] = "llm_enhanced"
-            notes = {
-                "status": "ok",
-                "provider": response.get("_provider"),
-                "model": response.get("_model"),
-                "programmatic_tickets": len(backlog),
-                "llm_enhanced_tickets": len(llm_outputs.get("remediation_backlog", [])),
-            }
-            return prog_findings, llm_outputs, notes
-        else:
-            # LLM didn't produce valid backlog — use programmatic result
-            prog_outputs["_content_source"] = "deterministic_fallback"
-            return prog_findings, prog_outputs, {"status": "ok", "detail": "llm_output_invalid_using_programmatic"}

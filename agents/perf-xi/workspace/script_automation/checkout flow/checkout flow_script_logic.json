@@ -1,0 +1,498 @@
+{
+  "meta": {
+    "application_url": "https://opensource-demo.orangehrmlive.com",
+    "module": "Authentication & Session Management, Dashboard, PIM",
+    "scenario": "Login, Dashboard Navigation and Employee Profile Management",
+    "priority": "Critical",
+    "generated_at": "2026-04-03T10:00:00Z",
+    "agent": "Script Design Agent v1.0"
+  },
+  "analysis": {
+    "user_action": "Login, navigate dashboard, search/view/update/add employee profiles, logout",
+    "system_operation": "Authenticate user, load dashboard widgets, query employee data, update employee records, create new employee records, invalidate session",
+    "workflow_pattern": "Hybrid",
+    "sub_patterns": [
+      "Authentication",
+      "Navigation",
+      "Data Retrieval",
+      "Search",
+      "Data Submission"
+    ]
+  },
+  "steps": [
+    {
+      "number": 1,
+      "action": "Open application homepage",
+      "details": "Navigate to the base URL of OrangeHRM",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/"
+      }
+    },
+    {
+      "number": 2,
+      "action": "Navigate to login page",
+      "details": "System redirects or user navigates to the login endpoint",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/auth/login"
+      },
+      "validate": [
+        "Page title contains 'Login'",
+        "Login form elements are present"
+      ]
+    },
+    {
+      "number": 3,
+      "action": "Enter username",
+      "details": "Input username into the login form field",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: username"
+      ]
+    },
+    {
+      "number": 4,
+      "action": "Enter password",
+      "details": "Input password into the login form field",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: password"
+      ]
+    },
+    {
+      "number": 5,
+      "action": "Submit login request",
+      "details": "Send POST request with credentials to authentication endpoint",
+      "think_time": false,
+      "request": {
+        "method": "POST",
+        "endpoint": "/auth/validate"
+      }
+    },
+    {
+      "number": 6,
+      "action": "Capture authentication token/session ID",
+      "details": "Extract session token or ID from response headers or body",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "extract": [
+        "auth_token",
+        "session_id"
+      ]
+    },
+    {
+      "number": 7,
+      "action": "Validate login success and redirect to Dashboard",
+      "details": "Check HTTP status code, presence of auth token, and redirect location",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "validate": [
+        "status_code == 200",
+        "auth_token != null",
+        "redirect_url contains '/dashboard'"
+      ]
+    },
+    {
+      "number": 8,
+      "action": "Think Time",
+      "details": "User pauses after login to observe dashboard",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 9,
+      "action": "Load Dashboard page",
+      "details": "Initial GET request for the dashboard UI",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/dashboard"
+      },
+      "use": [
+        "auth_token"
+      ]
+    },
+    {
+      "number": 10,
+      "action": "Retrieve Dashboard Widgets Data",
+      "details": "Simulate parallel API calls for various dashboard widgets (e.g., Time at Work, My Actions, Leave Today, Buzz, Subordinates)",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/api/dashboard/widgets/*"
+      },
+      "use": [
+        "auth_token"
+      ],
+      "validate": [
+        "All widget API calls return status_code == 200",
+        "Expected data structure for each widget is present"
+      ]
+    },
+    {
+      "number": 11,
+      "action": "Think Time",
+      "details": "User reviews dashboard content",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 12,
+      "action": "Navigate to PIM Employee List page",
+      "details": "User clicks on PIM menu item to view employee list",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/pim/viewEmployeeList"
+      },
+      "use": [
+        "auth_token"
+      ],
+      "validate": [
+        "Page title contains 'Employee List'",
+        "Employee table/grid is visible"
+      ]
+    },
+    {
+      "number": 13,
+      "action": "Think Time",
+      "details": "User pauses before searching",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 14,
+      "action": "Enter search parameters and apply filters",
+      "details": "Input employee name, select department, employment status",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: search_employee_name",
+        "Dynamic: search_department_id",
+        "Dynamic: search_employment_status"
+      ]
+    },
+    {
+      "number": 15,
+      "action": "Execute employee search query",
+      "details": "Submit search form to retrieve filtered employee list",
+      "think_time": false,
+      "request": {
+        "method": "POST",
+        "endpoint": "/api/pim/employees/search"
+      },
+      "use": [
+        "auth_token",
+        "Dynamic: search_employee_name",
+        "Dynamic: search_department_id",
+        "Dynamic: search_employment_status"
+      ]
+    },
+    {
+      "number": 16,
+      "action": "Capture search results and extract employee ID",
+      "details": "Parse response to get list of employees and a specific employee's ID",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "extract": [
+        "employee_id_from_search",
+        "total_search_results"
+      ],
+      "validate": [
+        "status_code == 200",
+        "total_search_results > 0"
+      ]
+    },
+    {
+      "number": 17,
+      "action": "Think Time",
+      "details": "User reviews search results",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 18,
+      "action": "Open Employee Profile page",
+      "details": "Click on an employee from the search results to view their full profile",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/pim/viewEmployee/{employee_id_from_search}"
+      },
+      "use": [
+        "auth_token",
+        "employee_id_from_search"
+      ],
+      "validate": [
+        "Page title contains employee name",
+        "Profile tabs (Personal, Job, Salary) are loaded"
+      ]
+    },
+    {
+      "number": 19,
+      "action": "Think Time",
+      "details": "User reviews employee profile details",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 20,
+      "action": "Navigate to Job Details tab (if not default)",
+      "details": "Click on the 'Job' tab within the employee profile",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/pim/viewJobDetails/{employee_id_from_search}"
+      },
+      "use": [
+        "auth_token",
+        "employee_id_from_search"
+      ]
+    },
+    {
+      "number": 21,
+      "action": "Edit Job Details",
+      "details": "Click 'Edit' button to enable form fields for job details",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 22,
+      "action": "Update Job Details fields",
+      "details": "Modify job title, department, and location",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: new_job_title",
+        "Dynamic: new_department_id",
+        "Dynamic: new_location_id"
+      ]
+    },
+    {
+      "number": 23,
+      "action": "Save updated employee record",
+      "details": "Submit PUT/PATCH request to update employee's job information",
+      "think_time": false,
+      "request": {
+        "method": "PUT",
+        "endpoint": "/api/pim/employees/{employee_id_from_search}/job-details"
+      },
+      "use": [
+        "auth_token",
+        "employee_id_from_search",
+        "Dynamic: new_job_title",
+        "Dynamic: new_department_id",
+        "Dynamic: new_location_id"
+      ]
+    },
+    {
+      "number": 24,
+      "action": "Validate update success",
+      "details": "Check for success message or updated values on the page",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "validate": [
+        "status_code == 200",
+        "Confirmation message 'Successfully Updated' is displayed"
+      ]
+    },
+    {
+      "number": 25,
+      "action": "Think Time",
+      "details": "User pauses after updating record",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 26,
+      "action": "Navigate to Add Employee page",
+      "details": "Click 'Add Employee' button from PIM module",
+      "think_time": false,
+      "request": {
+        "method": "GET",
+        "endpoint": "/pim/addEmployee"
+      },
+      "use": [
+        "auth_token"
+      ],
+      "validate": [
+        "Page title contains 'Add Employee'",
+        "Add employee form fields are present"
+      ]
+    },
+    {
+      "number": 27,
+      "action": "Enter new employee personal information",
+      "details": "Input first name, middle name, last name, employee ID",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: new_employee_first_name",
+        "Dynamic: new_employee_middle_name",
+        "Dynamic: new_employee_last_name",
+        "Dynamic: new_employee_id"
+      ]
+    },
+    {
+      "number": 28,
+      "action": "Assign login details (optional, if part of initial add)",
+      "details": "Create username and password for the new employee",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "use": [
+        "Dynamic: new_employee_username",
+        "Dynamic: new_employee_password"
+      ]
+    },
+    {
+      "number": 29,
+      "action": "Submit new employee creation request",
+      "details": "Send POST request to create the new employee record",
+      "think_time": false,
+      "request": {
+        "method": "POST",
+        "endpoint": "/api/pim/employees"
+      },
+      "use": [
+        "auth_token",
+        "Dynamic: new_employee_first_name",
+        "Dynamic: new_employee_last_name",
+        "Dynamic: new_employee_id",
+        "Dynamic: new_employee_username",
+        "Dynamic: new_employee_password"
+      ]
+    },
+    {
+      "number": 30,
+      "action": "Capture new employee ID",
+      "details": "Extract the system-generated ID for the newly created employee",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "extract": [
+        "created_employee_id"
+      ],
+      "validate": [
+        "status_code == 200",
+        "Confirmation message 'Successfully Saved' is displayed",
+        "created_employee_id != null"
+      ]
+    },
+    {
+      "number": 31,
+      "action": "Think Time",
+      "details": "User pauses after adding new employee",
+      "think_time": true,
+      "request": {
+        "method": "NONE"
+      }
+    },
+    {
+      "number": 32,
+      "action": "Logout from application",
+      "details": "Click logout button to invalidate session",
+      "think_time": false,
+      "request": {
+        "method": "POST",
+        "endpoint": "/auth/logout"
+      },
+      "use": [
+        "auth_token"
+      ]
+    },
+    {
+      "number": 33,
+      "action": "Validate logout success",
+      "details": "Check for redirect to login page or session invalidation",
+      "think_time": false,
+      "request": {
+        "method": "NONE"
+      },
+      "validate": [
+        "status_code == 200",
+        "redirect_url contains '/auth/login'",
+        "auth_token is no longer valid"
+      ]
+    }
+  ],
+  "correlation_points": [
+    "auth_token/session_id: Essential for all authenticated requests after login.",
+    "employee_id_from_search: Used to open a specific employee's profile and update their record.",
+    "created_employee_id: The ID of a newly created employee, potentially used for further actions (e.g., assigning supervisor, adding salary details)."
+  ],
+  "dynamic_data": [
+    "username",
+    "password",
+    "search_employee_name",
+    "search_department_id",
+    "search_employment_status",
+    "new_job_title",
+    "new_department_id",
+    "new_location_id",
+    "new_employee_first_name",
+    "new_employee_middle_name",
+    "new_employee_last_name",
+    "new_employee_id",
+    "new_employee_username",
+    "new_employee_password"
+  ],
+  "edge_cases": [
+    "Login with invalid credentials",
+    "Dashboard widgets failing to load data",
+    "Employee search returning no results",
+    "Attempting to update a non-existent employee record",
+    "Validation errors during employee record update or creation (e.g., missing required fields, duplicate employee ID)",
+    "Concurrent updates to the same employee record",
+    "Session timeout during a long workflow"
+  ],
+  "assumptions": [
+    "The application's base URL is 'https://opensource-demo.orangehrmlive.com'.",
+    "Authentication token (or session ID) is consistently passed in headers or cookies for subsequent requests.",
+    "Dashboard widget data is fetched via distinct API calls after the initial dashboard page load.",
+    "PIM module operations (search, view, update, add) are performed by a user with 'Admin' or 'HR Manager' role.",
+    "API endpoints are inferred based on common RESTful patterns (e.g., /api/pim/employees).",
+    "The 'Add New Employee' flow includes the option to assign login credentials directly."
+  ],
+  "journey_id": "checkout flow",
+  "input_kind": "webapp"
+}

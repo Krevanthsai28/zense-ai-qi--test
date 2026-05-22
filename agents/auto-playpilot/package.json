@@ -3,11 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "start:mcp": "ts-node mcp/server/playwright-mcp-server.ts",
-    "run": "ts-node execution/run-via-mcp.ts",
-    "integrate": "ts-node src/framework-integration/cli.ts",
-    "integrate:dry": "ts-node src/framework-integration/cli.ts --dry-run",
-    "framework:generate": "ts-node src/framework-generation/cli.ts",
-    "build": "tsc -p ."
+    "run": "ts-node execution/run-via-mcp.ts"
   },
   "dependencies": {
     "axios": "^1.6.0",

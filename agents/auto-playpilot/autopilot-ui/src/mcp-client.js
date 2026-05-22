@@ -131,7 +131,7 @@ async function extractPageElements(page) {
   
   // Extract buttons
   const buttons = await page.$$eval("button, input[type='submit'], input[type='button'], [role='button']", function(elements) {
-    return elements.map(function(el, idx) {
+    return elements.map(function(el) {
       return {
         tag: el.tagName.toLowerCase(),
         text: el.textContent ? el.textContent.trim() : (el.value || ''),
@@ -142,14 +142,13 @@ async function extractPageElements(page) {
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
         role: el.getAttribute('role') || undefined,
-        _domIndex: idx,
       };
     });
   });
   
   // Extract links
   const links = await page.$$eval("a[href]", function(elements) {
-    return elements.map(function(el, idx) {
+    return elements.map(function(el) {
       return {
         tag: 'a',
         text: el.textContent ? el.textContent.trim() : '',
@@ -157,14 +156,13 @@ async function extractPageElements(page) {
         href: el.getAttribute('href') || undefined,
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
-        _domIndex: idx,
       };
     });
   });
   
   // Extract input fields
   const inputs = await page.$$eval("input, textarea, select", function(elements) {
-    return elements.map(function(el, idx) {
+    return elements.map(function(el) {
       return {
         tag: el.tagName.toLowerCase(),
         id: el.id || undefined,
@@ -173,19 +171,17 @@ async function extractPageElements(page) {
         placeholder: el.placeholder || undefined,
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
-        _domIndex: idx,
       };
     });
   });
   
   // Extract headings
   const headings = await page.$$eval("h1, h2, h3, h4, h5, h6", function(elements) {
-    return elements.map(function(el, idx) {
+    return elements.map(function(el) {
       return {
         tag: el.tagName.toLowerCase(),
         text: el.textContent ? el.textContent.trim() : '',
         id: el.id || undefined,
-        _domIndex: idx,
       };
     });
   });
@@ -201,30 +197,39 @@ async function extractPageElements(page) {
     });
   });
   
-  // Generate suggested locators for each element (raw — may not be unique yet)
+  // Generate suggested locators for each element
   const processedButtons = buttons.map(function(b) {
-    return { ...b, _kind: 'button', suggestedLocator: generateLocator(b), purpose: inferPurpose(b) };
+    return {
+      ...b,
+      suggestedLocator: generateLocator(b),
+      purpose: inferPurpose(b),
+    };
   });
+  
   const processedLinks = links.map(function(l) {
-    return { ...l, _kind: 'link', suggestedLocator: generateLocator(l), purpose: inferPurpose(l) };
+    return {
+      ...l,
+      suggestedLocator: generateLocator(l),
+      purpose: inferPurpose(l),
+    };
   });
+  
   const processedInputs = inputs.map(function(i) {
-    return { ...i, _kind: 'input', suggestedLocator: generateLocator(i), purpose: inferPurpose(i) };
+    return {
+      ...i,
+      suggestedLocator: generateLocator(i),
+      purpose: inferPurpose(i),
+    };
   });
+  
   const processedHeadings = headings.map(function(h) {
-    return { ...h, _kind: 'heading', suggestedLocator: generateLocator(h), purpose: 'heading' };
+    return {
+      ...h,
+      suggestedLocator: generateLocator(h),
+      purpose: 'heading',
+    };
   });
-
-  // ── LIVE UNIQUENESS VERIFICATION ────────────────────────────
-  // For each candidate locator, ask the live page how many elements it
-  // resolves to. If > 1, disambiguate with .nth(<DOM-order-index>) so the
-  // generated Page Object can target this specific element unambiguously.
-  // This guarantees every catalogued locator is unique on the live DOM.
-  const allCollections = [processedButtons, processedLinks, processedInputs, processedHeadings];
-  for (const collection of allCollections) {
-    await ensureUniqueLocators(page, collection);
-  }
-
+  
   return {
     url: url,
     title: title,
@@ -239,92 +244,6 @@ async function extractPageElements(page) {
       ...processedLinks,
     ],
   };
-}
-
-/**
- * Verify each element's `suggestedLocator` resolves to exactly ONE element
- * on the live page. If multiple matches, append `.nth(<elementIndexAmongMatches>)`
- * so every catalogue entry uniquely targets one DOM node.
- *
- * Uses Playwright's live `page.locator(...).count()` against the actually
- * loaded DOM — no guesswork.
- */
-async function ensureUniqueLocators(page, elements) {
-  // Group elements by their initial suggestedLocator. Multiple elements
-  // sharing the same locator string need disambiguation.
-  const groups = new Map();
-  for (const el of elements) {
-    const key = el.suggestedLocator;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(el);
-  }
-
-  for (const [locatorExpr, group] of groups) {
-    let liveCount = 0;
-    try {
-      const locator = resolveLocator(page, locatorExpr);
-      if (locator) liveCount = await locator.count();
-    } catch (err) {
-      console.warn('[MCP-Client] uniqueness check failed for ' + locatorExpr + ': ' + err.message);
-      liveCount = group.length; // assume duplicate to be safe
-    }
-
-    if (liveCount <= 1 && group.length === 1) {
-      // Already unique on the live page; leave it alone.
-      continue;
-    }
-
-    // Disambiguate every member by appending .nth(i). Sort by DOM index so
-    // the n-th in our collection lines up with the n-th on the page.
-    group.sort(function (a, b) { return (a._domIndex || 0) - (b._domIndex || 0); });
-    group.forEach(function (el, i) {
-      el.suggestedLocator = locatorExpr + '.nth(' + i + ')';
-      el._disambiguated = true;
-    });
-  }
-
-  // Final pass: verify every locator now resolves to exactly 1 element.
-  // If any still don't, fall back to a strict CSS selector built from id/name.
-  for (const el of elements) {
-    try {
-      const locator = resolveLocator(page, el.suggestedLocator);
-      if (!locator) continue;
-      const count = await locator.count();
-      if (count === 1) continue;
-      // Last resort: construct a selector that pins by tag + DOM order.
-      const fallback = "page.locator('" + el.tag + "').nth(" + (el._domIndex || 0) + ')';
-      const fbLoc = resolveLocator(page, fallback);
-      if (fbLoc && (await fbLoc.count()) >= 1) {
-        el.suggestedLocator = fallback;
-        el._disambiguated = true;
-      }
-    } catch {
-      // ignore — keep whatever we had
-    }
-  }
-}
-
-/**
- * Convert a locator expression string (e.g. `page.getByRole('button', { name: 'Login' })`)
- * into an actual Playwright Locator instance bound to `page`. Returns null
- * if the expression cannot be parsed.
- *
- * We use a controlled `Function` constructor (NOT `eval`) bound to a
- * sandbox with only `page` available — no I/O, no env access. Acceptable
- * because the locator strings are produced internally by `generateLocator()`,
- * not user input.
- */
-function resolveLocator(page, expr) {
-  if (!expr || typeof expr !== 'string') return null;
-  if (!/^page\./.test(expr)) return null;
-  try {
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('page', 'return ' + expr + ';');
-    const result = fn(page);
-    return result && typeof result.count === 'function' ? result : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

@@ -418,9 +418,9 @@ async def bulk_create_items(
                             KnowledgeItem.project_id == project.id,
                             KnowledgeItem.external_id == item.external_id,
                             KnowledgeItem.content_type == content_type,
-                        ).order_by(KnowledgeItem.updated_at.desc())
+                        )
                     )
-                    existing_item = result_existing.scalars().first()
+                    existing_item = result_existing.scalar_one_or_none()
                 
                 if existing_item:
                     if existing_item.content_hash == content_hash:
@@ -438,7 +438,7 @@ async def bulk_create_items(
                             KnowledgeItem.content_hash == content_hash,
                         )
                     )
-                    if existing_hash.scalars().first():
+                    if existing_hash.scalar_one_or_none():
                         items_skipped += 1
                         continue
                 

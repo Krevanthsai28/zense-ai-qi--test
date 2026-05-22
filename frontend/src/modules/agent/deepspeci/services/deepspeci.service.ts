@@ -9,17 +9,9 @@ import type {
   SSEEvent,
 } from "../types";
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import {
-  listKBProjects,
-  createKBProject as createKBProjectBackend,
-  bulkSaveKBItems as bulkSaveKBItemsBackend,
-} from "@/lib/kbClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_DEEPSPECI_URL ?? "http://localhost:8000";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -105,7 +97,7 @@ export function streamAnalysis(
 // ─── Cancel ──────────────────────────────────────────────────────────────────
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
-  await fetch(`${API_BASE_URL}/agents/deepspeci/cancel?task_id=${encodeURIComponent(taskId)}`, {
+  await fetch(`${BASE_URL}/process/cancel?task_id=${encodeURIComponent(taskId)}`, {
     method: "POST",
   });
 }
@@ -113,7 +105,7 @@ export async function cancelAnalysis(taskId: string): Promise<void> {
 // ─── Health / Models ─────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string; ollama: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/deepspeci/health`);
+  const res = await fetch(`${BASE_URL}/health`);
   return res.json();
 }
 
@@ -146,7 +138,28 @@ export async function pushToJira(
   return res.json();
 }
 
-// ─── Knowledge Base (routed through common backend via kbClient) ─────────────
+// ─── Knowledge Base ───────────────────────────────────────────────────────────
+
+/**
+ * Fetch available Knowledge Base projects from DeepSpeci backend
+ * (which proxies to the Knowledge service)
+ */
+export async function fetchKBProjects(): Promise<KBProject[]> {
+  try {
+    const res = await fetch(`${BASE_URL}/kb/projects`);
+    if (!res.ok) {
+      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    return data.projects ?? [];
+  } catch (err) {
+    console.warn("[KB] Failed to fetch projects:", err);
+    return [];
+  }
+}
+
+// ─── Knowledge Base Save Operations ───────────────────────────────────────────
 
 export interface KBCreateProjectRequest {
   external_id: string;
@@ -194,46 +207,47 @@ export interface KBBulkSaveResponse {
 }
 
 /**
- * Fetch available Knowledge Base projects via the common backend.
- */
-export async function fetchKBProjects(): Promise<KBProject[]> {
-  try {
-    return await listKBProjects() as KBProject[];
-  } catch (err) {
-    console.warn("[KB] Failed to fetch projects:", err);
-    return [];
-  }
-}
-
-/**
- * Create a new Knowledge Base project via the common backend.
+ * Create a new Knowledge Base project
  */
 export async function createKBProject(
-  request: KBCreateProjectRequest,
+  request: KBCreateProjectRequest
 ): Promise<KBCreateProjectResponse> {
-  const project = await createKBProjectBackend(request);
-  return { success: true, project: project as KBProject };
+  const res = await fetch(`${BASE_URL}/kb/projects`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ detail: "Failed to create project" }));
+    throw new Error(error.detail || `Failed to create project: ${res.status}`);
+  }
+  
+  return res.json();
 }
 
 /**
  * Bulk save items (user stories, etc.) to a Knowledge Base project
- * via the common backend. The backend injects embedding credentials.
  */
 export async function bulkSaveToKB(
-  request: KBBulkSaveRequest,
+  request: KBBulkSaveRequest
 ): Promise<KBBulkSaveResponse> {
-  const result = await bulkSaveKBItemsBackend({
-    project_id: request.project_id,
-    agent_source: request.agent_source ?? "deepspeci",
-    items: request.items,
-    skip_duplicates: request.skip_duplicates ?? true,
+  const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: request.project_id,
+      agent_source: request.agent_source ?? "deepspeci",
+      items: request.items,
+      skip_duplicates: request.skip_duplicates ?? true,
+      ...(request.integration ? { integration: request.integration } : {}),
+    }),
   });
-  return {
-    success: result.success,
-    project_id: result.project_id ?? request.project_id,
-    items_created: result.items_created ?? 0,
-    items_updated: result.items_updated ?? 0,
-    items_skipped: result.items_skipped ?? 0,
-    errors: result.errors ?? [],
-  };
+  
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ detail: "Failed to save items" }));
+    throw new Error(error.detail || `Failed to save items: ${res.status}`);
+  }
+  
+  return res.json();
 }
