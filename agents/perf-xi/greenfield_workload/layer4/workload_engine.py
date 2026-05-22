@@ -932,6 +932,37 @@ class WorkloadEngine:
             {"name": "Transaction", "split_pct": 10, "sla_tier": "P1"},
         ])
 
+        # Priority override: use journeys extracted from the document (Layer 2)
+        # — either BRD-extracted or LLM-derived from specify_application.
+        # This ensures the Steady-State Workload table reflects the actual
+        # application journeys rather than a generic domain placeholder.
+        _extracted_journeys: list = (
+            self._extraction_results.get("journeys", {}).get("data") or []
+        )
+        if _extracted_journeys:
+            n = len(_extracted_journeys) or 1
+            base_pct = round(100.0 / n, 1)
+            pcts = [base_pct] * n
+            # Adjust last entry so percentages sum to exactly 100
+            pcts[-1] = round(100.0 - sum(pcts[:-1]), 1)
+            funnel = []
+            for _i, _j in enumerate(_extracted_journeys):
+                _jname = str(_j.get("name") or f"Journey {_i + 1}")
+                funnel.append({
+                    "name":       _jname,
+                    "split_pct":  pcts[_i],
+                    "sla_tier":   _j.get("sla_tier") or self._assign_sla_tier(_jname),
+                    "session_min": (
+                        _j.get("avg_session_min")
+                        or _j.get("avg_duration_min")
+                        or 8.0
+                    ),
+                })
+            print(
+                f"[WORKLOAD ENGINE] Journey funnel built from {n} extracted journeys "
+                f"(source: {'LLM_DERIVED' if _extracted_journeys[0].get('source') == 'LLM_DERIVED' else 'BRD'})"
+            )
+
         breakdown: List[Dict[str, Any]] = []
         for jrn in funnel:
             split = jrn["split_pct"] / 100.0
@@ -1598,7 +1629,7 @@ class WorkloadEngine:
             ord_src   = "BRD" if a_orders else "DERIVED"
             burst_src = "BRD" if (a_burst_b and a_burst_b.get("provenance") in ("BUSINESS_INPUT", "RAG_EXTRACTED")) else "DEFAULT"
             sess_src  = "BRD" if a_session else "DEFAULT"
-            funnel_src = "DEFAULT"
+            funnel_src = "EXTRACTED" if (self._extraction_results.get("journeys", {}).get("data")) else "DEFAULT"
             calls_src  = "DEFAULT"
             peak_src   = "BRD" if self._domain_classification.get("geography") != "generic" else "DEFAULT"
 
@@ -1625,7 +1656,7 @@ class WorkloadEngine:
                     "mau_source":     mau_src,
                     "orders_per_min": journey_wl.get("orders_per_min"),
                     "session_min":    concurrency.get("session_duration_minutes"),
-                    "journey_funnel": DOMAIN_JOURNEY_FUNNELS.get(self._domain, []),
+                    "journey_funnel": journey_wl.get("journey_breakdown", DOMAIN_JOURNEY_FUNNELS.get(self._domain, [])),
                     "backend_calls":  DOMAIN_AVG_API_CALLS.get(self._domain, 5),
                     "burst_multiplier": burst_model.get("burst_multiplier"),
                     "confidence_score": confidence,

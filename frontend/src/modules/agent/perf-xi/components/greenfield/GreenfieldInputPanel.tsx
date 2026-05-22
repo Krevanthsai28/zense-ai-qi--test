@@ -94,7 +94,7 @@ export interface GreenfieldRunItem {
 
 interface GreenfieldInputPanelProps {
   onBack: () => void;
-  onRun: (items: GreenfieldRunItem[], additionalContext: string, region: string, selectedTestTypes: string[]) => void;
+  onRun: (items: GreenfieldRunItem[], additionalContext: string, region: string, selectedTestTypes: string[], projectName: string, specifyApplication: string) => void;
 }
 
 // --- Main Panel --------------------------------------------------------------
@@ -111,6 +111,8 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
   const [additionalContext, setAdditionalContext] = useState("");
   const [filePathMode, setFilePathMode] = useState(false);
   const [region, setRegion] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [specifyApplication, setSpecifyApplication] = useState("");
   // MAU input mode
   const [mauInputMode, setMauInputMode] = useState<"volumetric" | "platform">("volumetric");
   // Volumetric data state
@@ -247,7 +249,7 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
       ? `${pathEnforcement}\n\n${contextWithVisitors}`
       : pathEnforcement;
 
-    onRun(items, contextWithVisitors, region.trim(), Array.from(selectedTestTypes));
+    onRun(items, contextWithVisitors, region.trim(), Array.from(selectedTestTypes), projectName.trim(), specifyApplication.trim());
   };
 
   const handleReset = () => {
@@ -256,6 +258,8 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
     setUploadedPaths(new Map());
     setAdditionalContext("");
     setRegion("");
+    setProjectName("");
+    setSpecifyApplication("");
     setMauInputMode("volumetric");
     setVisitorType("monthly");
     setVisitorCount("");
@@ -282,6 +286,47 @@ export function GreenfieldInputPanel({ onBack, onRun }: GreenfieldInputPanelProp
       </div>
 
       <div className="rounded-xl border bg-card p-5 space-y-5">
+
+        {/* Project Name */}
+        <div className="space-y-2">
+          <Label htmlFor="project-name" className="text-sm font-medium">
+            Project Name
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            The name of your project. Displayed as the report title in the output.
+          </p>
+          <Input
+            id="project-name"
+            type="text"
+            placeholder="e.g. My Sunrise"
+            value={projectName}
+            onChange={(e) => setProjectName(e.target.value)}
+            className="text-sm"
+          />
+        </div>
+
+        {/* Specify Application */}
+        <div className="space-y-2">
+          <Label htmlFor="specify-application" className="text-sm font-medium">
+            Specify Application{" "}
+            <span className="text-muted-foreground font-normal">(Optional)</span>
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Name the specific application or platform (e.g. <span className="font-medium">Guidewire - PolicyCenter</span>).
+            The pipeline will extract user roles and journeys from your documents first; if not found,
+            it will derive them from its knowledge of the specified application.
+          </p>
+          <Input
+            id="specify-application"
+            type="text"
+            placeholder="e.g. Guidewire - PolicyCenter"
+            value={specifyApplication}
+            onChange={(e) => setSpecifyApplication(e.target.value)}
+            className="text-sm"
+          />
+        </div>
+
+        <hr className="border-border" />
 
         {/* Document type multi-select dropdown */}
         <div className="space-y-3">

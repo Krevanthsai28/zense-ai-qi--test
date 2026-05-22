@@ -75,6 +75,8 @@ export async function runGreenfield(config: GreenfieldConfig): Promise<Greenfiel
   if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
   if (config.additionalContext) form.append("additional_context", config.additionalContext);
   if (config.geography) form.append("geography", config.geography);
+  if (config.projectName) form.append("project_name", config.projectName);
+  if (config.specifyApplication) form.append("specify_application", config.specifyApplication);
 
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
