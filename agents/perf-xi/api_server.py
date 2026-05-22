@@ -96,8 +96,6 @@ async def greenfield_run(
     nfr_strategy: Optional[UploadFile] = File(None),
     additional_context: Optional[str] = Form(None),
     geography: Optional[str] = Form(None),
-    project_name: Optional[str] = Form(None),
-    specify_application: Optional[str] = Form(None),
 ):
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
@@ -180,8 +178,6 @@ async def greenfield_run(
                 supplementary_files=supp_files,
                 additional_context=additional_context or "",
                 user_geography=geography or "",
-                project_name=project_name or "",
-                specify_application=specify_application or "",
             )
         finally:
             os.chdir(prev_cwd)
@@ -208,8 +204,6 @@ def _run_greenfield_pipeline(
     supplementary_files: Optional[List[Any]] = None,
     additional_context: str = "",
     user_geography: str = "",
-    project_name: str = "",
-    specify_application: str = "",
 ) -> dict:
     """Execute Layers 1-5 and return the combined JSON result."""
     # Store KB context for layer access
@@ -261,30 +255,6 @@ def _run_greenfield_pipeline(
 
     # ── Layer 1: Ingest + RAG ───────────────────────────────────────────────
     sections = read_document(filepath)
-
-    # Inject specify_application context so the LLM extracts roles/journeys
-    # specific to that application, falling back to its own knowledge if
-    # the uploaded document does not contain them.
-    if specify_application and specify_application.strip():
-        from layer1.document_reader import DocumentSection  # type: ignore[import]
-        _app_ctx_content = (
-            f"Application Context: {specify_application.strip()}\n\n"
-            f"This project relates to '{specify_application.strip()}'. "
-            f"When extracting user roles and key business journeys, first look for them "
-            f"in the uploaded documents. If they are not explicitly stated, derive them "
-            f"from your knowledge of '{specify_application.strip()}' and its typical usage "
-            f"patterns (e.g. the standard personas, lifecycle flows, and transaction types "
-            f"associated with that platform)."
-        )
-        sections.insert(0, DocumentSection(
-            heading=f"Application Context — {specify_application.strip()}",
-            content=_app_ctx_content,
-            page_number=0,
-            section_number=0,
-            document_id="specify_application",
-            document_name="application_context.txt",
-        ))
-        print(f"[Perf-Xi] Injected specify_application context: '{specify_application.strip()}'")
 
     # Merge supplementary document sections (FRD, API specs, architecture, etc.)
     for supp_filename, supp_bytes in (supplementary_files or []):
@@ -355,10 +325,7 @@ def _run_greenfield_pipeline(
         print(f"[Perf-Xi] Layer 0 classification failed (non-fatal): {_l0e}")
 
     # ── Layer 2: Extraction + Gap Analysis ──────────────────────────────────
-    engine = ExtractionEngine(
-        rag, llm_client=llm_client, output_dir=run_output_dir,
-        specify_application=specify_application,
-    )
+    engine = ExtractionEngine(rag, llm_client=llm_client, output_dir=run_output_dir)
     results: dict = {}
     for category in EXTRACTION_CATEGORIES:
         try:
@@ -421,11 +388,6 @@ def _run_greenfield_pipeline(
         _app_name = _heading
         break
     pattern_report["application_name"] = _app_name
-
-    # User-provided project name overrides the auto-extracted application name
-    if project_name and project_name.strip():
-        pattern_report["application_name"] = project_name.strip()
-        print(f"[Perf-Xi] Application name overridden by user: '{project_name.strip()}'")
 
     assumption_engine = AssumptionEngine(results, gap_report, output_dir=run_output_dir, domain=active_domain)
     assumption_register = assumption_engine.run()
@@ -595,7 +557,7 @@ def _run_greenfield_pipeline(
                 _r["tps_peak"] = round(_sys_tps.get("peak", 0) * _ns / 100, 3)
 
     return {
-        "application_type": project_name.strip() if (project_name and project_name.strip()) else pattern_report.get("application_type"),
+        "application_type": pattern_report.get("application_type"),
         "primary_pattern": pattern_report.get("summary", {}).get("primary_pattern_name"),
         "workload_model": workload_model,
         "test_scenarios": test_strategy.get("scenarios", []),
