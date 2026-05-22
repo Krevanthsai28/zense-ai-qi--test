@@ -16,6 +16,8 @@ export interface GreenfieldConfig {
   nfrStrategyFile?: File;
   additionalContext?: string;
   geography?: string;
+  projectName?: string;
+  specifyApplication?: string;
   resetVectorStore: boolean;
   llmProviderId?: string;
   llmModel?: string;
