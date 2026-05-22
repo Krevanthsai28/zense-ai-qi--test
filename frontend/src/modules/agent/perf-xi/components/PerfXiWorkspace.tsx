@@ -68,8 +68,6 @@ export function PerfXiWorkspace() {
   const [lastGfItems, setLastGfItems] = useState<GreenfieldRunItem[] | null>(null);
   const [lastGfContext, setLastGfContext] = useState<string>("");
   const [lastGfRegion, setLastGfRegion] = useState<string>("");
-  const [lastGfProjectName, setLastGfProjectName] = useState<string>("");
-  const [lastGfSpecifyApp, setLastGfSpecifyApp] = useState<string>("");
   const [selectedGfTestTypes, setSelectedGfTestTypes] = useState<string[]>([...ALL_TEST_TYPES]);
 
   // ── LLM settings (shared across all input stages) ─────────────────────────
@@ -165,13 +163,11 @@ export function PerfXiWorkspace() {
 
   // ── Run handlers ───────────────────────────────────────────────────────────
   const handleRunGreenfield = useCallback(
-    async (items: GreenfieldRunItem[], additionalContext: string, region: string = "", selectedTestTypes: string[] = [...ALL_TEST_TYPES], projectName: string = "", specifyApplication: string = "") => {
+    async (items: GreenfieldRunItem[], additionalContext: string, region: string = "", selectedTestTypes: string[] = [...ALL_TEST_TYPES]) => {
       setLastGfItems(items);
       setSelectedGfTestTypes(selectedTestTypes);
       setLastGfContext(additionalContext);
       setLastGfRegion(region);
-      setLastGfProjectName(projectName);
-      setLastGfSpecifyApp(specifyApplication);
       setStep("results");
       setMultiGfResults(null);
       setMultiGfActiveTab(0);
@@ -183,8 +179,6 @@ export function PerfXiWorkspace() {
           brdFilePath: items[0].filePath,
           additionalContext: additionalContext || undefined,
           geography: region || undefined,
-          projectName: projectName || undefined,
-          specifyApplication: specifyApplication || undefined,
           resetVectorStore: false,
           llmProviderId: llmPicker.providerId,
           llmModel: llmPicker.model,
@@ -204,8 +198,6 @@ export function PerfXiWorkspace() {
               brdFilePath: item.filePath,
               additionalContext: additionalContext || undefined,
               geography: region || undefined,
-              projectName: projectName || undefined,
-              specifyApplication: specifyApplication || undefined,
               resetVectorStore: false,
               llmProviderId: llmPicker.providerId,
               llmModel: llmPicker.model,
@@ -232,9 +224,9 @@ export function PerfXiWorkspace() {
       if (!lastGfItems) return;
       // Merge original context with overrides
       const merged = [lastGfContext, overrideContext].filter(Boolean).join("\n\n");
-      await handleRunGreenfield(lastGfItems, merged, lastGfRegion, selectedGfTestTypes, lastGfProjectName, lastGfSpecifyApp);
+      await handleRunGreenfield(lastGfItems, merged, lastGfRegion);
     },
-    [lastGfItems, lastGfContext, lastGfRegion, selectedGfTestTypes, lastGfProjectName, lastGfSpecifyApp, handleRunGreenfield],
+    [lastGfItems, lastGfContext, lastGfRegion, handleRunGreenfield],
   );
 
   const handleRunBrownfield = (cfg: Parameters<typeof runBrownfieldFlow>[0]) => {

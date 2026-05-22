@@ -325,20 +325,6 @@ DOMAIN_JOURNEY_FUNNELS: dict = {
         {"name": "Exception Handling","split_pct": 15, "sla_tier": "P2"},
         {"name": "Shipment Tracking", "split_pct": 10, "sla_tier": "P3"},
     ],
-    "insurance": [
-        {"name": "Policy Issuance / Underwriting", "split_pct": 30, "session_min": 20.0, "sla_tier": "P1"},
-        {"name": "Claims Submission",              "split_pct": 25, "session_min": 15.0, "sla_tier": "P1"},
-        {"name": "Policy Renewal",                 "split_pct": 20, "session_min": 10.0, "sla_tier": "P2"},
-        {"name": "Quote Generation",               "split_pct": 15, "session_min":  8.0, "sla_tier": "P2"},
-        {"name": "Customer / Policy Enquiry",      "split_pct": 10, "session_min":  5.0, "sla_tier": "P3"},
-    ],
-    "manufacturing_supply_chain": [
-        {"name": "Work Order Management",   "split_pct": 30, "session_min": 12.0, "sla_tier": "P1"},
-        {"name": "Inventory & BOM",         "split_pct": 25, "session_min":  8.0, "sla_tier": "P2"},
-        {"name": "Quality Inspection",      "split_pct": 20, "session_min": 10.0, "sla_tier": "P2"},
-        {"name": "Procurement / Sourcing",  "split_pct": 15, "session_min":  8.0, "sla_tier": "P2"},
-        {"name": "Reporting & Analytics",   "split_pct": 10, "session_min":  5.0, "sla_tier": "P3"},
-    ],
 }
 
 # Domains that use PATH A (Application Throughput Model — Algorithm 3A).
@@ -381,16 +367,6 @@ DOMAIN_SLA_TIERS: dict = {
         "order": "P1", "dispatch": "P1", "pod": "P1",
         "route": "P2", "manifest": "P2", "exception": "P2",
         "tracking": "P3",
-    },
-    "insurance": {
-        "policy issuance": "P1", "underwriting": "P1", "claims": "P1", "claim": "P1",
-        "renewal": "P2", "quote": "P2", "endorsement": "P2",
-        "enquiry": "P3", "inquiry": "P3", "profile": "P3",
-    },
-    "manufacturing_supply_chain": {
-        "work order": "P1", "production": "P1",
-        "inventory": "P2", "quality": "P2", "procurement": "P2",
-        "reporting": "P3", "analytics": "P3",
     },
 }
 
