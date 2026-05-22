@@ -4,6 +4,7 @@ import { agentController } from "./agent.controller.js";
 import { executionController } from "../execution/execution.controller.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
 import { getRouting } from "../../integrations/ai/agent-routing.js";
+import { getStreamProgress } from "../../integrations/ai/upstream-sse.client.js";
 import { logger } from "../../core/logger/index.js";
 
 const upload = multer({
@@ -24,6 +25,17 @@ router.post("/:agentCode/stream", executionController.streamAgent);
 
 // POST /agents/:agentCode/execute-multipart — one-off multipart (no pipeline-run persistence)
 router.post("/:agentCode/execute-multipart", upload.any(), executionController.executeAgentMultipart);
+
+// GET /agents/:agentCode/progress/:progressKey — read in-memory progress for an active stream.
+// Used by the frontend as a fallback when corporate proxies buffer the SSE connection.
+router.get("/:agentCode/progress/:progressKey", (req, res) => {
+  const entry = getStreamProgress(req.params.progressKey!);
+  if (!entry) {
+    res.status(204).end();
+    return;
+  }
+  res.json({ stage: entry.stage, percent: entry.percent, updatedAt: entry.updatedAt });
+});
 
 // POST /agents/:agentCode/cancel — proxy cancel request to upstream agent
 router.post("/:agentCode/cancel", async (req, res) => {
