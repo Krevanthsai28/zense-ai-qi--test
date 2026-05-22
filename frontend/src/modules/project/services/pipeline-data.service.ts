@@ -797,7 +797,7 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
       found: !!run,
       validated: run?.validated,
     });
-    if (run) return run;
+    if (run) return filterUpstreamHandoff(previousAgentId, run);
   }
 
   // Otherwise, use the current/latest output
@@ -807,9 +807,39 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
     validated: output?.validated,
     runId: output?.runId,
   });
-  if (output?.data) return output;
+  if (output?.data) return filterUpstreamHandoff(previousAgentId, output);
 
   return null;
+}
+
+/**
+ * When an upstream agent supports per-item approval, only forward approved
+ * items to the downstream agent. Items with no approval_status are treated
+ * as approved (backward compatibility for outputs generated before the
+ * approval workflow shipped).
+ *  - CaseGeni filters `data.test_cases` by `approval_status`
+ *  - DeepSpeci filters `data.user_stories` by `approval_status`
+ */
+function filterUpstreamHandoff(previousAgentId: string, output: AgentOutput): AgentOutput {
+  if (previousAgentId === "casegeni") {
+    const data = output.data as { test_cases?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.test_cases)) return output;
+    const filtered = data.test_cases.filter(
+      (tc) => !tc.approval_status || tc.approval_status === "approved",
+    );
+    if (filtered.length === data.test_cases.length) return output;
+    return { ...output, data: { ...data, test_cases: filtered } };
+  }
+  if (previousAgentId === "deepspeci") {
+    const data = output.data as { user_stories?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.user_stories)) return output;
+    const filtered = data.user_stories.filter(
+      (s) => !s.approval_status || s.approval_status === "approved",
+    );
+    if (filtered.length === data.user_stories.length) return output;
+    return { ...output, data: { ...data, user_stories: filtered } };
+  }
+  return output;
 }
 
 // ─── Backend hydration ────────────────────────────────────────────────────────

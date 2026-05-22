@@ -18,6 +18,8 @@ import { resolveAgentRoute, getNextAgentInPipeline, getAgentDisplayName } from "
 interface ResultsDashboardProps {
   result: CaseGeniResult;
   selectedRunId?: string | null;  // Current run being viewed (for historical run support)
+  /** When provided, table allows editing/approving and propagates updates */
+  onResultChange?: (next: CaseGeniResult) => void;
   // KB panel props
   providerId?: string;
   filterDomains?: string[];
@@ -38,12 +40,33 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "export", label: "Export" },
 ];
 
-export function ResultsDashboard({ result, selectedRunId, providerId, filterDomains, fetchProjects, createProject, bulkSave }: ResultsDashboardProps) {
+export function ResultsDashboard({ result, selectedRunId, onResultChange, providerId, filterDomains, fetchProjects, createProject, bulkSave }: ResultsDashboardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const [showApprovalWarning, setShowApprovalWarning] = useState(false);
   const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const { manifest } = result;
+
+  const approvalCounts = (() => {
+    let approved = 0, pending = 0, rejected = 0, untouched = 0;
+    for (const tc of result.test_cases ?? []) {
+      if (tc.approval_status === "approved") approved++;
+      else if (tc.approval_status === "pending") pending++;
+      else if (tc.approval_status === "rejected") rejected++;
+      else untouched++;
+    }
+    // Treat untouched as approved for backwards compat
+    return { approved: approved + untouched, pending, rejected, untouched };
+  })();
+
+  const downstreamCount = approvalCounts.approved;
+  const hasUnresolved = approvalCounts.pending > 0;
+
+  const handleTestCasesChange = (next: Parameters<NonNullable<typeof onResultChange>>[0]["test_cases"]) => {
+    if (!onResultChange) return;
+    onResultChange({ ...result, test_cases: next });
+  };
 
   const kbEnabled = !!(fetchProjects && createProject && bulkSave);
 
@@ -160,7 +183,12 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
       {/* Tab content */}
       <div>
         {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
-        {activeTab === "tests" && <TestCasesTable testCases={result.test_cases} />}
+        {activeTab === "tests" && (
+          <TestCasesTable
+            testCases={result.test_cases}
+            onChange={onResultChange ? handleTestCasesChange : undefined}
+          />
+        )}
         {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
         {activeTab === "export" && <ExportPanel result={result} />}
       </div>
@@ -225,6 +253,13 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                       )}
                       <Button
                         onClick={() => {
+                          if (downstreamCount === 0) {
+                            return; // disabled below
+                          }
+                          if (hasUnresolved && !showApprovalWarning) {
+                            setShowApprovalWarning(true);
+                            return;
+                          }
                           validateOutput("casegeni", selectedRunId ?? undefined);
                           sessionStorage.setItem("pipelineContext", JSON.stringify({
                             projectId: pipelineContext.projectId,
@@ -239,9 +274,20 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                           router.push(resolveAgentRoute(nextId));
                         }}
                         className="gap-2"
+                        disabled={downstreamCount === 0}
+                        title={
+                          downstreamCount === 0
+                            ? "Approve at least one test case before continuing"
+                            : undefined
+                        }
                       >
                         <Send className="w-4 h-4" />
                         Validate & Continue to {nextName}
+                        {downstreamCount !== result.test_cases.length && (
+                          <span className="ml-1 text-[10px] bg-white/20 rounded-full px-1.5 py-0.5">
+                            {downstreamCount}/{result.test_cases.length}
+                          </span>
+                        )}
                         <ArrowRight className="w-4 h-4" />
                       </Button>
                     </div>
@@ -272,6 +318,57 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
                 </>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* Approval warning modal */}
+      {showApprovalWarning && pipelineContext && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-card border border-border rounded-xl shadow-xl max-w-md w-full mx-4 p-6 space-y-4">
+            <h3 className="text-lg font-semibold">Send only approved test cases?</h3>
+            <p className="text-sm text-muted-foreground">
+              You have <strong>{approvalCounts.pending}</strong> test case
+              {approvalCounts.pending === 1 ? "" : "s"} still pending review. Only the{" "}
+              <strong>{approvalCounts.approved}</strong> approved test case
+              {approvalCounts.approved === 1 ? "" : "s"} will be sent to the next agent.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {approvalCounts.rejected > 0 && (
+                <>Rejected ({approvalCounts.rejected}) will be excluded. </>
+              )}
+              You can review pending ones in the Test Cases tab before continuing.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setShowApprovalWarning(false)}>
+                Go back &amp; review
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const nextId = getNextAgentInPipeline(
+                    pipelineContext.pipelineAgentIds,
+                    "casegeni",
+                  );
+                  if (!nextId) return;
+                  setShowApprovalWarning(false);
+                  validateOutput("casegeni", selectedRunId ?? undefined);
+                  sessionStorage.setItem("pipelineContext", JSON.stringify({
+                    projectId: pipelineContext.projectId,
+                    projectName: pipelineContext.projectName,
+                    pipelineId: pipelineContext.pipelineId,
+                    pipelineName: pipelineContext.pipelineName,
+                    humanInLoop: pipelineContext.humanInLoop,
+                    pipelineRunId: pipelineContext.pipelineRunId,
+                    previousRunId: selectedRunId ?? undefined,
+                    pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                  }));
+                  router.push(resolveAgentRoute(nextId));
+                }}
+              >
+                Continue with {approvalCounts.approved} approved
+              </Button>
+            </div>
           </div>
         </div>
       )}
