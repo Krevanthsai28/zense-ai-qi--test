@@ -866,14 +866,27 @@ def _clean_json_string(text: str) -> str:
     # Handle string values with single quotes: : 'value' -> : "value"
     text = _re.sub(r"(:\s*)\'([^']*?)\'(\s*[,}\]])", r'\1"\2"\3', text)
     
-    # Fix unescaped newlines inside string values (common LLM error)
+    # Fix unescaped newlines inside string values (common LLM error).
+    #
+    # IMPORTANT: do NOT use re.DOTALL here. JSON strings cannot legally
+    # contain raw newlines, so when the LLM emits an unterminated string
+    # (e.g. `"AC1: … 5 seconds.` then newline → more text), a DOTALL match
+    # will hop across the newline to the next `"` many lines later — which
+    # may belong to a completely different field. The regex would then
+    # cheerfully collapse the entire skipped region (often the rest of the
+    # JSON document, including subsequent stories) into a single "string"
+    # value, producing syntactically valid but semantically garbage output.
+    #
+    # By omitting DOTALL we only fix the much narrower case of a string
+    # whose closing quote is on the SAME line; broken multi-line strings
+    # are left for the downstream incremental-repair pass to detect.
     def fix_multiline_strings(match):
         s = match.group(0)
         s = s.replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
         return s
-    
-    # Match JSON strings and fix internal newlines
-    text = _re.sub(r'"(?:[^"\\]|\\.)*"', fix_multiline_strings, text, flags=_re.DOTALL)
+
+    # Match JSON strings WITHIN a single line only — no DOTALL.
+    text = _re.sub(r'"(?:[^"\\\n]|\\.)*"', fix_multiline_strings, text)
     
     # Fix unterminated strings at end of JSON (truncated output)
     lines = text.split('\n')

@@ -2,6 +2,7 @@
   "watch": ["src"],
   "ext": "js,json",
   "ignore": [
+    "src/dsl/**",
     "generated-projects/**",
     "configs/**",
     "uploads/**",

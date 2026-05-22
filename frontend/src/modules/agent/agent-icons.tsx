@@ -13,6 +13,7 @@ import {
   Accessibility,
   ClipboardCheck,
   Banknote,
+  Eye,
   type LucideIcon,
   Gamepad2,
 } from "lucide-react";
@@ -134,6 +135,13 @@ export const AGENT_ICONS: Record<string, AgentIconConfig> = {
     solidBg: "bg-teal-100 dark:bg-teal-900/30",
     iconColor: "text-teal-600 dark:text-teal-400",
     borderColor: "border-teal-500/50",
+  },
+  "visual-detector": {
+    Icon: Eye,
+    gradient: "from-blue-500 to-violet-600",
+    solidBg: "bg-blue-100 dark:bg-violet-900/30",
+    iconColor: "text-blue-600 dark:text-violet-400",
+    borderColor: "border-violet-500/50",
   },
 };
 

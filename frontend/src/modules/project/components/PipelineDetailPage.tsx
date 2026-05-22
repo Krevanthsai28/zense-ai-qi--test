@@ -23,7 +23,7 @@ import { logActivity, getProjectActivitiesAsync } from "../services/activity.ser
 import {
   getPipelineData, clearCurrentOutputs, createPipelineRun,
   getCurrentPipelineRunId, getPipelineRuns, getAgentRunHistory,
-  getAgentRunById, updatePipelineRunSnapshot,
+  getAgentRunById, getAgentOutput, updatePipelineRunSnapshot,
   getLatestRunIdForAgent,
   hydrateProjectFromBackendAsync,
   formatDisplayRunId,
@@ -71,6 +71,14 @@ function AgentSnapshotFlow({
           const lastRun = getAgentRunById(pipelineId, agent.agentId, lastRunId);
           if (!isValidated && lastRun?.validated === true) {
             isValidated = true;
+          }
+          // Fallback: if the run wasn't found by ID (stale ID mismatch after
+          // backend sync), check the latest output directly.
+          if (!isValidated && !lastRun) {
+            const latestOutput = getAgentOutput(pipelineId, agent.agentId);
+            if (latestOutput?.validated === true) {
+              isValidated = true;
+            }
           }
         }
 
@@ -238,6 +246,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
               scoped[agentId] = fromHistory;
             } else if (data.outputs[agentId]?.runId === lastRunId) {
               scoped[agentId] = data.outputs[agentId];
+            } else if (data.outputs[agentId]) {
+              // Fallback: run ID mismatch (can happen after backend sync patches
+              // runHistory IDs but agentRuns still has old local IDs). Use the
+              // latest output for this agent regardless of ID match.
+              scoped[agentId] = data.outputs[agentId];
             }
           }
         }
@@ -259,11 +272,14 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
     const onVis = () => {
       if (document.visibilityState === "visible") void loadData();
     };
+    const onPipelineDataUpdated = () => void loadData();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pipeline-data-updated", onPipelineDataUpdated);
     return () => {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pipeline-data-updated", onPipelineDataUpdated);
     };
   }, [loadData]);
 
@@ -502,26 +518,47 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
               <Settings className="w-4 h-4 mr-2" />Edit Pipeline
             </Button>
             {pipelineAgents.length > 0 && (
-              <Button
-                size="sm"
-                variant={hasAnyExecution ? "outline" : "default"}
-                className="gap-2"
-                onClick={() => {
-                  const firstAgent = pipelineAgents[0];
-                  if (hasAnyExecution) {
-                    clearCurrentOutputs(pipelineId);
-                    setAgentOutputs({});
-                    startAgent(firstAgent.agentId, true);
-                  } else {
-                    startAgent(firstAgent.agentId);
-                  }
-                }}
-              >
-                {hasAnyExecution
-                  ? <><RefreshCw className="w-4 h-4" />Finish &amp; Start New Pipeline</>
-                  : <><Play className="w-4 h-4" />Run Pipeline</>
-                }
-              </Button>
+              hasAnyExecution ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => {
+                      const ok = window.confirm(
+                        "Start a new pipeline run?\n\nThis archives the current run's outputs and resets every agent in this pipeline. Validated results from this run will remain in run history but the workspace will start fresh."
+                      );
+                      if (!ok) return;
+                      const firstAgent = pipelineAgents[0];
+                      clearCurrentOutputs(pipelineId);
+                      setAgentOutputs({});
+                      startAgent(firstAgent.agentId, true);
+                    }}
+                  >
+                    <RefreshCw className="w-4 h-4" />Start New Run
+                  </Button>
+                  {(() => {
+                    const nextIdx = pipelineAgents.findIndex(a => !agentOutputs[a.agentId]?.validated);
+                    if (nextIdx < 0) return null;
+                    const next = pipelineAgents[nextIdx];
+                    const hasOutput = !!agentOutputs[next.agentId];
+                    return (
+                      <Button size="sm" className="gap-2" onClick={() => (hasOutput ? viewAgent(next.agentId) : startAgent(next.agentId))}>
+                        <Send className="w-4 h-4" />Continue Pipeline
+                      </Button>
+                    );
+                  })()}
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="gap-2"
+                  onClick={() => startAgent(pipelineAgents[0].agentId)}
+                >
+                  <Play className="w-4 h-4" />Run Pipeline
+                </Button>
+              )
             )}
           </div>
         </div>
@@ -545,15 +582,50 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                 const isValidated = output?.validated === true;
                 const prevValidated = index === 0 || agentOutputs[pipelineAgents[index - 1]?.agentId]?.validated === true;
                 const canContinue = prevValidated && !hasResults;
+                // Tile-level click target: View if there are results, otherwise Start when ready.
+                const tileActionable = hasResults || canContinue;
+                const handleTileClick = () => {
+                  if (!tileActionable) return;
+                  if (hasResults) {
+                    viewAgent(agent.agentId);
+                  } else if (canContinue) {
+                    startAgent(agent.agentId);
+                  }
+                };
+                // Re-run is destructive when any downstream agent has already been validated.
+                const downstreamValidated = pipelineAgents
+                  .slice(index + 1)
+                  .some(a => agentOutputs[a.agentId]?.validated === true);
+                const handleRerun = (e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  if (downstreamValidated) {
+                    const ok = window.confirm(
+                      `Re-running "${agent.name}" will leave downstream validated outputs out of sync with the new result. Continue?`
+                    );
+                    if (!ok) return;
+                  }
+                  startAgent(agent.agentId);
+                };
                 return (
                   <div key={agent.id} className="flex items-center gap-3">
-                    <div className={cn(
-                      "group relative flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all min-w-[140px]",
-                      isValidated ? "border-green-500/50 bg-green-50/50 dark:bg-green-950/20"
-                        : hasResults ? "border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20"
-                          : canContinue ? "border-primary/50 bg-primary/5"
-                            : "border-border bg-card",
-                    )}>
+                    <div
+                      role={tileActionable ? "button" : undefined}
+                      tabIndex={tileActionable ? 0 : undefined}
+                      onClick={handleTileClick}
+                      onKeyDown={tileActionable ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleTileClick();
+                        }
+                      } : undefined}
+                      className={cn(
+                        "group relative flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all min-w-[140px]",
+                        tileActionable && "cursor-pointer hover:shadow-md hover:-translate-y-0.5",
+                        isValidated ? "border-green-500/50 bg-green-50/50 dark:bg-green-950/20"
+                          : hasResults ? "border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20"
+                            : canContinue ? "border-primary/50 bg-primary/5"
+                              : "border-border bg-card",
+                      )}>
                       <div className="relative">
                         <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center bg-gradient-to-br", ic.gradient)}>
                           <ic.Icon className="w-6 h-6 text-white" />
@@ -580,7 +652,12 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                       </span>
                       <div className="flex items-center gap-1 mt-1">
                         {hasResults && (
-                          <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={() => viewAgent(agent.agentId)}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs gap-1"
+                            onClick={(e) => { e.stopPropagation(); viewAgent(agent.agentId); }}
+                          >
                             <Eye className="w-3 h-3" />View
                           </Button>
                         )}
@@ -588,7 +665,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                           <Button
                             variant={canContinue && !hasResults ? "default" : "outline"}
                             size="sm" className="h-7 text-xs gap-1"
-                            onClick={() => startAgent(agent.agentId)}
+                            onClick={hasResults ? handleRerun : (e) => { e.stopPropagation(); startAgent(agent.agentId); }}
                           >
                             <Play className="w-3 h-3" />{hasResults ? "Re-run" : "Start"}
                           </Button>
@@ -806,16 +883,23 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                     </div>
                                     <div className="space-y-1.5 ml-10">
                                       {runIds.map((runId, ri) => {
-                                        const run = getAgentRunById(pipelineId, agent.agentId, runId);
+                                        let run = getAgentRunById(pipelineId, agent.agentId, runId);
+                                        // Fallback: if run ID lookup fails (stale ID after backend sync),
+                                        // use the latest output for this agent so the entry still renders.
+                                        if (!run) {
+                                          run = getAgentOutput(pipelineId, agent.agentId);
+                                        }
                                         if (!run) return null;
                                         const isV = run.validated === true;
                                         const d = run.data as Record<string, unknown>;
                                         let summary = "";
                                         if (agent.agentId === "deepspeci") { const s = d?.user_stories as unknown[]; summary = s ? `${s.length} user stories` : ""; }
                                         else if (agent.agentId === "casegeni") { const s = d?.test_cases as unknown[]; summary = s ? `${s.length} test cases` : ""; }
-                                        else if (agent.agentId === "auto-playpilot") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId === "auto-playpilot:execution") { const t = d?.totals as { total?: number; passed?: number; failed?: number } | undefined; summary = t ? `${t.total ?? 0} tests (${t.passed ?? 0} passed, ${t.failed ?? 0} failed)` : "Execution complete"; }
+                                        else if (agent.agentId === "defect-intelligence") { const s = d?.summary as { failed?: number } | undefined; summary = s?.failed ? `${s.failed} defects analysed` : "Analysis complete"; }
                                         return (
-                                          <div key={runId} className="flex items-center justify-between py-1.5 px-3 rounded-lg border bg-card border-border">
+                                          <div key={`${runId}-${ri}`} className="flex items-center justify-between py-1.5 px-3 rounded-lg border bg-card border-border">
                                             <div className="flex items-center gap-2 text-xs">
                                               <span className="text-muted-foreground font-mono">Run {ri + 1}</span>
                                               <span className="text-muted-foreground">·</span>

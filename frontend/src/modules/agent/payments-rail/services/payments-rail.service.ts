@@ -22,6 +22,9 @@ import type {
 const BASE_URL =
   process.env.NEXT_PUBLIC_PAYMENTS_RAIL_URL ?? "http://localhost:8012";
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+
 // ─── Config / health ─────────────────────────────────────────────────────────
 
 export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConfig | null> {
@@ -36,7 +39,7 @@ export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConf
 
 export async function checkPaymentsRailHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${BASE_URL}/health`);
+    const r = await fetch(`${API_BASE_URL}/agents/payments-rail/health`);
     return r.ok;
   } catch {
     return false;
@@ -152,7 +155,7 @@ export function streamGenerate(
 export async function cancelGenerate(taskId: string): Promise<void> {
   try {
     await fetch(
-      `${BASE_URL}/generate/cancel?task_id=${encodeURIComponent(taskId)}`,
+      `${API_BASE_URL}/agents/payments-rail/cancel?task_id=${encodeURIComponent(taskId)}`,
       { method: "POST" },
     );
   } catch {

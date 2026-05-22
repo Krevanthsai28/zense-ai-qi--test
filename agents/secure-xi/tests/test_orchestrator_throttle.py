@@ -11,23 +11,23 @@ class OrchestratorThrottleTests(unittest.TestCase):
         orch = SecurityOrchestrator()
         value = orch._agent_throttle_seconds(
             llm_mode="deterministic",
-            llm_provider="openai",
+            llm_provider="none",
             llm_model="",
         )
         self.assertEqual(value, 0.0)
 
-    def test_grok_heavy_model_gets_higher_default_throttle(self) -> None:
+    def test_groq_heavy_model_gets_higher_default_throttle(self) -> None:
         orch = SecurityOrchestrator()
         with patch.dict("os.environ", {}, clear=False):
             heavy = orch._agent_throttle_seconds(
                 llm_mode="llm_only",
-                llm_provider="grok",
-                llm_model="grok-3-fast",
+                llm_provider="groq",
+                llm_model="openai/gpt-oss-120b",
             )
             light = orch._agent_throttle_seconds(
                 llm_mode="llm_only",
-                llm_provider="grok",
-                llm_model="grok-3-mini",
+                llm_provider="groq",
+                llm_model="llama-3.1-8b-instant",
             )
         self.assertGreater(heavy, light)
         self.assertGreater(light, 0.0)
@@ -37,8 +37,8 @@ class OrchestratorThrottleTests(unittest.TestCase):
         with patch.dict("os.environ", {"LLM_AGENT_THROTTLE_SECONDS": "2.75"}, clear=False):
             value = orch._agent_throttle_seconds(
                 llm_mode="llm_only",
-                llm_provider="grok",
-                llm_model="grok-3-mini",
+                llm_provider="groq",
+                llm_model="llama-3.1-8b-instant",
             )
         self.assertEqual(value, 2.75)
 

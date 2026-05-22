@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Layers, FileCode2, Code2, ArrowRight, FolderArchive } from "lucide-react";
+import { Layers, FileCode2, Code2, Play, ArrowRight, FolderArchive } from "lucide-react";
 import { getAgentIcon } from "../../agent-icons";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +19,7 @@ interface ModeCard {
 const MODES: ModeCard[] = [
   {
     id: "framework",
-    title: "Framework Generation",
+    title: "Framework and Script Generation",
     description:
       "Scaffold a complete, production-ready test automation framework from scratch — configured for your stack, language, and CI/CD pipeline.",
     bullets: [
@@ -36,7 +35,7 @@ const MODES: ModeCard[] = [
     id: "test-script",
     title: "Test Script Generation",
     description:
-      "Generate automation test scripts into an existing framework — upload your project or connect to a Git repository.",
+      "Generate automation test scripts — create a new framework or use an existing one (upload your project or connect a Git repository).",
     bullets: [
       "Upload framework ZIP or connect Git repo",
       "GitHub, Azure DevOps, GitLab, Bitbucket",
@@ -45,6 +44,20 @@ const MODES: ModeCard[] = [
     ],
     Icon: FileCode2,
     route: "/agents/auto-playpilot/test-script",
+  },
+  {
+    id: "test-execution",
+    title: "Test Execution",
+    description:
+      "Run generated Playwright tests against a live application, capture canonical HTML reports + execution logs, and feed results downstream to Defect Intelligence.",
+    bullets: [
+      "Discover spec & feature files from a generated project",
+      "Select tests by file, suite, or @tag",
+      "Native Playwright CLI + headed/headless toggle",
+      "HTML report · execution log · normalized summary",
+    ],
+    Icon: Play,
+    route: "/agents/auto-playpilot/test-execution",
   },
   {
     id: "code-conversion",
@@ -63,29 +76,10 @@ const MODES: ModeCard[] = [
   },
 ];
 
-/* ── Badge counter (reads localStorage for generated project counts) ───── */
-const BADGE_STORAGE_KEY = "zenseai_autoplaypilot_mode_counts";
-
-function getModeCounts(): Record<string, number> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(BADGE_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
 /* ── Component ────────────────────────────────────────────────────────────── */
 export function ModeLanding() {
   const router = useRouter();
   const { Icon: AgentIcon, gradient } = getAgentIcon("auto-playpilot");
-  const [counts, setCounts] = useState<Record<string, number>>({});
-
-  // Hydrate counts from localStorage after mount
-  useEffect(() => {
-    setCounts(getModeCounts());
-  }, []);
 
   return (
     <div className="space-y-8">
@@ -118,9 +112,8 @@ export function ModeLanding() {
       </div>
 
       {/* Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {MODES.map(({ id, title, description, bullets, Icon, route, disabled }) => {
-          const count = counts[id] || 0;
           return (
             <button
               key={id}
@@ -134,13 +127,6 @@ export function ModeLanding() {
                   : "hover:border-amber-500/50 hover:shadow-lg hover:shadow-amber-500/5 cursor-pointer",
               )}
             >
-              {/* Badge */}
-              {count > 0 && (
-                <span className="absolute top-3 right-3 px-2 py-0.5 text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 rounded-full">
-                  {count} project{count !== 1 ? "s" : ""}
-                </span>
-              )}
-
               {/* Coming Soon */}
               {disabled && (
                 <span className="absolute top-3 right-3 px-2 py-0.5 text-[10px] font-semibold bg-muted text-muted-foreground rounded-full">
