@@ -302,6 +302,7 @@ DOMAIN_JOURNEY_FUNNELS: dict = {
         {"name": "Account Services","split_pct": 20, "session_min": 4.0, "sla_tier": "P2"},
         {"name": "Balance / Profile","split_pct":10, "session_min": 2.0, "sla_tier": "P3"},
     ],
+    
     "healthcare": [
         {"name": "Clinical Encounter","split_pct": 30, "session_min": 20.0, "sla_tier": "P1"},
         {"name": "Lab Results",       "split_pct": 20, "session_min":  5.0, "sla_tier": "P1"},
