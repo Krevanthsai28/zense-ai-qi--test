@@ -1,15 +1,22 @@
 "use client";
 
+import { useState } from "react";
 import {
   Radar, Target, ScanLine, Globe, Bug, Package, Search,
   Shield, Zap, FileText, ListChecks, Info, AlertTriangle, ExternalLink,
+  Lock, CheckCircle2,
   ChevronDown,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { isSecurityToolConfigured } from "@/modules/integrations/services/integration.service";
+import type { SecurityToolId } from "@/modules/integrations/services/integration.service";
 import type { SecureXiAgentId, SecureXiAgentDef } from "../types";
 import { SECUREXI_AGENTS } from "../types";
+import { ToolDetectionPanel } from "./ToolDetectionPanel";
 import type { LucideIcon } from "lucide-react";
 
 const AGENT_ICONS: Record<SecureXiAgentId, LucideIcon> = {
@@ -20,6 +27,8 @@ const AGENT_ICONS: Record<SecureXiAgentId, LucideIcon> = {
   fuzzing_pentest_automation: Bug,
   dependency_cve_analysis: Package,
   recon: Search,
+    sso_auth_executor: Lock,
+    authenticated_api_testing: CheckCircle2,
   zap_scan: Zap,
   burp_scan: Shield,
   api_fuzz: Bug,
@@ -77,6 +86,8 @@ interface AgentSelectorProps {
   onChange: (selected: SecureXiAgentId[]) => void;
   onContinue: () => void;
   onLoadSample: () => void;
+  /** Called when the SSO quick-start email is confirmed, so the workspace can pre-fill credentials */
+  onSsoInit?: (email: string) => void;
 }
 
 function IntegrationBadge({ toolId }: { toolId: "owasp-zap" | "burp-suite" | "nuclei" }) {
@@ -171,7 +182,47 @@ export function AgentSelector({
   onChange,
   onContinue,
   onLoadSample,
+  onSsoInit,
 }: AgentSelectorProps) {
+  // SSO quick-start state
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoEmail, setSsoEmail] = useState("");
+
+  /** The full chain of agents needed for SSO authenticated testing */
+  const SSO_AGENT_CHAIN: SecureXiAgentId[] = [
+    "api_vulnerability_testing",
+    "recon",
+    "sso_auth_executor",
+    "authenticated_api_testing",
+  ];
+
+  const handleSsoToggle = () => {
+    const next = !ssoEnabled;
+    setSsoEnabled(next);
+    if (next) {
+      // Auto-select the SSO agent chain, preserving existing selections
+      let updated = [...selected];
+      for (const id of SSO_AGENT_CHAIN) {
+        updated = withDependencies(id, updated);
+      }
+      onChange(updated);
+    } else {
+      // Deselect SSO-specific agents (keep others)
+      let updated = selected;
+      for (const id of ["sso_auth_executor", "authenticated_api_testing"] as SecureXiAgentId[]) {
+        updated = withoutDependents(id, updated);
+      }
+      onChange(updated);
+      setSsoEmail("");
+    }
+  };
+
+  const handleSsoEmailConfirm = () => {
+    if (ssoEmail.trim() && onSsoInit) {
+      onSsoInit(ssoEmail.trim());
+    }
+  };
+
   const toggle = (id: SecureXiAgentId) => {
     if (selected.includes(id)) {
       onChange(withoutDependents(id, selected));
@@ -186,8 +237,17 @@ export function AgentSelector({
     (a) => a.category === "strategy" && !a.auto,
   );
 
-  // Execution agents are only visible when their parent (api_vulnerability_testing) is selected
-  const showExecution = selected.includes("api_vulnerability_testing");
+  // Execution agents are visible when their parent (api_vulnerability_testing) is selected OR SSO quick-start is on
+  const showExecution = selected.includes("api_vulnerability_testing") || ssoEnabled;
+
+  // Collect unique tool IDs required by currently selected execution agents
+  const requiredTools = Array.from(
+    new Set(
+      selected
+        .map((id) => SECUREXI_AGENTS.find((a) => a.id === id)?.requiresIntegration)
+        .filter((t): t is SecurityToolId => !!t),
+    ),
+  );
 
   const selectAllAdvisory = () => {
     const ids = advisoryAgents.map((a) => a.id);
@@ -229,6 +289,80 @@ export function AgentSelector({
         <Button variant="ghost" size="sm" onClick={onLoadSample}>
           Load Sample
         </Button>
+      </div>
+
+      {/* SSO Quick Start */}
+      <div className={cn(
+        "rounded-xl border p-4 space-y-3 transition-colors",
+        ssoEnabled
+          ? "border-blue-400 dark:border-blue-600 bg-blue-50/40 dark:bg-blue-950/20"
+          : "border-border bg-card"
+      )}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
+              <Lock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">SSO / Authenticated Testing</p>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-selects the agents needed to test protected endpoints via OAuth, OIDC, SAML, or Basic Auth.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={ssoEnabled}
+            onClick={handleSsoToggle}
+            className={cn(
+              "relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors focus:outline-none",
+              ssoEnabled ? "bg-blue-500" : "bg-muted-foreground/30"
+            )}
+          >
+            <span
+              className={cn(
+                "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform",
+                ssoEnabled ? "translate-x-4" : "translate-x-1"
+              )}
+            />
+          </button>
+        </div>
+
+        {ssoEnabled && (
+          <div className="space-y-2 pt-1">
+            <Label htmlFor="sso-quick-email" className="text-xs">
+              SSO Username / Email
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="sso-quick-email"
+                type="email"
+                placeholder="testuser@example.com"
+                value={ssoEmail}
+                onChange={(e) => setSsoEmail(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { e.preventDefault(); handleSsoEmailConfirm(); }
+                }}
+                className="h-8 text-sm"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs whitespace-nowrap"
+                onClick={handleSsoEmailConfirm}
+                disabled={!ssoEmail.trim()}
+              >
+                Apply
+              </Button>
+            </div>
+            <p className="text-[10px] text-blue-600 dark:text-blue-400 flex items-center gap-1">
+              <Info className="w-3 h-3 flex-shrink-0" />
+              Adds: API Testing → Recon → SSO Auth Executor → Authenticated API Testing
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Advisory Agents */}
@@ -290,7 +424,16 @@ export function AgentSelector({
             <span>Select <strong>API & Endpoint Vulnerability Testing</strong> above to unlock live scanning tools (ZAP, Burp Suite, API Fuzzing).</span>
           </div>
         )}
-      </div>
+        {/* Tool detection panel — visible when execution agents with tool deps are selected */}
+        {showExecution && requiredTools.length > 0 && (
+          <ToolDetectionPanel
+            requiredTools={requiredTools}
+            onConfigured={() => {
+              // Trigger a re-render so IntegrationBadge updates
+              onChange([...selected]);
+            }}
+          />
+        )}      </div>
 
       {/* Strategy (optional manual selection) */}
       {manualStrategyAgents.length > 0 && (

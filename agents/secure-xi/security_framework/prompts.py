@@ -257,6 +257,81 @@ REQUIRED OUTPUTS:
 Group findings by: authentication, authorization, input validation, dependency, monitoring, infrastructure.
 Produce at minimum 8 remediation tickets.
 """,
+
+    "sso_planning": """Task: Perform comprehensive SSO endpoint discovery and attack surface mapping, then produce a prioritized security test plan.
+
+REQUIRED OUTPUTS (populate all fields with specific, non-generic values):
+1. sso_indicators:
+   - oauth_endpoints: all detected OAuth/OIDC endpoint URLs (authorize, token, callback, revoke, introspect, userinfo)
+   - saml_endpoints: all detected SAML endpoint URLs (SSO, ACS, SLO, metadata)
+   - oidc_endpoints: all detected OIDC-specific endpoints (jwks_uri, end_session, userinfo)
+   - jwt_detected: true/false with evidence (auth header pattern, library name, or endpoint clue)
+   - detected_idps: list with evidence — e.g. "auth0" (detected via *.auth0.com hostname pattern)
+   - detected_flows: list of confirmed or inferred flows — e.g. authorization_code, pkce, client_credentials, saml2
+2. test_plan: ordered list of 20+ test items, each with:
+   - priority: critical / high / medium / low
+   - category: specific test name (e.g. jwt_alg_none, oauth_redirect_uri_abuse, saml_xsw)
+   - rationale: 1-2 sentence specific rationale based on detected technology
+   - prerequisites: what must be obtained first (e.g. valid access token, SAML response)
+   - mitre_technique: relevant ATT&CK technique ID (e.g. T1539, T1078, T1550.001)
+3. risk_priority: groupings of critical/high/medium/low test categories
+4. findings: 4-8 findings with specific evidence from the metadata:
+   - IdP fingerprinting findings with exact URL evidence
+   - Implicit flow warning if detected
+   - JWT algorithm concerns
+   - SAML HTTP/HTTPS findings
+   - Missing PKCE for public clients
+5. summary: with overall_risk justified by top finding
+
+Focus on: Auth0, Okta, Azure AD, Keycloak, and custom IdP detection patterns.
+Prioritize test plan by: token forgery risks > redirect abuse > session attacks > CSRF > info disclosure.
+""",
+
+    "sso_vuln_scan": """Task: Execute a comprehensive SSO vulnerability scan covering JWT, OAuth/OIDC, SAML, session, CSRF, and authorization attack classes.
+
+REQUIRED OUTPUTS:
+1. findings: minimum 12 findings covering all SSO attack categories:
+   JWT attacks (minimum 4):
+   - alg:none bypass (CWE-347) — include exploit payload example
+   - weak HMAC secret (CWE-321) — include hashcat command for offline cracking
+   - RS256→HS256 key confusion (CWE-347)
+   - Missing iss/aud/exp validation (CWE-287, CWE-613)
+
+   OAuth/OIDC attacks (minimum 4):
+   - Missing state parameter — include PoC CSRF URL
+   - redirect_uri manipulation — list bypass payloads: ../redirect, http://attacker.com%40legit.com
+   - Authorization code replay — replay window analysis
+   - Implicit flow token leakage — if detected
+
+   Session attacks (minimum 2):
+   - Session fixation — pre/post auth session ID comparison
+   - Insufficient logout — token revocation gap analysis
+
+   SAML attacks (if SAML detected, minimum 2):
+   - XSW attack variants (XSW-1 through XSW-8)
+   - Assertion replay window
+   - RelayState open redirect
+
+   CSRF (minimum 2):
+   - Login CSRF PoC
+   - Callback CSRF PoC
+
+   Authorization (minimum 2):
+   - IDOR on SSO-scoped resources
+   - Role claim manipulation
+
+2. Each finding must include:
+   - title, description (3-4 sentences, specific), severity, confidence
+   - cwe_ids, standards_mapping
+   - evidence_refs: specific probe result or payload used
+   - remediation: numbered 3-5 steps, concrete commands where applicable
+   - needs_human_review: true for SAML and JWT key confusion findings
+
+3. summary: with tests_executed, overall_risk, count by severity
+4. scan_mode: "dry_run" or "live"
+
+Prioritize findings that lead to account takeover, data exfiltration, or privilege escalation.
+""",
 }
 
 

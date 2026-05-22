@@ -45,6 +45,42 @@ export interface SecureXiInput {
   tags: string[];
   tech_stack: TechStack;
   security_context: SecurityContext;
+  sso_credentials?: SsoCredentials;
+  scan_mode?: ScanMode;
+  test_credentials?: SsoCredentials; // Alias for backend compatibility
+}
+
+export interface SsoCredentials {
+  enabled: boolean;
+  idp_type?: "oauth2" | "oauth2_password_grant" | "oauth2_implicit" | "oidc" | "saml2" | "basic_auth" | "auth0" | "okta" | "keycloak";
+  username?: string;
+  password?: string;
+  oauth_authorize_url?: string;
+  token_url?: string;
+  client_id?: string;
+  client_secret?: string;
+  scope?: string;
+}
+
+/** Per-agent scanner configuration: mode + agent-specific options */
+export interface AgentScanConfig {
+  mode: "dry_run" | "live";
+  // Recon-specific
+  probe_type?: "passive" | "active";
+  // ZAP-specific
+  spider_depth?: number;
+  active_scan?: boolean;
+  // Burp-specific
+  scan_type?: "passive" | "active" | "both";
+  // API Fuzz-specific
+  intensity?: "low" | "medium" | "high";
+}
+
+export interface ScanMode {
+  dry_run: boolean; // true = synthetic findings, false = real probes
+  recon_mode?: "dry_run" | "live"; // For recon agent specifically (legacy compat)
+  /** Per-agent overrides. Global dry_run = true only when ALL agent modes are dry_run. */
+  per_agent?: Partial<Record<SecureXiAgentId, AgentScanConfig>>;
 }
 
 // ─── Response: Findings ────────────────────────────────────────────────────────
@@ -171,6 +207,8 @@ export type SecureXiAgentId =
   | "fuzzing_pentest_automation"
   | "dependency_cve_analysis"
   | "recon"
+    | "sso_auth_executor"
+    | "authenticated_api_testing"
   | "zap_scan"
   | "burp_scan"
   | "api_fuzz"
@@ -274,6 +312,24 @@ export const SECUREXI_AGENTS: SecureXiAgentDef[] = [
     requiredFields: ["app_url", "application_name"],
     estimatedTime: "~30 sec",
     dependsOn: ["api_vulnerability_testing"],
+  },
+  {
+    id: "sso_auth_executor",
+    label: "SSO Authentication Executor",
+    description: "Automates OAuth 2.0 / OIDC / SAML / Basic Auth login flows to obtain authenticated session tokens for downstream testing.",
+    category: "execution",
+    requiredFields: ["app_url"],
+    estimatedTime: "~30 sec",
+    dependsOn: ["recon"],
+  },
+  {
+    id: "authenticated_api_testing",
+    label: "Authenticated API Testing",
+    description: "Tests authenticated REST APIs for IDOR, privilege escalation, authorization bypass, and business logic flaws using SSO-obtained tokens.",
+    category: "execution",
+    requiredFields: ["app_url", "api_inventory"],
+    estimatedTime: "~1 min",
+    dependsOn: ["sso_auth_executor"],
   },
   {
     id: "zap_scan",

@@ -39,6 +39,13 @@ const DEFAULT_INPUT: SecureXiInput = {
     business_criticality: "medium",
     deployment_env: "production",
   },
+  sso_credentials: {
+    enabled: false,
+  },
+  scan_mode: {
+    dry_run: true,
+    per_agent: {},
+  },
 };
 
 const SAMPLE_INPUT: SecureXiInput = {
@@ -70,6 +77,19 @@ const SAMPLE_INPUT: SecureXiInput = {
     internet_exposed: true,
     business_criticality: "critical",
     deployment_env: "production",
+  },
+  sso_credentials: {
+    enabled: true,
+    idp_type: "auth0",
+    username: "testuser@payments.example.com",
+    password: "TestPassword123!",
+    oauth_authorize_url: "https://payments.auth0.com/authorize",
+    token_url: "https://payments.auth0.com/oauth/token",
+    client_id: "xyz789abc",
+    scope: "openid profile email api",
+  },
+  scan_mode: {
+    dry_run: false,
   },
 };
 
@@ -308,6 +328,16 @@ export function SecureXiWorkspace() {
           onChange={setSelectedAgents}
           onContinue={() => setStep("configure")}
           onLoadSample={handleLoadSample}
+          onSsoInit={(email) => {
+            setForm((prev) => ({
+              ...prev,
+              sso_credentials: {
+                ...prev.sso_credentials,
+                enabled: true,
+                username: email,
+              },
+            }));
+          }}
         />
       )}
 
