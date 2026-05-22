@@ -681,7 +681,13 @@ class ExtractionEngine:
          When no LLM is configured the rule-based results are returned as-is.
     """
 
-    def __init__(self, rag_store: RAGStore, llm_client: Optional[LLMClient] = None, output_dir: Optional[str] = None):
+    def __init__(
+        self,
+        rag_store: RAGStore,
+        llm_client: Optional[LLMClient] = None,
+        output_dir: Optional[str] = None,
+        specify_application: str = "",
+    ):
         self.rag = rag_store
         self.output_dir = output_dir or OUTPUT_DIR
         self.llm = llm_client or LLMClient()
@@ -689,10 +695,15 @@ class ExtractionEngine:
         # extractors (e.g. _extract_journeys) are domain-aware.
         self._domain: str = getattr(rag_store, "_domain", "unknown")
         self._llm_available: bool = self.llm.is_available()
+        # When set, the extractor uses LLM knowledge of the named application
+        # as a fallback if the document does not contain sufficient data.
+        self._specify_application: str = specify_application.strip()
         if self._llm_available:
             print(f"[EXTRACTOR] Initialized with domain='{self._domain}' — hybrid mode (rules + LLM normalization)")
         else:
             print(f"[EXTRACTOR] Initialized with domain='{self._domain}' — rule-based mode (no LLM configured)")
+        if self._specify_application:
+            print(f"[EXTRACTOR] specify_application='{self._specify_application}' — LLM knowledge fallback enabled for journeys/user_roles")
 
     def extract_category(self, category: str) -> Dict[str, Any]:
         """
@@ -743,9 +754,36 @@ class ExtractionEngine:
         if self._llm_available:
             context = "\n\n---\n\n".join(c["text"] for c in retrieved_chunks[:8])
             system_prompt = _LLM_SYSTEM[category]
+
+            # When a specific application is named, allow the LLM to use its
+            # knowledge as a fallback for journeys and user_roles when the
+            # document does not contain sufficient data.
+            _app_ctx = self._specify_application
+            _app_fallback_categories = {"journeys", "user_roles"}
+            _use_app_fallback = bool(_app_ctx) and category in _app_fallback_categories
+
+            if _use_app_fallback:
+                _critical_rules = (
+                    f"CRITICAL RULES:\n"
+                    f"- First, extract items clearly stated in the BRD chunks above.\n"
+                    f"- Do NOT include items from other domains (domain is '{self._domain}').\n"
+                    f"- APPLICATION FALLBACK: if the document chunks do NOT contain sufficient "
+                    f"{category.replace('_', ' ')} data for '{_app_ctx}', you MAY derive the "
+                    f"standard {category.replace('_', ' ')} from your knowledge of '{_app_ctx}'. "
+                    f"Mark any derived item with a 'source' field set to 'LLM_DERIVED'.\n"
+                )
+            else:
+                _critical_rules = (
+                    f"CRITICAL RULES:\n"
+                    f"- Do NOT invent, infer, or assume values not in the BRD text above.\n"
+                    f"- Do NOT include items from other domains (domain is '{self._domain}').\n"
+                    f"- Do NOT hallucinate numbers, names, or requirements not in the BRD.\n"
+                )
+
             user_prompt = (
-                f"Active domain: {self._domain}\n\n"
-                f"BRD document chunks for category '{category}':\n\n"
+                f"Active domain: {self._domain}\n"
+                + (f"Application: {_app_ctx}\n" if _app_ctx else "")
+                + f"\nBRD document chunks for category '{category}':\n\n"
                 f"{context}\n\n"
                 f"Rule-based extraction (PRIMARY — do not discard) found {len(rule_list)} items:\n"
                 f"{json.dumps(rule_list, indent=2)}\n\n"
@@ -754,11 +792,8 @@ class ExtractionEngine:
                 f"explicitly stated in the BRD chunks above. Keep the same count. Do not add new items here.\n"
                 f"2. SUPPLEMENT: Identify items clearly present in the BRD chunks that the rule-based "
                 f"pass missed. Only include items with direct BRD evidence.\n\n"
-                f"CRITICAL RULES:\n"
-                f"- Do NOT invent, infer, or assume values not in the BRD text above.\n"
-                f"- Do NOT include items from other domains (domain is '{self._domain}').\n"
-                f"- Do NOT hallucinate numbers, names, or requirements not in the BRD.\n\n"
-                f"Return ONLY a JSON object with two keys:\n"
+                + _critical_rules
+                + f"\nReturn ONLY a JSON object with two keys:\n"
                 f"  \"normalized\": [... normalized rule-based items, same count as input ...]\n"
                 f"  \"supplement\": [... new items found in BRD chunks not in rule-based list ...]\n"
                 f"No markdown. No preamble. JSON only."
@@ -797,6 +832,84 @@ class ExtractionEngine:
             except Exception as _llm_err:
                 print(f"   [HYBRID] LLM normalization skipped ({_llm_err}); returning rule-based results")
                 final_data = rule_list
+
+            # ── Application-knowledge fallback derivation ──────────────────────
+            # When specify_application is set and the document yielded too few
+            # items, ask the LLM to derive the standard journeys/roles from its
+            # knowledge of that application.  This is additive — document-derived
+            # items always take priority.
+            _FALLBACK_THRESHOLDS = {"journeys": 3, "user_roles": 2}
+            if (
+                _use_app_fallback
+                and self._llm_available
+                and len(final_data) < _FALLBACK_THRESHOLDS.get(category, 3)
+            ):
+                print(
+                    f"   [EXTRACTOR] specify_application fallback: document yielded only "
+                    f"{len(final_data)} {category} for '{_app_ctx}' — deriving from LLM knowledge"
+                )
+                if category == "journeys":
+                    _fb_system = (
+                        "You are a performance engineering expert with deep knowledge of "
+                        "enterprise software platforms."
+                    )
+                    _fb_user = (
+                        f"The application under test is: {_app_ctx}\n\n"
+                        f"The uploaded requirements document does not contain explicit user journey "
+                        f"definitions. Based on your knowledge of '{_app_ctx}', provide the top 5 "
+                        f"key business journeys that a performance tester should model.\n\n"
+                        f"For each journey return a JSON object with:\n"
+                        f"  name        : journey name (string)\n"
+                        f"  steps       : ordered list of 3-7 plain-text steps (array of strings)\n"
+                        f"  entry_point : first step / starting screen\n"
+                        f"  exit_point  : last step / completion state\n"
+                        f"  source      : always set to \"LLM_DERIVED\"\n\n"
+                        f"Return ONLY a JSON array of 5 objects. No markdown. No preamble."
+                    )
+                elif category == "user_roles":
+                    _fb_system = (
+                        "You are a performance engineering expert with deep knowledge of "
+                        "enterprise software platforms."
+                    )
+                    _fb_user = (
+                        f"The application under test is: {_app_ctx}\n\n"
+                        f"The uploaded requirements document does not contain explicit user role "
+                        f"definitions. Based on your knowledge of '{_app_ctx}', provide the key "
+                        f"user roles/personas who interact with this system.\n\n"
+                        f"For each role return a JSON object with:\n"
+                        f"  name         : role name\n"
+                        f"  description  : brief description\n"
+                        f"  behaviour    : typical usage pattern\n"
+                        f"  traffic_share: estimated % of total traffic (optional)\n"
+                        f"  source       : always set to \"LLM_DERIVED\"\n\n"
+                        f"Return ONLY a JSON array. No markdown. No preamble."
+                    )
+                else:
+                    _fb_system = _fb_user = None  # type: ignore[assignment]
+
+                if _fb_system and _fb_user:
+                    try:
+                        _fb_result = self.llm.call_json(_fb_system, _fb_user, max_tokens=2000)
+                        _fb_items = _fb_result if isinstance(_fb_result, list) else []
+                        if category == "journeys":
+                            _fb_items = [
+                                j for j in _fb_items
+                                if isinstance(j, dict) and len(j.get("steps") or []) >= 2
+                            ]
+                        if _fb_items:
+                            # Merge: keep document-extracted items, append derived ones
+                            _existing_names = {
+                                (i.get("name") or "").lower() for i in final_data
+                            }
+                            for _fi in _fb_items:
+                                if (_fi.get("name") or "").lower() not in _existing_names:
+                                    final_data.append(_fi)
+                            print(
+                                f"   [EXTRACTOR] Application fallback added "
+                                f"{len(_fb_items)} derived {category} for '{_app_ctx}'"
+                            )
+                    except Exception as _fb_err:
+                        print(f"   [EXTRACTOR] Application fallback failed (non-fatal): {_fb_err}")
 
         return {
             "category": category,
