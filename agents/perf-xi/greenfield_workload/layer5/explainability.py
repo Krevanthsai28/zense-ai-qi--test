@@ -636,14 +636,17 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
     overall_conf = confidence_scores.get("overall", {})
     sections_conf= confidence_scores.get("sections", {})
 
-    app_name  = pattern_report.get("application_name") or pattern_report.get("application_type", "Application")
-    domain    = pattern_report.get("domain", "")
-    primary   = pattern_report.get("summary", {}).get("primary_pattern_name", "")
-    pat_conf  = pattern_report.get("summary", {}).get("primary_confidence_label", "")
+    app_name       = pattern_report.get("application_name") or pattern_report.get("application_type", "Application")
+    domain         = pattern_report.get("domain", "")
+    primary        = pattern_report.get("summary", {}).get("primary_pattern_name", "")
+    pat_conf       = pattern_report.get("summary", {}).get("primary_confidence_label", "")
+    doc_type       = pattern_report.get("doc_type", "brd")
+    doc_type_label = pattern_report.get("doc_type_label", "Business Requirements Document (BRD)")
 
     journeys     = extraction_results.get("journeys",     {}).get("data", []) or []
     dependencies = extraction_results.get("dependencies", {}).get("data", []) or []
     transactions = extraction_results.get("transactions", {}).get("data", []) or []
+    nfrs         = extraction_results.get("nfrs",         {}).get("data", []) or []
 
     brd_count   = sum(1 for a in assumptions if a.get("provenance") in ("BUSINESS_INPUT","RAG_EXTRACTED"))
     bench_count = sum(1 for a in assumptions if a.get("provenance") == "BENCHMARK_DEFAULT")
@@ -678,6 +681,7 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
 
     meta_fields = [
         ("Application :",  app_name),
+        ("Document Type :", doc_type_label),
         ("Domain :",        domain_display),
         ("Portal Type :",   portal_type),
         ("Model Date :",    datetime.utcnow().strftime("%Y-%m-%d")),
@@ -718,7 +722,7 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
         direction = "above" if gap_pct > 0 else "within"
         notices.append(
             f"NFR VALIDATION: Peak CU ({int(sess['high']):,}) is {direction} "
-            f"BRD target ({int(nfr_cu):,}) by {abs(gap_pct):.1f}%."
+            f"stated target ({int(nfr_cu):,}) by {abs(gap_pct):.1f}%."
         )
     if camp_tps.get("high", 0):
         notices.append(
@@ -726,10 +730,10 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
             f"(uplift {uplift.get('low','?')}x - {uplift.get('high','?')}x). Validate auto-scaling."
         )
     else:
-        notices.append("NO BURST EVENT: No campaign/burst scenario identified in BRD.")
+        notices.append(f"NO BURST EVENT: No campaign/burst scenario identified in {doc_type_label}.")
     if red_cats:
         notices.append(
-            f"DATA GAPS: Insufficient BRD data for "
+            f"DATA GAPS: Insufficient data for "
             f"{', '.join(c.replace('_',' ').upper() for c in red_cats)}. Benchmark defaults applied."
         )
     if flagged:
@@ -740,98 +744,242 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
         out.append(f"  {i}. {n}")
     out.append("")
 
-    # ── STEP 1 — PARAMETER BLOCK ─────────────────────────────────────────
-    ph_mid   = traf.get("peak_hour_users", {}).get("mid", 0)
+    # ── DOC-TYPE AWARE SECTION HEADERS ───────────────────────────────────
+    # For NFR Strategy docs: lead with NFR Inventory + Performance Envelope
+    # For Architecture docs: lead with Integration Landscape + Capacity Envelope
+    # For BRD / FRD / default: standard STEP 1 Parameter Block + Journey Funnel
+
+    if doc_type == "nfr_strategy":
+        # ── NFR INVENTORY ────────────────────────────────────────────────
+        out += [_ruler("-"), "  NFR INVENTORY", _ruler("-")]
+        out += [
+            _line("Source :",      f"{doc_type_label}"),
+            _line("Domain :",      domain_display),
+            _line("Total NFRs :",  str(len(nfrs))),
+            "",
+        ]
+        if nfrs:
+            col_n, col_c, col_t, col_u = 38, 16, 16, 10
+            out.append(f"  {'NFR Name':<{col_n}} {'Category':<{col_c}} {'Target':<{col_t}} {'Unit':<{col_u}}")
+            out.append(f"  {'-'*col_n} {'-'*col_c} {'-'*col_t} {'-'*col_u}")
+            for nfr in nfrs[:20]:
+                out.append(
+                    f"  {str(nfr.get('name',''))[:col_n-1]:<{col_n}} "
+                    f"{str(nfr.get('category',''))[:col_c-1]:<{col_c}} "
+                    f"{str(nfr.get('target',''))[:col_t-1]:<{col_t}} "
+                    f"{str(nfr.get('unit',''))[:col_u-1]:<{col_u}}"
+                )
+        else:
+            out.append("  No NFRs extracted. Benchmark performance defaults applied.")
+        out.append("")
+
+        # ── PERFORMANCE ENVELOPE ─────────────────────────────────────────
+        out += [_ruler("-"), "  PERFORMANCE ENVELOPE (Derived from NFRs)", _ruler("-")]
+        out += [
+            _line("Peak TPS :",             f"{sys_tps.get('peak',0):.3f}"),
+            _line("Avg TPS :",              f"{sys_tps.get('avg',0):.3f}"),
+            _line("Concurrent Users (peak):", f"{int(sess.get('high',0)):,}"),
+            _line("Concurrent Users (mid):", f"{int(sess.get('mid',0)):,}"),
+            "",
+        ]
+
+        # ── ACCEPTANCE CRITERIA (from NFR targets) ────────────────────────
+        nfr_perf   = [n for n in nfrs if "performance" in str(n.get("category","")).lower()]
+        nfr_avail  = [n for n in nfrs if "availab" in str(n.get("category","")).lower()]
+        nfr_scale  = [n for n in nfrs if "scalab" in str(n.get("category","")).lower()]
+        out += [_ruler("-"), "  TEST ACCEPTANCE CRITERIA", _ruler("-")]
+        if nfr_perf:
+            out.append("  Performance Targets:")
+            for n in nfr_perf[:6]:
+                out.append(f"    - {n.get('name','')}: {n.get('target','')} {n.get('unit','')}")
+        if nfr_avail:
+            out.append("  Availability Targets:")
+            for n in nfr_avail[:4]:
+                out.append(f"    - {n.get('name','')}: {n.get('target','')} {n.get('unit','')}")
+        if nfr_scale:
+            out.append("  Scalability Targets:")
+            for n in nfr_scale[:4]:
+                out.append(f"    - {n.get('name','')}: {n.get('target','')} {n.get('unit','')}")
+        if not nfr_perf and not nfr_avail and not nfr_scale:
+            out.append("  No categorised NFR targets extracted — see NFR Inventory above.")
+        out.append("")
+
+    elif doc_type == "architecture":
+        # ── INTEGRATION LANDSCAPE ────────────────────────────────────────
+        out += [_ruler("-"), "  INTEGRATION LANDSCAPE", _ruler("-")]
+        out += [
+            _line("Source :",            doc_type_label),
+            _line("Domain :",            domain_display),
+            _line("Dependencies Found :", str(len(dependencies))),
+            "",
+        ]
+        if dependencies:
+            col_n, col_t, col_p, col_s = 30, 18, 12, 24
+            out.append(f"  {'System':<{col_n}} {'Type':<{col_t}} {'Protocol':<{col_p}} {'SLA / Notes':<{col_s}}")
+            out.append(f"  {'-'*col_n} {'-'*col_t} {'-'*col_p} {'-'*col_s}")
+            for dep in dependencies[:15]:
+                out.append(
+                    f"  {str(dep.get('name',''))[:col_n-1]:<{col_n}} "
+                    f"{str(dep.get('type',''))[:col_t-1]:<{col_t}} "
+                    f"{str(dep.get('protocol',''))[:col_p-1]:<{col_p}} "
+                    f"{str(dep.get('sla',''))[:col_s-1]:<{col_s}}"
+                )
+        else:
+            out.append("  No integration dependencies extracted.")
+        out.append("")
+
+        # ── CAPACITY ENVELOPE ─────────────────────────────────────────────
+        out += [_ruler("-"), "  CAPACITY ENVELOPE (Derived from Architecture Context)", _ruler("-")]
+        out += [
+            _line("Peak TPS :",             f"{sys_tps.get('peak',0):.3f}"),
+            _line("Avg TPS :",              f"{sys_tps.get('avg',0):.3f}"),
+            _line("Concurrent Users (peak):", f"{int(sess.get('high',0)):,}"),
+            _line("Pattern Basis :",        primary or domain_display),
+            "",
+        ]
+
+        # ── TRANSACTION CATALOGUE ─────────────────────────────────────────
+        out += [_ruler("-"), "  TRANSACTION CATALOGUE", _ruler("-")]
+        if transactions:
+            col_n, col_t, col_l = 38, 10, 20
+            out.append(f"  {'Transaction':<{col_n}} {'Type':<{col_t}} {'Expected Latency':<{col_l}}")
+            out.append(f"  {'-'*col_n} {'-'*col_t} {'-'*col_l}")
+            for tx in transactions[:15]:
+                out.append(
+                    f"  {str(tx.get('name',''))[:col_n-1]:<{col_n}} "
+                    f"{str(tx.get('type',''))[:col_t-1]:<{col_t}} "
+                    f"{str(tx.get('expected_latency',''))[:col_l-1]:<{col_l}}"
+                )
+        else:
+            out.append("  No transactions extracted from architecture document.")
+        out.append("")
+
+    else:
+        # ── BRD / FRD / USER STORIES / DEFAULT — STEP 1 PARAMETER BLOCK ──
+
+        # ── STEP 1 — PARAMETER BLOCK ─────────────────────────────────────
+        ph_mid   = traf.get("peak_hour_users", {}).get("mid", 0)
+        arr_hi   = conc_m.get("arrival_rate_per_sec", {}).get("high", 0)
+        sess_min = conc_m.get("session_duration_minutes", 0)
+
+        step1_label = {
+            "frd":          "STEP 1 — FUNCTIONAL PARAMETER BLOCK",
+            "user_stories": "STEP 1 — USER STORY PARAMETER BLOCK",
+            "api_spec":     "STEP 1 — API PARAMETER BLOCK",
+        }.get(doc_type, "STEP 1 — PARAMETER BLOCK")
+
+        out += [_ruler("-"), f"  {step1_label}", _ruler("-")]
+        out += [
+            _line("Generated :",        datetime.utcnow().strftime("%Y-%m-%d")),
+            _line("Source :",           doc_type_label),
+            _line("Domain :",           domain_display),
+            _line("Portal / Pattern :", primary or domain_display),
+            "",
+        ]
+
+        vol_asms = [a for a in assumptions if a.get("category") == "volumetrics"][:10]
+        if vol_asms:
+            col1, col2 = 42, 18
+            out.append(f"  Scale Parameters:")
+            out.append(f"  {'Parameter':<{col1}} {'Value':>{col2}}")
+            out.append(f"  {'-' * col1} {'-' * col2}")
+            for a in vol_asms:
+                out.append(f"  {a.get('name','')[:col1-1]:<{col1}} {str(a.get('value',''))[:col2]:>{col2}}")
+            out.append("")
+
+    # ── JOURNEY FUNNEL — for BRD/FRD/user_stories/api_spec/generic ──────
+    if doc_type not in ("nfr_strategy", "architecture"):
+        P1_KEYS = {"payment","checkout","submit","auth","login","critical","order","purchase",
+                   "transfer","clinical","prescription","lab","registration","kyc","otp"}
+        P2_KEYS = {"booking","appointment","billing","invoice","profile","search","catalogue",
+                   "inventory","upload","document","notification","confirmation","pharmacy","insurance"}
+
+        def _sla_tier(jname: str) -> str:
+            nl = jname.lower()
+            if any(k in nl for k in P1_KEYS):  return "P1"
+            if any(k in nl for k in P2_KEYS):  return "P2"
+            return "P3"
+
+        # session duration: look up from the journey object or fallback to concurrency model default
+        default_sess_min = conc_m.get("session_duration_minutes", 0)
+
+        # peak_cu and share derived per-journey; total peak CU from model
+        total_peak_cu = int(sess.get("high", 0)) or 1
+        funnel_rows = []  # (name, share_pct, cu, sess_min, tps_peak, sla, source)
+
+        if journeys:
+            n_j = len(journeys) or 1
+            for j in journeys[:20]:
+                jname = j.get("name", "")
+                best = next((td for tn, td in tx_mix.items()
+                             if any(w.lower() in tn.lower() for w in jname.split()[:3] if len(w) > 3)),
+                            None)
+                share    = best.get("share_pct", round(100.0 / n_j, 1)) if best else round(100.0 / n_j, 1)
+                tps_peak = round(sys_tps.get("peak", 0) * share / 100, 3)
+                cu       = int(round(total_peak_cu * share / 100))
+                s_min    = j.get("session_duration_minutes") or j.get("avg_session_min") or default_sess_min
+                sla      = j.get("sla_tier") or _sla_tier(jname)
+                source   = "BRD" if j.get("source") in ("BRD","EXTRACTED","RAG_EXTRACTED") else "DERIVED"
+                funnel_rows.append((jname, share, cu, s_min, tps_peak, sla, source))
+        elif tx_mix:
+            for name, td in sorted(tx_mix.items(), key=lambda x: x[1].get("share_pct", 0), reverse=True)[:15]:
+                share    = td.get("share_pct", 0)
+                tps_peak = td.get("tps_peak", round(sys_tps.get("peak", 0) * share / 100, 3))
+                cu       = int(round(total_peak_cu * share / 100))
+                sla      = _sla_tier(name)
+                funnel_rows.append((name, share, cu, default_sess_min, tps_peak, sla, "DERIVED"))
+
+        # Normalize shares so they sum to exactly 100%
+        if funnel_rows:
+            _total_sh = sum(r[1] for r in funnel_rows)
+            if _total_sh > 0 and abs(_total_sh - 100.0) > 0.5:
+                funnel_rows = [
+                    (
+                        nm,
+                        round(sh / _total_sh * 100, 1),
+                        int(round(total_peak_cu * (sh / _total_sh * 100) / 100)),
+                        sm,
+                        round(sys_tps.get("peak", 0) * (sh / _total_sh * 100) / 100, 3),
+                        sla, src,
+                    )
+                    for nm, sh, cu, sm, tp, sla, src in funnel_rows
+                ]
+
+        if funnel_rows:
+            col_n, col_s, col_c, col_m, col_p, col_t, col_src = 36, 8, 7, 8, 10, 4, 7
+            funnel_label = "Journey Funnel" if journeys else "Transaction Funnel"
+            out.append(f"  {funnel_label}:")
+            out.append(
+                f"  {'Journey':<{col_n}} {'Share %':>{col_s}}  {'CU':>{col_c}}  "
+                f"{'Sess(m)':>{col_m}}  {'TPS Peak':>{col_p}}  {'SLA':<{col_t}}  {'Source':<{col_src}}"
+            )
+            out.append(
+                f"  {'-'*col_n} {'-'*col_s}  {'-'*col_c}  "
+                f"{'-'*col_m}  {'-'*col_p}  {'-'*col_t}  {'-'*col_src}"
+            )
+            for nm, sh, cu, sm, tp, sla, src in funnel_rows:
+                out.append(
+                    f"  {nm[:col_n-1]:<{col_n}} {sh:>{col_s}.1f}%  {cu:>{col_c},}  "
+                    f"{sm:>{col_m}.1f}  {tp:>{col_p}.3f}  {sla:<{col_t}}  {src:<{col_src}}"
+                )
+            out.append("")
+
+    # ── STEP 2 / CAPACITY ENVELOPE — STEADY STATE (all doc types) ───────
+    peak_rps = workload_model.get("transaction_mix", {}).get("peak_requests_per_sec", {})
     arr_hi   = conc_m.get("arrival_rate_per_sec", {}).get("high", 0)
     sess_min = conc_m.get("session_duration_minutes", 0)
 
-    out += [_ruler("-"), "  STEP 1 — PARAMETER BLOCK", _ruler("-")]
+    step2_label = {
+        "nfr_strategy":  "STEP 2 — STEADY STATE WORKLOAD (from NFR Targets)",
+        "architecture":  "STEP 2 — STEADY STATE CAPACITY ENVELOPE",
+        "frd":           "STEP 2 — STEADY STATE WORKLOAD MODEL",
+        "user_stories":  "STEP 2 — STEADY STATE WORKLOAD MODEL",
+        "api_spec":      "STEP 2 — API STEADY STATE WORKLOAD",
+    }.get(doc_type, "STEP 2 — STEADY STATE WORKLOAD MODEL")
+
+    out += [_ruler("-"), f"  {step2_label}", _ruler("-")]
     out += [
-        _line("Generated :",        datetime.utcnow().strftime("%Y-%m-%d")),
-        _line("Source :",           "BRD Extract + Benchmark Defaults"),
-        _line("Domain :",           domain_display),
-        _line("Portal / Pattern :", primary or domain_display),
-        "",
-    ]
-
-    vol_asms = [a for a in assumptions if a.get("category") == "volumetrics"][:10]
-    if vol_asms:
-        col1, col2 = 42, 18
-        out.append(f"  Scale Parameters:")
-        out.append(f"  {'Parameter':<{col1}} {'Value':>{col2}}")
-        out.append(f"  {'-' * col1} {'-' * col2}")
-        for a in vol_asms:
-            out.append(f"  {a.get('name','')[:col1-1]:<{col1}} {str(a.get('value',''))[:col2]:>{col2}}")
-        out.append("")
-
-    # Journey Funnel — prefer extracted journeys, fallback to tx_mix top-10
-    # Shows: Journey name | Share % | CU | Session min | TPS Peak | SLA Tier | Source
-    P1_KEYS = {"payment","checkout","submit","auth","login","critical","order","purchase",
-               "transfer","clinical","prescription","lab","registration","kyc","otp"}
-    P2_KEYS = {"booking","appointment","billing","invoice","profile","search","catalogue",
-               "inventory","upload","document","notification","confirmation","pharmacy","insurance"}
-
-    def _sla_tier(jname: str) -> str:
-        nl = jname.lower()
-        if any(k in nl for k in P1_KEYS):  return "P1"
-        if any(k in nl for k in P2_KEYS):  return "P2"
-        return "P3"
-
-    # session duration: look up from the journey object or fallback to concurrency model default
-    default_sess_min = conc_m.get("session_duration_minutes", 0)
-
-    # peak_cu and share derived per-journey; total peak CU from model
-    total_peak_cu = int(sess.get("high", 0)) or 1
-    funnel_rows = []  # (name, share_pct, cu, sess_min, tps_peak, sla, source)
-
-    if journeys:
-        n_j = len(journeys) or 1
-        for j in journeys[:20]:
-            jname = j.get("name", "")
-            # share: from tx_mix match or equal split
-            best = next((td for tn, td in tx_mix.items()
-                         if any(w.lower() in tn.lower() for w in jname.split()[:3] if len(w) > 3)),
-                        None)
-            share    = best.get("share_pct", round(100.0 / n_j, 1)) if best else round(100.0 / n_j, 1)
-            tps_peak = round(sys_tps.get("peak", 0) * share / 100, 3)
-            # CU contribution proportional to share
-            cu       = int(round(total_peak_cu * share / 100))
-            # session duration: from journey field or model default
-            s_min    = j.get("session_duration_minutes") or j.get("avg_session_min") or default_sess_min
-            sla      = j.get("sla_tier") or _sla_tier(jname)
-            source   = "BRD" if j.get("source") in ("BRD","EXTRACTED","RAG_EXTRACTED") else "DERIVED"
-            funnel_rows.append((jname, share, cu, s_min, tps_peak, sla, source))
-    elif tx_mix:
-        for name, td in sorted(tx_mix.items(), key=lambda x: x[1].get("share_pct", 0), reverse=True)[:15]:
-            share    = td.get("share_pct", 0)
-            tps_peak = td.get("tps_peak", round(sys_tps.get("peak", 0) * share / 100, 3))
-            cu       = int(round(total_peak_cu * share / 100))
-            sla      = _sla_tier(name)
-            funnel_rows.append((name, share, cu, default_sess_min, tps_peak, sla, "DERIVED"))
-
-    if funnel_rows:
-        col_n, col_s, col_c, col_m, col_p, col_t, col_src = 36, 8, 7, 8, 10, 4, 7
-        out.append(f"  Journey Funnel:")
-        out.append(
-            f"  {'Journey':<{col_n}} {'Share %':>{col_s}}  {'CU':>{col_c}}  "
-            f"{'Sess(m)':>{col_m}}  {'TPS Peak':>{col_p}}  {'SLA':<{col_t}}  {'Source':<{col_src}}"
-        )
-        out.append(
-            f"  {'-'*col_n} {'-'*col_s}  {'-'*col_c}  "
-            f"{'-'*col_m}  {'-'*col_p}  {'-'*col_t}  {'-'*col_src}"
-        )
-        for nm, sh, cu, sm, tp, sla, src in funnel_rows:
-            out.append(
-                f"  {nm[:col_n-1]:<{col_n}} {sh:>{col_s}.1f}%  {cu:>{col_c},}  "
-                f"{sm:>{col_m}.1f}  {tp:>{col_p}.3f}  {sla:<{col_t}}  {src:<{col_src}}"
-            )
-        out.append("")
-
-    # ── STEP 2 — STEADY STATE ────────────────────────────────────────────
-    peak_rps = workload_model.get("transaction_mix", {}).get("peak_requests_per_sec", {})
-    out += [_ruler("-"), "  STEP 2 — STEADY STATE WORKLOAD MODEL", _ruler("-")]
-    out += [
-        _line("Pattern :",              primary),
+        _line("Pattern :",              primary or domain_display),
         _line("Domain :",               domain_display),
         _line("Session Duration :",     f"{sess_min:.0f} min"),
         _line("Arrival Rate / sec :",   f"{arr_hi:.3f}"),
@@ -860,13 +1008,14 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
 
     # ── STEP 3 — BURST WORKLOAD ──────────────────────────────────────────
     applicable = bool(camp_tps.get("high", 0))
+    step3_note  = camp.get("note", f"No campaign/burst scenario identified in {doc_type_label}.")
     out += [_ruler("-"), "  STEP 3 — BURST / CAMPAIGN WORKLOAD", _ruler("-")]
     out += [
         _line("Applicable :",           "YES" if applicable else "NO"),
         _line("Burst Multiplier :",      f"{uplift.get('low','N/A')}x - {uplift.get('high','N/A')}x"),
         _line("Burst System CU :",       str(camp.get("campaign_concurrent_sessions",{}).get("high","N/A"))),
         _line("Burst TPS :",             f"{camp_tps.get('high',0):.2f}" if applicable else "N/A"),
-        _line("Note :",                  camp.get("note","No campaign/burst scenario identified in BRD.")),
+        _line("Note :",                  step3_note),
         "",
     ]
 
@@ -896,7 +1045,15 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
             if sla: entry += f" -- SLA: {sla}"
             int_scripts.append(entry)
 
-    out += [_ruler("-"), "  SCRIPTING PRIORITY", _ruler("-")]
+    scripting_label = {
+        "nfr_strategy":  "TEST PRIORITY (from NFR Categories)",
+        "architecture":  "INTEGRATION TEST PRIORITY",
+        "frd":           "FUNCTIONAL TEST PRIORITY",
+        "user_stories":  "STORY-BASED TEST PRIORITY",
+        "api_spec":      "API ENDPOINT TEST PRIORITY",
+    }.get(doc_type, "SCRIPTING PRIORITY")
+
+    out += [_ruler("-"), f"  {scripting_label}", _ruler("-")]
     out.append(f"  P1 Must Test    :  {', '.join(p1) if p1 else 'See journey table'}")
     out.append(f"  P2 Should Test  :  {', '.join(p2) if p2 else '—'}")
     out.append(f"  P3 Nice to Have :  {', '.join(p3) if p3 else '—'}")
@@ -907,9 +1064,17 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
     out.append("")
 
     # ── AUDIT STATEMENT ──────────────────────────────────────────────────
+    methodology_by_type = {
+        "nfr_strategy":  "NFR-Driven Performance Modelling — Capacity Envelope from SLA Targets",
+        "architecture":  "Architecture-Driven Capacity Modelling — Integration Topology Sizing",
+        "frd":           "Functional-Flow Workload Modelling — CPM Adapted for FRD Input",
+        "user_stories":  "Story-Driven Workload Modelling — CPM Adapted for Agile Backlog",
+        "api_spec":      "API-Scope Performance Modelling — Endpoint-Level TPS Sizing",
+    }.get(doc_type, f"Top-Down Deterministic CPM — {domain_display}-Adapted")
+
     limitations = []
     if red_cats:
-        limitations.append(f"Insufficient BRD data for: {', '.join(c.replace('_',' ') for c in red_cats)}. Benchmark defaults applied.")
+        limitations.append(f"Insufficient {doc_type_label} data for: {', '.join(c.replace('_',' ') for c in red_cats)}. Benchmark defaults applied.")
     if amber_cats:
         limitations.append(f"Partial data for: {', '.join(c.replace('_',' ') for c in amber_cats)}. Validate before procurement.")
     if bench_count:
@@ -917,10 +1082,11 @@ def _phms_sections_text(pattern_report, workload_model, confidence_scores,
 
     out += [_ruler("-"), "  AUDIT STATEMENT", _ruler("-")]
     out += [
-        _line("Methodology :", f"Top-Down Deterministic CPM — {domain_display}-Adapted"),
+        _line("Methodology :", methodology_by_type),
+        _line("Input Type  :", doc_type_label),
         _line("Algorithms :",  f"Little's Law (L=λW) + domain-adapted session/traffic defaults. Pattern: {primary}."),
         _line("Benchmarks :",  "Domain-adapted constants; peak-hour concentration; session duration heuristics."),
-        _line("Assumptions :", f"{brd_count} BRD-sourced; {bench_count} benchmark defaults."),
+        _line("Assumptions :", f"{brd_count} {doc_type_label.split('(')[0].strip()}-sourced; {bench_count} benchmark defaults."),
         _line("Scope :",       f"Pre-production planning for {app_name}. Domain: {domain_display}."),
         "",
         "  Limitations:",
@@ -1162,6 +1328,16 @@ def _build_executive_summary_json(
                 "tpsMid":   td.get("tps_mid",   0),
                 "tpsPeak":  td.get("tps_peak",  0),
             })
+
+    # Normalize journey shares so they sum to exactly 100%
+    if journey_funnel:
+        _total_jsh = sum(j["sharePct"] for j in journey_funnel)
+        if _total_jsh > 0 and abs(_total_jsh - 100.0) > 0.5:
+            for j in journey_funnel:
+                norm_sh = round(j["sharePct"] / _total_jsh * 100, 1)
+                j["sharePct"] = norm_sh
+                j["tpsMid"]   = round(sys_tps.get("avg",  0) * norm_sh / 100, 3)
+                j["tpsPeak"]  = round(sys_tps.get("peak", 0) * norm_sh / 100, 3)
 
     step1 = {
         "generated":       model_date,
@@ -1710,6 +1886,77 @@ def _test_section(test_strategy) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# PARAMETER CONFIDENCE EXTRACTOR
+# Surfaces the 7-parameter ROC/AUC model computed by Layer 4 WorkloadEngine.
+# Both scoring models are kept: this (per-parameter provenance) and the
+# existing gap-quality model (_compute_confidence_scores) above.
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _extract_parameter_confidence(workload_model: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Reads the pre-computed parameter_confidence block from the workload model
+    (populated by Layer 4 _compute_parameter_confidence) and returns a
+    normalised dict safe for JSON serialisation.
+
+    Falls back to an empty structure when the workload model uses the old schema
+    (PATH B backward-compatible runs without step1_parameter_block).
+
+    Returned keys:
+      score               float   composite weighted score  0.0–1.0
+      label               str     HIGH / MEDIUM / LOW
+      operating_zone      str     HIGH / MODERATE-HIGH / MODERATE / LOW
+      roc_point           dict    {tpr, fpr}
+      parameter_breakdown list    [{parameter, weight, provenance, score}, …]
+      validation_priority list    parameters requiring BRD confirmation
+    """
+    # Step 1: try new schema (step1_parameter_block from PATH A / dual-path)
+    step1 = workload_model.get("step1_parameter_block") or {}
+    pc = step1.get("confidence_score") or {}
+
+    # Step 2: try top-level parameter_confidence (some older runs surface it here)
+    if not pc:
+        pc = workload_model.get("parameter_confidence") or {}
+
+    if not pc:
+        return {
+            "score": None,
+            "label": "N/A",
+            "operating_zone": "N/A",
+            "roc_point": {},
+            "parameter_breakdown": [],
+            "validation_priority": [],
+            "source": "not_available",
+        }
+
+    # Normalise — Layer 4 may return score as a bare float or nested dict
+    if isinstance(pc, (int, float)):
+        score = round(float(pc), 3)
+        label = "HIGH" if score >= 0.75 else "MEDIUM" if score >= 0.50 else "LOW"
+        zone = "HIGH" if score >= 0.80 else "MODERATE-HIGH" if score >= 0.70 else "MODERATE" if score >= 0.50 else "LOW"
+        tpr = round(min(score + 0.14, 1.0), 2)
+        fpr = round(max(1.0 - score, 0.0), 2)
+        return {
+            "score": score,
+            "label": label,
+            "operating_zone": zone,
+            "roc_point": {"tpr": tpr, "fpr": fpr},
+            "parameter_breakdown": [],
+            "validation_priority": [],
+            "source": "layer4_scalar",
+        }
+
+    return {
+        "score":               pc.get("score"),
+        "label":               pc.get("label", "N/A"),
+        "operating_zone":      pc.get("operating_zone", "N/A"),
+        "roc_point":           pc.get("roc_point", {}),
+        "parameter_breakdown": pc.get("parameter_breakdown", []),
+        "validation_priority": pc.get("validation_priority", []),
+        "source":              "layer4_parameter_model",
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # ENGINE CLASS
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -1746,7 +1993,30 @@ class ExplainabilityEngine:
         self.test_strategy       = test_strategy
         self.rag_store           = rag_store
         self.output_dir          = output_dir or OUTPUT_DIR
+
+        # Patch gap_report journeys.items_extracted before computing confidence scores.
+        # Layer 2 extraction only counts explicitly listed journeys from the BRD.
+        # When the BRD omits a journey list, the journey funnel is derived from the
+        # transaction mix (up to 10 entries) — so items_extracted should reflect
+        # whichever source actually produced the funnel entries.
+        _jcat = gap_report.get("categories", {}).get("journeys", {})
+        if _jcat.get("items_extracted", 0) == 0:
+            _extracted_journeys = len(
+                (extraction_results or {}).get("journeys", {}).get("data", []) or []
+            )
+            _tx_journeys = len(
+                (workload_model or {}).get("transaction_mix", {}).get("transactions", {})
+            )
+            _funnel_count = _extracted_journeys or min(_tx_journeys, 10)
+            if _funnel_count > 0:
+                _jcat["items_extracted"] = _funnel_count
+                # Upgrade quality to AMBER at minimum so it scores > 0 in confidence
+                if _jcat.get("quality") == "RED":
+                    _jcat["quality"] = "AMBER"
+
         self.confidence_scores   = _compute_confidence_scores(gap_report, assumption_register)
+        self.doc_type            = pattern_report.get("doc_type", "brd")
+        self.doc_type_label      = pattern_report.get("doc_type_label", "Business Requirements Document (BRD)")
 
         from layer2.llm_client import LLMClient, LLMNotConfiguredError
         self.llm = llm_client or LLMClient()
@@ -1755,6 +2025,278 @@ class ExplainabilityEngine:
             print("[Layer 5b] LLM not configured — report will be generated without LLM narrative sections.")
 
     # ── LLM narrative helpers ─────────────────────────────────────────────────
+
+    def _llm_justification_narrative(self) -> str:
+        """LLM generates a comprehensive workload justification narrative adapted to doc type."""
+        tps     = self.workload_model.get("tps_bands", {}).get("system_tps", {})
+        conc    = self.workload_model.get("concurrency_model", {})
+        sess    = conc.get("concurrent_sessions", {})
+        camp    = self.workload_model.get("campaign_scenario", {})
+        traf    = self.workload_model.get("traffic_distribution", {})
+        hourly  = self.workload_model.get("hourly_distribution", {})
+        tx_mix  = self.workload_model.get("transaction_mix", {}).get("transactions", {})
+        pattern = self.pattern_report.get("summary", {}).get("primary_pattern_name", "Unknown")
+        app     = self.pattern_report.get("application_type", "Application Portal")
+        domain  = self.pattern_report.get("domain", "")
+        assumptions = self.assumption_register.get("assumptions", [])
+        vol_asms = [a for a in assumptions if a.get("category") == "volumetrics"][:6]
+        nfr_asms = [a for a in assumptions if a.get("category") == "nfrs"][:6]
+        flagged  = [a for a in assumptions if a.get("requires_review")]
+        nfrs     = (self.extraction_results or {}).get("nfrs", {}).get("data", []) or []
+        deps     = (self.extraction_results or {}).get("dependencies", {}).get("data", []) or []
+
+        vol_summary = "\n".join(
+            f"  [{a.get('assumption_id','')}] {a.get('name','')}: {a.get('value','')} ({a.get('provenance','')})"
+            for a in vol_asms
+        )
+        nfr_summary = "\n".join(
+            f"  [{a.get('assumption_id','')}] {a.get('name','')}: {a.get('value','')} ({a.get('provenance','')})"
+            for a in nfr_asms
+        )
+        tx_summary = "\n".join(
+            f"  {name}: {tx.get('share_pct',0):.1f}% share, peak TPS {tx.get('tps_peak',0):.3f}"
+            for name, tx in list(tx_mix.items())[:8]
+        )
+
+        # Doc-type-specific focus instructions
+        focus_by_type = {
+            "nfr_strategy": (
+                "This input is an NFR / Performance Strategy document. Focus on: "
+                "(1) how the NFR targets were interpreted to derive the capacity envelope, "
+                "(2) which performance and availability targets are most constraining, "
+                "(3) how the TPS and concurrency figures map to the stated SLA thresholds, "
+                "(4) which NFRs are missing or ambiguous and must be clarified, "
+                "(5) the top validation actions before these figures are used for sizing."
+            ),
+            "architecture": (
+                "This input is an Architecture / Design document. Focus on: "
+                "(1) how the integration landscape drives the concurrency and TPS model, "
+                "(2) which integration dependencies are the likely bottlenecks under load, "
+                "(3) how the technology choices affect the capacity envelope, "
+                "(4) which components have no explicit performance targets and need them, "
+                "(5) the top validation actions the architect must take."
+            ),
+            "frd": (
+                "This input is a Functional Requirements Document. Focus on: "
+                "(1) how functional flows were mapped to workload patterns, "
+                "(2) which functional areas drive the highest transaction volume, "
+                "(3) how session and concurrency figures were derived from functional scope, "
+                "(4) which functional requirements lack performance context, "
+                "(5) the top validation actions before using these figures for sizing."
+            ),
+            "user_stories": (
+                "This input is a User Stories / Agile Backlog. Focus on: "
+                "(1) how user stories were grouped into workload journeys, "
+                "(2) which story clusters drive the highest load, "
+                "(3) how acceptance criteria informed the performance targets, "
+                "(4) which stories lack non-functional context, "
+                "(5) the top validation actions for the architect."
+            ),
+            "api_spec": (
+                "This input is an API Specification. Focus on: "
+                "(1) how the API endpoints were mapped to transaction types and TPS figures, "
+                "(2) which endpoints carry the highest expected load, "
+                "(3) how payload sizes and response schemas affect latency targets, "
+                "(4) which endpoints lack performance SLAs, "
+                "(5) the top validation actions before performance testing."
+            ),
+        }
+        focus = focus_by_type.get(self.doc_type,
+            "This input is a Business Requirements Document. Cover: "
+            "(1) how traffic figures were derived, (2) the concurrency calculation using Little's Law, "
+            "(3) the transaction mix and its rationale, (4) the campaign/burst scenario, "
+            "(5) NFR alignment, (6) the top 3 validation actions."
+        )
+
+        nfr_extracted = "\n".join(
+            f"  {n.get('name','')}: {n.get('target','')} {n.get('unit','')} ({n.get('category','')})"
+            for n in nfrs[:8]
+        ) if nfrs else "  None extracted."
+
+        dep_extracted = "\n".join(
+            f"  {d.get('name','')}: {d.get('type','')} — SLA: {d.get('sla','')}"
+            for d in deps[:6]
+        ) if deps else "  None extracted."
+
+        system_prompt = (
+            f"You are a senior performance engineering architect writing the Workload Model Justification "
+            f"section of a predictive performance design report for a client. "
+            f"The source document type is: {self.doc_type_label}. "
+            f"{focus} "
+            "STRICT RULES: No asterisks, no hyphens used as bullets, no # headings, no markdown, "
+            "no backticks. Use plain flowing prose paragraphs only, separated by blank lines. "
+            "Write as if this is a final client-facing document. Max 550 words."
+        )
+        user_prompt = (
+            f"Application: {app}\nDomain: {domain}\nPattern: {pattern}\n"
+            f"Document Type: {self.doc_type_label}\n\n"
+            f"Workload Envelope:\n"
+            f"  TPS Peak: {tps.get('peak',0):.3f} | Avg: {tps.get('avg',0):.3f}\n"
+            f"  Concurrent Sessions Peak: {sess.get('high',0):,} | Mid: {sess.get('mid',0):,}\n"
+            f"  Session Duration: {conc.get('session_duration_minutes',0)} min\n"
+            f"  Arrival Rate (high): {conc.get('arrival_rate_per_sec',{}).get('high',0):.3f}/sec\n"
+            f"  Monthly Visitors: {traf.get('monthly_visitors',{}).get('low',0):,} to "
+            f"{traf.get('monthly_visitors',{}).get('high',0):,}\n"
+            f"  Peak Hour: {hourly.get('peak_hour','N/A')}:00\n\n"
+            f"Campaign Burst:\n"
+            f"  Uplift: {camp.get('uplift_multiplier',{}).get('low','N/A')}x to "
+            f"{camp.get('uplift_multiplier',{}).get('high','N/A')}x | "
+            f"Burst TPS: {camp.get('campaign_tps',{}).get('high',0):.2f}\n\n"
+            f"Transaction Mix:\n{tx_summary or '  No transaction mix data.'}\n\n"
+            f"Volumetric Assumptions:\n{vol_summary or '  None extracted.'}\n\n"
+            f"NFR / Performance Targets Extracted:\n{nfr_extracted}\n\n"
+            f"Integration Dependencies:\n{dep_extracted}\n\n"
+            f"NFR Assumptions:\n{nfr_summary or '  None extracted.'}\n\n"
+            f"Flagged for review: {len(flagged)} assumption(s)\n\n"
+            f"Write the full Workload Model Justification narrative for this {self.doc_type_label} run."
+        )
+        return self.llm.call(system_prompt, user_prompt, max_tokens=800)
+
+    def _llm_confidence_explanation(self) -> str:
+        """LLM generates a plain-English confidence score explanation for this run."""
+        overall  = self.confidence_scores.get("overall", {})
+        sections = self.confidence_scores.get("sections", {})
+        app      = self.pattern_report.get("application_type", "Application Portal")
+        gap_cats = self.gap_report.get("categories", {})
+        assumptions = self.assumption_register.get("assumptions", [])
+        flagged     = [a for a in assumptions if a.get("requires_review")]
+
+        sections_summary = "\n".join(
+            f"  {sec}: {d['score']:.0%} ({d['label']}) — {d['items_extracted']} items extracted, "
+            f"weight={d['weight']:.0%}, BRD quality={d['gap_quality']}"
+            f"{', CRITICAL CATEGORY' if d.get('critical') else ''}"
+            for sec, d in sections.items()
+        )
+
+        # Contextual note based on doc_type
+        doc_context = {
+            "nfr_strategy": (
+                "Note: the input was an NFR Strategy document. Sections like 'volumetrics' and 'journeys' "
+                "may score lower because NFR docs do not typically contain traffic figures or user journeys — "
+                "these were derived from benchmark defaults. NFR and dependency sections should score highest."
+            ),
+            "architecture": (
+                "Note: the input was an Architecture document. Journey and volumetric data is typically absent; "
+                "dependency and transaction sections should score highest. Lower scores on volumetrics/journeys "
+                "are expected and benchmark defaults were applied."
+            ),
+            "frd": (
+                "Note: the input was a Functional Requirements Document. Journey and transaction data "
+                "should be well-covered. Volumetric data may rely partly on benchmark defaults."
+            ),
+        }.get(self.doc_type, "")
+
+        system_prompt = (
+            f"You are a senior performance engineer explaining the CPM model confidence score "
+            f"to a client architect. The source document was a {self.doc_type_label}. "
+            "Explain: (1) what the overall score means in practical terms for this document type, "
+            "(2) which categories drove the score up or down and why — considering what this document type "
+            "would naturally contain, "
+            "(3) the ROC/AUC interpretation (TPR = probability of capturing true peak load, "
+            "FPR = risk of over-sizing), "
+            "(4) what the BRD coverage percentage means given this document type, "
+            "(5) the top priority actions to improve confidence. "
+            "STRICT RULES: No asterisks, no hyphens as bullets, no # headings, no markdown. "
+            "Plain flowing prose paragraphs only. Max 450 words."
+        )
+        user_prompt = (
+            f"Application: {app}\nDocument Type: {self.doc_type_label}\n"
+            f"Overall confidence: {overall.get('label','N/A')} ({overall.get('score',0):.0%})\n"
+            f"ROC Point: TPR={overall.get('roc_point',{}).get('tpr',0):.2f}, "
+            f"FPR={overall.get('roc_point',{}).get('fpr',0):.2f}\n"
+            f"BRD coverage: {overall.get('brd_coverage_pct',0):.0f}%\n"
+            f"Benchmark defaults: {overall.get('benchmark_defaults_pct',0):.0f}%\n"
+            f"Critical gap capped: {'YES' if overall.get('critical_gap_present') else 'NO'}\n"
+            f"Flagged assumptions: {len(flagged)}\n\n"
+            f"Per-Section Scores:\n{sections_summary}\n\n"
+            f"{doc_context}\n\n"
+            f"Write the Model Confidence Assessment explanation for this {self.doc_type_label} run."
+        )
+        return self.llm.call(system_prompt, user_prompt, max_tokens=650)
+
+    def _llm_benchmark_review(self) -> str:
+        """LLM reviews all benchmark defaults applied in this run, adapted to doc type."""
+        assumptions = self.assumption_register.get("assumptions", [])
+        benchmark   = [a for a in assumptions if a.get("provenance") in ("BENCHMARK_DEFAULT","INDUSTRY_STANDARD","DERIVED")]
+        extracted   = [a for a in assumptions if a.get("provenance") in ("BRD_EXTRACTED","RAG_EXTRACTED","EXTRACTED")]
+        flagged     = [a for a in assumptions if a.get("requires_review")]
+        gap_cats    = self.gap_report.get("categories", {})
+        red_cats    = [c for c, i in gap_cats.items() if i.get("quality") == "RED"]
+        amber_cats  = [c for c, i in gap_cats.items() if i.get("quality") == "AMBER"]
+        app         = self.pattern_report.get("application_type", "Application Portal")
+        domain      = self.pattern_report.get("domain", "")
+
+        if not benchmark:
+            return (
+                f"All assumptions in this run were sourced directly from the {self.doc_type_label}. "
+                "No benchmark defaults were applied, which means the workload model is fully "
+                "grounded in client-provided data and carries maximum reliability for this phase."
+            )
+
+        bench_summary = "\n".join(
+            f"  [{a.get('assumption_id','')}] {a.get('category','').upper()} — "
+            f"{a.get('name','')}: {a.get('value','')} "
+            f"{'(FLAGGED for review)' if a.get('requires_review') else ''}"
+            for a in benchmark[:15]
+        )
+        extracted_summary = "\n".join(
+            f"  [{a.get('assumption_id','')}] {a.get('category','').upper()} — "
+            f"{a.get('name','')}: {a.get('value','')}"
+            for a in extracted[:10]
+        )
+
+        # Doc-type-specific guidance
+        doc_focus = {
+            "nfr_strategy": (
+                "FOCUS FOR NFR STRATEGY DOCUMENTS: "
+                "The source was an NFR Strategy, so volumetric figures (visitor counts, session durations) "
+                "are likely to be benchmark defaults rather than client-specified values — flag these explicitly. "
+                "The reviewer should confirm each NFR target is client-approved, not industry assumed. "
+                "Prioritise: throughput targets, availability SLAs, scalability thresholds."
+            ),
+            "architecture": (
+                "FOCUS FOR ARCHITECTURE DOCUMENTS: "
+                "The source was an Architecture document, so user journey shapes and traffic distribution "
+                "are likely benchmark defaults. Integration throughput SLAs may be stated — verify these. "
+                "Prioritise: integration performance contracts, database latency budgets, API rate limits."
+            ),
+            "frd": (
+                "FOCUS FOR FUNCTIONAL REQUIREMENTS DOCUMENTS: "
+                "Journey shapes and transaction ratios should have good coverage from functional flows. "
+                "Prioritise confirming that functional acceptance criteria imply performance targets, "
+                "and validate any volumetrics marked as derived."
+            ),
+        }.get(self.doc_type, (
+            "FOCUS FOR BRD / GENERAL DOCUMENTS: "
+            "Volumetric figures stated in the document should be verified against analytics and capacity plans. "
+            "Benchmark defaults for session duration and peak-to-average ratios should be replaced once "
+            "performance testing or production data is available."
+        ))
+
+        system_prompt = (
+            f"You are a performance engineering quality assurance lead reviewing benchmark defaults "
+            f"in a predictive performance model. The source document was a {self.doc_type_label}. "
+            "Group your review by risk level: HIGH, MEDIUM, LOW. "
+            "For each group, explain which assumptions carry that risk level, "
+            "why they matter for this document type, "
+            "what specific validation activity the client should perform, "
+            "and what happens if these remain unvalidated. "
+            "STRICT RULES: No asterisks, no hyphens as bullets, no # headings, no markdown, "
+            "no backticks. Plain flowing prose paragraphs only. Max 500 words."
+        )
+        user_prompt = (
+            f"Application: {app}\nDomain: {domain}\nDocument Type: {self.doc_type_label}\n"
+            f"RED gap categories: {', '.join(red_cats) or 'None'}\n"
+            f"AMBER gap categories: {', '.join(amber_cats) or 'None'}\n\n"
+            f"Benchmark / Derived Assumptions ({len(benchmark)} total):\n"
+            f"{bench_summary or '  None.'}\n\n"
+            f"Directly Extracted Assumptions ({len(extracted)} total):\n"
+            f"{extracted_summary or '  None.'}\n\n"
+            f"Flagged for immediate review: {len(flagged)}\n\n"
+            f"{doc_focus}\n\n"
+            f"Write the Benchmark Defaults Review for this {self.doc_type_label} run."
+        )
+        return self.llm.call(system_prompt, user_prompt, max_tokens=700)
 
     def _llm_narrative(self) -> str:
         """Ask Claude to write a plain-English justification of the model."""
@@ -1841,17 +2383,21 @@ class ExplainabilityEngine:
                                   self.assumption_register,
                                   extraction_results=self.extraction_results,
                                   gap_report=self.gap_report)
-        just_txt  = _workload_justification(self.workload_model, self.assumption_register,
-                                            self.pattern_report)
-        conf_txt  = _confidence_section(self.confidence_scores)
-        bench_txt = _benchmark_section(self.assumption_register, self.gap_report)
         test_txt  = _test_section(self.test_strategy)
 
-        # LLM sections — only when LLM is configured
+        # LLM sections — use LLM for all narrative/explanation sections when available,
+        # fall back to deterministic ASCII text only when LLM is not configured.
         if self._llm_available:
+            just_txt         = self._llm_justification_narrative()
+            conf_txt         = self._llm_confidence_explanation()
+            bench_txt        = self._llm_benchmark_review()
             llm_narrative    = self._llm_narrative()
             llm_assum_review = self._llm_assumptions_review()
         else:
+            just_txt         = _workload_justification(self.workload_model, self.assumption_register,
+                                                       self.pattern_report)
+            conf_txt         = _confidence_section(self.confidence_scores)
+            bench_txt        = _benchmark_section(self.assumption_register, self.gap_report)
             llm_narrative    = "LLM not configured — set API key to enable narrative sections."
             llm_assum_review = "LLM not configured — set API key to enable assumptions review."
 
@@ -1907,6 +2453,7 @@ class ExplainabilityEngine:
             "llm_assumptions_review":  _strip_md(llm_assum_review),
             "explainability_json":     explainability_json,
             "confidence_scores":       self.confidence_scores,
+            "parameter_confidence":    _extract_parameter_confidence(self.workload_model),
             "assumptions_register_ref": {
                 "total":              self.assumption_register.get("summary", {}).get("total_assumptions", 0),
                 "flagged_for_review": self.assumption_register.get("summary", {}).get("flagged_for_review", 0),

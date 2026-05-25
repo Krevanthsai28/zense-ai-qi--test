@@ -28,6 +28,7 @@ from rich.table import Table
 from config.settings import EXTRACTION_CATEGORIES, OUTPUT_DIR
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+from layer0.domain_classifier import classify_brd
 from layer1.document_reader import read_document
 from layer1.chunker import chunk_sections
 from layer1.rag_store import RAGStore, detect_domain_from_sections, detect_domain
@@ -46,12 +47,86 @@ console = Console()
 def print_banner():
     console.print(Panel.fit(
         "[bold white]Greenfield Predictive Performance Design Engine[/]\n"
-        "[cyan]Layer 1: RAG Ingestion  →  Layer 2: Retrieval-Driven Extraction[/]\n"
-        "[dim]Hybrid AI + RAG + Rule-Based Architecture[/]",
+        "[cyan]Layer 0: Domain Classifier  →  Layer 1: RAG Ingestion  →  Layer 2: Extraction[/]\n"
+        "[dim]CPM-aligned Dual-Path Workload Modeling (PATH A: Transactional | PATH B: Catalogue)[/]",
         border_style="blue",
         padding=(1, 4),
     ))
     console.print()
+
+
+def run_layer0(
+    sections: List[Any],
+    domain: str = "generic",
+    llm_client: Optional[LLMClient] = None,
+) -> Dict[str, Any]:
+    """
+    LAYER 0 — BRD Pre-flight Domain & Geography Classifier (Step 0 of CPM pipeline).
+
+    Classifies:
+      - portal_type  : transactional_application | catalogue_ecommerce | admin_portal | generic
+      - geography    : india | uk | usa | south_africa | generic
+      - operational_users : agent/analyst/admin headcounts (or defaults)
+      - peak_concentration : geography-aware peak hour fraction
+      - india_api_ceiling  : UIDAI eKYC rate limit flag
+
+    Layer 1 domain detection (keyword-based, used for RAG chunk tagging) is passed in
+    as `domain` so Layer 0 can enrich it with portal_type and geography without
+    re-running keyword detection.
+    """
+    console.rule("[bold blue]LAYER 0 — BRD Pre-flight Domain & Geography Classifier[/]")
+    console.print()
+
+    start = time.time()
+    classification = classify_brd(sections, llm_client=llm_client, domain=domain)
+    elapsed = time.time() - start
+
+    # Display classification results
+    clf_table = Table(title="Domain Classification (Step 0)", show_lines=False, padding=(0, 2))
+    clf_table.add_column("Dimension",   style="bold cyan", min_width=25)
+    clf_table.add_column("Value",       style="white",     min_width=35)
+    clf_table.add_column("Confidence",  style="dim",       min_width=10)
+
+    clf_table.add_row("Application Type",    classification.get("application_type", "Context-Driven Application"),   "—")
+    clf_table.add_row("Domain (Enterprise)", classification.get("mapped_domain",    "Unknown (Needs Review)"),        "—")
+    clf_table.add_row("Sub-Domain",          classification.get("detected_subdomain", "Unknown / Generic"),           "—")
+    clf_table.add_row("Portal Type",         classification["portal_type"],                                           classification["portal_type_confidence"])
+    clf_table.add_row("Geography",           classification["geography_display"],                                      "—")
+    clf_table.add_row("Peak Concentration",  f"{classification['peak_concentration']:.0%} of daily traffic in peak hour", "—")
+    clf_table.add_row("UIDAI eKYC",          classification.get("uidai_ekyc_applicable", "Not Applicable"),            "—")
+
+    routing_display = classification.get("algorithm_routing", "")
+    if "Path A" in routing_display:
+        routing_cell = f"[green]{routing_display}[/]"
+    else:
+        routing_cell = f"[cyan]{routing_display}[/]"
+    clf_table.add_row("Algorithm Routing", routing_cell, "—")
+    console.print(clf_table)
+    console.print()
+
+    # Operational users
+    op_users = classification.get("operational_users", [])
+    if op_users:
+        op_table = Table(title="Operational User Tier", show_lines=False, padding=(0, 2))
+        op_table.add_column("Role", style="cyan")
+        op_table.add_column("Concurrent", justify="right")
+        op_table.add_column("Provenance", style="dim")
+        for u in op_users:
+            op_table.add_row(u["role"], str(u["concurrent"]), u.get("provenance", "—"))
+        op_table.add_row(
+            "[bold]TOTAL[/]",
+            f"[bold]{classification['operational_users_total_cu']}[/]",
+            "",
+        )
+        console.print(op_table)
+        console.print()
+    else:
+        console.print("  [dim]No operational user tier identified (non-transactional portal or headcounts not found)[/]")
+        console.print()
+
+    console.print(f"  ✓ Classification complete in {elapsed:.1f}s")
+    console.print()
+    return classification
 
 
 def run_layer1(
@@ -59,7 +134,7 @@ def run_layer1(
     reset: bool = False,
     chroma_dir: Optional[str] = None,
     run_id: Optional[str] = None,
-) -> RAGStore:
+) -> Tuple[RAGStore, List[Any]]:
     """
     LAYER 1: Input Intake + RAG Ingestion
     1. Read document
@@ -125,7 +200,7 @@ def run_layer1(
                   f"DB: {stats['persist_directory']}[/]")
     console.print()
 
-    return rag
+    return rag, sections
 
 
 def run_layer2(rag: RAGStore, categories: Optional[List[str]] = None, llm_client: Optional[LLMClient] = None, output_dir: Optional[str] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -366,6 +441,7 @@ def run_layer4_5(
     rag_store: Any,
     llm_client: Optional[LLMClient] = None,
     output_dir: Optional[str] = None,
+    domain_classification: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     LAYER 4: Predictive Workload Engine
@@ -378,11 +454,17 @@ def run_layer4_5(
     console.print("[bold]Running workload calculations...[/]")
     start = time.time()
 
+    _clf = domain_classification or {}
     engine = WorkloadEngine(
         assumption_register, pattern_report,
         output_dir=output_dir,
         extraction_results=extraction_results,
         domain=getattr(rag_store, "_domain", "generic"),
+        portal_type=_clf.get("portal_type", "generic"),
+        geography=_clf.get("geography", "generic"),
+        operational_users=_clf.get("operational_users", []),
+        india_api_ceiling=_clf.get("india_api_ceiling", False),
+        domain_classification=_clf,
     )
     workload_model = engine.run()
     _wl_path = engine.save_model(workload_model)
@@ -644,10 +726,13 @@ def main():
     pipeline_start = time.time()
 
     # Layer 1
-    rag = run_layer1(args.input, reset=args.reset, chroma_dir=run_chroma_dir)
+    rag, _sections = run_layer1(args.input, reset=args.reset, chroma_dir=run_chroma_dir)
     if args.layer1_only:
         console.print("[yellow]Layer 1 complete. Skipping Layer 2 (--layer1-only flag).[/]")
         return
+
+    # Layer 0 — domain/geography/portal classification (runs after Layer 1 so sections are available)
+    domain_classification = run_layer0(_sections, domain=rag._domain, llm_client=llm_client)
 
     # Layer 2
     categories = [args.category] if args.category else None
@@ -701,6 +786,7 @@ def main():
         rag,
         llm_client=llm_client,
         output_dir=run_output_dir,
+        domain_classification=domain_classification,
     )
 
     console.print(f"\n[dim]Total pipeline time: {time.time()-pipeline_start:.1f}s[/]\n")

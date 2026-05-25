@@ -1,0 +1,54 @@
+{
+  "tools": [
+    {
+      "tool_id": "owasp_zap",
+      "version": "2.15.0",
+      "binary_path": "/usr/local/bin/zap.sh",
+      "capabilities": ["spider", "passive_scan", "active_scan", "ajax_spider"],
+      "allowed_roles": ["admin", "scanner"],
+      "rate_limit_rpm": 10,
+      "sha256_checksum": "",
+      "hmac_signature": ""
+    },
+    {
+      "tool_id": "nuclei",
+      "version": "3.3.0",
+      "binary_path": "/usr/local/bin/nuclei",
+      "capabilities": ["template_scan", "cve_scan", "misconfiguration"],
+      "allowed_roles": ["admin", "scanner"],
+      "rate_limit_rpm": 20,
+      "sha256_checksum": "",
+      "hmac_signature": ""
+    },
+    {
+      "tool_id": "burp_enterprise",
+      "version": "2024.1",
+      "binary_path": "",
+      "capabilities": ["web_scan", "api_scan", "issue_fetch"],
+      "allowed_roles": ["admin", "scanner"],
+      "rate_limit_rpm": 5,
+      "sha256_checksum": "",
+      "hmac_signature": ""
+    },
+    {
+      "tool_id": "custom_fuzzer",
+      "version": "1.0.0",
+      "binary_path": "",
+      "capabilities": ["api_fuzz", "boundary_test", "injection_test"],
+      "allowed_roles": ["admin", "scanner", "analyst"],
+      "rate_limit_rpm": 30,
+      "sha256_checksum": "",
+      "hmac_signature": ""
+    },
+    {
+      "tool_id": "42crunch_api",
+      "version": "2.0.0",
+      "binary_path": "",
+      "capabilities": ["openapi_audit", "conformance_scan"],
+      "allowed_roles": ["admin", "scanner", "analyst"],
+      "rate_limit_rpm": 15,
+      "sha256_checksum": "",
+      "hmac_signature": ""
+    }
+  ]
+}

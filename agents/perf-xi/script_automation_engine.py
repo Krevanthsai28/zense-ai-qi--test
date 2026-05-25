@@ -616,3 +616,232 @@ def generate_bundle(
         "logic_json_url": f"/script-automation/download/{journey_id}/logic",
         "generated_at":   datetime.utcnow().isoformat(),
     }
+
+
+# ── Deep-merge helper ─────────────────────────────────────────────────────────
+
+def _deep_merge(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively merge `patch` into `base`, returning a new dict. Lists are replaced."""
+    result = dict(base)
+    for key, val in patch.items():
+        if key in result and isinstance(result[key], dict) and isinstance(val, dict):
+            result[key] = _deep_merge(result[key], val)
+        else:
+            result[key] = val
+    return result
+
+
+# ── Step 3: Fix & Regenerate (Agent 4) ───────────────────────────────────────
+
+def fix_and_regenerate(
+    journey_id: str,
+    tool: str,
+    error_logs: str,
+    llm_cfg: Dict[str, Any],
+    env_config: str = "",
+    approved_logic: Optional[Dict[str, Any]] = None,
+    jmx_content: str = "",
+) -> Dict[str, Any]:
+    """
+    Agent 4 — Analyse execution error logs, identify the root cause,
+    apply fixes to the script logic JSON, and regenerate the script bundle.
+
+    Returns a dict containing:
+        root_cause          : str
+        root_cause_severity : "ERROR" | "WARNING" | "INFO"
+        fix_applied         : List[str]
+        journey_id, tool, round, generated_at, files, zip_url, logic_json_url
+    """
+    logging.info("[engine] fix_and_regenerate START  journey_id=%s  tool=%s", journey_id, tool)
+
+    ws = WORKSPACE_DIR / journey_id
+    logic_path = ws / f"{journey_id}_script_logic.json"
+
+    # ── Load base logic JSON ──────────────────────────────────────────────────
+    if approved_logic is not None:
+        base_logic: Dict[str, Any] = dict(approved_logic)
+    elif logic_path.exists():
+        base_logic = json.loads(logic_path.read_text(encoding="utf-8"))
+    else:
+        raise FileNotFoundError(
+            f"No script logic found for journey '{journey_id}'. "
+            "Run the Logic step first before attempting a fix."
+        )
+
+    # ── Load existing generated script content for additional context ─────────
+    script_snippet = jmx_content
+    if not script_snippet:
+        script_dir = ws / f"{tool}_scripts"
+        if script_dir.exists():
+            ext_map = {"jmeter": ".jmx", "k6": ".js", "gatling": ".scala", "locust": ".py"}
+            ext = ext_map.get(tool.lower(), "")
+            for f in sorted(script_dir.iterdir()):
+                if not ext or f.suffix == ext:
+                    try:
+                        script_snippet = f.read_text(encoding="utf-8")[:8000]
+                        logging.info(
+                            "[engine] loaded existing script for context: %s (%d chars)",
+                            f.name, len(script_snippet),
+                        )
+                    except Exception:
+                        pass
+                    break
+
+    # ── Build Agent 4 system prompt ───────────────────────────────────────────
+    agent4_system = (
+        "You are a Senior Performance Engineer and JMeter Expert with deep expertise in "
+        "JMeter, k6, Gatling, and Locust scripting. Your responsibilities:\n"
+        "1. Analyse execution error logs from performance test tools\n"
+        "2. Identify the EXACT root cause of failures\n"
+        "3. Explain the issue clearly so any developer can understand it\n"
+        "4. Return a JSON patch to fix the script logic\n\n"
+        "You MUST return ONLY valid JSON in this exact structure (no markdown fences, no extra text):\n"
+        "{\n"
+        '  "root_cause": "<precise explanation of what went wrong and why>",\n'
+        '  "root_cause_severity": "<ERROR|WARNING|INFO>",\n'
+        '  "fix_applied": ["<specific fix description 1>", "<specific fix description 2>"],\n'
+        '  "corrected_logic": {\n'
+        '    "<top-level key to change>": "<new value>",\n'
+        '    "steps_patch": [{ "_index": 0, "<field>": "<new value>" }]\n'
+        "  }\n"
+        "}\n\n"
+        "Rules for corrected_logic:\n"
+        "- Include ONLY the top-level keys that need to change (e.g. base_url, auth, default_headers)\n"
+        "- Do NOT repeat the entire steps array; use steps_patch for individual step changes\n"
+        "- Each steps_patch item MUST have '_index' (0-based integer) plus only the fields being changed\n"
+        "- Preserve all steps, correlation_points, dynamic_data, and assumptions that are NOT broken\n"
+        "- If only the environment config is wrong (not the script logic), corrected_logic may be {}\n"
+    )
+
+    logic_summary = json.dumps(base_logic, separators=(",", ":"))[:15000]
+
+    script_block = (
+        "\n--- EXISTING GENERATED SCRIPT (first 8000 chars, for context) ---\n"
+        f"{script_snippet}\n"
+        "--- END SCRIPT ---\n\n"
+    ) if script_snippet else ""
+
+    env_block = (
+        "--- ENVIRONMENT CONFIGURATION ---\n"
+        f"{env_config.strip()}\n"
+        "--- END ENVIRONMENT CONFIGURATION ---\n\n"
+    ) if env_config and env_config.strip() else ""
+
+    agent4_user = (
+        f"Journey ID: {journey_id}\n"
+        f"Performance Tool: {tool.upper()}\n\n"
+        "--- SCRIPT LOGIC JSON ---\n"
+        f"{logic_summary}\n"
+        "--- END SCRIPT LOGIC JSON ---\n"
+        f"{script_block}"
+        f"{env_block}"
+        "--- EXECUTION ERROR LOGS ---\n"
+        f"{error_logs.strip()[:8000]}\n"
+        "--- END ERROR LOGS ---\n\n"
+        "Analyse the error logs and script logic above. Identify the root cause, explain it "
+        "clearly, and return the JSON patch that fixes the script. "
+        "Return ONLY valid JSON — no markdown fences, no extra commentary."
+    )
+
+    client = _get_llm_client(llm_cfg)
+    logging.info("[engine] >>> Agent 4 LLM call START  journey_id=%s  tool=%s", journey_id, tool)
+    t0 = time.time()
+    raw = client.call(agent4_system, agent4_user, max_tokens=8000)
+    elapsed = time.time() - t0
+    logging.info("[engine] <<< Agent 4 LLM call DONE  elapsed=%.1fs  raw_len=%d", elapsed, len(raw))
+
+    # ── Parse Agent 4 response ────────────────────────────────────────────────
+    stripped = _strip_fence(raw)
+    if not stripped.lstrip().startswith("{"):
+        stripped = _extract_json_object(raw)
+
+    fix_analysis: Dict[str, Any] = {}
+    try:
+        fix_analysis = json.loads(stripped, strict=False)
+    except json.JSONDecodeError as exc:
+        logging.warning("[engine] Agent 4 JSON parse failed (%s), attempting repair", exc)
+        try:
+            from json_repair import repair_json  # type: ignore[import]
+            repaired = repair_json(stripped, return_objects=True)
+            if isinstance(repaired, dict):
+                fix_analysis = repaired
+            else:
+                raise ValueError("json_repair did not return a dict")
+        except Exception:
+            logging.error("[engine] Agent 4 JSON repair also failed — using raw text as root_cause")
+            fix_analysis = {
+                "root_cause": (raw.strip()[:2000] if raw else "LLM returned an unrecognised response."),
+                "root_cause_severity": "WARNING",
+                "fix_applied": ["LLM analysis returned a non-JSON response — manual review required."],
+                "corrected_logic": {},
+            }
+
+    root_cause: str = str(fix_analysis.get("root_cause") or "No root cause identified.")
+    severity: str = str(fix_analysis.get("root_cause_severity") or "ERROR").upper()
+    if severity not in ("ERROR", "WARNING", "INFO"):
+        severity = "ERROR"
+    fix_applied: List[str] = fix_analysis.get("fix_applied") or []
+    if not isinstance(fix_applied, list):
+        fix_applied = [str(fix_applied)] if fix_applied else []
+    corrected_logic: Dict[str, Any] = fix_analysis.get("corrected_logic") or {}
+    if not isinstance(corrected_logic, dict):
+        corrected_logic = {}
+
+    # ── Apply step-level patches ──────────────────────────────────────────────
+    steps_patch: List[Dict[str, Any]] = corrected_logic.pop("steps_patch", None) or []
+    fixed_logic = _deep_merge(base_logic, corrected_logic)
+
+    if steps_patch:
+        steps_key = "ui_steps" if "ui_steps" in fixed_logic else "steps"
+        steps: List[Any] = list(fixed_logic.get(steps_key) or [])
+        for patch_step in steps_patch:
+            patch_step = dict(patch_step)
+            idx = patch_step.pop("_index", None)
+            if idx is not None and 0 <= int(idx) < len(steps):
+                orig = steps[int(idx)] if isinstance(steps[int(idx)], dict) else {}
+                steps[int(idx)] = _deep_merge(orig, patch_step)
+            else:
+                steps.append(patch_step)
+        fixed_logic[steps_key] = steps
+
+    logging.info(
+        "[engine] fix analysis: severity=%s  fix_items=%d  patch_keys=%s",
+        severity, len(fix_applied), list(corrected_logic.keys()),
+    )
+
+    # ── Persist fixed logic (overwrites the previous logic.json) ─────────────
+    ws.mkdir(parents=True, exist_ok=True)
+    logic_path.write_text(json.dumps(fixed_logic, indent=2), encoding="utf-8")
+    logging.info("[engine] fixed logic saved: %s", logic_path)
+
+    # ── Determine fix round number (R2, R3, …) ────────────────────────────────
+    existing_fix_zips = len(list(ws.glob(f"{journey_id}_{tool}_scripts_fix*.zip")))
+    fix_num = existing_fix_zips + 1
+    round_label = f"R{fix_num + 1}"
+
+    # ── Generate the corrected script bundle ──────────────────────────────────
+    bundle = generate_bundle(journey_id, tool, llm_cfg, approved_logic=fixed_logic)
+
+    # Rename the generated zip so it doesn't overwrite the original R1 bundle
+    original_zip_path = ws / f"{journey_id}_{tool}_scripts.zip"
+    fix_zip_name = f"{journey_id}_{tool}_scripts_fix{fix_num}.zip"
+    fix_zip_path = ws / fix_zip_name
+    if original_zip_path.exists():
+        if fix_zip_path.exists():
+            fix_zip_path.unlink()
+        original_zip_path.rename(fix_zip_path)
+    bundle["zip_url"] = f"/script-automation/download/{journey_id}/{fix_zip_name}"
+    bundle["round"] = round_label
+
+    return {
+        "root_cause":          root_cause,
+        "root_cause_severity": severity,
+        "fix_applied":         fix_applied,
+        "journey_id":          journey_id,
+        "tool":                tool,
+        "round":               round_label,
+        "files":               bundle["files"],
+        "zip_url":             bundle["zip_url"],
+        "logic_json_url":      bundle.get("logic_json_url"),
+        "generated_at":        bundle.get("generated_at", datetime.utcnow().isoformat()),
+    }

@@ -54,13 +54,29 @@ function getOptionalRunId(): string | undefined {
 // ─── Greenfield ──────────────────────────────────────────────────────────────
 
 export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
-  if (!config.brdFile) {
-    throw new Error("BRD file is required for the Greenfield flow");
+  if (!config.brdFile && !config.brdFilePath) {
+    throw new Error("BRD file or file path is required for the Greenfield flow");
   }
 
   const form = new FormData();
-  form.append("brd", config.brdFile);
+  if (config.brdFile) {
+    form.append("brd", config.brdFile);
+  } else if (config.brdFilePath) {
+    form.append("brd_path", config.brdFilePath);
+  }
   form.append("reset_vector_store", String(config.resetVectorStore));
+
+  // Optional supplementary documents
+  if (config.frdFile) form.append("frd", config.frdFile);
+  if (config.apiSpecsFile) form.append("api_specs", config.apiSpecsFile);
+  if (config.architectureFile) form.append("architecture", config.architectureFile);
+  if (config.userStoriesFile) form.append("user_stories", config.userStoriesFile);
+  if (config.screenFlowsFile) form.append("screen_flows", config.screenFlowsFile);
+  if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
+  if (config.additionalContext) form.append("additional_context", config.additionalContext);
+  if (config.geography) form.append("geography", config.geography);
+  if (config.projectName) form.append("project_name", config.projectName);
+  if (config.specifyApplication) form.append("specify_application", config.specifyApplication);
 
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
@@ -142,8 +158,7 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(body || `Load profile generation failed: ${res.status}`);
+    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
   }
 
   return res.json() as Promise<LoadProfile>;
@@ -198,6 +213,55 @@ export async function generateScriptBundle(
     input: body,
   });
   return result.data;
+}
+
+// ─── Script Fix — Agent 4: Analyse errors, fix logic, regenerate bundle ─────────────────
+
+export async function fixAndRegenerateScript(
+  req: import("../types").ScriptFixRequest,
+): Promise<import("../types").ScriptFixResult> {
+  const body: Record<string, unknown> = {
+    journey_id: req.journeyId,
+    tool: req.tool,
+    error_logs: req.errorLogs,
+    env_config: req.envConfig ?? null,
+    approved_logic: req.approvedLogic ?? null,
+    jmx_content: req.jmxContent ?? null,
+  };
+  if (req.llmModel) body.llm_model = req.llmModel;
+  if (req.llmTemperature !== undefined) body.llm_temperature = req.llmTemperature;
+
+  const result = await executeAgent<{
+    root_cause: string;
+    root_cause_severity: string;
+    fix_applied: string[];
+    journey_id: string;
+    tool: string;
+    round: string;
+    files: import("../types").GeneratedFile[];
+    zip_url: string;
+    logic_json_url?: string;
+    generated_at: string;
+  }>({
+    agentCode: "perf-xi",
+    subPath: "script-fix",
+    runId: getCurrentPipelineRunId() ?? undefined,
+    input: body,
+  });
+
+  const d = result.data;
+  return {
+    rootCause: d.root_cause,
+    rootCauseSeverity: (d.root_cause_severity as import("../types").ScriptFixSeverity) ?? "ERROR",
+    fixApplied: Array.isArray(d.fix_applied) ? d.fix_applied : [],
+    journeyId: d.journey_id,
+    tool: d.tool as import("../types").ScriptTool,
+    round: d.round,
+    files: d.files ?? [],
+    zipUrl: d.zip_url,
+    logicJsonUrl: d.logic_json_url,
+    generatedAt: d.generated_at,
+  };
 }
 
 /**

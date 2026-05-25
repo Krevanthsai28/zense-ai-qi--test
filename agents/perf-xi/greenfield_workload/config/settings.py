@@ -237,6 +237,301 @@ DOMAIN_KEYWORDS: dict = {
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output")
 
 # ============================================================
+# CPM ALGORITHM CONSTANTS — aligned with prompt-engineered solution
+# These drive the dual-path workload engine (Layer 4).
+# ============================================================
+
+# Domain-specific average API/backend calls per transaction or application.
+# Used by Layer 4 to convert arrival-rate → TPS.
+# Source: prompt-engineered solution §5 backend calls table.
+DOMAIN_AVG_API_CALLS: dict = {
+    "financial_services":         10,  # KYC + Bureau + Fraud + Decision + Notify + Audit + CBS + eKYC + Compliance + Log
+    "banking_core":                4,  # Auth + Core + Notify + Audit
+    "insurance":                   6,  # Quote + Document + Underwriting + Policy + Notify + Audit
+    "healthcare":                  8,  # EHR + HIS + Lab + Pharmacy + Billing + Notify + Consent + Audit
+    "government_public_sector":    6,  # Identity + Workflow + Notify + Audit + Storage + Verify
+    "ecommerce_retail":            6,  # Catalog + Cart + Inventory + Payment + Loyalty + Notify
+    "logistics_transportation":    5,  # WMS + Track + Notify + POD + Route
+    "capital_markets_trading":    15,  # MarketData + Order + Fill + Confirm + Risk + Compliance + Audit + Settlement + ...
+    "manufacturing_supply_chain": 10,  # BOM + Order + Approval + Dispatch + Inventory + QC + Notify + ...
+    "identity_access_management":  3,  # Auth + Authorize + Token
+    "enterprise_admin_platform":   6,  # Configure + Audit + Report + Export + Notify + Log
+    "human_resources_payroll":     5,  # Leave + Payslip + Profile + Notify + Audit
+    "telecommunications":          5,  # Recharge + Plan + Usage + Support + Notify
+    "energy_utilities":            4,  # Bill + Payment + Meter + Outage
+    "education_edtech":            7,  # Course + Lesson + Quiz + Progress + Cert + Notify + Audit
+    "construction_real_estate":    8,  # Project + Document + Approval + Milestone + Notify + Audit + Compliance + Storage
+    "generic":                     5,  # Generic enterprise portal baseline
+}
+
+# BFSI transactional portal — per-journey session durations (minutes).
+# Used by Algorithm 3A (PATH A — Transactional Application Portal).
+# Source: prompt-engineered solution §9.2.
+BFSI_JOURNEY_SESSION_DEFAULTS: list = [
+    {"name": "New Application",    "split_pct": 45, "session_min": 15.0, "sla_tier": "P1",
+     "rationale": "Multi-step form (7 steps) + OTP + document upload"},
+    {"name": "Pre-Approved",       "split_pct": 35, "session_min":  5.0, "sla_tier": "P1",
+     "rationale": "2-step: offer acceptance + eSign"},
+    {"name": "Existing Upgrade",   "split_pct": 20, "session_min":  8.0, "sla_tier": "P2",
+     "rationale": "Pre-populated form, KYC waived"},
+    {"name": "Status Tracking",    "split_pct":  0, "session_min":  3.0, "sla_tier": "P2",
+     "rationale": "Status poll + stage check (self-service)"},
+    {"name": "Post-Approval",      "split_pct":  0, "session_min":  5.0, "sla_tier": "P2",
+     "rationale": "Card activation, rewards setup"},
+    {"name": "Pre-Qualification",  "split_pct":  0, "session_min":  1.5, "sla_tier": "P3",
+     "rationale": "30-second eligibility check + landing page"},
+]
+
+# Domain-specific journey funnels with SLA tier assignments.
+# Used by Algorithm 4 (PATH B — Catalogue) and Algorithm 3A (PATH A — Transactional).
+# Source: prompt-engineered solution §4 and §9.
+DOMAIN_JOURNEY_FUNNELS: dict = {
+    "ecommerce_retail": [
+        {"name": "Browse",     "split_pct": 50, "sla_tier": "P3"},
+        {"name": "Search",     "split_pct": 20, "sla_tier": "P2"},
+        {"name": "PDP",        "split_pct": 15, "sla_tier": "P2"},
+        {"name": "Cart",       "split_pct":  8, "sla_tier": "P2"},
+        {"name": "Checkout",   "split_pct":  5, "sla_tier": "P1"},
+        {"name": "Post-Order", "split_pct":  2, "sla_tier": "P3"},
+    ],
+    "financial_services": BFSI_JOURNEY_SESSION_DEFAULTS,
+    "banking_core": [
+        {"name": "Fund Transfer",   "split_pct": 30, "session_min": 5.0, "sla_tier": "P1"},
+        {"name": "Bill Payment",    "split_pct": 25, "session_min": 3.0, "sla_tier": "P1"},
+        {"name": "Investments",     "split_pct": 15, "session_min": 8.0, "sla_tier": "P2"},
+        {"name": "Account Services","split_pct": 20, "session_min": 4.0, "sla_tier": "P2"},
+        {"name": "Balance / Profile","split_pct":10, "session_min": 2.0, "sla_tier": "P3"},
+    ],
+    
+    "healthcare": [
+        {"name": "Clinical Encounter","split_pct": 30, "session_min": 20.0, "sla_tier": "P1"},
+        {"name": "Lab Results",       "split_pct": 20, "session_min":  5.0, "sla_tier": "P1"},
+        {"name": "Registration",      "split_pct": 15, "session_min": 10.0, "sla_tier": "P2"},
+        {"name": "Pharmacy",          "split_pct": 15, "session_min":  7.0, "sla_tier": "P2"},
+        {"name": "Billing",           "split_pct": 10, "session_min":  5.0, "sla_tier": "P2"},
+        {"name": "Appointment",       "split_pct":  7, "session_min":  5.0, "sla_tier": "P3"},
+        {"name": "Records",           "split_pct":  3, "session_min":  3.0, "sla_tier": "P3"},
+    ],
+    "government_public_sector": [
+        {"name": "New Application / Filing","split_pct": 40, "session_min": 15.0, "sla_tier": "P1"},
+        {"name": "Document Upload",         "split_pct": 25, "session_min":  8.0, "sla_tier": "P2"},
+        {"name": "Certificate",             "split_pct": 20, "session_min":  5.0, "sla_tier": "P2"},
+        {"name": "Status Tracking",         "split_pct": 10, "session_min":  3.0, "sla_tier": "P3"},
+        {"name": "Profile",                 "split_pct":  5, "session_min":  2.0, "sla_tier": "P3"},
+    ],
+    "logistics_transportation": [
+        {"name": "Order / Dispatch",  "split_pct": 35, "sla_tier": "P1"},
+        {"name": "POD",               "split_pct": 20, "sla_tier": "P1"},
+        {"name": "Route / Manifest",  "split_pct": 20, "sla_tier": "P2"},
+        {"name": "Exception Handling","split_pct": 15, "sla_tier": "P2"},
+        {"name": "Shipment Tracking", "split_pct": 10, "sla_tier": "P3"},
+    ],
+    "insurance": [
+        {"name": "Policy Issuance / Underwriting", "split_pct": 30, "session_min": 20.0, "sla_tier": "P1"},
+        {"name": "Claims Submission",              "split_pct": 25, "session_min": 15.0, "sla_tier": "P1"},
+        {"name": "Policy Renewal",                 "split_pct": 20, "session_min": 10.0, "sla_tier": "P2"},
+        {"name": "Quote Generation",               "split_pct": 15, "session_min":  8.0, "sla_tier": "P2"},
+        {"name": "Customer / Policy Enquiry",      "split_pct": 10, "session_min":  5.0, "sla_tier": "P3"},
+    ],
+    "manufacturing_supply_chain": [
+        {"name": "Work Order Management",   "split_pct": 30, "session_min": 12.0, "sla_tier": "P1"},
+        {"name": "Inventory & BOM",         "split_pct": 25, "session_min":  8.0, "sla_tier": "P2"},
+        {"name": "Quality Inspection",      "split_pct": 20, "session_min": 10.0, "sla_tier": "P2"},
+        {"name": "Procurement / Sourcing",  "split_pct": 15, "session_min":  8.0, "sla_tier": "P2"},
+        {"name": "Reporting & Analytics",   "split_pct": 10, "session_min":  5.0, "sla_tier": "P3"},
+    ],
+}
+
+# Domains that use PATH A (Application Throughput Model — Algorithm 3A).
+# All others use PATH B (MAU → DAU → CU — Little's Law).
+TRANSACTIONAL_DOMAINS: set = {
+    "financial_services", "banking_core", "insurance",
+    "healthcare", "government_public_sector",
+}
+
+# SLA tier assignments per domain per journey keyword.
+# Used by Layer 4 _assign_sla_tiers().
+DOMAIN_SLA_TIERS: dict = {
+    "ecommerce_retail": {
+        "checkout": "P1", "payment": "P1",
+        "cart": "P2", "pdp": "P2", "search": "P2",
+        "browse": "P3", "post-order": "P3", "post order": "P3",
+    },
+    "financial_services": {
+        "new application": "P1", "pre-approved": "P1", "pre approved": "P1",
+        "existing upgrade": "P2", "status tracking": "P2", "status": "P2",
+        "post-approval": "P2", "post approval": "P2",
+        "pre-qualification": "P3", "pre qualification": "P3",
+    },
+    "banking_core": {
+        "fund transfer": "P1", "bill payment": "P1",
+        "investments": "P2", "account services": "P2",
+        "balance": "P3", "profile": "P3",
+    },
+    "healthcare": {
+        "clinical": "P1", "lab": "P1",
+        "registration": "P2", "pharmacy": "P2", "billing": "P2",
+        "appointment": "P3", "records": "P3",
+    },
+    "government_public_sector": {
+        "application": "P1", "filing": "P1",
+        "document upload": "P2", "certificate": "P2",
+        "status": "P3", "profile": "P3",
+    },
+    "logistics_transportation": {
+        "order": "P1", "dispatch": "P1", "pod": "P1",
+        "route": "P2", "manifest": "P2", "exception": "P2",
+        "tracking": "P3",
+    },
+    "insurance": {
+        "policy issuance": "P1", "underwriting": "P1", "claims": "P1", "claim": "P1",
+        "renewal": "P2", "quote": "P2", "endorsement": "P2",
+        "enquiry": "P3", "inquiry": "P3", "profile": "P3",
+    },
+    "manufacturing_supply_chain": {
+        "work order": "P1", "production": "P1",
+        "inventory": "P2", "quality": "P2", "procurement": "P2",
+        "reporting": "P3", "analytics": "P3",
+    },
+}
+
+# India festival / event burst multiplier calendar (reference table).
+# Used by Layer 4 burst workload calculation.
+# Source: prompt-engineered solution §10.3.
+INDIA_FESTIVAL_CALENDAR: dict = {
+    "Diwali Season (Oct–Nov)":       {"multiplier_lo": 3.0, "multiplier_hi": 4.0},
+    "New Year (Jan)":                {"multiplier_lo": 2.0, "multiplier_hi": 3.0},
+    "Income Tax Season (Mar–Apr)":   {"multiplier_lo": 2.0, "multiplier_hi": 2.0},
+    "Union Budget Day (Feb 1)":      {"multiplier_lo": 3.0, "multiplier_hi": 5.0},
+    "Salary Day (1st–5th/month)":    {"multiplier_lo": 1.5, "multiplier_hi": 2.0},
+    "IPL / Cricket Events (Mar–May)":{"multiplier_lo": 2.0, "multiplier_hi": 3.0},
+    "Financial Year End (Mar 31)":   {"multiplier_lo": 2.0, "multiplier_hi": 3.0},
+}
+
+# UIDAI eKYC hard rate limit (calls per minute).
+# Source: prompt-engineered solution §10.2.
+UIDAI_EKYC_RATE_LIMIT_PER_MIN: int = 100
+
+# Burst model constants — Retail catalogue portals (PATH B).
+# Source: prompt-engineered solution §10 burst concurrency model.
+RETAIL_BURST_LOGGED_IN_RATIO: float   = 0.30   # MAU × 30% = festive logged-in users
+RETAIL_BURST_ACTIVE_RATIO:    float   = 0.12   # festive logged-in × 12% = active burst CU
+
+# Festive journey funnel for Retail (campaign-compressed vs steady-state).
+# Source: prompt-engineered solution §10 festive funnel.
+RETAIL_BURST_JOURNEY_FUNNEL: list = [
+    {"name": "Browse",     "split_pct": 35},
+    {"name": "Search",     "split_pct": 20},
+    {"name": "PDP",        "split_pct": 20},
+    {"name": "Cart",       "split_pct": 12},
+    {"name": "Checkout",   "split_pct": 10},
+    {"name": "Post-Order", "split_pct":  3},
+]
+
+# Domain-specific burst journey funnels (campaign-compressed).
+# Each domain has a burst funnel that reflects the ACTUAL journeys for that domain.
+# Used by _derive_burst_path_b to replace the retail-only RETAIL_BURST_JOURNEY_FUNNEL.
+DOMAIN_BURST_JOURNEY_FUNNELS: dict = {
+    # ── E-commerce / Retail (festive sale campaign) ────────────────────────
+    "ecommerce_retail": RETAIL_BURST_JOURNEY_FUNNEL,
+    "manufacturing_supply_chain": RETAIL_BURST_JOURNEY_FUNNEL,
+
+    # ── Financial Services / Insurance (credit card / loan campaign) ───────
+    "financial_services": [
+        {"name": "New Application",  "split_pct": 50},   # campaign drives apply flow
+        {"name": "Pre-Approved",     "split_pct": 30},   # SMS/email pre-approved offers
+        {"name": "Existing Upgrade", "split_pct": 15},   # upgrade offers
+        {"name": "Status Tracking",  "split_pct":  5},   # applicants checking status
+    ],
+    "insurance": [
+        {"name": "New Application",  "split_pct": 50},
+        {"name": "Pre-Approved",     "split_pct": 30},
+        {"name": "Existing Upgrade", "split_pct": 15},
+        {"name": "Status Tracking",  "split_pct":  5},
+    ],
+
+    # ── Banking Core (salary day / budget day / fin-year end) ─────────────
+    "banking_core": [
+        {"name": "Fund Transfer",    "split_pct": 40},
+        {"name": "Bill Payment",     "split_pct": 30},
+        {"name": "Account Services", "split_pct": 15},
+        {"name": "Investments",      "split_pct": 10},
+        {"name": "Balance / Profile","split_pct":  5},
+    ],
+    "capital_markets_trading": [
+        {"name": "Order Placement",  "split_pct": 45},
+        {"name": "Order Modify",     "split_pct": 20},
+        {"name": "Portfolio View",   "split_pct": 20},
+        {"name": "Market Data",      "split_pct": 10},
+        {"name": "Settle / Reports", "split_pct":  5},
+    ],
+
+    # ── Healthcare (clinic opening / vaccination drive) ────────────────────
+    "healthcare": [
+        {"name": "Clinical Encounter","split_pct": 30},
+        {"name": "Lab Results",       "split_pct": 20},
+        {"name": "Registration",      "split_pct": 20},
+        {"name": "Pharmacy",          "split_pct": 15},
+        {"name": "Billing",           "split_pct": 10},
+        {"name": "Appointment",       "split_pct":  5},
+    ],
+
+    # ── Government / Public Sector (ITR / filing season) ──────────────────
+    "government_public_sector": [
+        {"name": "New Application / Filing","split_pct": 55},
+        {"name": "Document Upload",         "split_pct": 20},
+        {"name": "Certificate",             "split_pct": 15},
+        {"name": "Status Tracking",         "split_pct":  7},
+        {"name": "Profile",                 "split_pct":  3},
+    ],
+
+    # ── Logistics / Transportation (peak dispatch day) ─────────────────────
+    "logistics_transportation": [
+        {"name": "Order / Dispatch",   "split_pct": 40},
+        {"name": "POD",                "split_pct": 25},
+        {"name": "Route / Manifest",   "split_pct": 20},
+        {"name": "Exception Handling", "split_pct": 10},
+        {"name": "Shipment Tracking",  "split_pct":  5},
+    ],
+
+    # ── Telecom / Media (new plan launch / recharge campaign) ─────────────
+    "telecommunications": [
+        {"name": "Plan Browse",        "split_pct": 35},
+        {"name": "Recharge / Renew",   "split_pct": 30},
+        {"name": "Self-Service",       "split_pct": 20},
+        {"name": "Support / Complaint","split_pct": 10},
+        {"name": "Add-On Purchase",    "split_pct":  5},
+    ],
+
+    # ── Identity / IAM (onboarding drive) ─────────────────────────────────
+    "identity_access_management": [
+        {"name": "Login / SSO",        "split_pct": 50},
+        {"name": "MFA Verify",         "split_pct": 25},
+        {"name": "Password Reset",     "split_pct": 15},
+        {"name": "Provisioning",       "split_pct": 10},
+    ],
+
+    # ── Education / EdTech (exam season / admissions) ─────────────────────
+    "education_edtech": [
+        {"name": "Course Browse",       "split_pct": 35},
+        {"name": "Enrol / Register",    "split_pct": 30},
+        {"name": "Exam / Assessment",   "split_pct": 20},
+        {"name": "Results / Grades",    "split_pct": 10},
+        {"name": "Payment",             "split_pct":  5},
+    ],
+}
+
+# Burst multiplier selection table (when BRD does not state explicit multiplier).
+# Source: prompt-engineered solution §10.4.
+BURST_MULTIPLIER_TABLE: list = [
+    {"scenario": "Moderate campaign",  "multiplier": 2.0, "rationale": "Email/push notification"},
+    {"scenario": "Aggressive campaign","multiplier": 3.0, "rationale": "TV + digital marketing"},
+    {"scenario": "Flash sale",         "multiplier": 4.0, "rationale": "Time-boxed urgency"},
+    {"scenario": "Major event",        "multiplier": 5.0, "rationale": "Big Billion Day, IPO, election filing"},
+]
+DEFAULT_BURST_MULTIPLIER: float = 3.0  # Diwali / moderate campaign default
+
+# ============================================================
 # EXTRACTION CATEGORIES
 # ============================================================
 EXTRACTION_CATEGORIES = [

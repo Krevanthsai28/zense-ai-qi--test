@@ -102,10 +102,10 @@
       ""
     ],
     "allowed_priorities": [
+      "P0",
       "P1",
       "P2",
-      "P3",
-      "P4"
+      "P3"
     ],
     "allowed_automation_values": [
       "Yes",
