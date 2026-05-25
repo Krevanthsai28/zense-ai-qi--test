@@ -1,23 +1,24 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import {
   ChevronDown,
   ChevronUp,
   AlertTriangle,
   CheckCircle2,
   Edit3,
+  Check,
   Trash2,
   Plus,
-  XCircle,
+  X,
   ThumbsUp,
   ThumbsDown,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { ACApprovals, DeepSpecResult, InvestCompliance, UserStory, StoryApprovalStatus } from "../types";
-import { UserStoryEditorModal } from "./UserStoryEditorModal";
 
 interface StoryCardsProps {
   result: DeepSpecResult;
@@ -75,33 +76,65 @@ interface StoryCardProps {
   original?: UserStory;
   improvementNotes?: string;
   compliance?: InvestCompliance;
-  onEditClick?: () => void;
+  onUpdateStory?: (updated: UserStory) => void;
   onDeleteStory?: () => void;
   storyApprovals?: { thumbsUpIndices: Set<number>; thumbsDownIndices: Set<number> };
   onACVote?: (acIndex: number, vote: 'up' | 'down') => void;
   // Story-level approval for KB save
   onStoryApprovalChange?: (status: 'approved' | 'rejected' | 'pending') => void;
-  // Multi-select for bulk operations
-  selected?: boolean;
-  onToggleSelect?: () => void;
 }
 
-const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; cls: string }> = {
-  approved:  { label: "Approved",  cls: "bg-green-100 text-green-700 border-green-300" },
-  rejected:  { label: "Rejected",  cls: "bg-red-100 text-red-700 border-red-300" },
-  pending:   { label: "Pending",   cls: "bg-yellow-100 text-yellow-700 border-yellow-300" },
-  untouched: { label: "Untouched", cls: "bg-muted text-muted-foreground border-border" },
-};
-
-function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, storyApprovals, onACVote, onStoryApprovalChange, selected, onToggleSelect }: StoryCardProps) {
+function StoryCard({ story, original, improvementNotes, compliance, onUpdateStory, onDeleteStory, storyApprovals, onACVote, onStoryApprovalChange }: StoryCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const canEdit = !!onEditClick;
+  // Draft state for editing
+  const [draftTitle, setDraftTitle] = useState(story.title);
+  const [draftDescription, setDraftDescription] = useState(story.description);
+  const [draftACs, setDraftACs] = useState<string[]>([...(story.acceptance_criteria ?? [])]);
+
+  const canEdit = !!onUpdateStory;
   const canDelete = !!onDeleteStory;
-  const statusKey: StoryApprovalStatus | 'untouched' = story.approval_status ?? 'untouched';
-  const statusPill = APPROVAL_PILL[statusKey];
+
+  const startEditing = useCallback(() => {
+    setDraftTitle(story.title);
+    setDraftDescription(story.description);
+    setDraftACs([...(story.acceptance_criteria ?? [])]);
+    setIsEditing(true);
+    setExpanded(true);
+  }, [story]);
+
+  const cancelEditing = useCallback(() => {
+    setIsEditing(false);
+    setDraftTitle(story.title);
+    setDraftDescription(story.description);
+    setDraftACs([...(story.acceptance_criteria ?? [])]);
+  }, [story]);
+
+  const saveEditing = useCallback(() => {
+    if (!onUpdateStory) return;
+    onUpdateStory({
+      ...story,
+      title: draftTitle.trim(),
+      description: draftDescription.trim(),
+      acceptance_criteria: draftACs.filter((ac) => ac.trim() !== ""),
+    });
+    setIsEditing(false);
+  }, [story, draftTitle, draftDescription, draftACs, onUpdateStory]);
+
+  const updateAC = useCallback((index: number, value: string) => {
+    setDraftACs((prev) => prev.map((ac, i) => (i === index ? value : ac)));
+  }, []);
+
+  const removeAC = useCallback((index: number) => {
+    setDraftACs((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const addAC = useCallback(() => {
+    setDraftACs((prev) => [...prev, ""]);
+  }, []);
 
   // Show comparison toggle if both original and refined story exist
   const hasOriginal = !!original;
@@ -144,16 +177,6 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
 
       {/* Header */}
       <div className="flex items-start justify-between gap-2 p-4">
-        {onToggleSelect && (
-          <input
-            type="checkbox"
-            checked={!!selected}
-            onChange={onToggleSelect}
-            onClick={(e) => e.stopPropagation()}
-            className="mt-1.5 shrink-0 accent-primary"
-            aria-label="Select story"
-          />
-        )}
         <button
           className="flex-1 min-w-0 text-left hover:bg-muted/40 -m-1 p-1 rounded-lg transition-colors"
           onClick={() => setExpanded((v) => !v)}
@@ -163,19 +186,6 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
               <Badge variant="outline" className="text-xs font-mono shrink-0">
                 {story.story_id}
               </Badge>
-              <span
-                className={cn(
-                  "inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold",
-                  statusPill.cls,
-                )}
-              >
-                {statusPill.label}
-              </span>
-              {story.edited && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded border bg-amber-50 border-amber-300 text-amber-700 text-[10px] font-semibold">
-                  Edited
-                </span>
-              )}
               {compliance && <InvestBadges compliance={compliance} />}
             </div>
             <p className="text-sm font-medium leading-snug">{story.title}</p>
@@ -183,20 +193,42 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
         </button>
 
         <div className="flex items-center gap-1 shrink-0 mt-0.5">
-          {/* Edit button → opens modal */}
-          {canEdit && (
+          {/* Edit / Save / Cancel buttons */}
+          {canEdit && !isEditing && (
             <Button
               variant="ghost"
               size="sm"
               className="h-8 w-8 p-0"
-              onClick={(e) => { e.stopPropagation(); onEditClick?.(); }}
+              onClick={(e) => { e.stopPropagation(); startEditing(); }}
               title="Edit story"
             >
               <Edit3 className="w-4 h-4" />
             </Button>
           )}
+          {isEditing && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 text-primary"
+                onClick={(e) => { e.stopPropagation(); saveEditing(); }}
+                title="Save changes"
+              >
+                <Check className="w-4 h-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 text-muted-foreground"
+                onClick={(e) => { e.stopPropagation(); cancelEditing(); }}
+                title="Cancel editing"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </>
+          )}
           {/* Delete button */}
-          {canDelete && (
+          {canDelete && !isEditing && (
             <Button
               variant="ghost"
               size="sm"
@@ -207,7 +239,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
           )}
-          {/* Story approval buttons */}
+          {/* Story approval buttons (for KB save) */}
           {onStoryApprovalChange && (
             <div className="flex items-center gap-0.5 border-l border-border pl-1.5 ml-0.5">
               <Button
@@ -223,9 +255,9 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                   e.stopPropagation();
                   onStoryApprovalChange(story.approval_status === "approved" ? "pending" : "approved");
                 }}
-                title={story.approval_status === "approved" ? "Remove approval" : "Approve story"}
+                title={story.approval_status === "approved" ? "Remove approval" : "Approve for KB"}
               >
-                <CheckCircle2 className="w-4 h-4" />
+                <ThumbsUp className="w-4 h-4" />
               </Button>
               <Button
                 variant="ghost"
@@ -240,9 +272,9 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                   e.stopPropagation();
                   onStoryApprovalChange(story.approval_status === "rejected" ? "pending" : "rejected");
                 }}
-                title={story.approval_status === "rejected" ? "Remove rejection" : "Reject story"}
+                title={story.approval_status === "rejected" ? "Remove rejection" : "Reject for KB"}
               >
-                <XCircle className="w-4 h-4" />
+                <ThumbsDown className="w-4 h-4" />
               </Button>
             </div>
           )}
@@ -273,13 +305,35 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
             </div>
           )}
 
-          {/* Story description — read-only (edit via modal) */}
-          <p className="text-sm text-foreground leading-relaxed">
-            {story.description}
-          </p>
+          {/* Story title + description — editable or read-only */}
+          {isEditing ? (
+            <div className="space-y-3 p-3 rounded-lg bg-muted/50">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Title</label>
+                <Input
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  className="text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Description</label>
+                <textarea
+                  value={draftDescription}
+                  onChange={(e) => setDraftDescription(e.target.value)}
+                  rows={4}
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-foreground leading-relaxed">
+              {story.description}
+            </p>
+          )}
 
-          {/* Acceptance criteria — read-only with AC voting */}
-          {(story.acceptance_criteria?.length ?? 0) > 0 && (
+          {/* Acceptance criteria — editable or read-only */}
+          {((story.acceptance_criteria?.length ?? 0) > 0 || isEditing) && (
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
@@ -311,7 +365,32 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                 )}
               </div>
               <ul className="space-y-1.5">
-                {(story.acceptance_criteria ?? []).map((ac, i) => {
+                {(isEditing ? draftACs : (story.acceptance_criteria ?? [])).map((ac, i) => {
+                  if (isEditing) {
+                    return (
+                      <li key={i} className="flex items-start gap-2 p-1.5 rounded-md bg-muted/30">
+                        <span className="font-mono text-xs mt-2 shrink-0 text-primary">
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <Input
+                          value={ac}
+                          onChange={(e) => updateAC(i, e.target.value)}
+                          className="text-sm flex-1"
+                          placeholder="Acceptance criterion..."
+                        />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                          onClick={() => removeAC(i)}
+                          title="Remove AC"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </li>
+                    );
+                  }
+
                   const acDetail = story.ac_quality?.details?.[i];
                   const isPostRefinement = !!story.ac_quality?.refinement_confidence;
                   const rawSeverity = acDetail?.severity ?? (acDetail && !acDetail.valid ? "error" : "ok");
@@ -389,6 +468,19 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                   );
                 })}
               </ul>
+
+              {/* Add AC button — edit mode only */}
+              {isEditing && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 text-xs mt-2"
+                  onClick={addAC}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Acceptance Criterion
+                </Button>
+              )}
             </div>
           )}
 
@@ -531,14 +623,8 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
 export function StoryCards({ result, onResultChange, acApprovals, onACApprovalChange, onStoryApprovalChange }: StoryCardsProps) {
   const { user_stories, original_stories, improvement_notes, invest_compliance } = result;
 
-  // Editor modal state — story_id of currently-editing story
-  const [editingId, setEditingId] = useState<string | null>(null);
-  // Selection state for bulk actions
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Approval-status filter
-  const [filter, setFilter] = useState<"all" | "approved" | "pending" | "rejected" | "untouched">("all");
-
   // Build lookup maps for original stories, notes, and compliance
+  // If original_stories is missing or empty, the comparison won't be available
   const originalMap = Object.fromEntries(
     (original_stories ?? [])
       .filter((s) => s && s.story_id)
@@ -555,19 +641,23 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
       .map((c) => [c.story_id, c]),
   );
 
-  const editingStory = useMemo(
-    () => user_stories.find((s) => s.story_id === editingId) ?? null,
-    [user_stories, editingId],
-  );
+  // Debug: log if original_stories is missing
+  if (!original_stories || original_stories.length === 0) {
+    console.log("[StoryCards] original_stories is missing or empty - comparison will not be available");
+  }
+  
+  // Debug: log if invest_compliance is missing
+  if (!invest_compliance || invest_compliance.length === 0) {
+    console.log("[StoryCards] invest_compliance is missing or empty - INVEST badges will not be shown");
+  } else {
+    console.log(`[StoryCards] invest_compliance available for ${invest_compliance.length} stories`);
+  }
 
-  // ── Mutation helpers ───────────────────────────────────────────────────────
-  const replaceStory = useCallback((updated: UserStory) => {
+  const handleUpdateStory = useCallback((index: number, updated: UserStory) => {
     if (!onResultChange) return;
-    const idx = user_stories.findIndex((s) => s.story_id === updated.story_id);
-    if (idx < 0) return;
-    const next = [...user_stories];
-    next[idx] = updated;
-    onResultChange({ ...result, user_stories: next });
+    const newStories = [...user_stories];
+    newStories[index] = updated;
+    onResultChange({ ...result, user_stories: newStories });
   }, [result, user_stories, onResultChange]);
 
   const handleDeleteStory = useCallback((index: number) => {
@@ -576,169 +666,14 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
     onResultChange({ ...result, user_stories: newStories });
   }, [result, user_stories, onResultChange]);
 
-  const setApprovalById = useCallback((storyId: string, status: StoryApprovalStatus) => {
-    if (!onResultChange) return;
-    const next = user_stories.map((s) =>
-      s.story_id === storyId
-        ? { ...s, approval_status: status, approved_at: new Date().toISOString() }
-        : s,
-    );
-    onResultChange({ ...result, user_stories: next });
-    onStoryApprovalChange?.(storyId, status);
-  }, [result, user_stories, onResultChange, onStoryApprovalChange]);
-
-  const addNewStory = useCallback(() => {
-    if (!onResultChange) return;
-    // Next sequential story_id like US-001
-    const usedNums = user_stories
-      .map((s) => /US-?(\d+)/i.exec(s.story_id ?? ""))
-      .map((m) => (m ? parseInt(m[1], 10) : 0));
-    const nextNum = (usedNums.length ? Math.max(...usedNums) : 0) + 1;
-    const newId = `US-${String(nextNum).padStart(3, "0")}`;
-    const newStory: UserStory = {
-      story_id: newId,
-      title: "New user story",
-      description: "",
-      acceptance_criteria: [""],
-      approval_status: "pending",
-      edited: true,
-    };
-    onResultChange({ ...result, user_stories: [...user_stories, newStory] });
-    setEditingId(newId);
-  }, [result, user_stories, onResultChange]);
-
-  const bulkSetApproval = useCallback((status: StoryApprovalStatus) => {
-    if (!onResultChange || selectedIds.size === 0) return;
-    const stamp = new Date().toISOString();
-    const next = user_stories.map((s) =>
-      selectedIds.has(s.story_id)
-        ? { ...s, approval_status: status, approved_at: stamp }
-        : s,
-    );
-    onResultChange({ ...result, user_stories: next });
-  }, [result, user_stories, onResultChange, selectedIds]);
-
-  const approveAllPending = useCallback(() => {
-    if (!onResultChange) return;
-    const stamp = new Date().toISOString();
-    const next = user_stories.map((s) =>
-      (!s.approval_status || s.approval_status === "pending")
-        ? { ...s, approval_status: "approved" as StoryApprovalStatus, approved_at: stamp }
-        : s,
-    );
-    onResultChange({ ...result, user_stories: next });
-  }, [result, user_stories, onResultChange]);
-
-  const toggleSelect = useCallback((storyId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(storyId)) next.delete(storyId); else next.add(storyId);
-      return next;
-    });
-  }, []);
-
-  // ── Approval counts ────────────────────────────────────────────────────────
-  const counts = useMemo(() => {
-    const out = { approved: 0, pending: 0, rejected: 0, untouched: 0, edited: 0 };
-    user_stories.forEach((s) => {
-      if (s.edited) out.edited++;
-      const k = s.approval_status ?? "untouched";
-      out[k]++;
-    });
-    return out;
-  }, [user_stories]);
-
-  // ── Filtered list for display ──────────────────────────────────────────────
-  const filteredStories = useMemo(() => {
-    if (filter === "all") return user_stories;
-    return user_stories.filter((s) => (s.approval_status ?? "untouched") === filter);
-  }, [user_stories, filter]);
-
-  const allSelectedOnPage = filteredStories.length > 0 && filteredStories.every((s) => selectedIds.has(s.story_id));
-  const toggleSelectAllOnPage = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allSelectedOnPage) {
-        filteredStories.forEach((s) => next.delete(s.story_id));
-      } else {
-        filteredStories.forEach((s) => next.add(s.story_id));
-      }
-      return next;
-    });
-  };
-
   return (
     <div className="space-y-3">
-      {/* Summary banner */}
-      {onResultChange && user_stories.length > 0 && (
-        <div className="rounded-xl border border-border bg-card px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap text-xs">
-            <span className="font-semibold text-sm mr-1">{user_stories.length} stories</span>
-            <FilterPill label={`Approved ${counts.approved}`} active={filter === "approved"} onClick={() => setFilter(filter === "approved" ? "all" : "approved")} cls={APPROVAL_PILL.approved.cls} />
-            <FilterPill label={`Pending ${counts.pending}`} active={filter === "pending"} onClick={() => setFilter(filter === "pending" ? "all" : "pending")} cls={APPROVAL_PILL.pending.cls} />
-            <FilterPill label={`Rejected ${counts.rejected}`} active={filter === "rejected"} onClick={() => setFilter(filter === "rejected" ? "all" : "rejected")} cls={APPROVAL_PILL.rejected.cls} />
-            <FilterPill label={`Untouched ${counts.untouched}`} active={filter === "untouched"} onClick={() => setFilter(filter === "untouched" ? "all" : "untouched")} cls={APPROVAL_PILL.untouched.cls} />
-            {counts.edited > 0 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded border bg-amber-50 border-amber-300 text-amber-700 text-[11px]">
-                {counts.edited} edited
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {(counts.pending + counts.untouched) > 0 && (
-              <Button variant="outline" size="sm" onClick={approveAllPending} className="gap-1.5 h-8 text-xs">
-                <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
-                Approve all pending
-              </Button>
-            )}
-            <Button size="sm" onClick={addNewStory} className="gap-1.5 h-8 text-xs">
-              <Plus className="w-3.5 h-3.5" />
-              New Story
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Bulk actions toolbar */}
-      {onResultChange && selectedIds.size > 0 && (
-        <div className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-xs">
-            <label className="flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={allSelectedOnPage}
-                onChange={toggleSelectAllOnPage}
-                className="accent-primary"
-              />
-              <span>{selectedIds.size} selected</span>
-            </label>
-            <button onClick={() => setSelectedIds(new Set())} className="text-muted-foreground hover:text-foreground underline">
-              Clear
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => bulkSetApproval("approved")} className="gap-1.5 h-7 text-xs">
-              <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
-              Approve
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => bulkSetApproval("rejected")} className="gap-1.5 h-7 text-xs">
-              <XCircle className="w-3.5 h-3.5 text-red-600" />
-              Reject
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => bulkSetApproval("pending")} className="gap-1.5 h-7 text-xs">
-              Pending
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <h3 className="text-base font-semibold">
             Refined User Stories
             <span className="ml-2 text-sm font-normal text-muted-foreground">
-              ({filteredStories.length}{filter !== "all" && ` of ${user_stories.length}`})
+              ({user_stories.length})
             </span>
           </h3>
           {(() => {
@@ -770,8 +705,7 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
         )}
       </div>
 
-      {filteredStories.map((story) => {
-        const index = user_stories.findIndex((s) => s.story_id === story.story_id);
+      {user_stories.map((story, index) => {
         const thumbsUpIndices = new Set(acApprovals?.thumbsUp[story.story_id] ?? []);
         const thumbsDownIndices = new Set(acApprovals?.thumbsDown[story.story_id] ?? []);
         const hasVotes = thumbsUpIndices.size > 0 || thumbsDownIndices.size > 0;
@@ -782,43 +716,14 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
             original={originalMap[story.story_id]}
             improvementNotes={notesMap[story.story_id]}
             compliance={complianceMap[story.story_id]}
-            onEditClick={onResultChange ? () => setEditingId(story.story_id) : undefined}
+            onUpdateStory={onResultChange ? (updated) => handleUpdateStory(index, updated) : undefined}
             onDeleteStory={onResultChange ? () => handleDeleteStory(index) : undefined}
             storyApprovals={hasVotes || onACApprovalChange ? { thumbsUpIndices, thumbsDownIndices } : undefined}
             onACVote={onACApprovalChange ? (acIndex, vote) => onACApprovalChange(story.story_id, acIndex, vote) : undefined}
-            onStoryApprovalChange={onResultChange ? (status) => setApprovalById(story.story_id, status) : undefined}
-            selected={onResultChange ? selectedIds.has(story.story_id) : undefined}
-            onToggleSelect={onResultChange ? () => toggleSelect(story.story_id) : undefined}
+            onStoryApprovalChange={onStoryApprovalChange ? (status) => onStoryApprovalChange(story.story_id, status) : undefined}
           />
         );
       })}
-
-      {/* Editor modal */}
-      {editingStory && (
-        <UserStoryEditorModal
-          key={editingStory.story_id}
-          story={editingStory}
-          onClose={() => setEditingId(null)}
-          onSave={(next) => replaceStory(next)}
-          onApprove={(next) => replaceStory(next)}
-          onReject={(next) => replaceStory(next)}
-        />
-      )}
     </div>
-  );
-}
-
-function FilterPill({ label, active, onClick, cls }: { label: string; active: boolean; onClick: () => void; cls: string }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium transition-all",
-        cls,
-        active ? "ring-2 ring-primary/40" : "opacity-80 hover:opacity-100",
-      )}
-    >
-      {label}
-    </button>
   );
 }

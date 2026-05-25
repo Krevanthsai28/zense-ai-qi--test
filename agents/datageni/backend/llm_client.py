@@ -52,101 +52,27 @@ def call_llm(
     return _call_google(system, user, model, api_key, temperature, max_tokens, timeout)
 
 
-# ─── Azure Foundry / Azure OpenAI ────────────────────────────────────────────
-#
-# Mirrors the proven routing logic from agents/deepspeci/llm/foundry_client.py
-# and agents/casegeni/src/llm/client.py. Picks the right URL/auth/payload by
-# model family + endpoint host:
-#
-#   ┌─────────────────────────────────┬────────────────────────┬──────┐
-#   │ Endpoint                        │ Route                  │ For  │
-#   ├─────────────────────────────────┼────────────────────────┼──────┤
-#   │ *.cognitiveservices.azure.com   │ /openai/responses      │ GPT  │
-#   │ *.services.ai.azure.com         │ /anthropic/v1/messages │Claude│
-#   │ *.services.ai.azure.com         │ /models/chat/complet.  │ Rest │
-#   └─────────────────────────────────┴────────────────────────┴──────┘
-#
-# Note: /models/chat/completions does NOT accept ?api-version=, and the
-# multi-model route requires `Authorization: Bearer <key>`, not `api-key`.
-
-_GPT_API_VERSION = "2025-04-01-preview"
-
-_PATH_SUFFIXES = (
-    "/anthropic/v1/messages",
-    "/models/chat/completions",
-    "/openai/responses",
-    "/openai/v1/chat/completions",
-    "/openai/v1",
-    "/openai/deployments",
-)
-
-
-def _strip_to_base(endpoint: str) -> str:
-    base = endpoint.split("?")[0].rstrip("/")
-    for suffix in _PATH_SUFFIXES:
-        if base.endswith(suffix):
-            base = base[: -len(suffix)].rstrip("/")
-    return base
+# ─── Azure Foundry ───────────────────────────────────────────────────────────
 
 
 def _call_azure(system: str, user: str, model: str | None, api_key: str | None,
                 endpoint: str | None, temperature: float, max_tokens: int, timeout: float) -> str:
     key = api_key or os.getenv("AZURE_OPENAI_API_KEY") or ""
-    raw_base = (endpoint or os.getenv("AZURE_OPENAI_ENDPOINT") or "")
-    deployment = (model or os.getenv("AZURE_OPENAI_MODEL")
-                  or os.getenv("AZURE_OPENAI_DEPLOYMENT") or "gpt-4o-mini")
+    base = (endpoint or os.getenv("AZURE_OPENAI_ENDPOINT") or "").rstrip("/")
+    deployment = model or os.getenv("AZURE_OPENAI_MODEL") or os.getenv("AZURE_OPENAI_DEPLOYMENT") or "gpt-4o-mini"
+    api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-08-01-preview")
 
-    if not key or not raw_base:
+    if not key or not base:
         raise RuntimeError("Azure Foundry not configured (missing endpoint / api key)")
 
-    base = _strip_to_base(raw_base)
-    model_lower = deployment.lower()
-    is_gpt = model_lower.startswith("gpt-") or model_lower.startswith("o1-") or model_lower.startswith("o3-")
-    is_claude = model_lower.startswith("claude-")
+    # Choose the right route based on host + model family. Azure Foundry's
+    # "services.ai.azure.com" hosts multi-vendor models behind /models/chat/completions
+    # while classic Azure OpenAI uses /openai/deployments/{deploy}/chat/completions
+    is_foundry_multi = "services.ai.azure.com" in base
+    is_anthropic_route = is_foundry_multi and "claude" in deployment.lower()
 
-    # ── Auto-switch endpoint domain to match model family ──
-    if is_gpt and "services.ai.azure.com" in base:
-        base = base.replace("services.ai.azure.com", "cognitiveservices.azure.com")
-    elif not is_gpt and "cognitiveservices.azure.com" in base:
-        base = base.replace("cognitiveservices.azure.com", "services.ai.azure.com")
-
-    # ── GPT (Azure OpenAI Responses API) ──
-    if is_gpt:
-        url = f"{base}/openai/responses?api-version={_GPT_API_VERSION}"
-        headers = {"Content-Type": "application/json", "api-key": key}
-        payload: dict[str, Any] = {
-            "model": deployment,
-            "input": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "temperature": temperature,
-            "max_output_tokens": max_tokens,
-        }
-        with httpx.Client(timeout=timeout) as cx:
-            r = cx.post(url, headers=headers, json=payload)
-            r.raise_for_status()
-            data = r.json()
-        # Responses API: output[0].content[0].text
-        for item in data.get("output", []) or []:
-            if item.get("type") == "message":
-                for part in item.get("content", []) or []:
-                    if part.get("type") in ("output_text", "text"):
-                        return part.get("text", "") or ""
-        # Fallback for chat-completions-compat shape
-        choices = data.get("choices") or []
-        if choices:
-            return choices[0].get("message", {}).get("content", "") or ""
-        return ""
-
-    # ── Claude on Foundry (Anthropic Messages API) ──
-    if is_claude:
-        url = f"{base}/anthropic/v1/messages"
-        headers = {
-            "Content-Type": "application/json",
-            "x-api-key": key,
-            "anthropic-version": "2023-06-01",
-        }
+    if is_anthropic_route:
+        url = f"{base}/anthropic/v1/messages?api-version={api_version}"
         payload = {
             "model": deployment,
             "max_tokens": max_tokens,
@@ -154,31 +80,34 @@ def _call_azure(system: str, user: str, model: str | None, api_key: str | None,
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
+        headers = {"Content-Type": "application/json", "api-key": key}
         with httpx.Client(timeout=timeout) as cx:
             r = cx.post(url, headers=headers, json=payload)
             r.raise_for_status()
             data = r.json()
-        blocks = data.get("content") or []
-        return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+            blocks = data.get("content") or []
+            return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
 
-    # ── Other models on Foundry (Llama, Mistral, Grok, …) ──
-    url = f"{base}/models/chat/completions"
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
-    token_key = "max_completion_tokens" if any(x in model_lower for x in ("gpt-4o", "gpt-5", "o1-", "o3-")) else "max_tokens"
-    payload = {
+    if is_foundry_multi:
+        url = f"{base}/models/chat/completions?api-version={api_version}"
+    else:
+        url = f"{base}/openai/deployments/{deployment}/chat/completions?api-version={api_version}"
+
+    payload: dict[str, Any] = {
         "model": deployment,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
         "temperature": temperature,
-        token_key: max_tokens,
+        "max_tokens": max_tokens,
     }
+    headers = {"Content-Type": "application/json", "api-key": key}
     with httpx.Client(timeout=timeout) as cx:
         r = cx.post(url, headers=headers, json=payload)
         r.raise_for_status()
         data = r.json()
-    return (data.get("choices") or [{}])[0].get("message", {}).get("content", "") or ""
+        return (data.get("choices") or [{}])[0].get("message", {}).get("content", "") or ""
 
 
 # ─── Google Gemini ───────────────────────────────────────────────────────────

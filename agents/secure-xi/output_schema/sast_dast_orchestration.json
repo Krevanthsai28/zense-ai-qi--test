@@ -1,0 +1,127 @@
+{
+  "agent_id": "sast_dast_orchestration",
+  "output_contract": {
+    "scan_plan": {
+      "sast_rulesets": [],
+      "dast_profiles": [],
+      "ci_stage": []
+    },
+    "toolchain": [
+      {
+        "tool": "",
+        "version": "",
+        "purpose": "",
+        "install": ""
+      }
+    ],
+    "failure_gates": {
+      "sast": {
+        "block_on_severity": "",
+        "warn_on_severity": "",
+        "max_new_findings": 0
+      },
+      "dast": {
+        "block_on_auth_bypass": true,
+        "block_on_injection": true,
+        "block_on_privilege_escalation": true
+      },
+      "sca": {
+        "block_on_cvss_gte": 0.0,
+        "block_on_known_exploited": true
+      },
+      "pre_release": {
+        "requires_manual_pentest_signoff": true,
+        "requires_runtime_evidence": true
+      }
+    },
+    "summary": {
+      "total_findings": 0,
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "overall_risk": "medium",
+      "needs_human_review": false
+    }
+  },
+  "llm_response_schema": {
+    "findings": [
+      {
+        "title": "string",
+        "description": "string",
+        "severity": "critical|high|medium|low|info",
+        "confidence": "number",
+        "category": "string",
+        "remediation": "string",
+        "asset_token": "string",
+        "endpoint_token": "string",
+        "cwe_ids": [
+          "string"
+        ],
+        "cve_ids": [
+          "string"
+        ],
+        "standards_mapping": [
+          "string"
+        ],
+        "evidence_refs": [
+          "string"
+        ],
+        "needs_human_review": "bool"
+      }
+    ],
+    "outputs": {
+      "scan_plan": {
+        "sast_rulesets": [
+          "string"
+        ],
+        "dast_profiles": [
+          "string"
+        ],
+        "ci_stage": [
+          "string"
+        ]
+      },
+      "toolchain": [
+        {
+          "tool": "string",
+          "version": "string",
+          "purpose": "string",
+          "install": "string"
+        }
+      ],
+      "failure_gates": {
+        "sast": {
+          "block_on_severity": "string",
+          "warn_on_severity": "string",
+          "max_new_findings": "number"
+        },
+        "dast": {
+          "block_on_auth_bypass": "bool",
+          "block_on_injection": "bool",
+          "block_on_privilege_escalation": "bool"
+        },
+        "sca": {
+          "block_on_cvss_gte": "number",
+          "block_on_known_exploited": "bool"
+        },
+        "pre_release": {
+          "requires_manual_pentest_signoff": "bool",
+          "requires_runtime_evidence": "bool"
+        }
+      },
+      "summary": {
+        "total_findings": "number",
+        "critical": "number",
+        "high": "number",
+        "medium": "number",
+        "low": "number",
+        "overall_risk": "critical|high|medium|low|info",
+        "needs_human_review": "bool"
+      }
+    },
+    "notes": [
+      "string"
+    ]
+  }
+}

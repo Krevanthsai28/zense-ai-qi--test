@@ -13,7 +13,6 @@ import { llmRoutes } from "../modules/llm/llm.routes.js";
 import { kbRoutes } from "../modules/kb/kb.routes.js";
 import { riaRoutes } from "../modules/ria/ria.routes.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { toolProbeRoutes } from "../modules/tool-probe/tool-probe.routes.js";
 
 const router = Router();
 
@@ -37,6 +36,5 @@ router.use("/integrations", requireAuth, integrationsRouter);
 router.use("/llm", requireAuth, llmRoutes);
 router.use("/kb", requireAuth, kbRoutes);
 router.use("/ria", requireAuth, riaRoutes);
-router.use("/tools", requireAuth, toolProbeRoutes);
 
 export const apiRoutes = router;

@@ -4,18 +4,10 @@
  * to the Game-Xi Python service.
  */
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import {
-  listKBProjects,
-  createKBProject as createKBProjectBackend,
-  bulkSaveKBItems as bulkSaveKBItemsBackend,
-} from "@/lib/kbClient";
 import type { GameXiInput, GameXiReport, ProgressState, Violation } from "../types";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_GAMEXI_URL ?? "http://localhost:8006";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 /* ── Response sanitization ─────────────────────────────────────── */
 
@@ -183,24 +175,25 @@ export function streamValidation(
 }
 
 /**
- * Cancel a running validation task via the common backend proxy.
+ * Cancel a running validation task. Calls the upstream Game-Xi service
+ * directly since cancellation is a side-channel concern.
  */
 export async function cancelValidation(taskId: string): Promise<void> {
   await fetch(
-    `${API_BASE_URL}/agents/game-xi/cancel?task_id=${encodeURIComponent(taskId)}`,
+    `${BASE_URL}/validate/cancel?task_id=${encodeURIComponent(taskId)}`,
     { method: "POST" },
   );
 }
 
 /**
- * Health check via the common backend proxy.
+ * Health check.
  */
 export async function getHealth(): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE_URL}/agents/game-xi/health`);
+  const res = await fetch(`${BASE_URL}/health`);
   return res.json();
 }
 
-// ─── Knowledge Base (routed through common backend via kbClient) ─────────────
+// ─── Knowledge Base (untouched — direct upstream calls) ──────────────────
 
 export interface KBProject {
   id: string;
@@ -231,54 +224,65 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
-/**
- * Fetch available Knowledge Base projects via the common backend.
- */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    return await listKBProjects() as KBProject[];
+    const res = await fetch(`${BASE_URL}/kb/projects`);
+    if (!res.ok) {
+      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    return data.projects ?? [];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
     return [];
   }
 }
 
-/**
- * Create a new Knowledge Base project via the common backend.
- */
 export async function createKBProject(
   request: KBCreateProjectRequest,
 ): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const project = await createKBProjectBackend(request);
-    return { success: true, project: project as KBProject };
+    const res = await fetch(`${BASE_URL}/kb/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    const data = await res.json();
+    if (data.error) return { success: false, error: data.error };
+    return { success: true, project: data.project };
   } catch (err) {
     console.error("[KB] Failed to create project:", err);
     return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
 
-/**
- * Bulk save items to a Knowledge Base project via the common backend.
- * The backend injects embedding credentials server-side.
- */
 export async function bulkSaveKBItems(
   request: KBBulkSaveRequest,
 ): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const result = await bulkSaveKBItemsBackend({
-      project_id: request.project_id,
-      agent_source: request.agent_source ?? "game-xi",
-      items: request.items,
-      skip_duplicates: request.skip_duplicates ?? true,
+    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
     });
+    const data = await res.json();
+    if (data.error) return { success: false, error: data.error };
     return {
-      success: result.success,
-      created: result.items_created,
-      updated: result.items_updated,
-      skipped: result.items_skipped,
+      success: true,
+      created: data.items_created ?? data.created,
+      updated: data.items_updated,
+      skipped: data.items_skipped ?? data.skipped,
     };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);

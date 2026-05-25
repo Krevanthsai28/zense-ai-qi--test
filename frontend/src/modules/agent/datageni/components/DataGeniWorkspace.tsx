@@ -74,6 +74,7 @@ export function DataGeniWorkspace() {
   const {
     context: pipelineContext,
     backUrl,
+    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -417,6 +418,7 @@ export function DataGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
+      clearContext();
       router.push(backUrl);
     }
   };
@@ -923,7 +925,7 @@ export function DataGeniWorkspace() {
                     className="gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    Save &amp; Return
+                    Validate &amp; Return
                   </Button>
                   {nextAgentId && nextAgentName && (
                     <Button

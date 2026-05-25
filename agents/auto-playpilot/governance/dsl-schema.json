@@ -1,33 +1,15 @@
 {
-  "type": "object",
-  "required": ["testCaseId", "testCaseName", "steps"],
-  "properties": {
-    "testCaseId": {
-      "type": "string",
-      "description": "Unique identifier for the test case (e.g., TC001, TC_LOGIN_001)"
-    },
-    "testCaseName": {
-      "type": "string",
-      "description": "Test case name/title (e.g., 'User Login with Valid Credentials')"
-    },
-    "description": {
-      "type": "string",
-      "description": "Optional description of what the test case validates"
-    },
-    "steps": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["action"],
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": ["navigate", "type", "click", "select", "check", "assert_visible"]
-          },
-          "locator": { "type": "string" },
-          "value": { "type": "string" }
-        }
-      }
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["action"],
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["navigate", "type", "click","select","check", "assert_visible"]
+      },
+      "locator": { "type": "string" },
+      "value": { "type": "string" }
     }
   }
 }

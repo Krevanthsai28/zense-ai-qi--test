@@ -63,17 +63,4 @@ export const agentOutputController = {
       next(err);
     }
   },
-
-  async updateData(req: Request, res: Response, next: NextFunction) {
-    try {
-      const id = requireParam(req.params["id"], "id");
-      const { data: payload } = req.body as { data: unknown };
-      const result = await agentOutputService.updateData(id, payload, {
-        tenantId: req.user!.tenantId,
-      });
-      res.json({ success: true, data: result });
-    } catch (err) {
-      next(err);
-    }
-  },
 };

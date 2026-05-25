@@ -120,49 +120,28 @@ export function Sidebar({
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {mainNavItems.map((item) => {
             const Icon = item.icon;
-            const active = !item.external && isActive(item.path);
-            const className = `
-              flex items-center gap-3 px-3 py-2.5 rounded-lg
-              transition-all duration-200
-              ${
-                active
-                  ? sectorTheme
-                    ? "text-white shadow-lg"
-                    : "bg-sidebar-primary text-sidebar-primary-foreground shadow-lg shadow-sidebar-primary/20"
-                  : sectorTheme
-                    ? "text-white/70 hover:text-white hover:bg-white/10"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              }
-              ${isCollapsed ? "justify-center" : ""}
-            `;
-            const style = active && sectorTheme ? { background: sectorTheme.activeAccent } : !active && sectorTheme ? {} : undefined;
-
-            if (item.external) {
-              return (
-                <a
-                  key={item.path}
-                  href={item.path}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onMobileClose}
-                  style={style}
-                  className={className}
-                >
-                  <Icon className="w-5 h-5 flex-shrink-0" />
-                  {!isCollapsed && (
-                    <span className="text-sm font-medium">{item.label}</span>
-                  )}
-                </a>
-              );
-            }
+            const active = isActive(item.path);
 
             return (
               <Link
                 key={item.path}
                 href={item.path}
                 onClick={onMobileClose}
-                style={style}
-                className={className}
+                style={active && sectorTheme ? { background: sectorTheme.activeAccent } : !active && sectorTheme ? {} : undefined}
+                className={`
+                  flex items-center gap-3 px-3 py-2.5 rounded-lg
+                  transition-all duration-200
+                  ${
+                    active
+                      ? sectorTheme
+                        ? "text-white shadow-lg"
+                        : "bg-sidebar-primary text-sidebar-primary-foreground shadow-lg shadow-sidebar-primary/20"
+                      : sectorTheme
+                        ? "text-white/70 hover:text-white hover:bg-white/10"
+                        : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  }
+                  ${isCollapsed ? "justify-center" : ""}
+                `}
               >
                 <Icon className="w-5 h-5 flex-shrink-0" />
                 {!isCollapsed && (

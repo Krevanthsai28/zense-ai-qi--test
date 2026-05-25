@@ -12,7 +12,6 @@ import { useAutoPlayPilot } from "../hooks/use-auto-playpilot";
 import { ConfigForm } from "./ConfigForm";
 import { PipelineConfigForm } from "./PipelineConfigForm";
 import { GenerationResult } from "./GenerationResult";
-import { derivePushPrefill } from "../utils/push-prefill";
 import { GenerationProgress } from "./GenerationProgress";
 import { EntityPreviewTable } from "./DataGeniFixturePreview";
 import { getAgentIcon } from "../../agent-icons";
@@ -53,7 +52,7 @@ export function AutoPlayPilotWorkspace() {
   const { status, config, result, error, progress, setConfig, run, reset, cancel, setResult } =
     useAutoPlayPilot();
   const { Icon, gradient } = getAgentIcon("auto-playpilot");
-  const { context: pipelineContext, hydrated, backUrl, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<CaseGeniOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -199,6 +198,7 @@ export function AutoPlayPilotWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
+      clearContext();
       router.push(backUrl);
     }
   };
@@ -630,7 +630,6 @@ export function AutoPlayPilotWorkspace() {
             onReset={reset} 
             isViewingResults={isViewingPreviousResults.current}
             selectedRunId={selectedRunId}
-            pushPrefill={derivePushPrefill(config)}
           />
           {showSaveToKB && (
             <SharedSaveToKBPanel

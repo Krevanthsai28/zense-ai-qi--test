@@ -1,44 +1,8 @@
-import type { PipelineReport, SecureXiInput, RemediationItem, RemediationPriority } from "../types";
+import type { PipelineReport, SecureXiInput } from "../types";
 import { executeAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import { getSecurityToolConfig } from "@/modules/integrations/services/integration.service";
-
-const SEVERITY_TO_PRIORITY: Record<string, RemediationPriority> = {
-  critical: "p0",
-  high: "p1",
-  medium: "p2",
-  low: "p3",
-  info: "p3",
-};
-
-/**
- * Normalize backend remediation items to the frontend RemediationItem shape.
- * The backend uses ticket_key/severity/owner_role/linked_findings while the
- * frontend expects finding_id/priority/assigned_to/related_findings.
- */
-function normalizeRemediationBacklog(raw: unknown[]): RemediationItem[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((raw_item: unknown) => {
-    const item = raw_item as Record<string, unknown>;
-    return ({
-    finding_id: (item.ticket_key ?? item.finding_id ?? "") as string,
-    priority: (item.priority ?? SEVERITY_TO_PRIORITY[(item.severity as string) ?? ""] ?? "p2") as RemediationPriority,
-    title: (item.title ?? "") as string,
-    category: (item.category ?? item.owner_role ?? "") as string,
-    severity: (item.severity ?? "medium") as RemediationItem["severity"],
-    remediation: (item.remediation ?? "") as string,
-    estimated_effort: (item.estimated_effort ?? item.sla ?? undefined) as string | undefined,
-    assigned_to: (item.assigned_to ?? item.owner_role ?? undefined) as string | undefined,
-    related_findings: (item.related_findings ?? item.linked_findings ?? []) as string[],
-  });
-  });
-}
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SECUREXI_URL ?? "http://localhost:8004";
-
-const EXECUTION_AGENT_IDS = new Set([
-  "recon", "zap_scan", "burp_scan", "api_fuzz",
-]);
 
 /**
  * Run the secure-xi agent through the Node backend. The browser sends only
@@ -52,7 +16,7 @@ export async function runAnalysis(
 ): Promise<PipelineReport> {
   const body: Record<string, unknown> = {
     tenant_id: "TENANT_DEFAULT",
-    payload: { ...input },
+    payload: input,
     kb_enabled: (options?.kbProjectIds?.length ?? 0) > 0,
     kb_project_ids: options?.kbProjectIds ?? [],
   };
@@ -66,52 +30,12 @@ export async function runAnalysis(
     };
   }
 
-  // Inject scan tool configs if execution agents are selected
-  const hasExecution = selectedAgents?.some((id) => EXECUTION_AGENT_IDS.has(id));
-  if (hasExecution) {
-    const zapConfig = getSecurityToolConfig("owasp-zap");
-    const burpConfig = getSecurityToolConfig("burp-suite");
-    const nucleiConfig = getSecurityToolConfig("nuclei");
-
-    const scanConfig: Record<string, string> = {};
-    if (zapConfig?.url) scanConfig.zap_api_url = zapConfig.url;
-    if (zapConfig?.apiKey) scanConfig.zap_api_key = zapConfig.apiKey;
-    if (burpConfig?.url) scanConfig.burp_enterprise_url = burpConfig.url;
-    if (burpConfig?.apiKey) scanConfig.burp_api_key = burpConfig.apiKey;
-    if (nucleiConfig?.url) scanConfig.nuclei_binary = nucleiConfig.url;
-
-    if (Object.keys(scanConfig).length > 0) {
-      (body.payload as Record<string, unknown>).scan_config = scanConfig;
-    }
-  }
-
   const result = await executeAgent<PipelineReport>({
     agentCode: "secure-xi",
     input: body,
     runId: getCurrentPipelineRunId() ?? undefined,
   });
-
-  // Secure-xi wraps its pipeline report in an ApiResponse envelope
-  // ({ status, data, errors, ... }). Unwrap when present so callers
-  // always receive the raw PipelineReport.
-  const raw = result.data as unknown as Record<string, unknown>;
-  let report: PipelineReport;
-  if (raw && typeof raw === "object" && "status" in raw && "data" in raw && raw.data && typeof raw.data === "object") {
-    report = raw.data as unknown as PipelineReport;
-  } else {
-    report = result.data;
-  }
-
-  // Normalize remediation backlog — backend uses different field names
-  // (ticket_key/severity/owner_role) than the frontend type expects
-  // (finding_id/priority/assigned_to).
-  if (report.remediation_backlog) {
-    report.remediation_backlog = normalizeRemediationBacklog(
-      report.remediation_backlog as unknown as unknown[],
-    );
-  }
-
-  return report;
+  return result.data;
 }
 
 export async function checkHealth(): Promise<{ status: string }> {

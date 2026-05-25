@@ -1,31 +1,8 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
-from pathlib import Path
 from typing import Any, Dict, List, Tuple
-
-_SALT_FILE = Path(__file__).resolve().parents[1] / ".masking_salt"
-
-
-def _resolve_salt() -> str:
-    env_salt = os.getenv("MASKING_SALT", "").strip()
-    if env_salt:
-        return env_salt
-    if _SALT_FILE.exists():
-        try:
-            return _SALT_FILE.read_text().strip()
-        except OSError:
-            pass
-    generated = os.urandom(16).hex()
-    try:
-        fd = os.open(str(_SALT_FILE), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(generated)
-    except OSError:
-        pass
-    return generated
 
 
 class MaskingEngine:
@@ -50,8 +27,8 @@ class MaskingEngine:
         "env": "ENV",
     }
 
-    def __init__(self, salt: str | None = None) -> None:
-        self.salt = salt if salt is not None else _resolve_salt()
+    def __init__(self, salt: str = "security_os_env") -> None:
+        self.salt = salt
         self._token_map: Dict[str, str] = {}
         self._inverse_map: Dict[str, str] = {}
         self._masked_fields: List[str] = []

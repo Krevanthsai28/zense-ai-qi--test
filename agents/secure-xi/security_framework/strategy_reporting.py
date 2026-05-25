@@ -5,7 +5,7 @@ import html
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Optional
 
 
 def _safe_filename(name: str) -> str:
@@ -23,20 +23,20 @@ def _display_text(value: Any) -> str:
 
 def _analysis_duration_text(metadata: Dict[str, Any]) -> str:
     if not isinstance(metadata, dict):
-        return "N/A"
+        return ""
     raw = metadata.get("analysis_duration_seconds")
     try:
         if raw is None or raw == "":
-            return "N/A"
+            return ""
         seconds = float(raw)
         return f"{seconds:.2f} sec"
     except (TypeError, ValueError):
-        return _display_text(raw) or "N/A"
+        return _display_text(raw)
 
 
 def _analysis_window_text(metadata: Dict[str, Any]) -> str:
     if not isinstance(metadata, dict):
-        return "N/A"
+        return ""
     started = _display_text(metadata.get("analysis_started_at", "")).strip()
     finished = _display_text(metadata.get("analysis_finished_at", "")).strip()
     if started and finished:
@@ -45,20 +45,20 @@ def _analysis_window_text(metadata: Dict[str, Any]) -> str:
         return started
     if finished:
         return finished
-    return "N/A"
+    return ""
 
 
 def _llm_provider_text(metadata: Dict[str, Any]) -> str:
     if not isinstance(metadata, dict):
-        return "none"
-    return _display_text(metadata.get("llm_provider", "none")) or "none"
+        return ""
+    return _display_text(metadata.get("llm_provider", ""))
 
 
 def _llm_model_text(metadata: Dict[str, Any]) -> str:
     if not isinstance(metadata, dict):
-        return "N/A"
+        return ""
     value = _display_text(metadata.get("llm_model", "")).strip()
-    return value or "N/A"
+    return value
 
 
 def _markdown_cell(value: Any) -> str:
@@ -106,7 +106,7 @@ def _tool_mapping_rows(strategy: Dict[str, Any]) -> List[Dict[str, str]]:
                                 "category": category,
                                 "related_tasks": related_tasks_text,
                                 "tool": tool_name,
-                                "license_model": "Not specified",
+                                "license_model": "",
                                 "primary_use": "",
                                 "rationale": rationale,
                             }
@@ -134,19 +134,19 @@ def _risk_summary(document: Dict[str, Any]) -> Dict[str, Any]:
     summary = document.get("risk_summary", {})
     if isinstance(summary, dict) and summary:
         return {
-            "overall_risk": summary.get("overall_risk", "medium"),
-            "overall_score": summary.get("overall_score", "N/A"),
+            "overall_risk": summary.get("overall_risk", ""),
+            "overall_score": summary.get("overall_score", ""),
         }
     risk = document.get("risk_assessment", {})
     if isinstance(risk, dict):
         return {
-            "overall_risk": risk.get("overall_risk", "medium"),
-            "overall_score": risk.get("overall_score", "N/A"),
+            "overall_risk": risk.get("overall_risk", ""),
+            "overall_score": risk.get("overall_score", ""),
         }
-    return {"overall_risk": "medium", "overall_score": "N/A"}
+    return {"overall_risk": "", "overall_score": ""}
 
 
-def _score_value(raw_score: Any) -> float | None:
+def _score_value(raw_score: Any) -> Optional[float]:
     try:
         if raw_score is None:
             return None
@@ -195,7 +195,7 @@ def _score_strong_hex(raw_score: Any) -> str:
 def _score_chip_html(raw_score: Any) -> str:
     palette = _score_palette(raw_score)
     score = _score_value(raw_score)
-    score_text = f"{score:.2f}" if score is not None else (_display_text(raw_score) or "N/A")
+    score_text = f"{score:.2f}" if score is not None else _display_text(raw_score)
     return (
         "<span style=\"display:inline-block;padding:6px 12px;border-radius:999px;"
         f"font-weight:700;font-size:12px;letter-spacing:0.2px;background:{palette['bg']};color:{palette['fg']};"
@@ -204,274 +204,77 @@ def _score_chip_html(raw_score: Any) -> str:
 
 
 def _strategy_doc_for_full_template(strategy_document: Dict[str, Any]) -> Dict[str, Any]:
-    prepared = dict(strategy_document)
-    summary = _risk_summary(strategy_document)
-    prepared.setdefault(
-        "risk_assessment",
-        {
-            "overall_risk": summary.get("overall_risk", "medium"),
-            "overall_score": summary.get("overall_score", "N/A"),
-            "dimensions": {},
-            "scoring_method": "Detailed risk scoring is documented in the Security Test Plan document.",
-        },
-    )
-    prepared.setdefault("threat_mapping_to_features", [])
-    prepared.setdefault("vulnerability_findings_strategy_driven", [])
-    return prepared
-
-
-def _render_strategy_markdown_core(strategy: Dict[str, Any]) -> str:
-    lines: List[str] = []
-    risk_summary = _risk_summary(strategy)
-    metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
-
-    lines.append(f"# Security Test Strategy - {strategy['metadata']['artifact_name']}")
-    lines.append("")
-    lines.append(f"- Run ID: `{strategy['run_id']}`")
-    lines.append(f"- Tenant: `{strategy['metadata']['tenant_id']}`")
-    lines.append(f"- Source: `{strategy['metadata']['source_type']}`")
-    lines.append(f"- Content Source: `{strategy['metadata'].get('content_source', 'deterministic')}`")
-    lines.append(f"- LLM Provider: `{_llm_provider_text(metadata)}`")
-    lines.append(f"- LLM Model: `{_llm_model_text(metadata)}`")
-    lines.append(f"- End-to-End Analysis Time: `{_analysis_duration_text(metadata)}`")
-    lines.append(f"- Analysis Window: `{_analysis_window_text(metadata)}`")
-    lines.append(
-        f"- Overall Risk: **{risk_summary['overall_risk']}** ({risk_summary['overall_score']}/100)"
-    )
-    lines.append("")
-
-    lines.append("## Scope of Security Testing")
-    for item in strategy.get("scope_of_testing", []):
-        lines.append(f"- {item}")
-    lines.append("")
-
-    lines.append("## Architecture and Attack Surface Overview")
-    lines.append(_display_text(strategy.get("architecture_attack_surface_overview", "")))
-    lines.append("")
-
-    lines.append("## Tool Recommendations")
-    tool_rows = _tool_mapping_rows(strategy)
-    if tool_rows:
-        lines.append("| Category | Related Tasks | Tool | License Model | Primary Use | Rationale |")
-        lines.append("|---|---|---|---|---|---|")
-        for row in tool_rows:
-            lines.append(
-                "| "
-                f"{_markdown_cell(row['category'])} | "
-                f"{_markdown_cell(row['related_tasks'])} | "
-                f"{_markdown_cell(row['tool'])} | "
-                f"{_markdown_cell(row['license_model'])} | "
-                f"{_markdown_cell(row['primary_use'])} | "
-                f"{_markdown_cell(row['rationale'])} |"
-            )
-    lines.append("")
-
-    lines.append("## Coverage Matrix")
-    lines.append("| Area | Technique | Phase | Coverage | Exit Signal |")
-    lines.append("|---|---|---|---|---|")
-    for row in strategy.get("coverage_matrix", []):
-        lines.append(
-            f"| {row['area']} | {row['technique']} | {row['phase']} | {row['coverage']} | {row['exit_signal']} |"
-        )
-    lines.append("")
-
-    lines.append("## Lessons from Historical Incidents")
-    for item in strategy.get("historical_incident_lessons", []):
-        lines.append(f"- {item}")
-    lines.append("")
-
-    lines.append("## Assumptions and Limitations")
-    lines.append("### Assumptions")
-    for item in strategy.get("assumptions", []):
-        lines.append(f"- {item}")
-    lines.append("### Limitations")
-    for item in strategy.get("limitations", []):
-        lines.append(f"- {item}")
-    lines.append("")
-
-    lines.append("## Phased Test Strategy and Approach")
-    for phase in strategy.get("phased_strategy", []):
-        lines.append(f"### {phase['phase']}: {phase['name']}")
-        lines.append(f"- Objective: {phase['objective']}")
-        lines.append(f"- Activities: {', '.join(phase['activities'])}")
-        lines.append(f"- Entry Criteria: {', '.join(phase['entry_criteria'])}")
-        lines.append(f"- Exit Criteria: {', '.join(phase['exit_criteria'])}")
-        lines.append(f"- Deliverables: {', '.join(phase['deliverables'])}")
-        lines.append(f"- Estimated Effort (person-days): {phase['estimated_effort_days']}")
-        lines.append("")
-
-    lines.append("## Global Exit Criteria")
-    for item in strategy.get("global_exit_criteria", []):
-        lines.append(f"- {item}")
-    lines.append("")
-
-    lines.append("## Global Acceptance Criteria")
-    for item in strategy.get("global_acceptance_criteria", []):
-        lines.append(f"- {item}")
-    lines.append("")
-
-    lines.append("## Detailed Estimation")
-    estimation = strategy.get("detailed_estimation_report", {})
-    summary = estimation.get("summary", {}) if isinstance(estimation, dict) else {}
-    lines.append(f"- Total effort (person-days): {_display_text(summary.get('total_effort_days', 'N/A'))}")
-    lines.append(f"- Total effort (person-hours): {_display_text(summary.get('total_effort_hours', 'N/A'))}")
-    lines.append(f"- Estimated timeline (weeks): {_display_text(summary.get('timeline_weeks', 'N/A'))}")
-    lines.append(f"- Confidence: {_display_text(summary.get('confidence', 'N/A'))}")
-
-    return "\n".join(lines)
-
-
-def _render_strategy_html_core(strategy: Dict[str, Any], markdown_text: str) -> str:
-    metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
-    coverage_rows = "\n".join(
-        [
-            "<tr>"
-            f"<td>{row['area']}</td>"
-            f"<td>{row['technique']}</td>"
-            f"<td>{row['phase']}</td>"
-            f"<td>{row['coverage']}</td>"
-            f"<td>{row['exit_signal']}</td>"
-            "</tr>"
-            for row in strategy.get("coverage_matrix", [])
-        ]
-    )
-
-    phases = "\n".join(
-        [
-            (
-                f"<details><summary>Phase {phase['phase']} - {phase['name']}</summary>"
-                f"<p><strong>Objective:</strong> {phase['objective']}</p>"
-                f"<p><strong>Activities:</strong> {', '.join(phase['activities'])}</p>"
-                f"<p><strong>Entry:</strong> {', '.join(phase['entry_criteria'])}</p>"
-                f"<p><strong>Exit:</strong> {', '.join(phase['exit_criteria'])}</p>"
-                f"<p><strong>Deliverables:</strong> {', '.join(phase['deliverables'])}</p>"
-                f"<p><strong>Effort (days):</strong> {phase['estimated_effort_days']}</p>"
-                "</details>"
-            )
-            for phase in strategy.get("phased_strategy", [])
-        ]
-    )
-
-    tool_rows = _tool_mapping_rows(strategy)
-    tool_rows_html = "\n".join(
-        [
-            "<tr>"
-            f"<td>{html.escape(_display_text(row['category']))}</td>"
-            f"<td>{html.escape(_display_text(row['related_tasks']))}</td>"
-            f"<td>{html.escape(_display_text(row['tool']))}</td>"
-            f"<td>{html.escape(_display_text(row['license_model']))}</td>"
-            f"<td>{html.escape(_display_text(row['primary_use']))}</td>"
-            f"<td>{html.escape(_display_text(row['rationale']))}</td>"
-            "</tr>"
-            for row in tool_rows
-        ]
-    )
-    if not tool_rows_html:
-        tool_rows_html = "<tr><td colspan=\"6\">No tool recommendations available.</td></tr>"
-
-    risk_summary = _risk_summary(strategy)
-    return f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset=\"utf-8\" />
-<title>Security Strategy {strategy['run_id']}</title>
-<style>
-body {{ font-family: Arial, sans-serif; margin: 20px; background: #f8fafc; color: #1f2937; }}
-h1,h2,h3 {{ color: #0f172a; }}
-.card {{ background: white; border: 1px solid #dbeafe; border-radius: 8px; padding: 16px; margin-bottom: 14px; }}
-table {{ width: 100%; border-collapse: collapse; background: white; }}
-th, td {{ border: 1px solid #cbd5e1; padding: 8px; text-align: left; }}
-th {{ background: #eff6ff; }}
-input {{ padding: 8px; border: 1px solid #94a3b8; border-radius: 6px; width: 340px; }}
-summary {{ cursor: pointer; font-weight: 600; }}
-</style>
-</head>
-<body>
-<div class=\"card\">
-<h1>Security Test Strategy</h1>
-<p><strong>Run ID:</strong> {strategy['run_id']}<br/>
-<strong>Tenant:</strong> {strategy['metadata']['tenant_id']}<br/>
-<strong>Artifact:</strong> {strategy['metadata']['artifact_name']}<br/>
-<strong>Content Source:</strong> {strategy['metadata'].get('content_source', 'deterministic')}<br/>
-<strong>LLM Provider:</strong> {html.escape(_llm_provider_text(metadata))}<br/>
-<strong>LLM Model:</strong> {html.escape(_llm_model_text(metadata))}<br/>
-<strong>End-to-End Analysis Time:</strong> {html.escape(_analysis_duration_text(metadata))}<br/>
-<strong>Analysis Window:</strong> {html.escape(_analysis_window_text(metadata))}<br/>
-<strong>Overall Risk:</strong> {risk_summary['overall_risk']} ({risk_summary['overall_score']}/100)</p>
-</div>
-
-<div class=\"card\">
-<h2>Coverage Matrix</h2>
-<label>Filter by area:</label> <input id=\"filter\" placeholder=\"e.g. API, Auth, Supply Chain\" />
-<table id=\"coverage\">
-<thead><tr><th>Area</th><th>Technique</th><th>Phase</th><th>Coverage</th><th>Exit Signal</th></tr></thead>
-<tbody>
-{coverage_rows}
-</tbody>
-</table>
-</div>
-
-<div class=\"card\">
-<h2>Tool Recommendation Matrix</h2>
-<table>
-<thead><tr><th>Category</th><th>Related Tasks</th><th>Tool</th><th>License Model</th><th>Primary Use</th><th>Rationale</th></tr></thead>
-<tbody>
-{tool_rows_html}
-</tbody>
-</table>
-</div>
-
-<div class=\"card\">
-<h2>Phased Strategy</h2>
-{phases}
-</div>
-
-<div class=\"card\">
-<h2>Markdown Snapshot</h2>
-<pre style=\"white-space: pre-wrap;\">{markdown_text}</pre>
-</div>
-
-<script>
-const input = document.getElementById('filter');
-input.addEventListener('input', () => {{
-  const query = input.value.toLowerCase();
-  const rows = document.querySelectorAll('#coverage tbody tr');
-  rows.forEach(row => {{
-    const area = row.children[0].textContent.toLowerCase();
-    row.style.display = area.includes(query) ? '' : 'none';
-  }});
-}});
-</script>
-</body>
-</html>
-"""
+    return dict(strategy_document)
 
 
 def _render_markdown(strategy: Dict[str, Any], *, include_risk_findings_threat: bool = True) -> str:
     lines: List[str] = []
     risk_summary = _risk_summary(strategy)
     metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
+    document_control = strategy.get("document_control", {}) if isinstance(strategy.get("document_control", {}), dict) else {}
+    executive_summary = strategy.get("executive_summary", {}) if isinstance(strategy.get("executive_summary", {}), dict) else {}
+    scope_items = strategy.get("scope_of_security_testing", strategy.get("scope_of_testing", []))
+    if not isinstance(scope_items, list):
+        scope_items = []
+    coverage_items = strategy.get("coverage_matrix", [])
+    if not isinstance(coverage_items, list):
+        coverage_items = []
+    lessons = strategy.get("historical_incident_lessons", [])
+    if not isinstance(lessons, list):
+        lessons = []
 
-    lines.append(f"# Security Test Strategy - {strategy['metadata']['artifact_name']}")
+    lines.append(
+        f"# Security Test Strategy - "
+        f"{_display_text(document_control.get('artifact_name', metadata.get('artifact_name', '')))}"
+    )
     lines.append("")
-    lines.append(f"- Run ID: `{strategy['run_id']}`")
-    lines.append(f"- Tenant: `{strategy['metadata']['tenant_id']}`")
-    lines.append(f"- Source: `{strategy['metadata']['source_type']}`")
-    lines.append(f"- Content Source: `{strategy['metadata'].get('content_source', 'deterministic')}`")
-    lines.append(f"- LLM Provider: `{_llm_provider_text(metadata)}`")
-    lines.append(f"- LLM Model: `{_llm_model_text(metadata)}`")
-    lines.append(f"- End-to-End Analysis Time: `{_analysis_duration_text(metadata)}`")
-    lines.append(f"- Analysis Window: `{_analysis_window_text(metadata)}`")
+    run_id_text = _display_text(document_control.get("run_id", strategy.get("run_id", "")))
+    tenant_text = _display_text(document_control.get("tenant", metadata.get("tenant_id", "")))
+    source_text = _display_text(document_control.get("source_type", metadata.get("source_type", "")))
+    content_source_text = _display_text(document_control.get("content_source", metadata.get("content_source", "")))
+    lines.append(f"- Run ID: `{run_id_text}`")
+    lines.append(f"- Tenant: `{tenant_text}`")
+    lines.append(f"- Source: `{source_text}`")
+    lines.append(f"- Content Source: `{content_source_text}`")
+    lines.append(f"- LLM Provider: `{_display_text(document_control.get('llm_provider', _llm_provider_text(metadata)))}`")
+    lines.append(f"- LLM Model: `{_display_text(document_control.get('llm_model', _llm_model_text(metadata)))}`")
+    lines.append(
+        f"- End-to-End Analysis Time: "
+        f"`{_display_text(document_control.get('end_to_end_analysis_time', _analysis_duration_text(metadata)))}`"
+    )
+    lines.append(
+        f"- Analysis Window: "
+        f"`{_display_text(document_control.get('analysis_window', _analysis_window_text(metadata)))}`"
+    )
     lines.append(f"- Overall Risk: **{risk_summary['overall_risk']}** ({risk_summary['overall_score']}/100)")
     lines.append("")
 
+    lines.append("## Executive Summary")
+    lines.append(_display_text(executive_summary.get("summary_text", "")))
+    if _display_text(executive_summary.get("interpretation", "")).strip():
+        lines.append(f"- Interpretation: {_display_text(executive_summary.get('interpretation', ''))}")
+    lines.append("")
+
     lines.append("## Scope of Security Testing")
-    for item in strategy["scope_of_testing"]:
+    for item in scope_items:
         lines.append(f"- {item}")
     lines.append("")
 
     lines.append("## Architecture and Attack Surface Overview")
-    lines.append(strategy["architecture_attack_surface_overview"])
+    architecture_obj = strategy.get("architecture_attack_surface_overview", {})
+    architecture_text = _display_text(strategy.get("architecture_attack_surface_overview_text", ""))
+    if isinstance(architecture_obj, dict):
+        description = _display_text(architecture_obj.get("description", "")).strip()
+        if description:
+            lines.append(description)
+        attack_surface = architecture_obj.get("attack_surface", [])
+        if isinstance(attack_surface, list):
+            for item in attack_surface:
+                lines.append(f"- {_display_text(item)}")
+        elif architecture_text:
+            lines.append(architecture_text)
+    else:
+        lines.append(architecture_text)
     lines.append("")
 
     if include_risk_findings_threat:
@@ -483,7 +286,7 @@ def _render_markdown(strategy: Dict[str, Any], *, include_risk_findings_threat: 
             lines.append("|---|---|")
             for key, value in dimensions.items():
                 lines.append(f"| {str(key).replace('_', ' ').title()} | {value} |")
-        lines.append(f"- Scoring Method: {_display_text(risk.get('scoring_method', 'N/A'))}")
+        lines.append(f"- Scoring Method: {_display_text(risk.get('scoring_method', ''))}")
         lines.append("")
 
         lines.append("## Vulnerability Findings (Strategy-Driven)")
@@ -504,7 +307,11 @@ def _render_markdown(strategy: Dict[str, Any], *, include_risk_findings_threat: 
 
         lines.append("## Threat Mapping to Features")
         for item in strategy.get("threat_mapping_to_features", []):
-            lines.append(f"- **{item['feature']}**: {', '.join(item['threats'])}")
+            if not isinstance(item, dict):
+                continue
+            threats = item.get("threats", [])
+            threat_text = ", ".join(str(val) for val in threats) if isinstance(threats, list) else _display_text(threats)
+            lines.append(f"- **{_display_text(item.get('feature', ''))}**: {threat_text}")
         lines.append("")
 
     lines.append("## Tool Recommendations")
@@ -527,53 +334,81 @@ def _render_markdown(strategy: Dict[str, Any], *, include_risk_findings_threat: 
     lines.append("## Coverage Matrix")
     lines.append("| Area | Technique | Phase | Coverage | Exit Signal |")
     lines.append("|---|---|---|---|---|")
-    for row in strategy["coverage_matrix"]:
+    for row in coverage_items:
+        if not isinstance(row, dict):
+            continue
         lines.append(
-            f"| {row['area']} | {row['technique']} | {row['phase']} | {row['coverage']} | {row['exit_signal']} |"
+            f"| {_display_text(row.get('area', ''))} | {_display_text(row.get('technique', ''))} | "
+            f"{_display_text(row.get('phase', ''))} | {_display_text(row.get('coverage', ''))} | "
+            f"{_display_text(row.get('exit_signal', ''))} |"
         )
     lines.append("")
 
-    lines.append("## Lessons from Historical Incidents")
-    for item in strategy["historical_incident_lessons"]:
-        lines.append(f"- {item}")
-    lines.append("")
+    if lessons:
+        lines.append("## Lessons from Historical Incidents")
+        for item in lessons:
+            lines.append(f"- {item}")
+        lines.append("")
+
+    lines.append("## Phased Test Strategy and Approach")
+    for phase in strategy.get("phased_strategy", []):
+        if not isinstance(phase, dict):
+            continue
+        lines.append(f"### {phase.get('phase', '')}: {phase.get('name', '')}")
+        lines.append(f"- Objective: {phase.get('objective', '')}")
+        activities = phase.get("activities", [])
+        entry_criteria = phase.get("entry_criteria", [])
+        exit_criteria = phase.get("exit_criteria", [])
+        deliverables = phase.get("deliverables", [])
+        lines.append(f"- Activities: {', '.join(activities) if isinstance(activities, list) else _display_text(activities)}")
+        lines.append(
+            f"- Entry Criteria: {', '.join(entry_criteria) if isinstance(entry_criteria, list) else _display_text(entry_criteria)}"
+        )
+        lines.append(
+            f"- Exit Criteria: {', '.join(exit_criteria) if isinstance(exit_criteria, list) else _display_text(exit_criteria)}"
+        )
+        lines.append(
+            f"- Deliverables: {', '.join(deliverables) if isinstance(deliverables, list) else _display_text(deliverables)}"
+        )
+        lines.append(f"- Estimated Effort (person-days): {phase.get('estimated_effort_days', '')}")
+        lines.append("")
 
     lines.append("## Assumptions and Limitations")
     lines.append("### Assumptions")
-    for item in strategy["assumptions"]:
+    for item in strategy.get("assumptions", []):
         lines.append(f"- {item}")
     lines.append("### Limitations")
-    for item in strategy["limitations"]:
+    for item in strategy.get("limitations", []):
         lines.append(f"- {item}")
     lines.append("")
 
-    lines.append("## Phased Test Strategy and Approach")
-    for phase in strategy["phased_strategy"]:
-        lines.append(f"### {phase['phase']}: {phase['name']}")
-        lines.append(f"- Objective: {phase['objective']}")
-        lines.append(f"- Activities: {', '.join(phase['activities'])}")
-        lines.append(f"- Entry Criteria: {', '.join(phase['entry_criteria'])}")
-        lines.append(f"- Exit Criteria: {', '.join(phase['exit_criteria'])}")
-        lines.append(f"- Deliverables: {', '.join(phase['deliverables'])}")
-        lines.append(f"- Estimated Effort (person-days): {phase['estimated_effort_days']}")
-        lines.append("")
-
     lines.append("## Global Exit Criteria")
-    for item in strategy["global_exit_criteria"]:
+    for item in strategy.get("global_exit_criteria", []):
         lines.append(f"- {item}")
     lines.append("")
 
     lines.append("## Global Acceptance Criteria")
-    for item in strategy["global_acceptance_criteria"]:
+    for item in strategy.get("global_acceptance_criteria", []):
         lines.append(f"- {item}")
     lines.append("")
 
     lines.append("## Detailed Estimation")
-    estimation = strategy["detailed_estimation_report"]
-    lines.append(f"- Total effort (person-days): {estimation['summary']['total_effort_days']}")
-    lines.append(f"- Total effort (person-hours): {estimation['summary']['total_effort_hours']}")
-    lines.append(f"- Estimated timeline (weeks): {estimation['summary']['timeline_weeks']}")
-    lines.append(f"- Confidence: {estimation['summary']['confidence']}")
+    estimation = strategy.get("detailed_estimation_report", {})
+    summary = estimation.get("summary", {}) if isinstance(estimation, dict) else {}
+    lines.append(f"- Total effort (person-days): {_display_text(summary.get('total_effort_days', ''))}")
+    lines.append(f"- Total effort (person-hours): {_display_text(summary.get('total_effort_hours', ''))}")
+    lines.append(f"- Estimated timeline (weeks): {_display_text(summary.get('timeline_weeks', ''))}")
+    lines.append(f"- Confidence: {_display_text(summary.get('confidence', ''))}")
+    lines.append("")
+
+    lines.append("## Conclusion")
+    lines.append(_display_text(strategy.get("conclusion", "")))
+    lines.append("")
+    appendix_rows = strategy.get("appendix", [])
+    if isinstance(appendix_rows, list) and appendix_rows:
+        lines.append("## Appendix")
+        for item in appendix_rows:
+            lines.append(f"- {_display_text(item)}")
 
     return "\n".join(lines)
 
@@ -585,10 +420,17 @@ def _render_html(
     include_risk_findings_threat: bool = True,
 ) -> str:
     metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
+    document_control = strategy.get("document_control", {}) if isinstance(strategy.get("document_control", {}), dict) else {}
     risk_summary = _risk_summary(strategy)
     risk = strategy.get("risk_assessment", {}) if isinstance(strategy.get("risk_assessment", {}), dict) else {}
     dimensions = risk.get("dimensions", {}) if isinstance(risk.get("dimensions", {}), dict) else {}
-    overall_score_chip = _score_chip_html(risk_summary.get("overall_score", "N/A"))
+    coverage_rows_data = strategy.get("coverage_matrix", [])
+    if not isinstance(coverage_rows_data, list):
+        coverage_rows_data = []
+    phases_data = strategy.get("phased_strategy", [])
+    if not isinstance(phases_data, list):
+        phases_data = []
+    overall_score_chip = _score_chip_html(risk_summary.get("overall_score", ""))
     risk_rows = ""
     findings_rows = ""
     threat_rows_html = ""
@@ -603,8 +445,6 @@ def _render_html(
                 "</tr>"
             )
         risk_rows = "\n".join(rendered_risk_rows)
-        if not risk_rows:
-            risk_rows = "<tr><td colspan=\"2\">No risk dimensions available.</td></tr>"
 
         strategy_findings = _build_strategy_findings(strategy)
         findings_rows = "\n".join(
@@ -619,8 +459,6 @@ def _render_html(
                 for item in strategy_findings
             ]
         )
-        if not findings_rows:
-            findings_rows = "<tr><td colspan=\"5\">No strategy-driven findings available.</td></tr>"
 
         threat_rows_html = "\n".join(
             [
@@ -629,37 +467,39 @@ def _render_html(
                 f"<td>{html.escape(_display_text(item.get('threats', [])))}</td>"
                 "</tr>"
                 for item in strategy.get("threat_mapping_to_features", [])
+                if isinstance(item, dict)
             ]
         )
-        if not threat_rows_html:
-            threat_rows_html = "<tr><td colspan=\"2\">No threat mapping available.</td></tr>"
 
     coverage_rows = "\n".join(
         [
             "<tr>"
-            f"<td>{row['area']}</td>"
-            f"<td>{row['technique']}</td>"
-            f"<td>{row['phase']}</td>"
-            f"<td>{row['coverage']}</td>"
-            f"<td>{row['exit_signal']}</td>"
+            f"<td>{html.escape(_display_text(row.get('area', '')))}</td>"
+            f"<td>{html.escape(_display_text(row.get('technique', '')))}</td>"
+            f"<td>{html.escape(_display_text(row.get('phase', '')))}</td>"
+            f"<td>{html.escape(_display_text(row.get('coverage', '')))}</td>"
+            f"<td>{html.escape(_display_text(row.get('exit_signal', '')))}</td>"
             "</tr>"
-            for row in strategy["coverage_matrix"]
+            for row in coverage_rows_data
+            if isinstance(row, dict)
         ]
     )
 
     phases = "\n".join(
         [
             (
-                f"<details><summary>Phase {phase['phase']} - {phase['name']}</summary>"
-                f"<p><strong>Objective:</strong> {phase['objective']}</p>"
-                f"<p><strong>Activities:</strong> {', '.join(phase['activities'])}</p>"
-                f"<p><strong>Entry:</strong> {', '.join(phase['entry_criteria'])}</p>"
-                f"<p><strong>Exit:</strong> {', '.join(phase['exit_criteria'])}</p>"
-                f"<p><strong>Deliverables:</strong> {', '.join(phase['deliverables'])}</p>"
-                f"<p><strong>Effort (days):</strong> {phase['estimated_effort_days']}</p>"
+                f"<details><summary>Phase {html.escape(_display_text(phase.get('phase', '')))} - "
+                f"{html.escape(_display_text(phase.get('name', '')))}</summary>"
+                f"<p><strong>Objective:</strong> {html.escape(_display_text(phase.get('objective', '')))}</p>"
+                f"<p><strong>Activities:</strong> {html.escape(_display_text(phase.get('activities', [])))}</p>"
+                f"<p><strong>Entry:</strong> {html.escape(_display_text(phase.get('entry_criteria', [])))}</p>"
+                f"<p><strong>Exit:</strong> {html.escape(_display_text(phase.get('exit_criteria', [])))}</p>"
+                f"<p><strong>Deliverables:</strong> {html.escape(_display_text(phase.get('deliverables', [])))}</p>"
+                f"<p><strong>Effort (days):</strong> {html.escape(_display_text(phase.get('estimated_effort_days', '')))}</p>"
                 "</details>"
             )
-            for phase in strategy["phased_strategy"]
+            for phase in phases_data
+            if isinstance(phase, dict)
         ]
     )
 
@@ -678,7 +518,7 @@ def _render_html(
         ]
     )
     if not tool_rows_html:
-        tool_rows_html = "<tr><td colspan=\"6\">No tool recommendations available.</td></tr>"
+        tool_rows_html = ""
 
     risk_cards_html = ""
     if include_risk_findings_threat:
@@ -691,7 +531,7 @@ def _render_html(
 {risk_rows}
 </tbody>
 </table>
-<p><strong>Scoring Method:</strong> {html.escape(_display_text(risk.get('scoring_method', 'N/A')))}</p>
+<p><strong>Scoring Method:</strong> {html.escape(_display_text(risk.get('scoring_method', '')))}</p>
 </div>
 
 <div class=\"card\">
@@ -719,7 +559,7 @@ def _render_html(
 <html>
 <head>
 <meta charset=\"utf-8\" />
-<title>Security Strategy {strategy['run_id']}</title>
+<title>Security Strategy {_display_text(strategy.get('run_id', ''))}</title>
 <style>
 body {{ font-family: Arial, sans-serif; margin: 20px; background: #f8fafc; color: #1f2937; }}
 h1,h2,h3 {{ color: #0f172a; }}
@@ -734,14 +574,14 @@ summary {{ cursor: pointer; font-weight: 600; }}
 <body>
 <div class=\"card\">
 <h1>Security Test Strategy</h1>
-<p><strong>Run ID:</strong> {strategy['run_id']}<br/>
-<strong>Tenant:</strong> {strategy['metadata']['tenant_id']}<br/>
-<strong>Artifact:</strong> {strategy['metadata']['artifact_name']}<br/>
-<strong>Content Source:</strong> {strategy['metadata'].get('content_source', 'deterministic')}<br/>
-<strong>LLM Provider:</strong> {html.escape(_llm_provider_text(metadata))}<br/>
-<strong>LLM Model:</strong> {html.escape(_llm_model_text(metadata))}<br/>
-<strong>End-to-End Analysis Time:</strong> {html.escape(_analysis_duration_text(metadata))}<br/>
-<strong>Analysis Window:</strong> {html.escape(_analysis_window_text(metadata))}<br/>
+<p><strong>Run ID:</strong> {html.escape(_display_text(document_control.get('run_id', strategy.get('run_id', ''))))}<br/>
+<strong>Tenant:</strong> {html.escape(_display_text(document_control.get('tenant', metadata.get('tenant_id', ''))))}<br/>
+<strong>Artifact:</strong> {html.escape(_display_text(document_control.get('artifact_name', metadata.get('artifact_name', ''))))}<br/>
+<strong>Content Source:</strong> {html.escape(_display_text(document_control.get('content_source', metadata.get('content_source', ''))))}<br/>
+<strong>LLM Provider:</strong> {html.escape(_display_text(document_control.get('llm_provider', _llm_provider_text(metadata))))}<br/>
+<strong>LLM Model:</strong> {html.escape(_display_text(document_control.get('llm_model', _llm_model_text(metadata))))}<br/>
+<strong>End-to-End Analysis Time:</strong> {html.escape(_display_text(document_control.get('end_to_end_analysis_time', _analysis_duration_text(metadata))))}<br/>
+<strong>Analysis Window:</strong> {html.escape(_display_text(document_control.get('analysis_window', _analysis_window_text(metadata))))}<br/>
 <strong>Overall Risk:</strong> {risk_summary['overall_risk']} ({risk_summary['overall_score']}/100)<br/>
 <strong>Risk Score:</strong> {overall_score_chip}</p>
 </div>
@@ -806,14 +646,14 @@ def _plan_out_of_scope_items(plan: Dict[str, Any]) -> List[str]:
     items = plan.get("out_of_scope", [])
     if isinstance(items, list) and items:
         return [str(item) for item in items]
-    return ["No explicit out-of-scope boundaries were supplied by the source context."]
+    return []
 
 
 def _plan_objectives(plan: Dict[str, Any]) -> List[str]:
     items = plan.get("security_testing_objectives", [])
     if isinstance(items, list) and items:
         return [str(item) for item in items]
-    return ["Validate controls, identify exploitable weaknesses, and support release-governance decisions."]
+    return []
 
 
 def _plan_approach_rows(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -847,7 +687,7 @@ def _plan_test_data_requirements(plan: Dict[str, Any]) -> List[str]:
     items = plan.get("test_data_requirements", [])
     if isinstance(items, list) and items:
         return [str(item) for item in items]
-    return ["Use representative synthetic and masked datasets for positive and abuse-case validation."]
+    return []
 
 
 def _plan_entry_exit_criteria(plan: Dict[str, Any]) -> Tuple[List[str], List[str]]:
@@ -862,12 +702,12 @@ def _plan_scenario_rows(plan: Dict[str, Any]) -> List[Dict[str, str]]:
     rows = plan.get("security_test_scenarios_coverage", [])
     if isinstance(rows, list) and rows:
         normalized_rows: List[Dict[str, str]] = []
-        for idx, row in enumerate(rows, start=1):
+        for row in rows:
             if not isinstance(row, dict):
                 continue
             normalized_rows.append(
                 {
-                    "scenario_id": _display_text(row.get("scenario_id", f"SCN-{idx:02d}")),
+                    "scenario_id": _display_text(row.get("scenario_id", "")),
                     "scenario": _display_text(row.get("scenario", row.get("area", ""))),
                     "technique": _display_text(row.get("technique", "")),
                     "phase": _display_text(row.get("phase", "")),
@@ -878,23 +718,7 @@ def _plan_scenario_rows(plan: Dict[str, Any]) -> List[Dict[str, str]]:
         if normalized_rows:
             return normalized_rows
 
-    coverage = plan.get("coverage_matrix", [])
-    normalized_rows = []
-    if isinstance(coverage, list):
-        for idx, row in enumerate(coverage, start=1):
-            if not isinstance(row, dict):
-                continue
-            normalized_rows.append(
-                {
-                    "scenario_id": f"SCN-{idx:02d}",
-                    "scenario": _display_text(row.get("area", "")),
-                    "technique": _display_text(row.get("technique", "")),
-                    "phase": _display_text(row.get("phase", "")),
-                    "coverage": _display_text(row.get("coverage", "")),
-                    "expected_outcome": _display_text(row.get("exit_signal", "")),
-                }
-            )
-    return normalized_rows
+    return []
 
 
 def _plan_threat_model(plan: Dict[str, Any]) -> Tuple[str, List[Dict[str, str]]]:
@@ -916,22 +740,6 @@ def _plan_threat_model(plan: Dict[str, Any]) -> Tuple[str, List[Dict[str, str]]]
                     }
                 )
 
-    if not overview:
-        overview = _display_text(plan.get("architecture_attack_surface_overview", ""))
-
-    if not mapping_rows:
-        fallback = plan.get("threat_mapping_to_features", [])
-        if isinstance(fallback, list):
-            for item in fallback:
-                if not isinstance(item, dict):
-                    continue
-                mapping_rows.append(
-                    {
-                        "feature": _display_text(item.get("feature", "")),
-                        "threats": _display_text(item.get("threats", [])),
-                    }
-                )
-
     return overview, mapping_rows
 
 
@@ -939,16 +747,14 @@ def _plan_vulnerability_management_process(plan: Dict[str, Any]) -> List[str]:
     items = plan.get("vulnerability_management_process", [])
     if isinstance(items, list) and items:
         return [str(item) for item in items]
-    return [
-        "Intake findings, assign severity and owner, track remediation SLA, retest closure, and document risk acceptance."
-    ]
+    return []
 
 
 def _plan_compliance_requirements(plan: Dict[str, Any]) -> List[str]:
     items = plan.get("compliance_requirements", [])
     if isinstance(items, list) and items:
         return [str(item) for item in items]
-    return ["No explicit compliance framework tags were provided by source metadata."]
+    return []
 
 
 def _plan_roles(plan: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -981,16 +787,6 @@ def _plan_assumptions_dependencies(plan: Dict[str, Any]) -> Tuple[List[str], Lis
         if isinstance(dependencies_raw, list):
             dependencies = [str(item) for item in dependencies_raw]
 
-    if not assumptions:
-        assumptions_raw = plan.get("assumptions", [])
-        if isinstance(assumptions_raw, list):
-            assumptions = [str(item) for item in assumptions_raw]
-
-    if not dependencies:
-        limitations_raw = plan.get("limitations", [])
-        if isinstance(limitations_raw, list):
-            dependencies = [f"Mitigation dependency: {str(item)}" for item in limitations_raw]
-
     return assumptions, dependencies
 
 
@@ -998,18 +794,14 @@ def _plan_appendix_items(plan: Dict[str, Any]) -> List[str]:
     appendix = plan.get("appendix", [])
     if isinstance(appendix, list) and appendix:
         return [str(item) for item in appendix]
-    estimation = plan.get("detailed_estimation_report", {}).get("summary", {})
-    return [
-        f"Total effort (person-days): {_display_text(estimation.get('total_effort_days', 'N/A'))}",
-        f"Total effort (person-hours): {_display_text(estimation.get('total_effort_hours', 'N/A'))}",
-        f"Estimated timeline (weeks): {_display_text(estimation.get('timeline_weeks', 'N/A'))}",
-    ]
+    return []
 
 
 def _render_test_plan_markdown(plan: Dict[str, Any]) -> str:
     lines: List[str] = []
     risk_summary = _risk_summary(plan)
     metadata = plan.get("metadata", {}) if isinstance(plan.get("metadata", {}), dict) else {}
+    document_control = plan.get("document_control", {}) if isinstance(plan.get("document_control", {}), dict) else {}
     overview, threat_rows = _plan_threat_model(plan)
     scope_items = _plan_scope_items(plan)
     out_scope_items = _plan_out_of_scope_items(plan)
@@ -1026,16 +818,22 @@ def _render_test_plan_markdown(plan: Dict[str, Any]) -> str:
     risk = plan.get("risk_assessment", {}) if isinstance(plan.get("risk_assessment", {}), dict) else {}
     dimensions = risk.get("dimensions", {}) if isinstance(risk.get("dimensions", {}), dict) else {}
 
-    lines.append(f"# Security Test Plan - {plan['metadata']['artifact_name']}")
+    lines.append(f"# Security Test Plan - {_display_text(document_control.get('artifact_name', metadata.get('artifact_name', '')))}")
     lines.append("")
-    lines.append(f"- Run ID: `{plan['run_id']}`")
-    lines.append(f"- Tenant: `{plan['metadata']['tenant_id']}`")
-    lines.append(f"- Source: `{plan['metadata']['source_type']}`")
-    lines.append(f"- Content Source: `{plan['metadata'].get('content_source', 'deterministic')}`")
-    lines.append(f"- LLM Provider: `{_llm_provider_text(metadata)}`")
-    lines.append(f"- LLM Model: `{_llm_model_text(metadata)}`")
-    lines.append(f"- End-to-End Analysis Time: `{_analysis_duration_text(metadata)}`")
-    lines.append(f"- Analysis Window: `{_analysis_window_text(metadata)}`")
+    lines.append(f"- Run ID: `{_display_text(document_control.get('run_id', plan.get('run_id', ''))).strip()}`")
+    lines.append(f"- Tenant: `{_display_text(document_control.get('tenant', metadata.get('tenant_id', ''))).strip()}`")
+    lines.append(f"- Source: `{_display_text(document_control.get('source_type', metadata.get('source_type', ''))).strip()}`")
+    lines.append(f"- Content Source: `{_display_text(document_control.get('content_source', metadata.get('content_source', ''))).strip()}`")
+    lines.append(f"- LLM Provider: `{_display_text(document_control.get('llm_provider', _llm_provider_text(metadata))).strip()}`")
+    lines.append(f"- LLM Model: `{_display_text(document_control.get('llm_model', _llm_model_text(metadata))).strip()}`")
+    lines.append(
+        f"- End-to-End Analysis Time: "
+        f"`{_display_text(document_control.get('end_to_end_analysis_time', _analysis_duration_text(metadata))).strip()}`"
+    )
+    lines.append(
+        f"- Analysis Window: "
+        f"`{_display_text(document_control.get('analysis_window', _analysis_window_text(metadata))).strip()}`"
+    )
     lines.append(f"- Overall Risk: **{risk_summary['overall_risk']}** ({risk_summary['overall_score']}/100)")
     lines.append("")
 
@@ -1144,7 +942,7 @@ def _render_test_plan_markdown(plan: Dict[str, Any]) -> str:
         lines.append("|---|---|")
         for key, value in dimensions.items():
             lines.append(f"| {str(key).replace('_', ' ').title()} | {value} |")
-    lines.append(f"- Scoring Method: {_display_text(risk.get('scoring_method', 'N/A'))}")
+    lines.append(f"- Scoring Method: {_display_text(risk.get('scoring_method', ''))}")
     lines.append("")
 
     lines.append("## Vulnerability Management Process")
@@ -1189,7 +987,8 @@ def _render_test_plan_markdown(plan: Dict[str, Any]) -> str:
 def _render_test_plan_html(plan: Dict[str, Any], markdown_text: str) -> str:
     risk_summary = _risk_summary(plan)
     metadata = plan.get("metadata", {}) if isinstance(plan.get("metadata", {}), dict) else {}
-    overall_score_chip = _score_chip_html(risk_summary.get("overall_score", "N/A"))
+    document_control = plan.get("document_control", {}) if isinstance(plan.get("document_control", {}), dict) else {}
+    overall_score_chip = _score_chip_html(risk_summary.get("overall_score", ""))
     overview, threat_rows = _plan_threat_model(plan)
     scope_items = _plan_scope_items(plan)
     out_scope_items = _plan_out_of_scope_items(plan)
@@ -1264,23 +1063,23 @@ def _render_test_plan_html(plan: Dict[str, Any], markdown_text: str) -> str:
     )
 
     if not approach_rows_html:
-        approach_rows_html = "<tr><td colspan=\"4\">No phased approach details available.</td></tr>"
+        approach_rows_html = ""
     if not scenario_rows_html:
-        scenario_rows_html = "<tr><td colspan=\"6\">No scenario coverage rows available.</td></tr>"
+        scenario_rows_html = ""
     if not threat_rows_html:
-        threat_rows_html = "<tr><td colspan=\"2\">No threat mapping available.</td></tr>"
+        threat_rows_html = ""
     if not tool_rows_html:
-        tool_rows_html = "<tr><td colspan=\"6\">No tool recommendations available.</td></tr>"
+        tool_rows_html = ""
     if not risk_rows:
-        risk_rows = "<tr><td colspan=\"2\">No risk dimensions available.</td></tr>"
+        risk_rows = ""
     if not role_rows_html:
-        role_rows_html = "<tr><td colspan=\"3\">No role mapping available.</td></tr>"
+        role_rows_html = ""
 
     return f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset=\"utf-8\" />
-<title>Security Test Plan {plan['run_id']}</title>
+<title>Security Test Plan {_display_text(plan.get('run_id', ''))}</title>
 <style>
 body {{ font-family: Arial, sans-serif; margin: 20px; background: #f8fafc; color: #1f2937; }}
 h1,h2,h3 {{ color: #0f172a; }}
@@ -1293,14 +1092,14 @@ th {{ background: #eff6ff; }}
 <body>
 <div class=\"card\">
 <h1>Security Test Plan</h1>
-<p><strong>Run ID:</strong> {plan['run_id']}<br/>
-<strong>Tenant:</strong> {plan['metadata']['tenant_id']}<br/>
-<strong>Artifact:</strong> {plan['metadata']['artifact_name']}<br/>
-<strong>Content Source:</strong> {plan['metadata'].get('content_source', 'deterministic')}<br/>
-<strong>LLM Provider:</strong> {html.escape(_llm_provider_text(metadata))}<br/>
-<strong>LLM Model:</strong> {html.escape(_llm_model_text(metadata))}<br/>
-<strong>End-to-End Analysis Time:</strong> {html.escape(_analysis_duration_text(metadata))}<br/>
-<strong>Analysis Window:</strong> {html.escape(_analysis_window_text(metadata))}<br/>
+<p><strong>Run ID:</strong> {html.escape(_display_text(document_control.get('run_id', plan.get('run_id', ''))))}<br/>
+<strong>Tenant:</strong> {html.escape(_display_text(document_control.get('tenant', metadata.get('tenant_id', ''))))}<br/>
+<strong>Artifact:</strong> {html.escape(_display_text(document_control.get('artifact_name', metadata.get('artifact_name', ''))))}<br/>
+<strong>Content Source:</strong> {html.escape(_display_text(document_control.get('content_source', metadata.get('content_source', ''))))}<br/>
+<strong>LLM Provider:</strong> {html.escape(_display_text(document_control.get('llm_provider', _llm_provider_text(metadata))))}<br/>
+<strong>LLM Model:</strong> {html.escape(_display_text(document_control.get('llm_model', _llm_model_text(metadata))))}<br/>
+<strong>End-to-End Analysis Time:</strong> {html.escape(_display_text(document_control.get('end_to_end_analysis_time', _analysis_duration_text(metadata))))}<br/>
+<strong>Analysis Window:</strong> {html.escape(_display_text(document_control.get('analysis_window', _analysis_window_text(metadata))))}<br/>
 <strong>Overall Risk:</strong> {risk_summary['overall_risk']} ({risk_summary['overall_score']}/100)<br/>
 <strong>Risk Score:</strong> {overall_score_chip}</p>
 </div>
@@ -1355,7 +1154,7 @@ th {{ background: #eff6ff; }}
 <thead><tr><th>Risk Dimension</th><th>Score</th></tr></thead>
 <tbody>{risk_rows}</tbody>
 </table>
-<p><strong>Scoring Method:</strong> {html.escape(_display_text(risk.get("scoring_method", "N/A")))}</p>
+<p><strong>Scoring Method:</strong> {html.escape(_display_text(risk.get("scoring_method", "")))}</p>
 </div>
 
 <div class=\"card\"><h2>Vulnerability Management Process</h2><ul>{_as_list(vulnerability_process)}</ul></div>
@@ -1424,16 +1223,20 @@ def _write_excel(
 
     ws_overview = wb.active
     ws_overview.title = "Overview"
-    overall_score = strategy["risk_assessment"].get("overall_score", "N/A")
+    metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
+    document_control = strategy.get("document_control", {}) if isinstance(strategy.get("document_control", {}), dict) else {}
+    risk_assessment = strategy.get("risk_assessment", {}) if isinstance(strategy.get("risk_assessment", {}), dict) else {}
+    risk_summary = _risk_summary(strategy)
+    overall_score = risk_summary.get("overall_score", "")
     overall_band = _score_band(overall_score)
-    ws_overview.append(["Run ID", strategy["run_id"]])
-    ws_overview.append(["Artifact", strategy["metadata"]["artifact_name"]])
-    ws_overview.append(["Content Source", strategy["metadata"].get("content_source", "deterministic")])
-    ws_overview.append(["LLM Provider", _llm_provider_text(strategy.get("metadata", {}))])
-    ws_overview.append(["LLM Model", _llm_model_text(strategy.get("metadata", {}))])
-    ws_overview.append(["End-to-End Analysis Time", _analysis_duration_text(strategy.get("metadata", {}))])
-    ws_overview.append(["Analysis Window", _analysis_window_text(strategy.get("metadata", {}))])
-    ws_overview.append(["Overall Risk", strategy["risk_assessment"]["overall_risk"]])
+    ws_overview.append(["Run ID", document_control.get("run_id", strategy.get("run_id", ""))])
+    ws_overview.append(["Artifact", document_control.get("artifact_name", metadata.get("artifact_name", ""))])
+    ws_overview.append(["Content Source", document_control.get("content_source", metadata.get("content_source", ""))])
+    ws_overview.append(["LLM Provider", document_control.get("llm_provider", _llm_provider_text(metadata))])
+    ws_overview.append(["LLM Model", document_control.get("llm_model", _llm_model_text(metadata))])
+    ws_overview.append(["End-to-End Analysis Time", document_control.get("end_to_end_analysis_time", _analysis_duration_text(metadata))])
+    ws_overview.append(["Analysis Window", document_control.get("analysis_window", _analysis_window_text(metadata))])
+    ws_overview.append(["Overall Risk", risk_summary.get("overall_risk", "")])
     ws_overview.append(["Overall Score", overall_score])
     ws_overview["B8"].fill = fill_map[overall_band]
     ws_overview["B9"].fill = fill_map[overall_band]
@@ -1443,7 +1246,7 @@ def _write_excel(
 
     if include_risk_findings_threat:
         ws_risk = wb.create_sheet(title="RiskAssessment")
-        dimensions = strategy.get("risk_assessment", {}).get("dimensions", {})
+        dimensions = risk_assessment.get("dimensions", {})
         ws_risk.append(["Risk Dimension", "Score"])
         if isinstance(dimensions, dict):
             for key, value in dimensions.items():
@@ -1471,10 +1274,13 @@ def _write_excel(
         ws_threats = wb.create_sheet(title="ThreatMapping")
         ws_threats.append(["Feature / Story Element", "Mapped Threats"])
         for item in strategy.get("threat_mapping_to_features", []):
+            if not isinstance(item, dict):
+                continue
             ws_threats.append([item.get("feature", ""), _display_text(item.get("threats", []))])
 
     ws_coverage = wb.create_sheet(title="CoverageMatrix")
-    coverage = strategy["coverage_matrix"]
+    coverage_raw = strategy.get("coverage_matrix", [])
+    coverage = [row for row in coverage_raw if isinstance(row, dict)] if isinstance(coverage_raw, list) else []
     if coverage:
         headers = sorted({key for row in coverage for key in row.keys()})
         ws_coverage.append(headers)
@@ -1482,7 +1288,8 @@ def _write_excel(
             ws_coverage.append([row.get(h, "") for h in headers])
 
     ws_phases = wb.create_sheet(title="PhasedStrategy")
-    phases = strategy["phased_strategy"]
+    phases_raw = strategy.get("phased_strategy", [])
+    phases = [row for row in phases_raw if isinstance(row, dict)] if isinstance(phases_raw, list) else []
     if phases:
         headers = sorted({key for row in phases for key in row.keys()})
         ws_phases.append(headers)
@@ -1494,7 +1301,11 @@ def _write_excel(
             ws_phases.append([normalized.get(h, "") for h in headers])
 
     ws_est = wb.create_sheet(title="Estimation")
-    estimation_rows = strategy["detailed_estimation_report"]["phase_effort_breakdown"]
+    estimation_report = strategy.get("detailed_estimation_report", {})
+    if not isinstance(estimation_report, dict):
+        estimation_report = {}
+    estimation_rows_raw = estimation_report.get("phase_effort_breakdown", [])
+    estimation_rows = [row for row in estimation_rows_raw if isinstance(row, dict)] if isinstance(estimation_rows_raw, list) else []
     if estimation_rows:
         headers = sorted({key for row in estimation_rows for key in row.keys()})
         ws_est.append(headers)
@@ -1554,18 +1365,20 @@ def _write_test_plan_excel(
 
     ws_overview = wb.active
     ws_overview.title = "Overview"
-    ws_overview.append(["Run ID", plan.get("run_id", "")])
-    ws_overview.append(["Artifact", plan.get("metadata", {}).get("artifact_name", "")])
-    ws_overview.append(["Tenant", plan.get("metadata", {}).get("tenant_id", "")])
-    ws_overview.append(["Source", plan.get("metadata", {}).get("source_type", "")])
-    ws_overview.append(["Content Source", plan.get("metadata", {}).get("content_source", "deterministic")])
-    ws_overview.append(["LLM Provider", _llm_provider_text(plan.get("metadata", {}))])
-    ws_overview.append(["LLM Model", _llm_model_text(plan.get("metadata", {}))])
-    ws_overview.append(["End-to-End Analysis Time", _analysis_duration_text(plan.get("metadata", {}))])
-    ws_overview.append(["Analysis Window", _analysis_window_text(plan.get("metadata", {}))])
-    ws_overview.append(["Overall Risk", risk_summary.get("overall_risk", "N/A")])
-    ws_overview.append(["Overall Score", risk_summary.get("overall_score", "N/A")])
-    overall_band = _score_band(risk_summary.get("overall_score", "N/A"))
+    metadata = plan.get("metadata", {}) if isinstance(plan.get("metadata", {}), dict) else {}
+    document_control = plan.get("document_control", {}) if isinstance(plan.get("document_control", {}), dict) else {}
+    ws_overview.append(["Run ID", document_control.get("run_id", plan.get("run_id", ""))])
+    ws_overview.append(["Artifact", document_control.get("artifact_name", metadata.get("artifact_name", ""))])
+    ws_overview.append(["Tenant", document_control.get("tenant", metadata.get("tenant_id", ""))])
+    ws_overview.append(["Source", document_control.get("source_type", metadata.get("source_type", ""))])
+    ws_overview.append(["Content Source", document_control.get("content_source", metadata.get("content_source", ""))])
+    ws_overview.append(["LLM Provider", document_control.get("llm_provider", _llm_provider_text(metadata))])
+    ws_overview.append(["LLM Model", document_control.get("llm_model", _llm_model_text(metadata))])
+    ws_overview.append(["End-to-End Analysis Time", document_control.get("end_to_end_analysis_time", _analysis_duration_text(metadata))])
+    ws_overview.append(["Analysis Window", document_control.get("analysis_window", _analysis_window_text(metadata))])
+    ws_overview.append(["Overall Risk", risk_summary.get("overall_risk", "")])
+    ws_overview.append(["Overall Score", risk_summary.get("overall_score", "")])
+    overall_band = _score_band(risk_summary.get("overall_score", ""))
     ws_overview["B10"].fill = fill_map[overall_band]
     ws_overview["B11"].fill = fill_map[overall_band]
     if overall_band == "darkred":
@@ -1657,9 +1470,9 @@ def _write_test_plan_excel(
 
     ws_risk = wb.create_sheet("RiskAssessment")
     ws_risk.append(["Metric", "Value"])
-    ws_risk.append(["Overall Risk", risk_summary.get("overall_risk", "N/A")])
-    ws_risk.append(["Overall Score", risk_summary.get("overall_score", "N/A")])
-    ws_risk.append(["Scoring Method", _display_text(risk.get("scoring_method", "N/A"))])
+    ws_risk.append(["Overall Risk", risk_summary.get("overall_risk", "")])
+    ws_risk.append(["Overall Score", risk_summary.get("overall_score", "")])
+    ws_risk.append(["Scoring Method", _display_text(risk.get("scoring_method", ""))])
     ws_risk.append([])
     ws_risk.append(["Risk Dimension", "Score"])
     ws_risk["B3"].fill = fill_map[overall_band]
@@ -1700,67 +1513,6 @@ def _write_test_plan_excel(
     ws_appendix.append(["Appendix"])
     for item in appendix_items:
         ws_appendix.append([item])
-
-    wb.save(path)
-    return "ok"
-
-
-def _write_strategy_excel_core(path: Path, strategy: Dict[str, Any]) -> str:
-    try:
-        from openpyxl import Workbook  # type: ignore
-    except Exception:
-        return "openpyxl not installed"
-
-    wb = Workbook()
-    risk_summary = _risk_summary(strategy)
-
-    ws_overview = wb.active
-    ws_overview.title = "Overview"
-    ws_overview.append(["Run ID", strategy.get("run_id", "")])
-    ws_overview.append(["Artifact", strategy.get("metadata", {}).get("artifact_name", "")])
-    ws_overview.append(["Content Source", strategy.get("metadata", {}).get("content_source", "deterministic")])
-    ws_overview.append(["LLM Provider", _llm_provider_text(strategy.get("metadata", {}))])
-    ws_overview.append(["LLM Model", _llm_model_text(strategy.get("metadata", {}))])
-    ws_overview.append(["End-to-End Analysis Time", _analysis_duration_text(strategy.get("metadata", {}))])
-    ws_overview.append(["Analysis Window", _analysis_window_text(strategy.get("metadata", {}))])
-    ws_overview.append(["Overall Risk", risk_summary.get("overall_risk", "N/A")])
-    ws_overview.append(["Overall Score", risk_summary.get("overall_score", "N/A")])
-
-    ws_coverage = wb.create_sheet(title="CoverageMatrix")
-    coverage = strategy.get("coverage_matrix", [])
-    if coverage:
-        headers = sorted({key for row in coverage for key in row.keys()})
-        ws_coverage.append(headers)
-        for row in coverage:
-            ws_coverage.append([row.get(h, "") for h in headers])
-
-    ws_phases = wb.create_sheet(title="PhasedStrategy")
-    phases = strategy.get("phased_strategy", [])
-    if phases:
-        headers = sorted({key for row in phases for key in row.keys()})
-        ws_phases.append(headers)
-        for row in phases:
-            normalized = dict(row)
-            for key, value in normalized.items():
-                if isinstance(value, list):
-                    normalized[key] = "; ".join(str(v) for v in value)
-            ws_phases.append([normalized.get(h, "") for h in headers])
-
-    ws_est = wb.create_sheet(title="Estimation")
-    estimation_rows = strategy.get("detailed_estimation_report", {}).get("phase_effort_breakdown", [])
-    if estimation_rows:
-        headers = sorted({key for row in estimation_rows for key in row.keys()})
-        ws_est.append(headers)
-        for row in estimation_rows:
-            ws_est.append([row.get(h, "") for h in headers])
-
-    ws_tools = wb.create_sheet(title="ToolMapping")
-    tool_rows = _tool_mapping_rows(strategy)
-    if tool_rows:
-        headers = ["category", "related_tasks", "tool", "license_model", "primary_use", "rationale"]
-        ws_tools.append(headers)
-        for row in tool_rows:
-            ws_tools.append([row.get(h, "") for h in headers])
 
     wb.save(path)
     return "ok"
@@ -1836,121 +1588,7 @@ def _build_strategy_findings(strategy: Dict[str, Any]) -> List[Dict[str, str]]:
             )
         if normalized:
             return normalized
-
-    risk = str(strategy.get("risk_assessment", {}).get("overall_risk", "medium")).lower()
-    mappings = strategy.get("threat_mapping_to_features", []) or []
-    coverage = strategy.get("coverage_matrix", []) or []
-
-    findings: List[Dict[str, str]] = []
-    for idx, item in enumerate(mappings[:10], start=1):
-        feature = _pdf_safe(item.get("feature", "Feature"))
-        threats = _pdf_safe(item.get("threats", []))
-        lowered = feature.lower()
-
-        severity = "Medium"
-        if any(marker in lowered for marker in ["admin", "auth", "login", "token", "payment", "transfer"]):
-            severity = "High"
-        if risk in {"critical"}:
-            severity = "Critical" if severity == "High" else "High"
-        if risk in {"low"} and severity == "Medium":
-            severity = "Low"
-
-        control = "Manual verification and abuse-case validation"
-        if coverage:
-            linked = coverage[(idx - 1) % len(coverage)]
-            control = f"{_pdf_safe(linked.get('technique', 'Control verification'))} in {_pdf_safe(linked.get('phase', 'planned phase'))}"
-
-        findings.append(
-            {
-                "id": f"STRAT-F{idx:02d}",
-                "title": feature,
-                "threat": threats,
-                "severity": severity,
-                "validation": control,
-            }
-        )
-
-    return findings
-
-
-def _write_strategy_pdf_core(path: Path, strategy: Dict[str, Any]) -> str:
-    try:
-        from reportlab.lib.pagesizes import letter  # type: ignore
-        from reportlab.pdfgen import canvas  # type: ignore
-    except Exception:
-        return "reportlab not installed"
-
-    risk_summary = _risk_summary(strategy)
-    out = canvas.Canvas(str(path), pagesize=letter)
-    width, height = letter
-    y = height - 40
-
-    def write_line(text: str, step: int = 14) -> None:
-        nonlocal y
-        out.drawString(40, y, text[:110])
-        y -= step
-        if y < 45:
-            out.showPage()
-            y = height - 40
-
-    write_line(f"Security Test Strategy - {_pdf_safe(strategy.get('metadata', {}).get('artifact_name', 'Application'))}", 18)
-    write_line(f"Run ID: {_pdf_safe(strategy.get('run_id', ''))}")
-    write_line(f"Tenant: {_pdf_safe(strategy.get('metadata', {}).get('tenant_id', ''))}")
-    write_line(f"Content Source: {_pdf_safe(strategy.get('metadata', {}).get('content_source', 'deterministic'))}")
-    write_line(f"LLM Provider: {_pdf_safe(_llm_provider_text(strategy.get('metadata', {})))}")
-    write_line(f"LLM Model: {_pdf_safe(_llm_model_text(strategy.get('metadata', {})))}")
-    write_line(f"End-to-End Analysis Time: {_pdf_safe(_analysis_duration_text(strategy.get('metadata', {})))}")
-    write_line(f"Analysis Window: {_pdf_safe(_analysis_window_text(strategy.get('metadata', {})))}")
-    write_line(
-        "Overall Risk: "
-        f"{_pdf_safe(risk_summary.get('overall_risk', 'N/A')).upper()} "
-        f"({_pdf_safe(risk_summary.get('overall_score', 'N/A'))}/100)"
-    )
-    write_line("")
-
-    write_line("Scope of Security Testing:", 16)
-    for item in strategy.get("scope_of_testing", []):
-        write_line(f"- {_pdf_safe(item)}")
-    write_line("")
-
-    write_line("Architecture and Attack Surface Overview:", 16)
-    overview = _pdf_safe(strategy.get("architecture_attack_surface_overview", ""))
-    for chunk in [overview[i : i + 100] for i in range(0, len(overview), 100)] or ["N/A"]:
-        write_line(chunk)
-    write_line("")
-
-    write_line("Tool Recommendation Matrix:", 16)
-    tool_rows = _tool_mapping_rows(strategy)
-    for row in tool_rows[:20]:
-        write_line(
-            f"- [{_pdf_safe(row.get('category', ''))}] {_pdf_safe(row.get('tool', ''))} "
-            f"({_pdf_safe(row.get('license_model', ''))})"
-        )
-    write_line("")
-
-    write_line("Coverage Matrix:", 16)
-    for row in strategy.get("coverage_matrix", [])[:20]:
-        write_line(
-            f"- {_pdf_safe(row.get('area', ''))}: {_pdf_safe(row.get('technique', ''))} "
-            f"({_pdf_safe(row.get('phase', ''))})"
-        )
-    write_line("")
-
-    write_line("Phased Strategy and Approach:", 16)
-    for phase in strategy.get("phased_strategy", []):
-        write_line(f"- Phase {_pdf_safe(phase.get('phase', ''))}: {_pdf_safe(phase.get('name', ''))}")
-        write_line(f"  Objective: {_pdf_safe(phase.get('objective', ''))}")
-    write_line("")
-
-    estimate = strategy.get("detailed_estimation_report", {}).get("summary", {})
-    write_line("Detailed Estimation:", 16)
-    write_line(f"- Total Effort (days): {_pdf_safe(estimate.get('total_effort_days', 'N/A'))}")
-    write_line(f"- Total Effort (hours): {_pdf_safe(estimate.get('total_effort_hours', 'N/A'))}")
-    write_line(f"- Timeline (weeks): {_pdf_safe(estimate.get('timeline_weeks', 'N/A'))}")
-    write_line(f"- Confidence: {_pdf_safe(estimate.get('confidence', 'N/A'))}")
-
-    out.save()
-    return "ok"
+    return []
 
 
 def _write_pdf(
@@ -1968,12 +1606,13 @@ def _write_pdf(
     except Exception:
         return "reportlab not installed"
 
-    metadata = strategy.get("metadata", {})
-    risk_assessment = strategy.get("risk_assessment", {})
+    metadata = strategy.get("metadata", {}) if isinstance(strategy.get("metadata", {}), dict) else {}
+    document_control = strategy.get("document_control", {}) if isinstance(strategy.get("document_control", {}), dict) else {}
+    executive_summary = strategy.get("executive_summary", {}) if isinstance(strategy.get("executive_summary", {}), dict) else {}
     risk_summary = _risk_summary(strategy)
-    overall_risk = _pdf_safe(risk_summary.get("overall_risk", "medium"))
-    overall_score = _pdf_safe(risk_summary.get("overall_score", "N/A"))
-    artifact_name = _pdf_safe(metadata.get("artifact_name", "Application"))
+    overall_risk = _pdf_safe(risk_summary.get("overall_risk", ""))
+    overall_score = _pdf_safe(risk_summary.get("overall_score", ""))
+    artifact_name = _pdf_safe(document_control.get("artifact_name", metadata.get("artifact_name", "")))
 
     doc = SimpleDocTemplate(
         str(path),
@@ -2092,18 +1731,18 @@ def _write_pdf(
     story.append(Spacer(1, 1.0 * cm))
 
     doc_control_rows = [
-        ["Run ID", _pdf_safe(strategy.get("run_id", ""))],
-        ["Tenant", _pdf_safe(metadata.get("tenant_id", ""))],
-        ["Source Type", _pdf_safe(metadata.get("source_type", ""))],
-        ["Content Source", _pdf_safe(metadata.get("content_source", "deterministic"))],
-        ["LLM Provider", _pdf_safe(_llm_provider_text(metadata))],
-        ["LLM Model", _pdf_safe(_llm_model_text(metadata))],
-        ["End-to-End Analysis Time", _pdf_safe(_analysis_duration_text(metadata))],
-        ["Analysis Window", _pdf_safe(_analysis_window_text(metadata))],
-        ["Issue / Story Token", _pdf_safe(metadata.get("issue_token", ""))],
-        ["Artifact Type", _pdf_safe(metadata.get("artifact_type", ""))],
-        ["Generated On", datetime.now().strftime("%Y-%m-%d %H:%M:%S")],
-        ["Classification", "Confidential - Internal Security Use"],
+        ["Run ID", _pdf_safe(document_control.get("run_id", ""))],
+        ["Tenant", _pdf_safe(document_control.get("tenant", ""))],
+        ["Source Type", _pdf_safe(document_control.get("source_type", ""))],
+        ["Content Source", _pdf_safe(document_control.get("content_source", ""))],
+        ["LLM Provider", _pdf_safe(document_control.get("llm_provider", ""))],
+        ["LLM Model", _pdf_safe(document_control.get("llm_model", ""))],
+        ["End-to-End Analysis Time", _pdf_safe(document_control.get("end_to_end_analysis_time", ""))],
+        ["Analysis Window", _pdf_safe(document_control.get("analysis_window", ""))],
+        ["Issue / Story Token", _pdf_safe(document_control.get("issue_story_token", ""))],
+        ["Artifact Type", _pdf_safe(document_control.get("artifact_type", ""))],
+        ["Generated On", _pdf_safe(document_control.get("generated_on", ""))],
+        ["Classification", _pdf_safe(document_control.get("classification", ""))],
     ]
     story.append(Paragraph("Document Control", styles["subsection"]))
     story.append(
@@ -2115,74 +1754,36 @@ def _write_pdf(
             colors_mod=colors,
         )
     )
-    story.append(Spacer(1, 0.8 * cm))
-    story.append(
-        Paragraph(
-            "Prepared by: Security Agent Mesh Orchestrator (automated draft for security review board).",
-            styles["small"],
-        )
-    )
+    prepared_by = _pdf_safe(document_control.get("prepared_by", ""))
+    if prepared_by:
+        story.append(Spacer(1, 0.8 * cm))
+        story.append(Paragraph(f"Prepared by: {html.escape(prepared_by)}", styles["small"]))
     story.append(PageBreak())
 
     # Table of contents
-    if include_risk_findings_threat:
-        toc_items = [
-            "1. Executive Summary",
-            "2. Scope of Security Testing",
-            "3. Architecture & Attack Surface Overview",
-            "4. Risk Assessment & Scoring",
-            "5. Vulnerability Findings (Strategy-Driven)",
-            "6. Threat Mapping to Features",
-            "7. Tool Recommendations",
-            "8. Coverage Matrix",
-            "9. Action Plan and Phased Approach",
-            "10. Assumptions, Limitations, Exit & Acceptance Criteria",
-            "11. Detailed Estimation",
-            "12. Conclusion and Appendix",
-        ]
-        tool_section_no = 7
-        coverage_section_no = 8
-        action_section_no = 9
-        criteria_section_no = 10
-        estimation_section_no = 11
-        conclusion_section_no = 12
-    else:
-        toc_items = [
-            "1. Executive Summary",
-            "2. Scope of Security Testing",
-            "3. Architecture & Attack Surface Overview",
-            "4. Tool Recommendations",
-            "5. Coverage Matrix",
-            "6. Action Plan and Phased Approach",
-            "7. Assumptions, Limitations, Exit & Acceptance Criteria",
-            "8. Detailed Estimation",
-            "9. Conclusion and Appendix",
-        ]
-        tool_section_no = 4
-        coverage_section_no = 5
-        action_section_no = 6
-        criteria_section_no = 7
-        estimation_section_no = 8
-        conclusion_section_no = 9
+    llm_toc = strategy.get("table_of_contents", [])
+    toc_items = [_pdf_safe(item) for item in llm_toc] if isinstance(llm_toc, list) else []
+    tool_section_no = 4
+    coverage_section_no = 5
+    action_section_no = 6
+    criteria_section_no = 7
+    estimation_section_no = 8
+    conclusion_section_no = 9
     story.append(Paragraph("Table of Contents", styles["section"]))
     for item in toc_items:
         story.append(Paragraph(f"- {html.escape(item)}", styles["bullet"]))
     story.append(PageBreak())
 
     # Executive summary
-    summary_text = (
-        "This report defines the application security testing strategy for the in-scope "
-        f"asset `{artifact_name}`. Based on normalized story context, architecture indicators, and "
-        f"threat mapping, the consolidated risk is `{overall_risk}` with score `{overall_score}/100`. "
-        "The strategy is designed for phased execution and release-gate decisioning."
-    )
+    summary_text = _pdf_safe(executive_summary.get("summary_text", ""))
+    summary_interpretation = _pdf_safe(executive_summary.get("interpretation", ""))
     story.append(Paragraph("1. Executive Summary", styles["section"]))
     story.append(Paragraph(html.escape(summary_text), styles["body"]))
     story.append(Spacer(1, 0.3 * cm))
 
     risk_chip = _pdf_table(
         ["Overall Risk", "Score", "Interpretation"],
-        [[overall_risk.upper(), overall_score, "Requires phase-wise validation with evidence-backed sign-off"]],
+        [[overall_risk.upper(), overall_score, summary_interpretation]],
         col_widths=[110, 70, 295],
         styles=styles,
         colors_mod=colors,
@@ -2206,69 +1807,9 @@ def _write_pdf(
 
     story.append(Spacer(1, 0.3 * cm))
     story.append(Paragraph("3. Architecture & Attack Surface Overview", styles["section"]))
-    story.append(Paragraph(html.escape(_pdf_safe(strategy.get("architecture_attack_surface_overview", ""))), styles["body"]))
+    architecture_text = strategy.get("architecture_attack_surface_overview_text", strategy.get("architecture_attack_surface_overview", ""))
+    story.append(Paragraph(html.escape(_pdf_safe(architecture_text)), styles["body"]))
     story.append(Spacer(1, 0.3 * cm))
-
-    if include_risk_findings_threat:
-        # Risk dimensions
-        story.append(Paragraph("4. Risk Assessment & Scoring", styles["section"]))
-        dimensions = risk_assessment.get("dimensions", {}) if isinstance(risk_assessment, dict) else {}
-        dim_rows: List[List[Any]] = []
-        for key, score in dimensions.items():
-            label = str(key).replace("_", " ").title()
-            numeric = _score_value(score)
-            interpretation = "Elevated monitoring required" if (numeric is not None and numeric >= 65) else "Standard validation coverage"
-            dim_rows.append([label, score, interpretation])
-        if dim_rows:
-            story.append(
-                _pdf_table(
-                    ["Risk Dimension", "Score", "Interpretation"],
-                    dim_rows,
-                    col_widths=[170, 70, 235],
-                    styles=styles,
-                    colors_mod=colors,
-                )
-            )
-        story.append(Spacer(1, 0.2 * cm))
-        story.append(Paragraph(html.escape(_pdf_safe(risk_assessment.get("scoring_method", ""))), styles["small"]))
-
-        # Findings-style section for demo parity with WAPT template
-        strategy_findings = _build_strategy_findings(strategy)
-        story.append(Spacer(1, 0.45 * cm))
-        story.append(Paragraph("5. Vulnerability Findings (Strategy-Driven)", styles["section"]))
-        if strategy_findings:
-            finding_rows = [
-                [item["id"], item["title"], item["severity"], item["threat"], item["validation"]]
-                for item in strategy_findings
-            ]
-            story.append(
-                _pdf_table(
-                    ["ID", "Feature / Area", "Severity", "Threat Indicator", "Validation Plan"],
-                    finding_rows,
-                    col_widths=[42, 108, 58, 130, 137],
-                    styles=styles,
-                    colors_mod=colors,
-                )
-            )
-
-        story.append(PageBreak())
-
-        # Threat mapping
-        story.append(Paragraph("6. Threat Mapping to Features", styles["section"]))
-        threat_rows = [
-            [_pdf_safe(item.get("feature", "")), _pdf_safe(item.get("threats", []))]
-            for item in strategy.get("threat_mapping_to_features", [])
-        ]
-        if threat_rows:
-            story.append(
-                _pdf_table(
-                    ["Feature / Story Element", "Mapped Threats"],
-                    threat_rows,
-                    col_widths=[185, 290],
-                    styles=styles,
-                    colors_mod=colors,
-                )
-            )
 
     story.append(Spacer(1, 0.4 * cm))
     story.append(Paragraph(f"{tool_section_no}. Tool Recommendations", styles["section"]))
@@ -2342,7 +1883,7 @@ def _write_pdf(
                 story.append(Paragraph(f"{label}: {html.escape(joined)}", styles["small"]))
             story.append(
                 Paragraph(
-                    f"Estimated effort (person-days): {html.escape(_pdf_safe(phase.get('estimated_effort_days', 'N/A')))}",
+                    f"Estimated effort (person-days): {html.escape(_pdf_safe(phase.get('estimated_effort_days', '')))}",
                     styles["small"],
                 )
             )
@@ -2375,10 +1916,10 @@ def _write_pdf(
     estimate = strategy.get("detailed_estimation_report", {})
     estimate_summary = estimate.get("summary", {})
     summary_rows = [
-        ["Total Effort (person-days)", _pdf_safe(estimate_summary.get("total_effort_days", "N/A"))],
-        ["Total Effort (person-hours)", _pdf_safe(estimate_summary.get("total_effort_hours", "N/A"))],
-        ["Timeline (weeks)", _pdf_safe(estimate_summary.get("timeline_weeks", "N/A"))],
-        ["Confidence", _pdf_safe(estimate_summary.get("confidence", "N/A"))],
+        ["Total Effort (person-days)", _pdf_safe(estimate_summary.get("total_effort_days", ""))],
+        ["Total Effort (person-hours)", _pdf_safe(estimate_summary.get("total_effort_hours", ""))],
+        ["Timeline (weeks)", _pdf_safe(estimate_summary.get("timeline_weeks", ""))],
+        ["Confidence", _pdf_safe(estimate_summary.get("confidence", ""))],
     ]
     story.append(
         _pdf_table(
@@ -2414,21 +1955,12 @@ def _write_pdf(
 
     story.append(Spacer(1, 0.35 * cm))
     story.append(Paragraph(f"{conclusion_section_no}. Conclusion and Appendix", styles["section"]))
-    story.append(
-        Paragraph(
-            "The proposed strategy aligns security controls, test coverage, and release-governance checkpoints. "
-            "Final execution should include human validation, exploitability review, and documented sign-off.",
-            styles["body"],
-        )
-    )
-    story.append(Spacer(1, 0.2 * cm))
-    story.append(
-        Paragraph(
-            "Appendix: This document is generated from normalized upstream inputs (Jira/local docs) and should be "
-            "reviewed with architecture owners before production release.",
-            styles["small"],
-        )
-    )
+    story.append(Paragraph(html.escape(_pdf_safe(strategy.get("conclusion", ""))), styles["body"]))
+    appendix_rows = strategy.get("appendix", [])
+    if isinstance(appendix_rows, list) and appendix_rows:
+        story.append(Spacer(1, 0.2 * cm))
+        for item in appendix_rows:
+            story.append(Paragraph(f"- {html.escape(_pdf_safe(item))}", styles["small"]))
 
     def _page_footer(canv: Any, doc_obj: Any) -> None:
         canv.saveState()
@@ -2458,11 +1990,12 @@ def _write_test_plan_pdf(
     except Exception:
         return "reportlab not installed"
 
-    metadata = plan.get("metadata", {})
+    metadata = plan.get("metadata", {}) if isinstance(plan.get("metadata", {}), dict) else {}
+    document_control = plan.get("document_control", {}) if isinstance(plan.get("document_control", {}), dict) else {}
     risk_summary = _risk_summary(plan)
-    overall_risk = _pdf_safe(risk_summary.get("overall_risk", "medium"))
-    overall_score = _pdf_safe(risk_summary.get("overall_score", "N/A"))
-    artifact_name = _pdf_safe(metadata.get("artifact_name", "Application"))
+    overall_risk = _pdf_safe(risk_summary.get("overall_risk", ""))
+    overall_score = _pdf_safe(risk_summary.get("overall_score", ""))
+    artifact_name = _pdf_safe(document_control.get("artifact_name", metadata.get("artifact_name", "")))
 
     scope_items = _plan_scope_items(plan)
     out_scope_items = _plan_out_of_scope_items(plan)
@@ -2597,18 +2130,18 @@ def _write_test_plan_pdf(
     story.append(Spacer(1, 1.0 * cm))
 
     doc_control_rows = [
-        ["Run ID", _pdf_safe(plan.get("run_id", ""))],
-        ["Tenant", _pdf_safe(metadata.get("tenant_id", ""))],
-        ["Source Type", _pdf_safe(metadata.get("source_type", ""))],
-        ["Content Source", _pdf_safe(metadata.get("content_source", "deterministic"))],
-        ["LLM Provider", _pdf_safe(_llm_provider_text(metadata))],
-        ["LLM Model", _pdf_safe(_llm_model_text(metadata))],
-        ["End-to-End Analysis Time", _pdf_safe(_analysis_duration_text(metadata))],
-        ["Analysis Window", _pdf_safe(_analysis_window_text(metadata))],
-        ["Issue / Story Token", _pdf_safe(metadata.get("issue_token", ""))],
-        ["Artifact Type", _pdf_safe(metadata.get("artifact_type", ""))],
-        ["Generated On", datetime.now().strftime("%Y-%m-%d %H:%M:%S")],
-        ["Classification", "Confidential - Internal Security Use"],
+        ["Run ID", _pdf_safe(document_control.get("run_id", ""))],
+        ["Tenant", _pdf_safe(document_control.get("tenant", ""))],
+        ["Source Type", _pdf_safe(document_control.get("source_type", ""))],
+        ["Content Source", _pdf_safe(document_control.get("content_source", ""))],
+        ["LLM Provider", _pdf_safe(document_control.get("llm_provider", ""))],
+        ["LLM Model", _pdf_safe(document_control.get("llm_model", ""))],
+        ["End-to-End Analysis Time", _pdf_safe(document_control.get("end_to_end_analysis_time", ""))],
+        ["Analysis Window", _pdf_safe(document_control.get("analysis_window", ""))],
+        ["Issue / Story Token", _pdf_safe(document_control.get("issue_story_token", ""))],
+        ["Artifact Type", _pdf_safe(document_control.get("artifact_type", ""))],
+        ["Generated On", _pdf_safe(document_control.get("generated_on", ""))],
+        ["Classification", _pdf_safe(document_control.get("classification", ""))],
     ]
     story.append(Paragraph("Document Control", styles["subsection"]))
     story.append(
@@ -2620,34 +2153,14 @@ def _write_test_plan_pdf(
             colors_mod=colors,
         )
     )
-    story.append(Spacer(1, 0.8 * cm))
-    story.append(
-        Paragraph(
-            "Prepared by: Security Agent Mesh Orchestrator (automated draft for security review board).",
-            styles["small"],
-        )
-    )
+    prepared_by = _pdf_safe(document_control.get("prepared_by", ""))
+    if prepared_by:
+        story.append(Spacer(1, 0.8 * cm))
+        story.append(Paragraph(f"Prepared by: {html.escape(prepared_by)}", styles["small"]))
     story.append(PageBreak())
 
-    toc_items = [
-        "1. Introduction",
-        "2. Scope of Security Testing",
-        "3. Out of Scope",
-        "4. Security Testing Objectives",
-        "5. Test Approach / Strategy",
-        "6. Test Data Requirements",
-        "7. Entry Criteria",
-        "8. Exit Criteria",
-        "9. Security Test Scenarios / Coverage",
-        "10. Threat Model / Attack Surface",
-        "11. Tools and Automation",
-        "12. Risk Assessment",
-        "13. Vulnerability Management Process",
-        "14. Compliance Requirements",
-        "15. Roles and Responsibilities",
-        "16. Assumptions and Dependencies",
-        "17. Appendix",
-    ]
+    llm_toc = plan.get("table_of_contents", [])
+    toc_items = [_pdf_safe(item) for item in llm_toc] if isinstance(llm_toc, list) else []
     story.append(Paragraph("Table of Contents", styles["section"]))
     for item in toc_items:
         story.append(Paragraph(f"- {html.escape(item)}", styles["bullet"]))
@@ -2773,9 +2286,10 @@ def _write_test_plan_pdf(
 
     story.append(Spacer(1, 0.25 * cm))
     story.append(Paragraph("12. Risk Assessment", styles["section"]))
+    risk_interpretation = _pdf_safe(risk.get("interpretation", ""))
     risk_chip = _pdf_table(
         ["Overall Risk", "Score", "Interpretation"],
-        [[overall_risk.upper(), overall_score, "Risk-aligned controls and phased evidence required"]],
+        [[overall_risk.upper(), overall_score, risk_interpretation]],
         col_widths=[110, 70, 295],
         styles=styles,
         colors_mod=colors,
@@ -2802,7 +2316,7 @@ def _write_test_plan_pdf(
             )
         )
     story.append(Spacer(1, 0.12 * cm))
-    story.append(Paragraph(html.escape(_pdf_safe(risk.get("scoring_method", "N/A"))), styles["small"]))
+    story.append(Paragraph(html.escape(_pdf_safe(risk.get("scoring_method", ""))), styles["small"]))
 
     story.append(Spacer(1, 0.2 * cm))
     story.append(Paragraph("13. Vulnerability Management Process", styles["section"]))

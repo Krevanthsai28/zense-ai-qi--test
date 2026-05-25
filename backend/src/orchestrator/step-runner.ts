@@ -47,13 +47,10 @@ export const stepRunner = {
     }
 
     // Resolve tenant LLM + evaluation LLM and inject into request body.
-    const llmStart = Date.now();
     const [llm, evalLlm] = await Promise.all([
       llmIntegrationService.getDefaultConfigWithKey(args.ctx.tenantId),
       llmIntegrationService.getEvaluationConfigWithKey(args.ctx.tenantId),
     ]);
-    logger.info(`[${args.agentCode}] LLM config resolved in ${Date.now() - llmStart}ms`);
-
     const baseBody =
       typeof args.input === "object" && args.input !== null
         ? (args.input as Record<string, unknown>)
@@ -63,10 +60,6 @@ export const stepRunner = {
     const headers: Record<string, string> = {};
     if (args.ctx.correlationId) headers["x-correlation-id"] = args.ctx.correlationId;
 
-    // Progress key allows the frontend to poll for intermediate progress when
-    // corporate proxies buffer the SSE connection end-to-end.
-    const progressKey = `${args.runId}-${args.agentCode}`;
-
     const outcome = await relaySSE({
       baseUrlEnv: routing.baseUrlEnv,
       path: routing.streamPath,
@@ -74,7 +67,6 @@ export const stepRunner = {
       res: args.res,
       label: args.agentCode,
       headers,
-      progressKey,
     });
 
     if (outcome.kind === "complete") {

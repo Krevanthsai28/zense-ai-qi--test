@@ -84,7 +84,7 @@ export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
         },
       },
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: {
           framework: "playwright",
           language: "typescript",
@@ -152,8 +152,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
-        config: { framework: "playwright", language: "typescript", mode: "framework" },
+        agentId: "auto-playpilot:framework-scripts",
+        config: { framework: "playwright", language: "typescript" },
       },
     ],
   },
@@ -325,10 +325,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability from requirement to executable script",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -338,8 +335,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
-        config: { framework: "playwright", language: "typescript", mode: "framework" },
+        agentId: "auto-playpilot:framework-scripts",
+        config: { framework: "playwright", language: "typescript" },
       },
     ],
   },
@@ -360,10 +357,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Perf-Xi workload model + benchmark report",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -397,10 +391,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Predictive flag on tests likely to fail",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -409,14 +400,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 70,
         },
       },
-      {
-        agentId: "predictive-intelligence",
-        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
-      },
-      {
-        agentId: "test-optimization",
-        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
-      },
+      { agentId: "predictive-intelligence" },
+      { agentId: "test-optimization" },
     ],
   },
 
@@ -463,10 +448,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability matrix from requirement to test",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -494,10 +476,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Playwright/TypeScript test scripts ready for CI",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -507,7 +486,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -530,7 +509,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: { framework: "playwright", language: "typescript", mode: "code-conversion" },
       },
     ],
@@ -553,7 +532,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:framework-scripts",
         config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
@@ -597,7 +576,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -644,10 +623,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suite optimised for sub-15-minute runs",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 70 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -683,10 +659,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 80,
         },
       },
-      {
-        agentId: "test-optimization",
-        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
-      },
+      { agentId: "test-optimization" },
     ],
   },
 
@@ -708,14 +681,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suggested fixes per defect cluster",
     ],
     agents: [
-      {
-        agentId: "defect-intelligence",
-        config: { rootCauseDepth: "standard", clusterFailures: true },
-      },
-      {
-        agentId: "predictive-intelligence",
-        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
-      },
+      { agentId: "defect-intelligence" },
+      { agentId: "predictive-intelligence" },
     ],
   },
   {
@@ -735,14 +702,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Prioritised optimisation backlog",
     ],
     agents: [
-      {
-        agentId: "test-optimization",
-        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
-      },
-      {
-        agentId: "predictive-intelligence",
-        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
-      },
+      { agentId: "test-optimization" },
+      { agentId: "predictive-intelligence" },
     ],
   },
   {
@@ -762,10 +723,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Graph export for downstream RAG",
     ],
     agents: [
-      {
-        agentId: "knowledge-graph",
-        config: { extractionDepth: "standard", includeEntities: true, includeRelations: true },
-      },
+      { agentId: "knowledge-graph" },
     ],
   },
 
@@ -856,10 +814,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Edge-case scenarios for gamified flows",
     ],
     agents: [
-      {
-        agentId: "game-xi",
-        config: { coverageMode: "player-journey", includeRewardBalance: true },
-      },
+      { agentId: "game-xi" },
     ],
   },
 
@@ -878,13 +833,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     outcomes: [
       "Refined requirements with quality gates",
       "Prioritised test cases + automation scripts",
-      "Post-execution defect triage",
+      "Post-execution triage and suite optimisation",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -902,13 +854,11 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
-      {
-        agentId: "defect-intelligence",
-        config: { rootCauseDepth: "standard", clusterFailures: true },
-      },
+      { agentId: "defect-intelligence" },
+      { agentId: "test-optimization" },
     ],
   },
   {
@@ -928,10 +878,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Security findings + WCAG audit",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 80 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {
@@ -949,7 +896,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot",
+        agentId: "auto-playpilot:test-script",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       {
@@ -981,10 +928,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Ready-to-load JSON/CSV/Excel fixtures",
     ],
     agents: [
-      {
-        agentId: "deepspeci",
-        config: { gateComplianceThreshold: 75 },
-      },
+      { agentId: "deepspeci" },
       {
         agentId: "casegeni",
         config: {

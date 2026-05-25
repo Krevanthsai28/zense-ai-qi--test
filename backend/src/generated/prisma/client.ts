@@ -136,18 +136,3 @@ export type SourceProvider = Prisma.SourceProviderModel
  * 
  */
 export type TenantSourceConfig = Prisma.TenantSourceConfigModel
-/**
- * Model VisualDetectorRun
- * 
- */
-export type VisualDetectorRun = Prisma.VisualDetectorRunModel
-/**
- * Model VisualDetectorIgnoreRegion
- * 
- */
-export type VisualDetectorIgnoreRegion = Prisma.VisualDetectorIgnoreRegionModel
-/**
- * Model VisualDetectorSnapshot
- * 
- */
-export type VisualDetectorSnapshot = Prisma.VisualDetectorSnapshotModel

@@ -9,18 +9,6 @@
 * 🟢 You can import this file directly.
 */
 
-export const VisualDetectorRunStatus = {
-  QUEUED: 'QUEUED',
-  RUNNING: 'RUNNING',
-  ANALYSING: 'ANALYSING',
-  COMPLETED: 'COMPLETED',
-  FAILED: 'FAILED',
-  CANCELLED: 'CANCELLED'
-} as const
-
-export type VisualDetectorRunStatus = (typeof VisualDetectorRunStatus)[keyof typeof VisualDetectorRunStatus]
-
-
 export const UserRole = {
   ADMIN: 'ADMIN',
   MANAGER: 'MANAGER',
@@ -97,9 +85,7 @@ export const SourceCategory = {
   PROJECT_PLANNER: 'PROJECT_PLANNER',
   TESTING: 'TESTING',
   CICD: 'CICD',
-  VCS: 'VCS',
-  DESIGN_TOOL: 'DESIGN_TOOL',
-  CLOUD_DEVICE: 'CLOUD_DEVICE'
+  VCS: 'VCS'
 } as const
 
 export type SourceCategory = (typeof SourceCategory)[keyof typeof SourceCategory]

@@ -1,0 +1,208 @@
+{
+  "source_step": "2.5",
+  "source_file": "step2_5_e2e_journeys.json",
+  "project_name": "OrangeHRM",
+  "build_release": "OrangeHRM OS 5.8 - 2026-03-09",
+  "generated_date": "2026-03-09",
+  "journey_id": "J03",
+  "journey_name": "Time Tracking and Timesheet Approval",
+  "priority": "High",
+  "business_value": "Covers the full weekly timesheet lifecycle — from employee project-time entry and submission through supervisor review and approval. Validates system throughput during the synchronized end-of-week write storm that stresses DB write capacity, project-hour aggregation pipelines, and supervisor approval workflows. Performance degradation here directly delays payroll processing and project cost reporting.",
+  "estimated_frequency": "High",
+  "user_roles_involved": ["ESS (Employee Self Service)", "Supervisor"],
+  "modules_covered": ["M04 - Time & Attendance"],
+  "consolidated_scenarios": ["BS007 - Weekly Timesheet Entry and Submission", "BS008 - Timesheet Approval by Supervisor"],
+  "end_to_end_flow": [
+    {
+      "step_id": "S01",
+      "action": "Navigate to Login page, authenticate as an ESS Employee, and land on the Dashboard (Login + Dashboard merged)",
+      "page": "/web/index.php/auth/login → /web/index.php/dashboard/index",
+      "expected_response_time_ms": 2500,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200 on login page", "HTTP 200 on dashboard redirect", "Employee dashboard visible", "Navigation menu includes Time module"]
+    },
+    {
+      "step_id": "S02",
+      "action": "Navigate to Time > My Timesheets to view the timesheet list",
+      "page": "/web/index.php/time/viewMyTimeSheetList",
+      "expected_response_time_ms": 2000,
+      "think_time_seconds": 2,
+      "assertions": ["HTTP 200", "Current week timesheet appears in the list or a 'No Records Found' prompt to add a new one", "Actions column visible"]
+    },
+    {
+      "step_id": "S03",
+      "action": "Open the current week's timesheet (view/edit mode)",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 2000,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Timesheet grid rendered with days of the week as columns", "Project and Activity rows visible or addable", "Total row calculated dynamically"]
+    },
+    {
+      "step_id": "S04",
+      "action": "Add a project/activity row: select the assigned project and activity from the dropdowns",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 1500,
+      "think_time_seconds": 8,
+      "assertions": ["Project dropdown populated with assigned projects", "Activity dropdown filtered by selected project", "Row added to the timesheet grid"]
+    },
+    {
+      "step_id": "S05",
+      "action": "Enter daily hours for Monday through Friday in the project/activity row (e.g., 8h per day)",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 500,
+      "think_time_seconds": 15,
+      "assertions": ["All 5 daily hour cells accept numeric input", "Row total and grand total auto-update on input", "No negative values or values > 24 accepted"]
+    },
+    {
+      "step_id": "S06",
+      "action": "Add a second project/activity row for a secondary project and enter hours for applicable days",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 1500,
+      "think_time_seconds": 10,
+      "assertions": ["Second row added without page reload", "Grand total updates to reflect both rows", "Dropdown selections independent per row"]
+    },
+    {
+      "step_id": "S07",
+      "action": "Save the timesheet as a draft",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 3000,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Success message displayed", "All entered hours persisted — visible on page refresh", "Timesheet status remains 'Initial' or draft state"]
+    },
+    {
+      "step_id": "S08",
+      "action": "Submit the timesheet for supervisor approval",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 3000,
+      "think_time_seconds": 5,
+      "assertions": ["HTTP 200", "Success notification displayed", "Timesheet status changes to 'Submitted'", "Submit button disabled after submission (preventing double-submit)", "Notification sent to supervisor"]
+    },
+    {
+      "step_id": "S09",
+      "action": "Verify timesheet status in the My Timesheets list shows 'Submitted'",
+      "page": "/web/index.php/time/viewMyTimeSheetList",
+      "expected_response_time_ms": 2000,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Submitted timesheet listed with status 'Submitted'", "Week dates and total hours visible"]
+    },
+    {
+      "step_id": "S10",
+      "action": "Log out of the Employee account",
+      "page": "/web/index.php/auth/logout",
+      "expected_response_time_ms": 1000,
+      "think_time_seconds": 2,
+      "assertions": ["HTTP 200", "Session invalidated", "Redirected to Login page"]
+    },
+    {
+      "step_id": "S11",
+      "action": "Log in as Supervisor and land on the Dashboard (Login + Dashboard merged)",
+      "page": "/web/index.php/auth/login → /web/index.php/dashboard/index",
+      "expected_response_time_ms": 2500,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Supervisor dashboard loaded", "Time module accessible in navigation"]
+    },
+    {
+      "step_id": "S12",
+      "action": "Navigate to Time > Employee Timesheets and search for the employee by name and current week",
+      "page": "/web/index.php/time/viewEmployeeTimeSheets",
+      "expected_response_time_ms": 2500,
+      "think_time_seconds": 8,
+      "assertions": ["HTTP 200", "Search results show the employee's submitted timesheet", "Timesheet status column shows 'Submitted'"]
+    },
+    {
+      "step_id": "S13",
+      "action": "Click on the submitted timesheet to open the full detail view",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 2000,
+      "think_time_seconds": 5,
+      "assertions": ["HTTP 200", "Timesheet detail grid rendered", "All project rows and hours visible", "Approve and Reject buttons present"]
+    },
+    {
+      "step_id": "S14",
+      "action": "Click Approve to approve the timesheet",
+      "page": "/web/index.php/time/viewMyTimeSheet",
+      "expected_response_time_ms": 2500,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Success notification displayed", "Timesheet status changes to 'Approved'", "Employee notified of approval", "No audit log errors"]
+    },
+    {
+      "step_id": "S15",
+      "action": "Navigate to Time > Employee Timesheets to confirm the approved status in the list",
+      "page": "/web/index.php/time/viewEmployeeTimeSheets",
+      "expected_response_time_ms": 2000,
+      "think_time_seconds": 3,
+      "assertions": ["HTTP 200", "Timesheet record shows 'Approved' status", "Total hours are correct and match the submitted values"]
+    }
+  ],
+  "dependencies": {
+    "upstream_systems": [
+      "Database (MySQL/MariaDB) — ohrm_timesheet, ohrm_timesheet_item, ohrm_project, ohrm_project_activity tables",
+      "SMTP server for approval/rejection notification emails (mock acceptable)"
+    ],
+    "test_data_dependencies": [
+      "ESS employee accounts pre-configured with at least one assigned project and activity",
+      "Projects with active status created in Time > Projects > Projects",
+      "Supervisor accounts linked to test employees via reporting structure",
+      "No pre-existing submitted timesheet for the current week for each test employee",
+      "Parameterized employee and supervisor credentials for concurrent multi-user testing"
+    ],
+    "environment_dependencies": [
+      "Application accessible at the target URL",
+      "Staging DB seeded with Time module configuration (projects, customers, activities)",
+      "Supervisor–employee reporting line configured in the HR system",
+      "SMTP in mock mode",
+      "Session affinity configured if running behind a load balancer"
+    ]
+  },
+  "data_needs": {
+    "input_data": [
+      { "field": "employeeUsername", "type": "string", "source": "test_data_csv", "example": "mark.johnson" },
+      { "field": "employeePassword", "type": "string", "source": "test_data_csv", "example": "Admin@1234" },
+      { "field": "projectName", "type": "string", "source": "db_lookup", "example": "Infrastructure Upgrade" },
+      { "field": "activityName", "type": "string", "source": "db_lookup", "example": "Development" },
+      { "field": "mondayHours", "type": "number", "source": "static_value", "example": "8" },
+      { "field": "tuesdayHours", "type": "number", "source": "static_value", "example": "8" },
+      { "field": "wednesdayHours", "type": "number", "source": "static_value", "example": "8" },
+      { "field": "thursdayHours", "type": "number", "source": "static_value", "example": "8" },
+      { "field": "fridayHours", "type": "number", "source": "static_value", "example": "8" },
+      { "field": "secondaryProjectName", "type": "string", "source": "db_lookup", "example": "HR System Migration" },
+      { "field": "secondaryActivityName", "type": "string", "source": "db_lookup", "example": "Testing" },
+      { "field": "supervisorUsername", "type": "string", "source": "test_data_csv", "example": "Admin" },
+      { "field": "supervisorPassword", "type": "string", "source": "test_data_csv", "example": "admin123" }
+    ],
+    "volume": "Very High",
+    "parameterization_required": true
+  },
+  "entry_criteria": [
+    "Application is accessible at https://opensource-demo.orangehrmlive.com",
+    "Test employee accounts have at least one project and activity assigned",
+    "No submitted timesheet exists for the current week for the test employees",
+    "Supervisor accounts are linked to the test employees via reporting structure",
+    "Projects and activities are active in the Time module",
+    "SMTP is in mock or logging mode",
+    "Test data CSV with employee credentials is loaded into the test tool"
+  ],
+  "exit_criteria": [
+    "All 15 flow steps return HTTP 200 with no server-side errors",
+    "Timesheet created and submitted with status 'Submitted' after S08",
+    "Timesheet status transitions to 'Approved' after S14",
+    "Total hours correctly aggregated across all project rows in the approved timesheet",
+    "No duplicate timesheet items created during concurrent test iterations",
+    "95th percentile response time for the timesheet save step (S07) is under 4000 ms",
+    "95th percentile response time for the approval step (S14) is under 3000 ms",
+    "No DB deadlock errors in application logs during the test run"
+  ],
+  "performance_context": {
+    "steady_state_duration_minutes": 15,
+    "ramp_up_seconds": 90,
+    "concurrent_users_target": 40,
+    "think_time_strategy": "Per-step think_time_seconds defined in end_to_end_flow",
+    "sla_thresholds": {
+      "p95_response_time_ms": 4000,
+      "p99_response_time_ms": 6000,
+      "error_rate_percent_max": 0.5,
+      "throughput_min_transactions_per_minute": 20
+    },
+    "peak_load_notes": "40 concurrent virtual users simulating the scenario where an entire organization submits timesheets simultaneously at the end of the work week (Friday afternoon). This models the documented synchronized write peak for the Time module. Supervisor approval is modeled with 5 concurrent supervisor users processing their team's queues concurrently."
+  }
+}

@@ -19,7 +19,7 @@ LLM_PROVIDER="${LLM_PROVIDER:-}"
 LLM_MODEL="${LLM_MODEL:-}"
 LLM_API_KEY="${LLM_API_KEY:-}"
 LLM_BASE_URL="${LLM_BASE_URL:-}"
-LLM_TIMEOUT="${LLM_TIMEOUT:-45}"
+LLM_TIMEOUT="${LLM_TIMEOUT:-}"
 
 # Optional Jira params
 JIRA_URL="${JIRA_URL:-}"
@@ -48,11 +48,11 @@ Options:
   --no-ui                          Do not start Streamlit UI after run
   --start-api                      Start FastAPI server after successful run
 
-  --llm-provider <provider>        none|openai|groq|anthropic|gemini|openai_compatible|copilot_cli|ollama_cli
+  --llm-provider <provider>        copilot_cli|ollama_cli|claude|openai|grok
   --llm-model <model>
   --llm-api-key <key>
   --llm-base-url <url>
-  --llm-timeout <seconds>
+  --llm-timeout <seconds>          Optional override (defaults by provider; Ollama gets higher timeout)
 
   --jira-url <url>                 Required when source=jira
   --jira-issue <key>               Required when source=jira
@@ -169,12 +169,16 @@ else
 fi
 
 if [[ "$SKIP_TESTS" != "1" ]]; then
-  log "Running tests (LLM disabled for deterministic speed)"
-  LLM_PROVIDER=none \
+  log "Running tests"
+  LLM_PROVIDER= \
   LLM_API_KEY= \
   LLM_MODEL= \
   LLM_BASE_URL= \
+  OPENAI_API_KEY= \
+  GROK_API_KEY= \
+  CLAUDE_API_KEY= \
   COPILOT_CLI_CMD= \
+  OLLAMA_CLI_CMD= \
   python -m unittest discover -s tests
 else
   log "Skipping tests (--skip-tests)"
@@ -224,7 +228,7 @@ PY
     echo "Copilot preflight failed. Validate auth with:"
     echo "  gh auth status"
     echo "  copilot -p 'Return JSON: {\"status\":\"ok\"}'"
-    echo "Or switch provider for this run (e.g. --llm-provider none)."
+    echo "Or switch provider for this run (e.g. --llm-provider ollama_cli)."
     exit 1
   fi
 fi

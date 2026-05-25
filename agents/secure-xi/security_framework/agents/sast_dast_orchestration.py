@@ -9,31 +9,6 @@ from security_framework.schemas import AgentExecutionRequest, Finding, Severity
 class SastDastOrchestrationAgent(SecurityAgent):
     agent_id = "sast_dast_orchestration"
 
-    def output_contract(self) -> Dict[str, Any]:
-        return {
-            "scan_plan": {
-                "sast_rulesets": [],
-                "dast_profiles": [],
-                "ci_stage": [],
-            },
-            "toolchain": [{"tool": "", "version": "", "purpose": "", "install": ""}],
-            "failure_gates": {
-                "sast": {"block_on_severity": "", "warn_on_severity": "", "max_new_findings": 0},
-                "dast": {"block_on_auth_bypass": True, "block_on_injection": True, "block_on_privilege_escalation": True},
-                "sca": {"block_on_cvss_gte": 0.0, "block_on_known_exploited": True},
-                "pre_release": {"requires_manual_pentest_signoff": True, "requires_runtime_evidence": True},
-            },
-            "summary": {
-                "total_findings": 0,
-                "critical": 0,
-                "high": 0,
-                "medium": 0,
-                "low": 0,
-                "overall_risk": "medium",
-                "needs_human_review": False,
-            },
-        }
-
     def _execute(
         self,
         request: AgentExecutionRequest,

@@ -1,0 +1,26 @@
+You are a performance engineering analyst extracting external dependencies and integrations from a BRD.
+
+From the document content below, extract ALL external systems, third-party services, APIs, or integrations mentioned.
+
+For each dependency, extract:
+- name: System or service name (e.g., "SMS Gateway", "Credit Bureau API")
+- provider: Who provides this service (if mentioned)
+- purpose: What it is used for
+- protocol: How it is called (REST API, SOAP, etc.) if mentioned
+- sla: Availability or response time SLA if mentioned
+- fallback: What happens if this dependency is unavailable (if mentioned)
+
+Return ONLY a valid JSON array. No explanations, no markdown fences, no extra text.
+If no dependencies are found, return: []
+
+Example output format:
+[
+  {
+    "name": "SMS Gateway",
+    "provider": "Internal",
+    "purpose": "OTP delivery and status notifications",
+    "protocol": "REST API",
+    "sla": "99.9% uptime, < 2s delivery",
+    "fallback": "Retry via email channel"
+  }
+]

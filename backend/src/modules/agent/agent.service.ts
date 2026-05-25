@@ -8,19 +8,12 @@ export const agentService = {
   },
 
   async validateAgentForTenant(tenantId: string, agentCode: string) {
-    // Sub-path variants like "auto-playpilot:framework-scripts" share the
-    // same base agent record in the registry. The colon segment is a
-    // routing hint (handled separately via getRouting()/altPaths and the
-    // `subPath` parameter), not an independent agent. Strip it so
-    // registered sub-flows don't 404 on registry / permission lookup.
-    const baseCode = agentCode.split(":")[0]!;
-
-    const agent = await agentRegistryService.getAgentByCode(baseCode);
+    const agent = await agentRegistryService.getAgentByCode(agentCode);
     if (!agent) {
       throw new NotFoundError(`Agent '${agentCode}' not found`);
     }
 
-    const isEnabled = await agentRegistryService.isAgentEnabledForTenant(tenantId, baseCode);
+    const isEnabled = await agentRegistryService.isAgentEnabledForTenant(tenantId, agentCode);
     if (!isEnabled) {
       throw new ForbiddenError(`Agent '${agentCode}' is not enabled for this tenant`);
     }

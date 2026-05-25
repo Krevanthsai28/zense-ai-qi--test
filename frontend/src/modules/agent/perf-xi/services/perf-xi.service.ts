@@ -3,11 +3,6 @@ import {
   executeAgentMultipart,
   getCurrentPipelineRunId,
 } from "@/lib/agentClient";
-import {
-  listKBProjects,
-  createKBProject as createKBProjectBackend,
-  bulkSaveKBItems as bulkSaveKBItemsBackend,
-} from "@/lib/kbClient";
 import type {
   BrownfieldConfig,
   BrownfieldResult,
@@ -59,13 +54,29 @@ function getOptionalRunId(): string | undefined {
 // ─── Greenfield ──────────────────────────────────────────────────────────────
 
 export async function runGreenfield(config: GreenfieldConfig): Promise<GreenfieldResult> {
-  if (!config.brdFile) {
-    throw new Error("BRD file is required for the Greenfield flow");
+  if (!config.brdFile && !config.brdFilePath) {
+    throw new Error("BRD file or file path is required for the Greenfield flow");
   }
 
   const form = new FormData();
-  form.append("brd", config.brdFile);
+  if (config.brdFile) {
+    form.append("brd", config.brdFile);
+  } else if (config.brdFilePath) {
+    form.append("brd_path", config.brdFilePath);
+  }
   form.append("reset_vector_store", String(config.resetVectorStore));
+
+  // Optional supplementary documents
+  if (config.frdFile) form.append("frd", config.frdFile);
+  if (config.apiSpecsFile) form.append("api_specs", config.apiSpecsFile);
+  if (config.architectureFile) form.append("architecture", config.architectureFile);
+  if (config.userStoriesFile) form.append("user_stories", config.userStoriesFile);
+  if (config.screenFlowsFile) form.append("screen_flows", config.screenFlowsFile);
+  if (config.nfrStrategyFile) form.append("nfr_strategy", config.nfrStrategyFile);
+  if (config.additionalContext) form.append("additional_context", config.additionalContext);
+  if (config.geography) form.append("geography", config.geography);
+  if (config.projectName) form.append("project_name", config.projectName);
+  if (config.specifyApplication) form.append("specify_application", config.specifyApplication);
 
   const kbIds = config.kbProjectIds ?? [];
   form.append("kb_enabled", String(kbIds.length > 0));
@@ -147,8 +158,7 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(body || `Load profile generation failed: ${res.status}`);
+    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
   }
 
   return res.json() as Promise<LoadProfile>;
@@ -205,6 +215,55 @@ export async function generateScriptBundle(
   return result.data;
 }
 
+// ─── Script Fix — Agent 4: Analyse errors, fix logic, regenerate bundle ─────────────────
+
+export async function fixAndRegenerateScript(
+  req: import("../types").ScriptFixRequest,
+): Promise<import("../types").ScriptFixResult> {
+  const body: Record<string, unknown> = {
+    journey_id: req.journeyId,
+    tool: req.tool,
+    error_logs: req.errorLogs,
+    env_config: req.envConfig ?? null,
+    approved_logic: req.approvedLogic ?? null,
+    jmx_content: req.jmxContent ?? null,
+  };
+  if (req.llmModel) body.llm_model = req.llmModel;
+  if (req.llmTemperature !== undefined) body.llm_temperature = req.llmTemperature;
+
+  const result = await executeAgent<{
+    root_cause: string;
+    root_cause_severity: string;
+    fix_applied: string[];
+    journey_id: string;
+    tool: string;
+    round: string;
+    files: import("../types").GeneratedFile[];
+    zip_url: string;
+    logic_json_url?: string;
+    generated_at: string;
+  }>({
+    agentCode: "perf-xi",
+    subPath: "script-fix",
+    runId: getCurrentPipelineRunId() ?? undefined,
+    input: body,
+  });
+
+  const d = result.data;
+  return {
+    rootCause: d.root_cause,
+    rootCauseSeverity: (d.root_cause_severity as import("../types").ScriptFixSeverity) ?? "ERROR",
+    fixApplied: Array.isArray(d.fix_applied) ? d.fix_applied : [],
+    journeyId: d.journey_id,
+    tool: d.tool as import("../types").ScriptTool,
+    round: d.round,
+    files: d.files ?? [],
+    zipUrl: d.zip_url,
+    logicJsonUrl: d.logic_json_url,
+    generatedAt: d.generated_at,
+  };
+}
+
 /**
  * Resolve a backend-relative download URL into an absolute URL the
  * browser can fetch directly. Still points at the upstream perf-xi service
@@ -224,7 +283,7 @@ export async function checkHealth(): Promise<{ status: string }> {
   return res.json();
 }
 
-// ─── Knowledge Base (routed through common backend via kbClient) ─────────────
+// ─── Knowledge Base (untouched — direct upstream calls) ──────────────────
 
 export interface KBProject {
   id: string;
@@ -255,54 +314,65 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
+  integration?: {
+    embedding_provider?: string;
+    azure_endpoint?: string;
+    azure_api_key?: string;
+    azure_model?: string;
+    google_api_key?: string;
+    google_model?: string;
+  };
 }
 
-/**
- * Fetch available Knowledge Base projects via the common backend.
- */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    return await listKBProjects() as KBProject[];
+    const res = await fetch(`${BASE_URL}/kb/projects`);
+    if (!res.ok) {
+      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    return data.projects ?? [];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
     return [];
   }
 }
 
-/**
- * Create a new Knowledge Base project via the common backend.
- */
 export async function createKBProject(
   request: KBCreateProjectRequest,
 ): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const project = await createKBProjectBackend(request);
-    return { success: true, project: project as KBProject };
+    const res = await fetch(`${BASE_URL}/kb/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    const data = await res.json();
+    if (data.error) return { success: false, error: data.error };
+    return { success: true, project: data.project };
   } catch (err) {
     console.error("[KB] Failed to create project:", err);
     return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
 
-/**
- * Bulk save items to a Knowledge Base project via the common backend.
- * The backend injects embedding credentials server-side.
- */
 export async function bulkSaveKBItems(
   request: KBBulkSaveRequest,
 ): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const result = await bulkSaveKBItemsBackend({
-      project_id: request.project_id,
-      agent_source: request.agent_source ?? "perf-xi",
-      items: request.items,
-      skip_duplicates: request.skip_duplicates ?? true,
+    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
     });
+    const data = await res.json();
+    if (data.error) return { success: false, error: data.error };
     return {
-      success: result.success,
-      created: result.items_created,
-      updated: result.items_updated,
-      skipped: result.items_skipped,
+      success: true,
+      created: data.items_created ?? data.created,
+      updated: data.items_updated,
+      skipped: data.items_skipped ?? data.skipped,
     };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);

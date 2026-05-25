@@ -1,0 +1,12 @@
+{
+  "id": "ebrdcom-2026-04-14T17-50-19",
+  "auditId": "73cfb67b-835e-48e5-8f88-deab3d855db4",
+  "name": "EBRD.com",
+  "websiteUrl": "https://www.ebrd.com/#",
+  "wcagLevel": "wcag2aa",
+  "createdAt": "2026-04-14T17:56:54.833Z",
+  "lastAuditAt": "2026-04-14T17:56:54.833Z",
+  "totalViolations": 344,
+  "passRate": 86,
+  "reportPath": "/Users/AG125765/NewZen/ZenseAIQI V2-13Apr/agents/Accessibility/reports/ebrdcom-2026-04-14T17-50-19"
+}

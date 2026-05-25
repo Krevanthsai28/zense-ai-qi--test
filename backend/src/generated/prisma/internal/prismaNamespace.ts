@@ -402,10 +402,7 @@ export const ModelName = {
   LLMProvider: 'LLMProvider',
   TenantLLMConfig: 'TenantLLMConfig',
   SourceProvider: 'SourceProvider',
-  TenantSourceConfig: 'TenantSourceConfig',
-  VisualDetectorRun: 'VisualDetectorRun',
-  VisualDetectorIgnoreRegion: 'VisualDetectorIgnoreRegion',
-  VisualDetectorSnapshot: 'VisualDetectorSnapshot'
+  TenantSourceConfig: 'TenantSourceConfig'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -421,7 +418,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "tenant" | "user" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig" | "visualDetectorRun" | "visualDetectorIgnoreRegion" | "visualDetectorSnapshot"
+    modelProps: "tenant" | "user" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1831,228 +1828,6 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
-    VisualDetectorRun: {
-      payload: Prisma.$VisualDetectorRunPayload<ExtArgs>
-      fields: Prisma.VisualDetectorRunFieldRefs
-      operations: {
-        findUnique: {
-          args: Prisma.VisualDetectorRunFindUniqueArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload> | null
-        }
-        findUniqueOrThrow: {
-          args: Prisma.VisualDetectorRunFindUniqueOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        findFirst: {
-          args: Prisma.VisualDetectorRunFindFirstArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload> | null
-        }
-        findFirstOrThrow: {
-          args: Prisma.VisualDetectorRunFindFirstOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        findMany: {
-          args: Prisma.VisualDetectorRunFindManyArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>[]
-        }
-        create: {
-          args: Prisma.VisualDetectorRunCreateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        createMany: {
-          args: Prisma.VisualDetectorRunCreateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        createManyAndReturn: {
-          args: Prisma.VisualDetectorRunCreateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>[]
-        }
-        delete: {
-          args: Prisma.VisualDetectorRunDeleteArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        update: {
-          args: Prisma.VisualDetectorRunUpdateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        deleteMany: {
-          args: Prisma.VisualDetectorRunDeleteManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateMany: {
-          args: Prisma.VisualDetectorRunUpdateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateManyAndReturn: {
-          args: Prisma.VisualDetectorRunUpdateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>[]
-        }
-        upsert: {
-          args: Prisma.VisualDetectorRunUpsertArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorRunPayload>
-        }
-        aggregate: {
-          args: Prisma.VisualDetectorRunAggregateArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.AggregateVisualDetectorRun>
-        }
-        groupBy: {
-          args: Prisma.VisualDetectorRunGroupByArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorRunGroupByOutputType>[]
-        }
-        count: {
-          args: Prisma.VisualDetectorRunCountArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorRunCountAggregateOutputType> | number
-        }
-      }
-    }
-    VisualDetectorIgnoreRegion: {
-      payload: Prisma.$VisualDetectorIgnoreRegionPayload<ExtArgs>
-      fields: Prisma.VisualDetectorIgnoreRegionFieldRefs
-      operations: {
-        findUnique: {
-          args: Prisma.VisualDetectorIgnoreRegionFindUniqueArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload> | null
-        }
-        findUniqueOrThrow: {
-          args: Prisma.VisualDetectorIgnoreRegionFindUniqueOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        findFirst: {
-          args: Prisma.VisualDetectorIgnoreRegionFindFirstArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload> | null
-        }
-        findFirstOrThrow: {
-          args: Prisma.VisualDetectorIgnoreRegionFindFirstOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        findMany: {
-          args: Prisma.VisualDetectorIgnoreRegionFindManyArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>[]
-        }
-        create: {
-          args: Prisma.VisualDetectorIgnoreRegionCreateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        createMany: {
-          args: Prisma.VisualDetectorIgnoreRegionCreateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        createManyAndReturn: {
-          args: Prisma.VisualDetectorIgnoreRegionCreateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>[]
-        }
-        delete: {
-          args: Prisma.VisualDetectorIgnoreRegionDeleteArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        update: {
-          args: Prisma.VisualDetectorIgnoreRegionUpdateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        deleteMany: {
-          args: Prisma.VisualDetectorIgnoreRegionDeleteManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateMany: {
-          args: Prisma.VisualDetectorIgnoreRegionUpdateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateManyAndReturn: {
-          args: Prisma.VisualDetectorIgnoreRegionUpdateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>[]
-        }
-        upsert: {
-          args: Prisma.VisualDetectorIgnoreRegionUpsertArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorIgnoreRegionPayload>
-        }
-        aggregate: {
-          args: Prisma.VisualDetectorIgnoreRegionAggregateArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.AggregateVisualDetectorIgnoreRegion>
-        }
-        groupBy: {
-          args: Prisma.VisualDetectorIgnoreRegionGroupByArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorIgnoreRegionGroupByOutputType>[]
-        }
-        count: {
-          args: Prisma.VisualDetectorIgnoreRegionCountArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorIgnoreRegionCountAggregateOutputType> | number
-        }
-      }
-    }
-    VisualDetectorSnapshot: {
-      payload: Prisma.$VisualDetectorSnapshotPayload<ExtArgs>
-      fields: Prisma.VisualDetectorSnapshotFieldRefs
-      operations: {
-        findUnique: {
-          args: Prisma.VisualDetectorSnapshotFindUniqueArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload> | null
-        }
-        findUniqueOrThrow: {
-          args: Prisma.VisualDetectorSnapshotFindUniqueOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        findFirst: {
-          args: Prisma.VisualDetectorSnapshotFindFirstArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload> | null
-        }
-        findFirstOrThrow: {
-          args: Prisma.VisualDetectorSnapshotFindFirstOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        findMany: {
-          args: Prisma.VisualDetectorSnapshotFindManyArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>[]
-        }
-        create: {
-          args: Prisma.VisualDetectorSnapshotCreateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        createMany: {
-          args: Prisma.VisualDetectorSnapshotCreateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        createManyAndReturn: {
-          args: Prisma.VisualDetectorSnapshotCreateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>[]
-        }
-        delete: {
-          args: Prisma.VisualDetectorSnapshotDeleteArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        update: {
-          args: Prisma.VisualDetectorSnapshotUpdateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        deleteMany: {
-          args: Prisma.VisualDetectorSnapshotDeleteManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateMany: {
-          args: Prisma.VisualDetectorSnapshotUpdateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateManyAndReturn: {
-          args: Prisma.VisualDetectorSnapshotUpdateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>[]
-        }
-        upsert: {
-          args: Prisma.VisualDetectorSnapshotUpsertArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$VisualDetectorSnapshotPayload>
-        }
-        aggregate: {
-          args: Prisma.VisualDetectorSnapshotAggregateArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.AggregateVisualDetectorSnapshot>
-        }
-        groupBy: {
-          args: Prisma.VisualDetectorSnapshotGroupByArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorSnapshotGroupByOutputType>[]
-        }
-        count: {
-          args: Prisma.VisualDetectorSnapshotCountArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.VisualDetectorSnapshotCountAggregateOutputType> | number
-        }
-      }
-    }
   }
 } & {
   other: {
@@ -2403,76 +2178,6 @@ export const TenantSourceConfigScalarFieldEnum = {
 export type TenantSourceConfigScalarFieldEnum = (typeof TenantSourceConfigScalarFieldEnum)[keyof typeof TenantSourceConfigScalarFieldEnum]
 
 
-export const VisualDetectorRunScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  projectId: 'projectId',
-  pipelineRunId: 'pipelineRunId',
-  userId: 'userId',
-  label: 'label',
-  status: 'status',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  targetUrl: 'targetUrl',
-  deviceProfile: 'deviceProfile',
-  mobileMode: 'mobileMode',
-  cloudPlatform: 'cloudPlatform',
-  cloudDeviceId: 'cloudDeviceId',
-  cloudBrowser: 'cloudBrowser',
-  baselineJsonPath: 'baselineJsonPath',
-  baselineImagePath: 'baselineImagePath',
-  baselineCacheHit: 'baselineCacheHit',
-  startedAt: 'startedAt',
-  endedAt: 'endedAt',
-  exitCode: 'exitCode',
-  result: 'result',
-  totalTests: 'totalTests',
-  passedTests: 'passedTests',
-  failedTests: 'failedTests',
-  durationMs: 'durationMs',
-  reportDir: 'reportDir',
-  htmlReportPath: 'htmlReportPath',
-  analysisResult: 'analysisResult',
-  error: 'error',
-  createdAt: 'createdAt',
-  updatedAt: 'updatedAt'
-} as const
-
-export type VisualDetectorRunScalarFieldEnum = (typeof VisualDetectorRunScalarFieldEnum)[keyof typeof VisualDetectorRunScalarFieldEnum]
-
-
-export const VisualDetectorIgnoreRegionScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  x: 'x',
-  y: 'y',
-  width: 'width',
-  height: 'height',
-  label: 'label',
-  createdAt: 'createdAt'
-} as const
-
-export type VisualDetectorIgnoreRegionScalarFieldEnum = (typeof VisualDetectorIgnoreRegionScalarFieldEnum)[keyof typeof VisualDetectorIgnoreRegionScalarFieldEnum]
-
-
-export const VisualDetectorSnapshotScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  versionId: 'versionId',
-  imagePath: 'imagePath',
-  status: 'status',
-  createdAt: 'createdAt',
-  reviewedAt: 'reviewedAt',
-  reviewedBy: 'reviewedBy'
-} as const
-
-export type VisualDetectorSnapshotScalarFieldEnum = (typeof VisualDetectorSnapshotScalarFieldEnum)[keyof typeof VisualDetectorSnapshotScalarFieldEnum]
-
-
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -2717,20 +2422,6 @@ export type ListEnumAuthMethodFieldRefInput<$PrismaModel> = FieldRefInputType<$P
 
 
 /**
- * Reference to a field of type 'VisualDetectorRunStatus'
- */
-export type EnumVisualDetectorRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'VisualDetectorRunStatus'>
-    
-
-
-/**
- * Reference to a field of type 'VisualDetectorRunStatus[]'
- */
-export type ListEnumVisualDetectorRunStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'VisualDetectorRunStatus[]'>
-    
-
-
-/**
  * Reference to a field of type 'Float'
  */
 export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float'>
@@ -2872,9 +2563,6 @@ export type GlobalOmitConfig = {
   tenantLLMConfig?: Prisma.TenantLLMConfigOmit
   sourceProvider?: Prisma.SourceProviderOmit
   tenantSourceConfig?: Prisma.TenantSourceConfigOmit
-  visualDetectorRun?: Prisma.VisualDetectorRunOmit
-  visualDetectorIgnoreRegion?: Prisma.VisualDetectorIgnoreRegionOmit
-  visualDetectorSnapshot?: Prisma.VisualDetectorSnapshotOmit
 }
 
 /* Types for Logging */

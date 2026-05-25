@@ -1,22 +1,21 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { AlertTriangle, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { hasLLMConfigured, onConnectedLLMsChange } from "@/modules/integrations/services/integration.service";
+import { hasLLMConfigured } from "@/modules/integrations/services/integration.service";
 
 interface LLMConfigWarningProps {
   className?: string;
 }
 
 export function LLMConfigWarning({ className }: LLMConfigWarningProps) {
-  // Re-check when the backend cache refreshes.
-  const [configured, setConfigured] = useState(() => hasLLMConfigured());
-  useEffect(() => onConnectedLLMsChange(() => setConfigured(hasLLMConfigured())), []);
-
+  // Check if LLM is configured
   if (typeof window === "undefined") return null;
-  if (configured) return null;
+  
+  const isConfigured = hasLLMConfigured();
+  
+  if (isConfigured) return null;
   
   return (
     <div className={`flex items-center gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/30 ${className}`}>

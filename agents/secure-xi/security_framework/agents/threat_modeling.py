@@ -9,32 +9,6 @@ from security_framework.schemas import AgentExecutionRequest, Finding, Severity
 class ThreatModelingAgent(SecurityAgent):
     agent_id = "threat_modeling"
 
-    def output_contract(self) -> Dict[str, Any]:
-        return {
-            "threat_matrix": [
-                {
-                    "stride_category": "",
-                    "threat": "",
-                    "attack_path": "",
-                    "likelihood": "",
-                    "impact": "",
-                    "control_gaps": [],
-                    "endpoint_token": "",
-                }
-            ],
-            "methodology": [],
-            "assumptions": [],
-            "summary": {
-                "total_findings": 0,
-                "critical": 0,
-                "high": 0,
-                "medium": 0,
-                "low": 0,
-                "overall_risk": "medium",
-                "needs_human_review": False,
-            },
-        }
-
     def _execute(
         self,
         request: AgentExecutionRequest,

@@ -12,10 +12,8 @@ const saveSchema = z.object({
 });
 
 // /api/agent-outputs/:id/validate
-// /api/agent-outputs/:id/data
 const outputRouter = Router();
 outputRouter.patch("/:id/validate", agentOutputController.validate);
-outputRouter.patch("/:id/data", agentOutputController.updateData);
 export const agentOutputRoutes = outputRouter;
 
 // /api/pipeline-runs/:runId/agent-outputs (mounted under pipeline-run router)

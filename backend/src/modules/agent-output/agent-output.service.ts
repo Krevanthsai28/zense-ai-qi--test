@@ -120,15 +120,4 @@ export const agentOutputService = {
     });
     return rows.map(toAgentOutput);
   },
-
-  async updateData(
-    id: string,
-    data: unknown,
-    ctx: { tenantId: string },
-  ) {
-    const existing = await agentOutputRepository.findById(id, ctx.tenantId);
-    if (!existing) throw new NotFoundError("Agent output not found");
-    const updated = await agentOutputRepository.updateData(id, data);
-    return toAgentOutput(updated);
-  },
 };

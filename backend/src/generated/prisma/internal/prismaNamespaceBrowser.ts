@@ -69,10 +69,7 @@ export const ModelName = {
   LLMProvider: 'LLMProvider',
   TenantLLMConfig: 'TenantLLMConfig',
   SourceProvider: 'SourceProvider',
-  TenantSourceConfig: 'TenantSourceConfig',
-  VisualDetectorRun: 'VisualDetectorRun',
-  VisualDetectorIgnoreRegion: 'VisualDetectorIgnoreRegion',
-  VisualDetectorSnapshot: 'VisualDetectorSnapshot'
+  TenantSourceConfig: 'TenantSourceConfig'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -400,76 +397,6 @@ export const TenantSourceConfigScalarFieldEnum = {
 } as const
 
 export type TenantSourceConfigScalarFieldEnum = (typeof TenantSourceConfigScalarFieldEnum)[keyof typeof TenantSourceConfigScalarFieldEnum]
-
-
-export const VisualDetectorRunScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  projectId: 'projectId',
-  pipelineRunId: 'pipelineRunId',
-  userId: 'userId',
-  label: 'label',
-  status: 'status',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  targetUrl: 'targetUrl',
-  deviceProfile: 'deviceProfile',
-  mobileMode: 'mobileMode',
-  cloudPlatform: 'cloudPlatform',
-  cloudDeviceId: 'cloudDeviceId',
-  cloudBrowser: 'cloudBrowser',
-  baselineJsonPath: 'baselineJsonPath',
-  baselineImagePath: 'baselineImagePath',
-  baselineCacheHit: 'baselineCacheHit',
-  startedAt: 'startedAt',
-  endedAt: 'endedAt',
-  exitCode: 'exitCode',
-  result: 'result',
-  totalTests: 'totalTests',
-  passedTests: 'passedTests',
-  failedTests: 'failedTests',
-  durationMs: 'durationMs',
-  reportDir: 'reportDir',
-  htmlReportPath: 'htmlReportPath',
-  analysisResult: 'analysisResult',
-  error: 'error',
-  createdAt: 'createdAt',
-  updatedAt: 'updatedAt'
-} as const
-
-export type VisualDetectorRunScalarFieldEnum = (typeof VisualDetectorRunScalarFieldEnum)[keyof typeof VisualDetectorRunScalarFieldEnum]
-
-
-export const VisualDetectorIgnoreRegionScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  x: 'x',
-  y: 'y',
-  width: 'width',
-  height: 'height',
-  label: 'label',
-  createdAt: 'createdAt'
-} as const
-
-export type VisualDetectorIgnoreRegionScalarFieldEnum = (typeof VisualDetectorIgnoreRegionScalarFieldEnum)[keyof typeof VisualDetectorIgnoreRegionScalarFieldEnum]
-
-
-export const VisualDetectorSnapshotScalarFieldEnum = {
-  id: 'id',
-  tenantId: 'tenantId',
-  figmaFileKey: 'figmaFileKey',
-  figmaNodeId: 'figmaNodeId',
-  versionId: 'versionId',
-  imagePath: 'imagePath',
-  status: 'status',
-  createdAt: 'createdAt',
-  reviewedAt: 'reviewedAt',
-  reviewedBy: 'reviewedBy'
-} as const
-
-export type VisualDetectorSnapshotScalarFieldEnum = (typeof VisualDetectorSnapshotScalarFieldEnum)[keyof typeof VisualDetectorSnapshotScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -6,7 +6,6 @@ import type { PipelineTemplate } from "./catalog";
 import { createProjectAsync, createPipelineAsync } from "../services/project.service";
 import { logActivity } from "../services/activity.service";
 import { saveAgentOutput } from "../services/pipeline-data.service";
-import { resolveAgentConfig } from "../data/default-agent-configs";
 import type { SectorId } from "@/modules/sector/types";
 
 /**
@@ -167,15 +166,12 @@ export async function instantiateTemplate(
   const pipeline = await createPipelineAsync(project.id, {
     name: buildPipelineNameFromTemplate(template),
     description: template.tagline,
-    agents: template.agents.map((tplAgent, idx) => {
-      const { config, configured } = resolveAgentConfig(tplAgent.agentId, tplAgent.config);
-      return {
-        agentId: tplAgent.agentId,
-        order: idx,
-        configured,
-        config,
-      };
-    }),
+    agents: template.agents.map((tplAgent, idx) => ({
+      agentId: tplAgent.agentId,
+      order: idx,
+      configured: Boolean(tplAgent.config),
+      config: tplAgent.config,
+    })),
   });
 
   // 3. Seed DeepSpeci with sample requirements if requested
@@ -216,15 +212,12 @@ export async function instantiatePipelineFromTemplate(
   const pipeline = await createPipelineAsync(projectId, {
     name: buildPipelineNameFromTemplate(template),
     description: template.tagline,
-    agents: template.agents.map((tplAgent, idx) => {
-      const { config, configured } = resolveAgentConfig(tplAgent.agentId, tplAgent.config);
-      return {
-        agentId: tplAgent.agentId,
-        order: idx,
-        configured,
-        config,
-      };
-    }),
+    agents: template.agents.map((tplAgent, idx) => ({
+      agentId: tplAgent.agentId,
+      order: idx,
+      configured: Boolean(tplAgent.config),
+      config: tplAgent.config,
+    })),
   });
 
   if (options.seedSampleRequirements && template.sampleRequirements) {

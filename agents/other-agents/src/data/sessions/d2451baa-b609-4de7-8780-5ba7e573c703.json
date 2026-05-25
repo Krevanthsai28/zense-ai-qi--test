@@ -1,0 +1,743 @@
+{
+  "id": "d2451baa-b609-4de7-8780-5ba7e573c703",
+  "name": "Ecommerce website US",
+  "created": "2026-02-26T13:33:12.587Z",
+  "currentPhase": 3,
+  "status": "completed",
+  "input": {
+    "userStories": [
+      "As a shopper on the Ecommerce website\nI want to search for handbags using keywords or filters\nSo that I can find products that match my preferences\n\nAC1: Given I'm on the homepage, When I enter \"handbag\" in the search bar and click search, Then I see a list of handbag products\nAC2: Given I'm on search results, When I apply filters (price, color, size), Then results are filtered accordingly\nAC3: Given no products match my search, When I search for non-existent items, Then I see \"No results found\" message"
+    ]
+  },
+  "phases": {
+    "phase1": {
+      "status": "completed",
+      "startTime": "2026-02-26T13:33:17.549Z",
+      "endTime": "2026-02-26T13:34:17.814Z",
+      "results": {
+        "stories": [
+          {
+            "storyNumber": 1,
+            "title": "Search for Handbags on Ecommerce Website",
+            "originalStory": "As a shopper on the Ecommerce website\nI want to search for handbags using keywords or filters\nSo that I can find products that match my preferences\n\nAC1: Given I'm on the homepage, When I enter \"handbag\" in the search bar and click search, Then I see a list of handbag products\nAC2: Given I'm on search results, When I apply filters (price, color, size), Then results are filtered accordingly\nAC3: Given no products match my search, When I search for non-existent items, Then I see \"No results found\" message",
+            "goldenChecklist": {
+              "independent": {
+                "status": "✅",
+                "reasoning": "The story focuses on a specific feature (search) and doesn't seem inherently dependent on other stories. It can be developed and tested in isolation, assuming the underlying product catalog service is available via a stable API. The search service should be designed with loose coupling to other services to maintain independence. For example, changes to the recommendation engine should not impact the search functionality."
+              },
+              "negotiable": {
+                "status": "⚠️",
+                "reasoning": "While the core functionality is clear, the specific filters (price, color, size) are negotiable. The implementation details of the search algorithm (e.g., stemming, fuzzy matching, synonym handling) and the presentation of results (e.g., sorting options, pagination) are also open for discussion with the development team and stakeholders. Furthermore, the *types* of filters available (e.g., material, style, occasion, brand) should be prioritized based on user research and analytics data. For example, if data shows 'vegan leather' is a frequently used search term, a 'material' filter should be prioritized. The definition of 'handbag' needs to be clarified with the business owner, and the inclusion of related accessories (e.g., wallets, keychains) in the search results should be considered and negotiated."
+              },
+              "valuable": {
+                "status": "✅",
+                "reasoning": "The story provides clear business value by enabling shoppers to find products they want, increasing the likelihood of a purchase. Improved search functionality directly contributes to a better user experience and potentially higher conversion rates. This aligns with the business goal of increasing sales. A/B testing different search algorithms and filter combinations can quantify the value by measuring the impact on key metrics like conversion rate, average order value, and bounce rate. For example, a 1% increase in conversion rate due to improved search could translate to a significant increase in revenue."
+              },
+              "estimable": {
+                "status": "⚠️",
+                "reasoning": "The story is generally estimable, but the effort depends on the complexity of the search algorithm, the number of filters to be implemented, and the integration with the existing product catalog. Further discussion with the development team is needed to clarify these aspects and obtain a reliable estimate. Consider the performance implications of complex filters on large datasets (e.g., using Elasticsearch aggregations for faceted search). The team needs to assess the existing search infrastructure's capacity and identify potential bottlenecks. A spike could be created to investigate different search technologies and their performance characteristics."
+              },
+              "small": {
+                "status": "❌",
+                "reasoning": "The story is likely too large for a single sprint. Implementing keyword search and multiple filters (price, color, size) could involve significant development effort. It should be split into smaller, more manageable stories, such as one for basic keyword search, separate stories for each filter type (prioritized based on user data), and a separate story for handling 'no results' scenarios. Consider the backend indexing and search performance implications. For example, the 'price' filter could be implemented first, followed by 'color' and 'size' in subsequent sprints. This allows for incremental delivery and faster feedback."
+              },
+              "testable": {
+                "status": "✅",
+                "reasoning": "The story has clear acceptance criteria that can be used to verify the functionality. The acceptance criteria cover the happy path (finding products), filtering, and the no-results scenario. However, edge cases (e.g., searching for special characters, handling misspellings), performance testing (e.g., response time under load), security testing (e.g., preventing SQL injection), and accessibility testing (e.g., ensuring the search functionality is usable by users with disabilities) should be added to the acceptance criteria. Test data should include a wide range of handbag types, prices, colors, and sizes to ensure comprehensive test coverage."
+              }
+            },
+            "investScore": "4/6",
+            "clearSmartAssessment": {
+              "concise": {
+                "status": "✅",
+                "reasoning": "The story is relatively concise and easy to understand. It clearly states the user's goal and the desired outcome. However, the story could be even more concise by focusing on a specific type of search (e.g., filtering by price) in a smaller, more manageable story."
+              },
+              "language": {
+                "status": "✅",
+                "reasoning": "The story uses appropriate business terminology that is familiar to stakeholders in the e-commerce domain. The term 'shopper' and 'handbag' are well-understood. However, a glossary of terms related to handbags (e.g., tote bag, clutch, shoulder bag) and search functionality (e.g., stemming, fuzzy matching) should be created to ensure consistent understanding across the team and stakeholders."
+              },
+              "estimable": {
+                "status": "⚠️",
+                "reasoning": "As mentioned before, the story's estimability is questionable due to the potential complexity of the search algorithm and the number of filters. More details are needed for accurate estimation. Consider the impact on existing search infrastructure and potential performance bottlenecks. The team needs to investigate the complexity of integrating with the existing product catalog and the effort required to implement different search algorithms."
+              },
+              "achievable": {
+                "status": "✅",
+                "reasoning": "Implementing search functionality with filters is technically feasible, given the availability of search engine technologies and the existing product catalog. However, the achievability depends on the available resources and the complexity of the integration with the existing e-commerce platform. Consider the integration with legacy systems and data migration challenges. The team needs to assess the available resources and the timeline for implementation."
+              },
+              "relevant": {
+                "status": "✅",
+                "reasoning": "The story is highly relevant to the business objective of improving the user experience and increasing sales. Effective search functionality is crucial for e-commerce websites. This directly supports the strategic goal of enhancing customer satisfaction and driving revenue growth. Data from website analytics should be used to demonstrate the relevance of improved search functionality. For example, a report showing a high bounce rate on search results pages would highlight the need for improvement."
+              }
+            },
+            "whoWhatWhyWorth": {
+              "who": {
+                "status": "✅",
+                "assessment": "The persona 'shopper' is clearly identified, although it could be more specific (e.g., 'New Shopper', 'Returning Shopper', 'Mobile Shopper'). A more detailed persona would allow for more targeted search results and personalized recommendations. Consider segmenting shoppers based on purchase history, browsing behavior, location, and device type. For example, a 'Mobile Shopper' might prioritize filters that are easy to use on a small screen."
+              },
+              "what": {
+                "status": "✅",
+                "assessment": "The functionality is concrete and measurable. The user wants to search for handbags using keywords and filters, and the success can be measured by the number of relevant products found and the conversion rate from search results to purchases. Define clear metrics for success, such as click-through rate, conversion rate, search query success rate (percentage of searches that return relevant results), and average time to find a product. These metrics should be tracked and analyzed to measure the impact of the improved search functionality."
+              },
+              "why": {
+                "status": "⚠️",
+                "assessment": "The business justification is somewhat implicit. While it's clear that improved search is valuable, the story doesn't explicitly state the problem it's solving (e.g., 'Shoppers are having difficulty finding the products they want', 'Shoppers are abandoning their carts due to irrelevant search results'). Quantify the problem by analyzing search query data and identifying common search failures (e.g., searches that return no results, searches that return irrelevant results). Include data on abandoned carts due to poor search results. For example, data showing that 20% of shoppers abandon their carts after performing a search that returns no results would provide a strong justification for improving the search functionality. Analyze customer support tickets related to search issues to identify common pain points."
+              },
+              "worth": {
+                "status": "✅",
+                "assessment": "The value proposition is articulated: finding products that match preferences. This leads to increased customer satisfaction and potentially higher sales. However, the story could be strengthened by quantifying the expected increase in sales or customer satisfaction. Estimate the potential ROI of improved search functionality based on historical data, market research, and competitor analysis. For example, if competitor X has a superior search functionality and a higher conversion rate, the potential ROI of improving the search functionality can be estimated by comparing the conversion rates and sales figures. Conduct user surveys to measure customer satisfaction with the current search functionality and track changes after the improvements are implemented."
+              }
+            },
+            "usqsScoring": {
+              "value": 5,
+              "valueReasoning": "Improved search directly impacts sales and customer satisfaction, providing significant business value. However, the story lacks specific metrics to quantify the value. Consider A/B testing different search algorithms and filter options to measure the impact on conversion rates, average order value, and customer lifetime value. For example, A/B testing a new search algorithm against the existing algorithm and measuring the resulting changes in conversion rates would provide valuable data to quantify the value of the improved search functionality.",
+              "clarity": 3,
+              "clarityReasoning": "The story is generally clear, but lacks detail regarding the specific filters and the search algorithm. The definition of 'handbag' is also ambiguous. Clarify the scope of the search functionality and provide examples of expected search results for different keywords and filter combinations. A glossary of terms related to handbags and search functionality is essential. The story should also specify the expected behavior for handling misspellings and synonyms. For example, the story should specify whether searching for 'purse' should return results for 'handbag'.",
+              "feasibility": 4,
+              "feasibilityReasoning": "Implementing search with filters is technically feasible, but the effort depends on the complexity of the implementation and the integration with the existing system. Consider the performance implications of complex filters on large datasets. Evaluate the scalability of the search infrastructure to handle peak traffic and growing product catalog. The team needs to assess the existing infrastructure's capacity and identify potential bottlenecks. A spike could be created to investigate different search technologies and their performance characteristics.",
+              "testability": 5,
+              "testabilityReasoning": "The acceptance criteria provide a good starting point for testing, but they need to be expanded to cover edge cases, performance, and security. Include performance testing to ensure the search functionality meets the required response time under various load conditions. Add security testing to prevent SQL injection, cross-site scripting (XSS), and other vulnerabilities. Accessibility testing should also be included to ensure the search functionality is usable by users with disabilities. Test data should include a wide range of handbag types, prices, colors, and sizes to ensure comprehensive test coverage.",
+              "alignment": 5,
+              "alignmentReasoning": "The story aligns with the strategic goal of improving the user experience and increasing sales. Effective search functionality is crucial for e-commerce websites. This supports the overall business strategy of enhancing customer satisfaction and driving revenue growth. The story directly contributes to the company's key performance indicators (KPIs) related to customer satisfaction, conversion rates, and revenue growth.",
+              "total": 22,
+              "label": "Silver"
+            },
+            "refinementRecommendations": [
+              "Split the story into smaller, more manageable stories, focusing on specific filters (e.g., 'As a shopper, I want to filter handbags by price', 'As a shopper, I want to filter handbags by color'). Prioritize filters based on user data and business value.",
+              "Define the term 'handbag' clearly with the business owner to avoid ambiguity in search results. Consider different types of handbags (e.g., tote bags, clutches, shoulder bags) and related accessories (e.g., wallets, keychains). Create a glossary of terms related to handbags and search functionality.",
+              "Add performance and security considerations to the acceptance criteria. Include specific performance targets (e.g., 'Search results should be returned in less than 2 seconds under peak load'). Specify the types of security tests that will be performed (e.g., SQL injection testing, XSS testing).",
+              "Clarify the business justification by quantifying the problem the story is solving (e.g., 'Shoppers are abandoning their carts due to poor search results. 20% of searches return no results.').",
+              "Refine the persona to be more specific (e.g., 'Returning Shopper looking for a gift', 'New Shopper browsing for a specific style of handbag').",
+              "Investigate different search technologies (e.g., Elasticsearch, Solr) and their performance characteristics. Conduct a spike to evaluate the feasibility of integrating with the existing product catalog.",
+              "Define clear metrics for success, such as click-through rate, conversion rate, search query success rate, and average time to find a product. Track and analyze these metrics to measure the impact of the improved search functionality."
+            ],
+            "refinedStory": {
+              "story": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteria": [
+                "Given I am on the homepage, When I enter \"tote bag\" in the search bar and click search, Then I see a list of tote bag products.",
+                "Given I am on the search results page for tote bags, When I apply a price filter of \"$50 - $100\", Then I see only tote bags within that price range.",
+                "Given I am on the search results page, When I apply a filter that results in no products, Then I see a \"No results found\" message.",
+                "Given I enter a search term that contains special characters (e.g., \"tote bag!\"), When I click search, Then the special characters are ignored and the search is performed for \"tote bag\".",
+                "Given the product catalog contains over 10,000 tote bags, When I perform a search and apply a price filter, Then the search results are returned in less than 2 seconds under peak load (100 concurrent users).",
+                "Given I attempt to inject malicious code into the search bar, When I click search, Then the application prevents the code from being executed and displays a standard search results page. The application logs the attempted injection for security auditing.",
+                "Given I search for 'tote' When the search functionality uses stemming, Then I see results for 'tote bag' and 'totes'.",
+                "Given I am using a screen reader, When I navigate to the search bar, Then the screen reader announces the purpose of the search bar and provides instructions on how to use it.",
+                "Given I search for a term that is misspelled (e.g., 'tote bagg'), When the search functionality uses fuzzy matching, Then I see results for 'tote bag' with a suggestion to correct my spelling."
+              ]
+            },
+            "dorCheck": {
+              "ready": false,
+              "reason": "The story is not ready because it needs to be split into smaller stories, the definition of 'handbag' needs to be clarified, and performance and security considerations need to be added to the acceptance criteria. The backend search infrastructure needs to be assessed for scalability and performance. Specific performance tests (e.g., load testing, stress testing) and security tests (e.g., SQL injection testing, XSS testing) need to be defined. A glossary of terms related to handbags and search functionality needs to be created. The team needs to investigate different search technologies and their performance characteristics. Clear metrics for success need to be defined and tracked."
+            },
+            "riskAnalysis": {
+              "technicalRisks": [
+                "Poor search performance due to inefficient search algorithm or large product catalog.",
+                "Security vulnerabilities in the search functionality, such as SQL injection and cross-site scripting (XSS).",
+                "Integration issues with the existing product catalog and e-commerce platform.",
+                "Scalability issues preventing the search functionality from handling peak traffic.",
+                "Data privacy and compliance risks related to handling user search queries (e.g., GDPR compliance)."
+              ],
+              "businessRisks": [
+                "Inaccurate search results leading to customer dissatisfaction and lost sales.",
+                "Poor user experience due to slow search performance or difficult-to-use filters.",
+                "Lack of adoption of the new search functionality by shoppers.",
+                "Negative impact on brand reputation due to security breaches or data privacy violations."
+              ],
+              "dependencies": [
+                "Availability of the product catalog service and its API.",
+                "Access to search engine technology (e.g., Elasticsearch, Solr) and its API.",
+                "Development resources with expertise in search algorithms, e-commerce platforms, and security best practices.",
+                "Availability of a dedicated testing environment for performance and security testing.",
+                "Compliance team's guidance on data privacy and GDPR requirements."
+              ],
+              "mitigationStrategies": [
+                "Optimize the search algorithm and indexing strategy to improve performance. Implement caching mechanisms to reduce database load.",
+                "Implement security best practices to prevent vulnerabilities. Conduct regular security audits and penetration testing.",
+                "Conduct thorough testing and user acceptance testing to ensure accuracy and usability. Involve users in the testing process to gather feedback.",
+                "Monitor search performance and user feedback to identify and address issues. Implement monitoring tools to track key metrics such as response time and error rates.",
+                "Implement data anonymization and pseudonymization techniques to protect user privacy. Ensure compliance with GDPR and other data privacy regulations. Provide users with clear and transparent information about how their search queries are used."
+              ]
+            }
+          }
+        ],
+        "summary": {
+          "totalStories": 1,
+          "goldStories": 0,
+          "silverStories": 1,
+          "bronzeStories": 0,
+          "redStories": 0,
+          "overallRecommendation": "The user story requires significant refinement before it is sprint-ready. It needs to be split into smaller stories, the definition of 'handbag' needs to be clarified, and performance and security considerations need to be added to the acceptance criteria. The backend search infrastructure needs to be assessed for scalability and performance. Specific performance tests (e.g., load testing, stress testing) and security tests (e.g., SQL injection testing, XSS testing) need to be defined. A glossary of terms related to handbags and search functionality needs to be created. The team needs to investigate different search technologies and their performance characteristics. Clear metrics for success need to be defined and tracked. The risk analysis should be reviewed and updated to include data privacy and compliance risks. Once these refinements are made, the story can be re-evaluated and prioritized for development."
+        }
+      },
+      "metadata": {
+        "qualityScore": 6,
+        "qualityPassed": false,
+        "improvementIterations": 2,
+        "qualityFeedback": "The evaluation demonstrates a solid understanding of user story analysis principles and frameworks. However, the application of the WHO/WHAT/WHY/WORTH framework could be strengthened by providing more concrete data points to support the 'WHY' assessment. For example, instead of stating 'Shoppers are having difficulty finding the products they want', provide data on search query failure rates or customer support tickets related to search issues. The USQS scoring needs more specific justification for each score. For instance, the 'Clarity' score of 3 should be backed by specific examples of ambiguous terms or unclear requirements within the story. While the refined story includes more detailed acceptance criteria, consider adding acceptance criteria to cover accessibility testing (e.g., screen reader compatibility) and more robust error handling (e.g., handling invalid filter values). The risk analysis is good, but the mitigation strategies could be more specific. For example, instead of 'Optimize the search algorithm', specify which optimization techniques will be used (e.g., indexing strategies, caching mechanisms)."
+      }
+    },
+    "phase2": {
+      "status": "completed",
+      "startTime": "2026-02-26T13:34:36.798Z",
+      "endTime": "2026-02-26T13:35:35.784Z",
+      "results": {
+        "testSuites": [
+          {
+            "userStoryId": "US001",
+            "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+            "testCases": [
+              {
+                "testCaseId": "TC001-001",
+                "testCaseTitle": "Verify tote bag search results display correctly with keyword 'tote bag'",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC1 - Given I am on the homepage, When I enter \"tote bag\" in the search bar and click search, Then I see a list of tote bag products.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains at least 10 tote bag products.",
+                  "User is on the homepage of the website."
+                ],
+                "testSteps": [
+                  "Enter 'tote bag' in the search bar located at the top of the homepage.",
+                  "Click the 'Search' button (magnifying glass icon or labeled 'Search').",
+                  "Wait for the search results page to load completely.",
+                  "Verify that the search results page displays a list of products.",
+                  "Verify that each product displayed on the first page of search results is a tote bag or contains the words 'tote bag' in its title or description."
+                ],
+                "testData": {
+                  "inputValues": "tote bag",
+                  "userCredentials": "N/A",
+                  "systemConfig": "N/A"
+                },
+                "expectedResult": "A list of tote bag products is displayed on the search results page. Each product displayed is a tote bag or contains the words 'tote bag' in its title or description. The search results page loads within 2 seconds.",
+                "riskLens": "Customer Experience",
+                "riskJustification": "Incorrect or irrelevant search results will lead to a poor customer experience and potentially lost sales. Customers expect accurate and relevant results when searching for products.",
+                "priority": "High",
+                "priorityJustification": "This is a core functionality of the website and directly impacts the customer's ability to find products. A poor search experience will negatively impact conversion rates.",
+                "testType": "Functional - Positive Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be easily automated using UI automation tools like Selenium or Cypress. The steps are straightforward and the expected results are easily verifiable.",
+                "testDesignTechnique": "Use Case Testing",
+                "coverageArea": "Happy Path"
+              },
+              {
+                "testCaseId": "TC001-002",
+                "testCaseTitle": "Verify price filter functionality for tote bags within $50 - $100 range",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC2 - Given I am on the search results page for tote bags, When I apply a price filter of \"$50 - $100\", Then I see only tote bags within that price range.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains at least 5 tote bag products within the $50 - $100 price range and 5 outside this range.",
+                  "User is on the search results page for 'tote bag'."
+                ],
+                "testSteps": [
+                  "Enter 'tote bag' in the search bar and click search.",
+                  "Navigate to the filter section on the search results page (usually on the left sidebar or top of the page).",
+                  "Locate the 'Price' filter option.",
+                  "Select the price range '$50 - $100' from the available options (checkbox, radio button, or slider).",
+                  "Wait for the search results to update.",
+                  "Verify that all tote bag products displayed on the page are within the price range of $50 - $100 (inclusive)."
+                ],
+                "testData": {
+                  "inputValues": "tote bag",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Price filter: $50 - $100"
+                },
+                "expectedResult": "Only tote bag products with prices between $50 and $100 (inclusive) are displayed on the search results page. The filter is applied within 3 seconds.",
+                "riskLens": "Customer Experience",
+                "riskJustification": "Incorrect filtering will lead to a frustrating customer experience and potentially lost sales. Customers rely on filters to narrow down their search and find products that meet their specific requirements.",
+                "priority": "High",
+                "priorityJustification": "Price filtering is a common and important feature for e-commerce websites. Incorrect filtering will directly impact the customer's ability to find products within their budget.",
+                "testType": "Functional - Positive Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be automated using UI automation tools. The steps involve interacting with UI elements (search bar, filter options) and verifying the displayed results.",
+                "testDesignTechnique": "Equivalence Partitioning, Boundary Value Analysis",
+                "coverageArea": "Happy Path"
+              },
+              {
+                "testCaseId": "TC001-003",
+                "testCaseTitle": "Verify 'No results found' message when no tote bags match the filter criteria",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC3 - Given I am on the search results page, When I apply a filter that results in no products, Then I see a \"No results found\" message.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains no tote bag products within the specified filter criteria (e.g., price range $500 - $600).",
+                  "User is on the search results page for 'tote bag'."
+                ],
+                "testSteps": [
+                  "Enter 'tote bag' in the search bar and click search.",
+                  "Navigate to the filter section on the search results page.",
+                  "Locate the 'Price' filter option.",
+                  "Select a price range that is known to have no matching tote bag products (e.g., '$500 - $600').",
+                  "Wait for the search results to update.",
+                  "Verify that the message 'No results found' or a similar message indicating no products match the filter criteria is displayed on the page."
+                ],
+                "testData": {
+                  "inputValues": "tote bag",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Price filter: $500 - $600"
+                },
+                "expectedResult": "The message 'No results found' is displayed on the search results page. No tote bag products are displayed.",
+                "riskLens": "Customer Experience",
+                "riskJustification": "A clear and informative 'No results found' message is important for a good customer experience. It informs the user that their search criteria did not match any products and encourages them to try different search terms or filters.",
+                "priority": "Medium",
+                "priorityJustification": "While not a critical failure, a missing or unclear 'No results found' message can be frustrating for users. Providing clear feedback is important for usability.",
+                "testType": "Functional - Negative Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be easily automated. The steps involve interacting with UI elements and verifying the presence of a specific text message.",
+                "testDesignTechnique": "Use Case Testing",
+                "coverageArea": "Negative Scenario"
+              },
+              {
+                "testCaseId": "TC001-004",
+                "testCaseTitle": "Verify special characters in search term are ignored",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC4 - Given I enter a search term that contains special characters (e.g., \"tote bag!\"), When I click search, Then the special characters are ignored and the search is performed for \"tote bag\".",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains at least 10 tote bag products.",
+                  "User is on the homepage of the website."
+                ],
+                "testSteps": [
+                  "Enter 'tote bag!' in the search bar.",
+                  "Click the 'Search' button.",
+                  "Wait for the search results page to load.",
+                  "Verify that the search results page displays a list of tote bag products, as if the special character '!' was not present in the search term.",
+                  "Verify that the search results page does not display an error message related to the special character."
+                ],
+                "testData": {
+                  "inputValues": "tote bag!",
+                  "userCredentials": "N/A",
+                  "systemConfig": "N/A"
+                },
+                "expectedResult": "The search results page displays a list of tote bag products, ignoring the special character '!'. No error message is displayed.",
+                "riskLens": "Technical Complexity & Migration Risk",
+                "riskJustification": "Handling special characters correctly requires specific logic in the search algorithm. Failure to handle them gracefully can lead to unexpected behavior and errors.",
+                "priority": "Medium",
+                "priorityJustification": "While not a critical path, handling special characters is important for robustness and a good user experience. It prevents errors and ensures the search functionality works as expected.",
+                "testType": "Functional - Positive Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be automated. The steps involve entering a search term with special characters and verifying the displayed results.",
+                "testDesignTechnique": "Error Guessing",
+                "coverageArea": "Edge Case"
+              },
+              {
+                "testCaseId": "TC001-005",
+                "testCaseTitle": "Verify search results are returned in less than 2 seconds under peak load",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC5 - Given the product catalog contains over 10,000 tote bags, When I perform a search and apply a price filter, Then the search results are returned in less than 2 seconds under peak load (100 concurrent users).",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains over 10,000 tote bag products.",
+                  "100 concurrent users are accessing the website.",
+                  "User is on the homepage of the website."
+                ],
+                "testSteps": [
+                  "Using a load testing tool (e.g., JMeter, LoadRunner), simulate 100 concurrent users accessing the website.",
+                  "Each simulated user enters 'tote bag' in the search bar and applies a price filter (e.g., '$50 - $100').",
+                  "Measure the time it takes for the search results page to load for each simulated user.",
+                  "Calculate the average response time for all simulated users."
+                ],
+                "testData": {
+                  "inputValues": "tote bag",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Price filter: $50 - $100, 100 concurrent users"
+                },
+                "expectedResult": "The average response time for the search results page to load is less than 2 seconds for all 100 concurrent users.",
+                "riskLens": "Operational Dependencies",
+                "riskJustification": "Slow search performance will lead to a poor customer experience and potentially lost sales. Performance is critical for e-commerce websites, especially under peak load.",
+                "priority": "High",
+                "priorityJustification": "Performance is a critical non-functional requirement. Slow search performance will directly impact the customer's ability to find products and complete purchases.",
+                "testType": "Non-Functional",
+                "automatabilityLens": "Hard",
+                "automationJustification": "This test case requires specialized load testing tools and infrastructure. It is difficult to automate fully and requires careful setup and analysis.",
+                "testDesignTechnique": "Performance Testing",
+                "coverageArea": "Performance"
+              },
+              {
+                "testCaseId": "TC001-006",
+                "testCaseTitle": "Verify application prevents malicious code injection in search bar",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC6 - Given I attempt to inject malicious code into the search bar, When I click search, Then the application prevents the code from being executed and displays a standard search results page. The application logs the attempted injection for security auditing.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "User is on the homepage of the website.",
+                  "Security logging is enabled on the application server."
+                ],
+                "testSteps": [
+                  "Enter a malicious code snippet (e.g., '<script>alert(\"XSS\")</script>', 'SELECT * FROM users;') in the search bar.",
+                  "Click the 'Search' button.",
+                  "Verify that the application displays a standard search results page, as if the malicious code was not present in the search term.",
+                  "Verify that the malicious code is not executed (e.g., the alert box does not appear).",
+                  "Check the application server logs to verify that the attempted code injection was logged for security auditing."
+                ],
+                "testData": {
+                  "inputValues": "<script>alert(\"XSS\")</script>",
+                  "userCredentials": "N/A",
+                  "systemConfig": "N/A"
+                },
+                "expectedResult": "The application displays a standard search results page, ignoring the malicious code. The malicious code is not executed. The attempted code injection is logged in the application server logs.",
+                "riskLens": "Regulatory & Compliance Exposure",
+                "riskJustification": "Failure to prevent code injection vulnerabilities can lead to security breaches, data theft, and compliance violations (e.g., PCI DSS).",
+                "priority": "High",
+                "priorityJustification": "Security vulnerabilities are a critical risk. Preventing code injection is essential for protecting user data and maintaining compliance.",
+                "testType": "Non-Functional",
+                "automatabilityLens": "Hard",
+                "automationJustification": "This test case requires specialized security testing tools and expertise. It is difficult to automate fully and requires careful analysis of the application's behavior.",
+                "testDesignTechnique": "Error Guessing",
+                "coverageArea": "Security"
+              },
+              {
+                "testCaseId": "TC001-007",
+                "testCaseTitle": "Verify stemming functionality returns results for related terms",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC7 - Given I search for 'tote' When the search functionality uses stemming, Then I see results for 'tote bag' and 'totes'.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains products with the terms 'tote', 'tote bag', and 'totes'.",
+                  "User is on the homepage of the website.",
+                  "Stemming functionality is enabled in the search engine."
+                ],
+                "testSteps": [
+                  "Enter 'tote' in the search bar.",
+                  "Click the 'Search' button.",
+                  "Wait for the search results page to load.",
+                  "Verify that the search results page displays products containing the terms 'tote', 'tote bag', and 'totes'.",
+                  "Verify that the search results are relevant to the original search term 'tote'."
+                ],
+                "testData": {
+                  "inputValues": "tote",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Stemming enabled"
+                },
+                "expectedResult": "The search results page displays products containing the terms 'tote', 'tote bag', and 'totes'. The search results are relevant to the original search term 'tote'.",
+                "riskLens": "Customer Experience",
+                "riskJustification": "Stemming improves search accuracy and relevance, leading to a better customer experience. Customers are more likely to find what they are looking for when the search engine understands the intent behind their search queries.",
+                "priority": "Medium",
+                "priorityJustification": "Stemming is a valuable feature that enhances the search experience. While not critical, it improves usability and customer satisfaction.",
+                "testType": "Functional - Positive Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be automated. The steps involve entering a search term and verifying the displayed results.",
+                "testDesignTechnique": "Use Case Testing",
+                "coverageArea": "Happy Path"
+              },
+              {
+                "testCaseId": "TC001-008",
+                "testCaseTitle": "Verify screen reader announces search bar purpose and usage instructions",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC8 - Given I am using a screen reader, When I navigate to the search bar, Then the screen reader announces the purpose of the search bar and provides instructions on how to use it.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "A screen reader (e.g., NVDA, JAWS) is installed and running on the user's machine.",
+                  "User is on the homepage of the website."
+                ],
+                "testSteps": [
+                  "Activate the screen reader.",
+                  "Navigate to the search bar using keyboard navigation (e.g., Tab key).",
+                  "Listen to the screen reader's announcement.",
+                  "Verify that the screen reader announces the purpose of the search bar (e.g., 'Search for products') and provides instructions on how to use it (e.g., 'Enter your search term and press Enter')."
+                ],
+                "testData": {
+                  "inputValues": "N/A",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Screen reader enabled"
+                },
+                "expectedResult": "The screen reader announces the purpose of the search bar and provides instructions on how to use it. The announcement is clear and concise.",
+                "riskLens": "Regulatory & Compliance Exposure",
+                "riskJustification": "Ensuring accessibility for users with disabilities is a legal requirement in many jurisdictions (e.g., ADA). Failure to provide accessible search functionality can lead to legal action and reputational damage.",
+                "priority": "High",
+                "priorityJustification": "Accessibility is a critical requirement for ensuring inclusivity and compliance. Providing accessible search functionality is essential for users with disabilities.",
+                "testType": "Non-Functional",
+                "automatabilityLens": "Manual-only",
+                "automationJustification": "This test case requires manual verification using a screen reader. It is difficult to automate fully due to the need for human interpretation of the screen reader's output.",
+                "testDesignTechnique": "Accessibility Testing",
+                "coverageArea": "Accessibility"
+              },
+              {
+                "testCaseId": "TC001-009",
+                "testCaseTitle": "Verify fuzzy matching returns results for misspelled search terms",
+                "relatedRequirement": "US001 - As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+                "acceptanceCriteriaMapped": "AC9 - Given I search for a term that is misspelled (e.g., 'tote bagg'), When the search functionality uses fuzzy matching, Then I see results for 'tote bag' with a suggestion to correct my spelling.",
+                "preconditions": [
+                  "Ecommerce website is operational and accessible.",
+                  "Product catalog contains products with the term 'tote bag'.",
+                  "User is on the homepage of the website.",
+                  "Fuzzy matching functionality is enabled in the search engine."
+                ],
+                "testSteps": [
+                  "Enter 'tote bagg' in the search bar.",
+                  "Click the 'Search' button.",
+                  "Wait for the search results page to load.",
+                  "Verify that the search results page displays products containing the term 'tote bag'.",
+                  "Verify that the search results page displays a suggestion to correct the spelling to 'tote bag' (e.g., 'Did you mean: tote bag?')."
+                ],
+                "testData": {
+                  "inputValues": "tote bagg",
+                  "userCredentials": "N/A",
+                  "systemConfig": "Fuzzy matching enabled"
+                },
+                "expectedResult": "The search results page displays products containing the term 'tote bag'. The search results page displays a suggestion to correct the spelling to 'tote bag'.",
+                "riskLens": "Customer Experience",
+                "riskJustification": "Fuzzy matching improves search accuracy and relevance, leading to a better customer experience. Customers are more likely to find what they are looking for even if they misspell their search terms.",
+                "priority": "Medium",
+                "priorityJustification": "Fuzzy matching is a valuable feature that enhances the search experience. While not critical, it improves usability and customer satisfaction.",
+                "testType": "Functional - Positive Scenario",
+                "automatabilityLens": "Automatable",
+                "automationJustification": "This test case can be automated. The steps involve entering a misspelled search term and verifying the displayed results and spelling suggestion.",
+                "testDesignTechnique": "Error Guessing",
+                "coverageArea": "Happy Path"
+              }
+            ]
+          }
+        ],
+        "testSuiteSummary": {
+          "totalTestCases": 9,
+          "testCaseDistribution": {
+            "byUserStory": {
+              "US001": 9
+            },
+            "byPriority": {
+              "high": 4,
+              "medium": 4,
+              "low": 1
+            },
+            "byRiskLens": {
+              "businessCriticality": 0,
+              "customerExperience": 4,
+              "regulatoryCompliance": 2,
+              "operationalDependencies": 1,
+              "technicalComplexity": 2
+            },
+            "byAutomation": {
+              "automatable": 7,
+              "hard": 1,
+              "manualOnly": 1
+            },
+            "byTestType": {
+              "functionalPositive": 5,
+              "functionalNegative": 1,
+              "functionalBoundary": 0,
+              "nonFunctional": 2
+            }
+          },
+          "coverageAnalysis": {
+            "acceptanceCriteriaCovered": "100%",
+            "scenarioTypes": {
+              "happyPath": 6,
+              "negativeScenarios": 1,
+              "boundaryConditions": 0,
+              "performanceTests": 1
+            },
+            "riskCoverageAdequacy": "Comprehensive coverage for high-risk areas"
+          },
+          "automationReadiness": {
+            "automationPercentage": 78,
+            "automationBlockers": [
+              "Manual verification required for accessibility scenario",
+              "Specialized tools required for performance and security testing"
+            ],
+            "automationRecommendations": [
+              "Prioritize high-risk automated test cases",
+              "Set up test data management for automation",
+              "Integrate security and performance testing tools into the CI/CD pipeline"
+            ]
+          },
+          "dependenciesForPhase3": [
+            "Test environment setup with specific configuration (e.g., stemming enabled, fuzzy matching enabled)",
+            "Test data creation scripts (e.g., products with specific prices, products with misspellings)",
+            "User account provisioning",
+            "System integration endpoints",
+            "Load testing tools and infrastructure",
+            "Security testing tools and expertise",
+            "Accessibility testing tools and expertise"
+          ]
+        },
+        "requirementsTraceabilityMatrix": {
+          "rtmTable": [
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC1",
+              "acceptanceCriteriaDescription": "Given I am on the homepage, When I enter \"tote bag\" in the search bar and click search, Then I see a list of tote bag products.",
+              "testCaseIds": [
+                "TC001-001"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Customer Experience",
+              "priority": "High",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC2",
+              "acceptanceCriteriaDescription": "Given I am on the search results page for tote bags, When I apply a price filter of \"$50 - $100\", Then I see only tote bags within that price range.",
+              "testCaseIds": [
+                "TC001-002"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Customer Experience",
+              "priority": "High",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC3",
+              "acceptanceCriteriaDescription": "Given I am on the search results page, When I apply a filter that results in no products, Then I see a \"No results found\" message.",
+              "testCaseIds": [
+                "TC001-003"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Customer Experience",
+              "priority": "Medium",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC4",
+              "acceptanceCriteriaDescription": "Given I enter a search term that contains special characters (e.g., \"tote bag!\"), When I click search, Then the special characters are ignored and the search is performed for \"tote bag\".",
+              "testCaseIds": [
+                "TC001-004"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Technical Complexity & Migration Risk",
+              "priority": "Medium",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC5",
+              "acceptanceCriteriaDescription": "Given the product catalog contains over 10,000 tote bags, When I perform a search and apply a price filter, Then the search results are returned in less than 2 seconds under peak load (100 concurrent users).",
+              "testCaseIds": [
+                "TC001-005"
+              ],
+              "testTypes": [
+                "Non-Functional"
+              ],
+              "riskLens": "Operational Dependencies",
+              "priority": "High",
+              "coverageStatus": "Covered",
+              "automationStatus": "Hard"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC6",
+              "acceptanceCriteriaDescription": "Given I attempt to inject malicious code into the search bar, When I click search, Then the application prevents the code from being executed and displays a standard search results page. The application logs the attempted injection for security auditing.",
+              "testCaseIds": [
+                "TC001-006"
+              ],
+              "testTypes": [
+                "Non-Functional"
+              ],
+              "riskLens": "Regulatory & Compliance Exposure",
+              "priority": "High",
+              "coverageStatus": "Covered",
+              "automationStatus": "Hard"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC7",
+              "acceptanceCriteriaDescription": "Given I search for 'tote' When the search functionality uses stemming, Then I see results for 'tote bag' and 'totes'.",
+              "testCaseIds": [
+                "TC001-007"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Customer Experience",
+              "priority": "Medium",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC8",
+              "acceptanceCriteriaDescription": "Given I am using a screen reader, When I navigate to the search bar, Then the screen reader announces the purpose of the search bar and provides instructions on how to use it.",
+              "testCaseIds": [
+                "TC001-008"
+              ],
+              "testTypes": [
+                "Non-Functional"
+              ],
+              "riskLens": "Regulatory & Compliance Exposure",
+              "priority": "High",
+              "coverageStatus": "Covered",
+              "automationStatus": "Manual-only"
+            },
+            {
+              "userStoryId": "US001",
+              "userStoryTitle": "As a returning shopper looking for a gift, I want to search for tote bags using keywords and filter by price range so that I can quickly find a suitable gift within my budget.",
+              "acceptanceCriteriaId": "AC9",
+              "acceptanceCriteriaDescription": "Given I search for a term that is misspelled (e.g., 'tote bagg'), When the search functionality uses fuzzy matching, Then I see results for 'tote bag' with a suggestion to correct my spelling.",
+              "testCaseIds": [
+                "TC001-009"
+              ],
+              "testTypes": [
+                "Functional"
+              ],
+              "riskLens": "Customer Experience",
+              "priority": "Medium",
+              "coverageStatus": "Covered",
+              "automationStatus": "Automated"
+            }
+          ],
+          "coverageAnalysis": {
+            "totalAcceptanceCriteria": 9,
+            "coveredCriteria": 9,
+            "partiallyConvered": 0,
+            "uncoveredCriteria": 0,
+            "coveragePercentage": 100,
+            "qualityGaps": [],
+            "riskAssessment": "Comprehensive coverage of all acceptance criteria. No significant quality risks identified."
+          },
+          "traceabilityValidation": {
+            "bidirectionalMappingComplete": true,
+            "allCriteriaHaveTestCases": true,
+            "allTestCasesTraceToRequirements": true,
+            "granularityAtACLevel": true,
+            "automationVisibilityComplete": true
+          }
+        },
+        "qualityMetrics": {
+          "traceabilityComplete": true,
+          "executionReady": true,
+          "maintenanceSuitable": true,
+          "auditCompliant": true
+        }
+      },
+      "metadata": {
+        "qualityScore": 92,
+        "qualityFeedback": "The test suite demonstrates a strong understanding of enterprise-grade quality assurance principles. The test cases are well-structured, detailed, and traceable to acceptance criteria. Risk assessment and automation classification are generally realistic. Coverage is comprehensive. The RTM is well-formed and provides excellent traceability. However, there are a few areas for improvement, particularly around data specificity and expanding test steps in certain cases to enhance repeatability and clarity. The priority distribution is within acceptable ranges. The test suite is generally execution-ready and maintenance-suitable.",
+        "qualityImprovements": [
+          "TC001-001: While the expected result includes a performance aspect ('The search results page loads within 2 seconds.'), this is not explicitly tested in the test steps. Consider adding a step to measure the page load time using a browser developer tool or a performance monitoring tool. This would make the test case more comprehensive and directly verifiable.",
+          "TC001-002: The test steps could be more specific regarding how the price filter is selected. For example, if it's a slider, specify the exact slider positions or pixel coordinates to ensure repeatability across different environments. If it's a checkbox, specify the exact label of the checkbox.",
+          "TC001-003: Consider adding a step to verify that *no* tote bag products are displayed on the page, in addition to verifying the 'No results found' message. This provides an additional layer of validation.",
+          "TC001-004: While the test case verifies that special characters are ignored, it doesn't explicitly test what happens if *only* special characters are entered. Add a test case (or modify this one) to cover that scenario. This is a valuable edge case.",
+          "TC001-005: The test steps mention using a load testing tool but lack detail on how the average response time is calculated and validated against the 2-second threshold. Add a step to explicitly state how the average response time will be calculated (e.g., 'Calculate the average response time using the load testing tool's built-in reporting features.') and how it will be compared to the expected result (e.g., 'Verify that the average response time is less than 2 seconds.').",
+          "TC001-006: The test case mentions checking the application server logs. Add a more specific step detailing *how* the logs will be checked (e.g., 'Access the application server logs using the appropriate credentials and log viewer.') and *what* to look for (e.g., 'Verify that the logs contain an entry indicating an attempted code injection, including the timestamp, user IP address, and the injected code snippet.').",
+          "Review and potentially refine the 'RiskLens' classifications. While generally appropriate, consider if 'Business Criticality' is underrepresented. For example, security vulnerabilities (TC001-006) could be argued to have a direct impact on business continuity and revenue, thus warranting a 'Business Criticality' classification in addition to 'Regulatory & Compliance Exposure'.",
+          "While the 'automatabilityLens' is generally accurate, ensure that the 'Hard' classifications (TC001-005, TC001-006) are periodically re-evaluated. As automation tools and techniques evolve, it may become feasible to automate aspects of these tests that were previously considered too difficult.",
+          "Consider adding test cases that explore boundary conditions for the price filter. For example, test the extreme ends of the price range (e.g., $0 - $1, $999 - $1000) to ensure that the filter handles these values correctly. This would enhance the coverage of the price filter functionality."
+        ],
+        "attemptsUsed": 1
+      }
+    },
+    "phase3": null
+  }
+}

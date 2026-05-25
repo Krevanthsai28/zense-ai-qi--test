@@ -1,0 +1,1 @@
+jmeter -n -t GenPerfScripts_API.jmx -q env.properties -l results.jtl

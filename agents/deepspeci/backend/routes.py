@@ -698,9 +698,7 @@ def process_document_stream(req: ProcessRequest):
                 yield f"data: {json.dumps(msg)}\n\n"
                 break
 
-    return StreamingResponse(_generate(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache",
-                                      "X-Accel-Buffering": "no"})
+    return StreamingResponse(_generate(), media_type="text/event-stream")
 
 
 @router.post("/process/cancel")

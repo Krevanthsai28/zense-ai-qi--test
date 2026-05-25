@@ -27,11 +27,8 @@ export interface UserStory {
   ac_quality?: ACQuality;
   _refinement_error?: string;
   _ac_generation_error?: string;
-  // Story approval status for KB save + pipeline handoff
+  // Story approval status for KB save
   approval_status?: StoryApprovalStatus;
-  approved_by?: string;
-  approved_at?: string;
-  edited?: boolean;
 }
 
 export interface ImprovementNote {

@@ -1,0 +1,81 @@
+{
+  "name": "ABBC",
+  "description": "Generated via PipelineBuilder",
+  "nodes": [
+    {
+      "id": "node-1-1772109719083",
+      "agentId": 1,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Requirement Intelligence",
+        "description": "Analyzes and refines user stories with business analyst and quality analyst expertise",
+        "icon": "📋",
+        "color": "#3B82F6",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-2-1772109723130",
+      "agentId": 2,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Test Intelligence",
+        "description": "Generates comprehensive test cases and scenarios based on requirements",
+        "icon": "🧪",
+        "color": "#10B981",
+        "status": "idle"
+      }
+    },
+    {
+      "id": "node-4-1772109725940",
+      "agentId": 4,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "label": "Defect Intelligence",
+        "description": "Analyzes test execution results and provides root cause analysis",
+        "icon": "🔍",
+        "color": "#EF4444",
+        "status": "idle"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "id": "conn-1772109736061",
+      "source": "node-1-1772109719083",
+      "target": "node-2-1772109723130",
+      "animated": true,
+      "mapping": [
+        {
+          "type": "filter",
+          "config": {
+            "includeExtensions": [
+              "json"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "estimatedTime": 115,
+    "totalAgents": 3,
+    "categories": [
+      "analysis",
+      "generation",
+      "intelligence"
+    ]
+  },
+  "id": "pipeline-1772109753256-fuutiz",
+  "created": "2026-02-26T12:42:33.256Z",
+  "modified": "2026-02-26T12:42:33.256Z"
+}

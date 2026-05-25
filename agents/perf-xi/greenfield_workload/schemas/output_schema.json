@@ -1,0 +1,62 @@
+{
+  "description": "Output schema for the Greenfield Predictive Performance Design Engine - Layer 2 Extraction",
+  "version": "1.0",
+  "categories": {
+    "personas": {
+      "type": "array",
+      "items": {
+        "required": ["name", "description"],
+        "optional": ["behaviour", "channel", "traffic_share"],
+        "description": "User persona identified from the BRD"
+      }
+    },
+    "journeys": {
+      "type": "array",
+      "items": {
+        "required": ["name", "steps"],
+        "optional": ["entry_point", "exit_point", "conversion_rate", "drop_off_points", "avg_duration"],
+        "description": "End-to-end user journey through the application"
+      }
+    },
+    "transactions": {
+      "type": "array",
+      "items": {
+        "required": ["name", "type"],
+        "optional": ["journey", "expected_latency", "description"],
+        "description": "Business transaction or API operation"
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "required": ["name", "purpose"],
+        "optional": ["provider", "protocol", "sla", "fallback"],
+        "description": "External system or third-party integration"
+      }
+    },
+    "volumetrics": {
+      "type": "array",
+      "items": {
+        "required": ["metric", "value"],
+        "optional": ["source"],
+        "description": "Traffic volume, user count, or load metric"
+      }
+    },
+    "nfrs": {
+      "type": "array",
+      "items": {
+        "required": ["requirement", "target"],
+        "optional": ["condition", "category"],
+        "description": "Non-functional requirement (performance, availability, etc.)"
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "required": ["assumption"],
+        "optional": ["value", "source", "type"],
+        "description": "Business or technical assumption"
+      }
+    }
+  }
+}

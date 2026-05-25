@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Execution RCA Analysis Report</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 10px; }
+        h2 { color: #34495e; margin-top: 35px; border-bottom: 2px solid #ecf0f1; padding-bottom: 8px; }
+        h3 { color: #16a085; margin-top: 25px; }
+        .summary-dashboard { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 10px; margin: 20px 0; }
+        .metric { display: inline-block; margin: 10px 20px; text-align: center; }
+        .metric-value { font-size: 2.2em; font-weight: bold; display: block; }
+        .metric-label { font-size: 0.9em; opacity: 0.9; }
+        .observation-box { background: #e8f4fd; border-left: 4px solid #3498db; padding: 15px; margin: 20px 0; border-radius: 5px; }
+        .insights-box { background: #e8f5e8; border-left: 4px solid #27ae60; padding: 15px; margin: 15px 0; border-radius: 5px; }
+        .cluster { border: 1px solid #ddd; margin: 15px 0; border-radius: 8px; overflow: hidden; }
+        .cluster-header { background: #3498db; color: white; padding: 15px; cursor: pointer; transition: background 0.3s; }
+        .cluster-header:hover { background: #2980b9; }
+        .cluster-content { display: none; padding: 20px; background: #fafafa; }
+        .cluster-content.expanded { display: block; }
+        .test-case { border-left: 4px solid #e74c3c; margin: 10px 0; padding: 10px; background: white; border-radius: 5px; }
+        .test-case-header { font-weight: bold; color: #c0392b; margin-bottom: 5px; }
+        .error-message { color: #e74c3c; font-family: monospace; background: #fff5f5; padding: 8px; border-radius: 4px; margin: 5px 0; font-size: 0.9em; }
+        .recommendations { background: #e8f5e8; border: 1px solid #4caf50; border-radius: 8px; padding: 20px; margin: 20px 0; }
+        .quick-win { background: #fff3cd; border-left: 4px solid #ffc107; padding: 12px; margin: 8px 0; border-radius: 4px; }
+        .strategic { background: #d1ecf1; border-left: 4px solid #17a2b8; padding: 12px; margin: 8px 0; border-radius: 4px; }
+        .evidence { background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; border-radius: 5px; margin: 15px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 0.95em; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background: #34495e; color: white; font-weight: bold; }
+        tr:nth-child(even) { background: #f9f9f9; }
+        tr:hover { background: #f0f0f0; }
+        .pattern-list { background: #fff; border: 1px solid #ddd; border-radius: 5px; padding: 15px; margin: 10px 0; }
+        .expand-btn { float: right; font-size: 1.2em; transition: transform 0.3s; }
+        .rotate { transform: rotate(180deg); }
+        .priority-critical { background: #fee; border-left: 4px solid #e74c3c; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-high { background: #fff3cd; border-left: 4px solid #f39c12; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-medium { background: #e7f3ff; border-left: 4px solid #3498db; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .priority-ongoing { background: #f0f0f0; border-left: 4px solid #95a5a6; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .footer { text-align: center; margin-top: 40px; padding: 20px; background: #f8f9fa; border-radius: 5px; }
+        @media print { .cluster-header { cursor: default; } .expand-btn { display: none; } .cluster-content { display: block !important; } }
+    </style>
+    <script>
+        function toggleCluster(element) {
+            const content = element.nextElementSibling;
+            const btn = element.querySelector('.expand-btn');
+            if (content.classList.contains('expanded')) {
+                content.classList.remove('expanded');
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            } else {
+                content.classList.add('expanded');
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            }
+        }
+        
+        function expandAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.add('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▲';
+                btn.classList.add('rotate');
+            });
+        }
+        
+        function collapseAll() {
+            const contents = document.querySelectorAll('.cluster-content');
+            const btns = document.querySelectorAll('.expand-btn');
+            contents.forEach(content => content.classList.remove('expanded'));
+            btns.forEach(btn => {
+                btn.innerHTML = '▼';
+                btn.classList.remove('rotate');
+            });
+        }
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Execution RCA Analysis Report</h1>
+        <p><strong>Report Generated:</strong> 5/3/2026, 9:30:50 am</p>
+        
+        <div class="summary-dashboard">
+            <h2 style="margin-top: 0; color: white;">📊 SUMMARY DASHBOARD</h2>
+            <div class="metric">
+                <span class="metric-value">494</span>
+                <span class="metric-label">Total Test Cases</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">324</span>
+                <span class="metric-label">Passed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">170</span>
+                <span class="metric-label">Failed</span>
+            </div>
+            <div class="metric">
+                <span class="metric-value">65.6%</span>
+                <span class="metric-label">Pass Rate</span>
+            </div>
+        </div>
+        
+        
+        <div class="observation-box">
+            <strong>💡 High-level Observation:</strong><br><br>
+            The test suite has a failure rate of 34.41%, indicating significant instability in the application. A large number of failures are due to element not found errors, suggesting issues with UI element stability or test script robustness.<br><br>A1. ISSUE CATEGORIZATION SUMMARY (MANDATORY TABLE)<br>| Issue Category | Count | Percentage of Failures | Percentage of Total Tests | Impact Level | Primary Root Cause |<br>|----------------|--------|----------------------|---------------------------|--------------|-------------------|<br>| 🔧 **Script Issues** | 135 | 79.41% | 27.33% | 🚨 Critical | Element locator instability |<br>| 🖥️ **Application Issues** | 15 | 8.82% | 3.04% | ⚠️ High | Backend service & business logic |<br>| 📊 **Data Issues** | 5 | 2.94% | 1.01% | 📋 Medium | Test data management |<br>| 🌐 **Environment Issues** | 0 | 0.00% | 0.00% | 🔧 Low | Infrastructure monitoring |<br>| 🔍 **Other Issues** | 15 | 8.82% | 3.04% | 📋 Medium | Requires investigation |<br>| **TOTAL** | **170** | **100.0%** | **34.41%** | | |<br><br>**Key Insights:**<br>• Script Issues dominance: 79.41% of failures are due to script issues, with element locator instability being the primary cause. The LittleBrownBook_Label element is a significant contributor.<br>• Secondary focus areas: Application issues and other issues require investigation, indicating potential backend or environmental problems.<br>• Minor issues: Data issues are present but less frequent.<br><br>B. FAILURE CLUSTERS & ROOT CAUSE SUMMARY (ENHANCED TABLE)<br><br>| Issue Category | Cluster | No. of Failures | % of Total Tests | Impact Level | Probable Root Cause | Suggested Fix |<br>|----------------|---------|----------------|------------------|--------------|---------------------|---------------|<br>| 🖥️ Application | API is Not working | 4 | 0.81% | ⚠️ High | Intermittent backend service unavailability. | Implement retry logic in test scripts and monitor API health. |<br>| 🖥️ Application | Connection Issues | 1 | 0.20% | ⚠️ High | Intermittent backend service unavailability. | Implement retry logic in test scripts and monitor API health. |<br>| 🖥️ Application | Data Mismatch | 3 | 0.61% | ⚠️ High | Data inconsistencies between UI and backend. | Investigate data synchronization issues and improve data validation in tests. |<br>| 🖥️ Application | Service Not Working | 1 | 0.20% | ⚠️ High | Intermittent backend service unavailability. | Implement retry logic in test scripts and monitor API health. |<br>| 🖥️ Application | UI Validation | 6 | 1.21% | ⚠️ High | UI validation failed. | Review UI validation logic. |<br>| 📊 Data | Consent Issues | 1 | 0.20% | 📋 Medium | Client consent validation failed. | Review client consent data and validation logic. |<br>| 📊 Data | Count Mismatch | 4 | 0.81% | 📋 Medium | Data inconsistencies between UI and backend. | Investigate data synchronization issues and improve data validation in tests. |<br>| 🔍 Other | Requires investigation | 15 | 3.04% | 📋 Medium | Requires investigation | Requires investigation | Requires investigation |<br>| 🔧 Script | Element Not Found • Add_new_client | 1 | 0.20% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | Element Not Found • back_button | 2 | 0.40% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | Element Not Found • Cancel_button | 2 | 0.40% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | Element Not Found • LittleBrownBook_Label | 6 | 1.21% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | Element Not Found • Other Elements | 111 | 22.47% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | Element Not Found • select_view_button | 11 | 2.23% | 🚨 Critical | Element locator is incorrect or element is not consistently present. | Review and update element locator. |<br>| 🔧 Script | JSON Path | 1 | 0.20% | 🚨 Critical | JSON Path is incorrect or data is not consistently present. | Review and update JSON Path. |<br><br>---CLUSTER START---<br>Issue Category: Application<br>Cluster Name: API is Not working<br>No. of Failures: 4<br>% of Total Tests: 0.81%<br>Impact Level: ⚠️ High<br>Root Cause: Intermittent backend service unavailability.<br>Category: Backend Service<br>Suggested Fix: Implement retry logic in test scripts and monitor API health.<br>All Failed Test Cases:<br>  • Test: CLIEN-16860__Validate the contents of have rewards to spend_ColleagueRole | Status: Fail | Time: 0:02:18 | Error: LBB_ValidationOfHaveRewardsToSpendTile_ColleagueRole | Logical Abort: 'API is Not working'. Status to override with: 'Fail'. Scope: Current Test case<br>  • Test: CLIEN-17631___Client Info Page Colleague Card Validation and Navigation Flow-Stores | Status: Fail | Time: 0:01:27 | Error: LBB_ValidationOfColleagueCardInTeamBook_Admin | Logical Abort: 'API is Not working'. Status to override with: 'Fail'. Scope: Current Test case<br>  • Test: CLIEN-17586__Individual Book View Display Validation_Store | Status: Fail | Time: 0:02:02 | Error: LBB_Individual Book View Displayll2 | Label can not be empty.<br>  • Test: CLIEN-17072___View contact method MYBook Amperity | Status: Fail | Time: 0:03:56 | Error: LBB_GenericClickElement | Element [label : Loyallist] is not found after waiting for: 160 seconds.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Application<br>Cluster Name: Connection Issues<br>No. of Failures: 1<br>% of Total Tests: 0.20%<br>Impact Level: ⚠️ High<br>Root Cause: Intermittent backend service unavailability.<br>Category: Backend Service<br>Suggested Fix: Implement retry logic in test scripts and monitor API health.<br>All Failed Test Cases:<br>  • Test: CLIEN-17112___Client Info Page Connection Insights and Spend Breakdown Validation-stores Admin | Status: Fail | Time: 0:02:15 | Error: LBB_GenericClickElement | Element [label : Search in my book] is not found after waiting for: 30 seconds.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Application<br>Cluster Name: Data Mismatch<br>No. of Failures: 3<br>% of Total Tests: 0.61%<br>Impact Level: ⚠️ High<br>Root Cause: Data inconsistencies between UI and backend.<br>Category: Backend Service<br>Suggested Fix: Investigate data synchronization issues and improve data validation in tests.<br>All Failed Test Cases:<br>  • Test: CLIEN-17353_Validate Client Card Details and UI Behavior in Global Book for Admin Access Role | Status: Fail | Time: 0:03:11 | Error: LBB_ValidationEachPillAPI | Error: LastName from API is not matching with UI Record<br>  • Test: CLIEN-17676_Validate region book against API for Admin role | Status: Fail | Time: 0:17:40 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: CLIEN-17143__Validate Top Filter Pills and Metrics in Book Views -Stores Book LL3 | Status: Fail | Time: 0:03:59 | Error: LBB_ValidationRegionBook | Error: Actual Lapsed Client is not matching with SFDC<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Application<br>Cluster Name: Service Not Working<br>No. of Failures: 1<br>% of Total Tests: 0.20%<br>Impact Level: ⚠️ High<br>Root Cause: Intermittent backend service unavailability.<br>Category: Backend Service<br>Suggested Fix: Implement retry logic in test scripts and monitor API health.<br>All Failed Test Cases:<br>  • Test: CLIEN-17112___Client Info Page Connection Insights and Spend Breakdown Validation-stores Admin | Status: Fail | Time: 0:02:15 | Error: LBB_GenericClickElement | Element [label : Search in my book] is not found after waiting for: 30 seconds.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Application<br>Cluster Name: UI Validation<br>No. of Failures: 6<br>% of Total Tests: 1.21%<br>Impact Level: ⚠️ High<br>Root Cause: UI validation failed.<br>Category: UI<br>Suggested Fix: Review UI validation logic.<br>All Failed Test Cases:<br>  • Test: CLIEN-21099_Epic 2913_Story 7128_Scenario 2_LL2_Viewing team data | Status: Fail | Time: 0:01:42 | Error: LBB_Viewing team data_Level2 | Verification failed for 'visit with connections matches and is Expected'. Expected: text matches regex 'Visits with connections:\s*0\b', but actual is: 'client_book_client_0 CHARLOTTE BENTACOURT TOP O...<br>  • Test: CLIEN-8027_EditWhatsApp | Status: Fail | Time: 0:04:44 | Error: LBB_ValidationofEditWhatsapp | Error: consent validation passed<br>  • Test: CLIEN-17585_No Matching Colleague Found with Invalid Search Input_LL1 | Status: Fail | Time: 0:02:47 | Error: LBB_NoColleagueFoundTeamBook | Element [label : select_view_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17145_ValidateStoreBookRestrictionsAndDataFormattingForColleagueRole | Status: Fail | Time: 0:01:30 | Error: LBB_ValidateStoreBookRestrictionsAndDataFormattingForColleagueRole | Element [label : client_book] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17733_Colleague Selection Based on Role and Hierarchy_Region | Status: Fail | Time: 0:03:39 | Error: LBB_ColleagueSelectionBasedOnRoleAndHierarchy_Region | Element [label : select_view_button] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-21326_Epic 2913_Story 7043 & Story 7048_Scenario 1_LL3_Validate sorting options for store , team , region,global & individual | Status: Fail | Time: 0:04:47 | Error: LBB_Campaign_ClickBackButton | Element LBB_CampaignBackButton_1 does not exist.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Data<br>Cluster Name: Consent Issues<br>No. of Failures: 1<br>% of Total Tests: 0.20%<br>Impact Level: 📋 Medium<br>Root Cause: Client consent validation failed.<br>Category: Test Data<br>Suggested Fix: Review client consent data and validation logic.<br>All Failed Test Cases:<br>  • Test: CLIEN-8027_EditWhatsApp | Status: Fail | Time: 0:04:44 | Error: LBB_ValidationofEditWhatsapp | Error: consent validation passed<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Data<br>Cluster Name: Count Mismatch<br>No. of Failures: 4<br>% of Total Tests: 0.81%<br>Impact Level: 📋 Medium<br>Root Cause: Data inconsistencies between UI and backend.<br>Category: Test Data<br>Suggested Fix: Investigate data synchronization issues and improve data validation in tests.<br>All Failed Test Cases:<br>  • Test: CLIEN21394_Epic 996_Story 7042 & Story 1653_Validate the outreach options tabs All, contacted &Not contacted for a campaign_Admin role | Status: Fail | Time: 0:03:03 | Error: LBB_CampaignTrackOutreachNotContacted | Error: No of Clients count is not matched with Displayed records<br>  • Test: CLIEN21393_Epic 996_Story 7042 & Story 1653_Validate the outreach options tabs All, contacted &Not contacted for a campaign_LL3 role | Status: Fail | Time: 0:02:32 | Error: LBB_CampaignTrackOutreachNotContacted | Error: No of Clients count is not matched with Displayed records<br>  • Test: CLIEN-17696___Validate Top Filter Pills and Metrics in Book Views -Team | Status: Fail | Time: 0:04:16 | Error: LBB_ValidationRegionBook | Error: Actual Lapsed Client is not matching with SFDC<br>  • Test: CLIEN-17702_Team Book Sub-header and Navigation Validation -LL3 Roles | Status: Fail | Time: 0:03:38 | Error: LBB_TeamBookView Display API Validation_LL3 | Error: Team Book X clients does not matched with UI Record<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Other<br>Cluster Name: Requires investigation<br>No. of Failures: 15<br>% of Total Tests: 3.04%<br>Impact Level: 📋 Medium<br>Root Cause: Requires investigation<br>Category: Requires investigation<br>Suggested Fix: Requires investigation<br>All Failed Test Cases:<br>  • Test: CLIEN-24874_Validate client info details for corporate role | Status: Pass | Time: 0:02:42 | Error:  |<br>  • Test: CLIEN-22342_Epic 2913_Story 7126_Scenario 1_Admin_Region level view in campaign page | Status: Pass | Time: 0:02:29 | Error:  |<br>  • Test: CLIEN-22341_Epic 2913_Story 7049_Scenario 1_LL1_Client card validations in colleague level view | Status: Pass | Time: 0:02:40 | Error:  |<br>  • Test: CLIEN-22342_Epic 2913_Story 7049_Scenario 1_Admin_Client card validations in colleague level view | Status: Pass | Time: 0:02:50 | Error:  |<br>  • Test: CLIEN-17722_Validate client 360 header against API for LL1 role | Status: Pass | Time: 0:02:24 | Error:  |<br>  • Test: CLIEN-17723_validate client 360 header against API for LL2 Role | Status: Pass | Time: 0:02:28 | Error:  |<br>  • Test: CLIEN-17721_Validate Client 360 against API_colleague role | Status: Pass | Time: 0:02:51 | Error:  |<br>  • Test: CLIEN-17574_Validate Client 360 header against API for LL3 Role | Status: Pass | Time: 0:04:09 | Error:  |<br>  • Test: CLIEN-17575_validate client 360 header against API for Admin Role | Status: Pass | Time: 0:02:13 | Error:  |<br>  • Test: CLIEN-21257_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for Admin role | Status: Pass | Time: 0:01:35 | Error:  |<br>  • Test: CLIEN-21258_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL1 role | Status: Pass | Time: 0:01:13 | Error:  |<br>  • Test: CLIEN21259_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL2 role | Status: Pass | Time: 0:01:22 | Error:  |<br>  • Test: CLIEN21260_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL3 role | Status: Pass | Time: 0:01:15 | Error:  |<br>  • Test: CLIEN22343_Epic 2913_Story 7049_Scenario 1_LL3_Client card validations in colleague level view | Status: Pass | Time: 0:03:07 | Error:  |<br>  • Test: CLIEN_22323-Epic 2913_Story 7049_Scenario 1_LL2_Client card validations in colleague level view | Status: Pass | Time: 0:02:52 | Error:  |<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Script<br>Cluster Name: Element Not Found • Add_new_client<br>No. of Failures: 1<br>% of Total Tests: 0.20%<br>Impact Level: 🚨 Critical<br>Root Cause: Element locator is incorrect or element is not consistently present.<br>Category: Automation Framework<br>Suggested Fix: Review and update element locator.<br>All Failed Test Cases:<br>  • Test: CLIEN-17717_LBB_Team Book Seller Display and Interaction Bubble Validation • LL2 | Status: Fail | Time: 0:02:48 | Error: LBB_ValidateTeamBook Page • Client Card • Connections_LL2 | Error fetching JSON node: '$.data.members[0].connections[0].['firstName','lastName']' value. Error: 'No results for path: $['data']['members'][0]['connections'][0]['firstName','lastName']'<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Script<br>Cluster Name: Element Not Found • back_button<br>No. of Failures: 2<br>% of Total Tests: 0.40%<br>Impact Level: 🚨 Critical<br>Root Cause: Element locator is incorrect or element is not consistently present.<br>Category: Automation Framework<br>Suggested Fix: Review and update element locator.<br>All Failed Test Cases:<br>  • Test: CLIEN-22370 Team Book Top Filter Pills_ Global Access Role | Status: Fail | Time: 0:03:52 | Error: LBB_GenericClickElement | Element [label : back_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN_22017_Epic 2913_Story 7147_Validate details in select a view page for Admin role | Status: Fail | Time: 0:02:56 | Error: LBB_Campaign_ClickBackButton | Element LBB_CampaignBackButton_1 does not exist.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Script<br>Cluster Name: Element Not Found • Cancel_button<br>No. of Failures: 2<br>% of Total Tests: 0.40%<br>Impact Level: 🚨 Critical<br>Root Cause: Element locator is incorrect or element is not consistently present.<br>Category: Automation Framework<br>Suggested Fix: Review and update element locator.<br>All Failed Test Cases:<br>  • Test: CLIEN-20426_Epic_3227_Story 8003_LL2VerifiesInfoPageAccess,Header,Cancel,ClientName,TeamLeader,AndLoyaltyBadgeLogic | Status: Fail | Time: 0:02:19 | Error: LBB_ValidateClientInfoPage_Team_top of page_LL2 | Element [label : Cancel] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-19510_LL3_Add email_Unable to save changes popup when user tries to save the existing data again | Status: Fail | Time: 0:04:23 | Error: LBB_GenericClickElement | Element [label : Cancel] is not found after waiting for: 30 seconds.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Script<br>Cluster Name: Element Not Found • LittleBrownBook_Label<br>No. of Failures: 6<br>% of Total Tests: 1.21%<br>Impact Level: 🚨 Critical<br>Root Cause: Element locator is incorrect or element is not consistently present.<br>Category: Automation Framework<br>Suggested Fix: Review and update element locator.<br>All Failed Test Cases:<br>  • Test: CLIEN-17134_LBB_Global Book Region Selection and Navigation Validation for Global Access Role | Status: Fail | Time: 0:09:03 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: CLIEN-17105_LBB_ValidateCreateEditDeleteNextStep | Status: Fail | Time: 0:08:58 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: CLIEN-17080_Validate teambook against API for admin role | Status: Fail | Time: 0:08:46 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: CLIEN-22371_Team Book Top Filter Pills_ StoreAccess Role | Status: Fail | Time: 0:07:57 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: CLIEN-20423_Epic_3227_Story 8005_LL2 verifies spend, visits, last visit, and progress bar logic for Team Book Info page | Status: Fail | Time: 0:09:01 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>  • Test: LBB_CLIEN-17692___Add Connections Validation, Tagging, and Messaging Flow_LL2 | Status: Fail | Time: 0:08:36 | Error: LBB_Login | Element LittleBrownBook_Label does not exist.<br>---CLUSTER END---<br><br>---CLUSTER START---<br>Issue Category: Script<br>Cluster Name: Element Not Found • Other Elements<br>No. of Failures: 111<br>% of Total Tests: 22.47%<br>Impact Level: 🚨 Critical<br>Root Cause: Element locator is incorrect or element is not consistently present.<br>Category: Automation Framework<br>Suggested Fix: Review and update element locator.<br>All Failed Test Cases:<br>  • Test: CLIEN-25030 Business/Corporate Profile Header | Status: Fail | Time: 0:04:27 | Error: LBB_GenericClickElement | Element [label : client_book] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN_17657_LBB_My Book Validation with no clients found-LL3 | Status: Fail | Time: 0:03:40 | Error: LBB_MyBookWithoutClients | Element [label : 0 Clients] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN_17655_LBB_My Book validation when no clients found-LL1 | Status: Fail | Time: 0:03:51 | Error: LBB_MyBookWithoutClients | Element [label : 0 Clients] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN_17656_LBB_My Book Validation with no clients found-LL2 | Status: Fail | Time: 0:03:36 | Error: LBB_MyBookWithoutClients | Element [label : 0 Clients] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN_17658_LBB_My Book Validation with no clients found-Admin | Status: Fail | Time: 0:03:42 | Error: LBB_MyBookWithoutClients | Element [label : 0 Clients] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN21394_Epic 996_Story 7042 & Story 1653_Validate the outreach options tabs All, contacted &Not contacted for a campaign_Admin role | Status: Fail | Time: 0:03:03 | Error: LBB_CampaignTrackOutreachNotContacted | Error: No of Clients count is not matched with Displayed records<br>  • Test: CLIEN_16744_Validate MY BOOK page details | Status: Fail | Time: 0:04:59 | Error: LBB_Outreach from Client Book SMS and Email | Element [label : CONTACT OPTIONS] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-20521_LBB_Validate the search results for colleague book_LL1 | Status: Fail | Time: 0:04:35 | Error: LBB_Validate the search results for colleague book_LL1 | Element [label : 1 matching client] does not exist.<br>  • Test: CLIEN_20413_Epic_2815_Story 8042_AddsRemovesAndManagesPotentialColleaguesInConnections_Level1 | Status: Fail | Time: 0:02:37 | Error: LBB_AddsRemovesAndManagesPotentialColleaguesInConnections_Level1 | Element [label : add_connections_button] is not found after waiting for: 30 seconds.<br>  • Test: LBB_CLIEN-17694___Add Connections Validation, Tagging, and Messaging Flow_LL1 | Status: Fail | Time: 0:03:40 | Error: LBB_Add Connections Validation, Tagging, and Messaging Flow_LL1 | Element [label : edit_connections_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN_Epic 2611_Story 2615_Scenario 1_LBB_Agenda-overdue next steps_LL2 role | Status: Fail | Time: 0:02:05 | Error: LBB_Agenda-overdue next steps_LL2 role | Element [label : overdue_banner] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-19506_LBB-Verify shopping pass billing info and update the details | Status: Fail | Time: 0:01:52 | Error: LBB_Verify shopping pass billing info and update the details | Element [label : edit_billing_button_59th street apt 201, building b towndale, ny 54321] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17054___Search with Valid Data where data not in DB | Status: Fail | Time: 0:02:30 | Error: LBB_17054___Search with Valid Data where data not in DB | Element [label : Try searching by phone number, email or Loyallist ID.] does not exist.<br>  • Test: CLIEN-20253_Epic_421_Story_1654_ValidateTheNoNextStepsFoundDetails_Colleague | Status: Fail | Time: 0:04:00 | Error: LBB_ValidateNoNextSteps_Colleague | Element [label : Upcoming] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-17126_LBB_Team Book Seller Display and Interaction Bubble Validation_One Connection • LL1 | Status: Fail | Time: 0:05:14 | Error: LBB_ValidateTeamBook Page • Client Card • Connections | LBB_ColleagueBookResultsis an Abstract element with no identification attributes specified. Failed to locate the element.<br>  • Test: CLIEN-19954_LBB_Validate if user able to load individual book and search criteria in select a view page_LL1 role | Status: Fail | Time: 0:04:12 | Error: LBB_Validate if user able to load individual book and search criteria in select a view page_LL1 role | Element [label : select_view_button] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-17631___Client Info Page Colleague Card Validation and Navigation Flow-Stores | Status: Fail | Time: 0:01:27 | Error: LBB_ValidationOfColleagueCardInTeamBook_Admin | Logical Abort: 'API is Not working'. Status to override with: 'Fail'. Scope: Current Test case<br>  • Test: LBB_CLIEN-17736___Manage Connections Multi-Select, Role-Based Visibility, and Removal Flow-Global | Status: Fail | Time: 0:01:48 | Error: LBB_17736___Manage Connections Multi-Select, Role-Based Visibility, and Removal Flow-Global | Element [label : add_connections_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17093_Add a New customer functionality_Email | Status: Fail | Time: 0:05:06 | Error: LBB_NewClientEnterClientInfo | Could not find web element: LBB_PhoneNumberPath<br>  • Test: CLIEN-17685___Wallet Section No Access to Shopping Passes_Admin | Status: Fail | Time: 0:02:10 | Error: LBB_WalletSectionNoAccessToShoppingPasses_Admin | Element [label : associate_1] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17093_Add a New customer functionality_Text | Status: Fail | Time: 0:07:32 | Error: LBB_GenericClickElement | Element [label : CLIENT CONSENT You are about to create a new client in your book and in the global book. Do you have client consent?] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-22006_Epic 1752_Story 6165_6166_Manage campaigns • View campaign lists for Admin role | Status: Fail | Time: 0:00:59 | Error: LBB_ManageCampaigns_ValidateActiveTabData | Failed to get number at instance: 1. Error: 'Instance number: 1 out of bounds. Given text 'active_tab Active' only has 0 number(s).'<br>  • Test: CLIEN-22370 Team Book Top Filter Pills_ Global Access Role | Status: Fail | Time: 0:03:52 | Error: LBB_GenericClickElement | Element [label : back_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-20403_Epic_5211_Story_8036__ValidateTheRemoveCustomerFromColleaguesBooks_ LL2 | Status: Fail | Time: 0:01:51 | Error: LBB_RemoveCustomerFromColleaguebook_LL2 | Element [label : client_book] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN-17567_ManageConnectionsRemoveSellerAndValidateUpdatesInClientBook&Wallet_Store | Status: Fail | Time: 0:01:55 | Error: LBB_ManageConnectionsRemoveSellerAndValidateUpdatesInClientBook&Wallet_Level2 | Element [label : edit_connections_button] is not found after waiting for: 30 seconds.<br>  • Test: CLIEN_19965_Epic 3287_Story_7939_Scenario 2_Validate the region book when having 1 connection | Status: Fail | Time: 0:10:51 | Error: LBB_ClickOnClientsConnections | Element [label : Connected on] is not found after waiting for: 160 seconds.<br>  • Test: CLIEN-21094_Epic 2611_Story 15405_Scenario 1_Edit steps and validate in client profile and calendar page_LL2 role | Status: Fail | Time: 0:03:33 | Error: LBB_ActivityTab_ValidateUpcomingActivity | Element [label : NEXT STEP DETAILS] does not exist.<br>  • Test: CLIEN-21092_Epic 2611_Story 15405_Scenario 1_Edit steps and validate in client profile and calendar page_Admin role | Status: Fail | Time: 0:07:04 | Error: LBB_ActivityTab_ValidateUpcomingActivity | Element [label : NEXT STEP DETAILS] does not exist.<br>  • Test: CLIEN-17714_Potential New Clients Card Details and Visual Indicators_Level3 | Status: Fail | Time: 0:02:10 | Error: LBB_ValidatePotentialNewClientPage | Found 3 instances of web element LBB_PotentialClientListCount on the screen, but expected 6.<br>  • Test: CLIEN-19942_Epic 2741_Story 7672_Create new notes from plus action button_LL1 Role | Status: Fail | Time: 0:03:19 | Error: LBB_ValidateDeletedNotes | Element [label : SWETHA] exists on the screen,
+        </div>
+        
+        
+        
+        <h2>📊 ISSUE CATEGORIZATION SUMMARY</h2>
+        <table>
+            <tr>
+                <th>Issue Category</th>
+                <th>Count</th>
+                <th>% of Failures</th>
+                <th>% of Total Tests</th>
+                <th>Impact Level</th>
+                <th>Primary Root Cause</th>
+            </tr>
+            
+            <tr>
+                <td><strong>Script Issues</strong></td>
+                <td>135</td>
+                <td>79.4%</td>
+                <td>27.3%</td>
+                <td>Critical</td>
+                <td>Element locator instability</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Application Issues</strong></td>
+                <td>15</td>
+                <td>8.8%</td>
+                <td>3.0%</td>
+                <td>High</td>
+                <td>Backend service & business logic</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Data Issues</strong></td>
+                <td>5</td>
+                <td>2.9%</td>
+                <td>1.0%</td>
+                <td>Medium</td>
+                <td>Test data management</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Other Issues</strong></td>
+                <td>15</td>
+                <td>8.8%</td>
+                <td>3.0%</td>
+                <td>Medium</td>
+                <td>Requires investigation</td>
+            </tr>
+            
+        </table>
+        
+        <div class="insights-box">
+            <h3 style="margin-top: 0;">🔑 Key Insights from Categorization:</h3>
+            <ul>
+                
+                <li><strong>Script Issues dominate</strong> with 79.4% of all failures</li>
+                <li><strong>Secondary focus areas:</strong> Application Issues (8.8%), Data Issues (2.9%)</li>
+                <li><strong>Total impact:</strong> 170 failures across 494 test cases</li>
+                
+            </ul>
+        </div>
+        
+        
+        <h2>🔧 FAILURE CLUSTERS & ROOT CAUSE ANALYSIS</h2>
+        
+        
+        <h3>Cluster Summary Table</h3>
+        <table>
+            <tr>
+                <th>Issue Category</th>
+                <th>Cluster</th>
+                <th>No. of Failures</th>
+                <th>Example Test Cases</th>
+                <th>Probable Root Cause</th>
+                <th>Suggested Fix</th>
+            </tr>
+            
+            <tr>
+                <td><strong>Application</strong></td>
+                <td>API is Not working</td>
+                <td>4</td>
+                <td>0.81%</td>
+                <td>Intermittent backend service unavailability.</td>
+                <td>Implement retry logic in test scripts and monitor API health.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Application</strong></td>
+                <td>Connection Issues</td>
+                <td>1</td>
+                <td>0.20%</td>
+                <td>Intermittent backend service unavailability.</td>
+                <td>Implement retry logic in test scripts and monitor API health.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Application</strong></td>
+                <td>Data Mismatch</td>
+                <td>3</td>
+                <td>0.61%</td>
+                <td>Data inconsistencies between UI and backend.</td>
+                <td>Investigate data synchronization issues and improve data validation in tests.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Application</strong></td>
+                <td>Service Not Working</td>
+                <td>1</td>
+                <td>0.20%</td>
+                <td>Intermittent backend service unavailability.</td>
+                <td>Implement retry logic in test scripts and monitor API health.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Application</strong></td>
+                <td>UI Validation</td>
+                <td>6</td>
+                <td>1.21%</td>
+                <td>UI validation failed.</td>
+                <td>Review UI validation logic.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Data</strong></td>
+                <td>Consent Issues</td>
+                <td>1</td>
+                <td>0.20%</td>
+                <td>Client consent validation failed.</td>
+                <td>Review client consent data and validation logic.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Data</strong></td>
+                <td>Count Mismatch</td>
+                <td>4</td>
+                <td>0.81%</td>
+                <td>Data inconsistencies between UI and backend.</td>
+                <td>Investigate data synchronization issues and improve data validation in tests.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Other</strong></td>
+                <td>Requires investigation</td>
+                <td>15</td>
+                <td>3.04%</td>
+                <td>Requires investigation</td>
+                <td>Requires investigation</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - Add_new_client</td>
+                <td>1</td>
+                <td>0.20%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - back_button</td>
+                <td>2</td>
+                <td>0.40%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - Cancel_button</td>
+                <td>2</td>
+                <td>0.40%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - LittleBrownBook_Label</td>
+                <td>6</td>
+                <td>1.21%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - Other Elements</td>
+                <td>111</td>
+                <td>22.47%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>Element Not Found - select_view_button</td>
+                <td>11</td>
+                <td>2.23%</td>
+                <td>Element locator is incorrect or element is not consistently present.</td>
+                <td>Review and update element locator.</td>
+            </tr>
+            
+            <tr>
+                <td><strong>Script</strong></td>
+                <td>JSON Path</td>
+                <td>1</td>
+                <td>0.20%</td>
+                <td>JSON Path is incorrect or data is not consistently present.</td>
+                <td>Review and update JSON Path.</td>
+            </tr>
+            
+        </table>
+        
+        
+        <h3>🔍 Interactive Failure Clusters</h3>
+        <p><em>Click on each cluster to expand and view detailed test case information:</em></p>
+        <p>
+            <button onclick="expandAll()" style="background: #3498db; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Expand All</button>
+            <button onclick="collapseAll()" style="background: #95a5a6; color: white; border: none; padding: 8px 15px; border-radius: 5px; margin: 5px; cursor: pointer;">Collapse All</button>
+        </p>
+        
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 API is Not working (4 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Application
+Cluster Name: API is Not working
+No. of Failures: 4
+% of Total Tests: 0.81%
+Impact Level: ⚠️ High
+Root Cause: Intermittent backend service unavailability.
+Category: Backend Service</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Application</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> ⚠️ High - 0.8% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Intermittent backend service unavailability.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Implement retry logic in test scripts and monitor API health.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (4):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-16860__Validate the contents of have rewards to spend_ColleagueRole</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:18</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationOfHaveRewardsToSpendTile_ColleagueRole  |  Logical Abort: 'API is Not working'. Status to override with: 'Fail'. Scope: Current Test case</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-17631___Client Info Page Colleague Card Validation and Navigation Flow-Stores</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:27</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationOfColleagueCardInTeamBook_Admin  |  Logical Abort: 'API is Not working'. Status to override with: 'Fail'. Scope: Current Test case</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-17586__Individual Book View Display Validation_Store</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:02</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Individual Book View Displayll2  |  Label can not be empty.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 4: CLIEN-17072___View contact method MYBook Amperity</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:56</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_GenericClickElement  |  Element [label : Loyallist] is not found after waiting for: 160 seconds.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Connection Issues (1 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Application
+Cluster Name: Connection Issues
+No. of Failures: 1
+% of Total Tests: 0.20%
+Impact Level: ⚠️ High
+Root Cause: Intermittent backend service unavailability.
+Category: Backend Service</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Application</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> ⚠️ High - 0.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Intermittent backend service unavailability.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Implement retry logic in test scripts and monitor API health.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (1):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-17112___Client Info Page Connection Insights and Spend Breakdown Validation-stores Admin</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:15</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_GenericClickElement  |  Element [label : Search in my book] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Data Mismatch (3 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Application
+Cluster Name: Data Mismatch
+No. of Failures: 3
+% of Total Tests: 0.61%
+Impact Level: ⚠️ High
+Root Cause: Data inconsistencies between UI and backend.
+Category: Backend Service</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Application</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> ⚠️ High - 0.6% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Data inconsistencies between UI and backend.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Investigate data synchronization issues and improve data validation in tests.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (3):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-17353_Validate Client Card Details and UI Behavior in Global Book for Admin Access Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:11</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationEachPillAPI  |  Error: LastName from API is not matching with UI Record</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-17676_Validate region book against API for Admin role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:17:40</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-17143__Validate Top Filter Pills and Metrics in Book Views -Stores Book LL3</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:59</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationRegionBook  |  Error: Actual Lapsed Client is not matching with SFDC</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Service Not Working (1 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Application
+Cluster Name: Service Not Working
+No. of Failures: 1
+% of Total Tests: 0.20%
+Impact Level: ⚠️ High
+Root Cause: Intermittent backend service unavailability.
+Category: Backend Service</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Application</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> ⚠️ High - 0.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Intermittent backend service unavailability.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Implement retry logic in test scripts and monitor API health.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (1):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-17112___Client Info Page Connection Insights and Spend Breakdown Validation-stores Admin</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:15</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_GenericClickElement  |  Element [label : Search in my book] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 UI Validation (6 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Application
+Cluster Name: UI Validation
+No. of Failures: 6
+% of Total Tests: 1.21%
+Impact Level: ⚠️ High
+Root Cause: UI validation failed.
+Category: UI</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Application</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> ⚠️ High - 1.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">UI validation failed.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review UI validation logic.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (6):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-21099_Epic 2913_Story 7128_Scenario 2_LL2_Viewing team data</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:42</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Viewing team data_Level2  |  Verification failed for 'visit with connections matches and is Expected'. Expected: text matches regex 'Visits with connections:\s*0\b', but actual is: 'client_book_client_0 CHARLOTTE BENTACOURT TOP O...</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-8027_EditWhatsApp</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:44</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationofEditWhatsapp  |  Error: consent validation passed</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-17585_No Matching Colleague Found with Invalid Search Input_LL1</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:47</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_NoColleagueFoundTeamBook  |  Element [label : select_view_button] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 4: CLIEN-17145_ValidateStoreBookRestrictionsAndDataFormattingForColleagueRole</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:30</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidateStoreBookRestrictionsAndDataFormattingForColleagueRole  |  Element [label : client_book] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 5: CLIEN-17733_Colleague Selection Based on Role and Hierarchy_Region</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:39</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ColleagueSelectionBasedOnRoleAndHierarchy_Region  |  Element [label : select_view_button] is not found after waiting for: 160 seconds.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 6: CLIEN-21326_Epic 2913_Story 7043 & Story 7048_Scenario 1_LL3_Validate sorting options for store , te...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:47</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Campaign_ClickBackButton  |  Element LBB_CampaignBackButton_1 does not exist.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Consent Issues (1 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Data
+Cluster Name: Consent Issues
+No. of Failures: 1
+% of Total Tests: 0.20%
+Impact Level: 📋 Medium
+Root Cause: Client consent validation failed.
+Category: Test Data</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Data</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 📋 Medium - 0.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Client consent validation failed.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review client consent data and validation logic.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (1):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-8027_EditWhatsApp</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:44</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationofEditWhatsapp  |  Error: consent validation passed</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Count Mismatch (4 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Data
+Cluster Name: Count Mismatch
+No. of Failures: 4
+% of Total Tests: 0.81%
+Impact Level: 📋 Medium
+Root Cause: Data inconsistencies between UI and backend.
+Category: Test Data</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Data</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 📋 Medium - 0.8% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Data inconsistencies between UI and backend.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Investigate data synchronization issues and improve data validation in tests.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (4):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN21394_Epic 996_Story 7042 & Story 1653_Validate the outreach options tabs All, contacted &Not c...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:03</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_CampaignTrackOutreachNotContacted  |  Error: No of Clients count is not matched with Displayed records</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN21393_Epic 996_Story 7042 & Story 1653_Validate the outreach options tabs All, contacted &Not c...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:32</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_CampaignTrackOutreachNotContacted  |  Error: No of Clients count is not matched with Displayed records</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-17696___Validate Top Filter Pills and Metrics in Book Views -Team</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:16</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidationRegionBook  |  Error: Actual Lapsed Client is not matching with SFDC</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 4: CLIEN-17702_Team Book Sub-header and Navigation Validation -LL3 Roles</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:38</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_TeamBookView Display API Validation_LL3  |  Error: Team Book X clients does not matched with UI Record</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Requires investigation (15 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Other
+Cluster Name: Requires investigation
+No. of Failures: 15
+% of Total Tests: 3.04%
+Impact Level: 📋 Medium
+Root Cause: Requires investigation
+Category: Requires investigation</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Other</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 📋 Medium - 3.0% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Requires investigation</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Requires investigation</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (15):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-24874_Validate client info details for corporate role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:42</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-22342_Epic 2913_Story 7126_Scenario 1_Admin_Region level view in campaign page</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:29</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-22341_Epic 2913_Story 7049_Scenario 1_LL1_Client card validations in colleague level view</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:40</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 4: CLIEN-22342_Epic 2913_Story 7049_Scenario 1_Admin_Client card validations in colleague level view</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:50</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 5: CLIEN-17722_Validate client 360 header against API for LL1 role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:24</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 6: CLIEN-17723_validate client 360 header against API for LL2 Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:28</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 7: CLIEN-17721_Validate Client 360 against API_colleague role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:51</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 8: CLIEN-17574_Validate Client 360 header against API for LL3 Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:09</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 9: CLIEN-17575_validate client 360 header against API for Admin Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:13</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 10: CLIEN-21257_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for Admin ...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:35</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 11: CLIEN-21258_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL1 ro...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:13</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 12: CLIEN21259_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL2 rol...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:22</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 13: CLIEN21260_Epic 2913_Story 11942_Validate details in select a view page_Find a colleague for LL3 rol...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:01:15</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 14: CLIEN22343_Epic 2913_Story 7049_Scenario 1_LL3_Client card validations in colleague level view</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:07</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 15: CLIEN_22323-Epic 2913_Story 7049_Scenario 1_LL2_Client card validations in colleague level view</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Pass</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:52</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br> | </div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Element Not Found - Add_new_client (1 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Script
+Cluster Name: Element Not Found - Add_new_client
+No. of Failures: 1
+% of Total Tests: 0.20%
+Impact Level: 🚨 Critical
+Root Cause: Element locator is incorrect or element is not consistently present.
+Category: Automation Framework</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Script</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 🚨 Critical - 0.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Element locator is incorrect or element is not consistently present.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review and update element locator.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (1):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-17717_LBB_Team Book Seller Display and Interaction Bubble Validation - LL2</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:48</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidateTeamBook Page - Client Card - Connections_LL2  |  Error fetching JSON node: '$.data.members[0].connections[0].['firstName','lastName']' value. Error: 'No results for path: $['data']['members'][0]['connections'][0]['firstName','lastName']'</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Element Not Found - back_button (2 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Script
+Cluster Name: Element Not Found - back_button
+No. of Failures: 2
+% of Total Tests: 0.40%
+Impact Level: 🚨 Critical
+Root Cause: Element locator is incorrect or element is not consistently present.
+Category: Automation Framework</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Script</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 🚨 Critical - 0.4% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Element locator is incorrect or element is not consistently present.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review and update element locator.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (2):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-22370 Team Book Top Filter Pills_ Global Access Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:03:52</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_GenericClickElement  |  Element [label : back_button] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN_22017_Epic 2913_Story 7147_Validate details in select a view page for Admin role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:56</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Campaign_ClickBackButton  |  Element LBB_CampaignBackButton_1 does not exist.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Element Not Found - Cancel_button (2 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Script
+Cluster Name: Element Not Found - Cancel_button
+No. of Failures: 2
+% of Total Tests: 0.40%
+Impact Level: 🚨 Critical
+Root Cause: Element locator is incorrect or element is not consistently present.
+Category: Automation Framework</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Script</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 🚨 Critical - 0.4% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Element locator is incorrect or element is not consistently present.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review and update element locator.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (2):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-20426_Epic_3227_Story 8003_LL2VerifiesInfoPageAccess,Header,Cancel,ClientName,TeamLeader,AndLo...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:02:19</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_ValidateClientInfoPage_Team_top of page_LL2  |  Element [label : Cancel] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-19510_LL3_Add email_Unable to save changes popup when user tries to save the existing data aga...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:04:23</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_GenericClickElement  |  Element [label : Cancel] is not found after waiting for: 30 seconds.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        <div class="cluster">
+            <div class="cluster-header" onclick="toggleCluster(this)">
+                <strong>🚨 Element Not Found - LittleBrownBook_Label (6 failures)</strong>
+                <span class="expand-btn">▼</span>
+            </div>
+            <div class="cluster-content">
+                <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #2c3e50;">📊 Root Cause Analysis</h4>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Category:</strong> Script
+Cluster Name: Element Not Found - LittleBrownBook_Label
+No. of Failures: 6
+% of Total Tests: 1.21%
+Impact Level: 🚨 Critical
+Root Cause: Element locator is incorrect or element is not consistently present.
+Category: Automation Framework</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Issue Category:</strong> Script</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Impact:</strong> 🚨 Critical - 1.2% of total test execution affected</p>
+                    <p style="line-height: 1.8; margin: 8px 0;"><strong>Root Cause:</strong><br><span style="display: block; margin-top: 5px; padding-left: 10px; border-left: 3px solid #3498db;">Element locator is incorrect or element is not consistently present.</span></p>
+                </div>
+                
+                <div style="background: #e8f5e9; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                    <h4 style="margin-top: 0; color: #27ae60;">💡 Recommendation</h4>
+                    <p style="line-height: 1.8;">Review and update element locator.</p>
+                </div>
+                
+                <h4>🧪 Failed Test Cases (6):</h4>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 1: CLIEN-17134_LBB_Global Book Region Selection and Navigation Validation for Global Access Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:09:03</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 2: CLIEN-17105_LBB_ValidateCreateEditDeleteNextStep</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:08:58</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 3: CLIEN-17080_Validate teambook against API for admin role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:08:46</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 4: CLIEN-22371_Team Book Top Filter Pills_ StoreAccess Role</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:07:57</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 5: CLIEN-20423_Epic_3227_Story 8005_LL2 verifies spend, visits, last visit, and progress bar logic for ...</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:09:01</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+                <div class="test-case">
+                    <div class="test-case-header">Test Case 6: LBB_CLIEN-17692___Add Connections Validation, Tagging, and Messaging Flow_LL2</div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Status:</strong> <span style="color: #e74c3c; font-weight: bold;">Fail</span></div>
+                    <div style="line-height: 1.6; margin: 5px 0;"><strong>Execution Time:</strong> 0:08:36</div>
+                    <div class="error-message" style="line-height: 1.5; word-wrap: break-word; overflow-wrap: break-word;"><strong>Error:</strong><br>LBB_Login  |  Element LittleBrownBook_Label does not exist.</div>
+                </div>
+                
+            </div>
+        </div>
+        
+        
+        
+        
+        
+        
+        <h2>🎯 KEY TAKEAWAYS & FOCUS AREAS</h2>
+        <div class="recommendations">
+            
+            
+            
+            
+            
+        </div>
+        
+        <h2>💡 RECOMMENDATIONS (PRIORITIZED)</h2>
+        
+        
+        
+        
+        
+        
+        
+        
+        <h2>🎯 PRIORITY MATRIX</h2>
+        <div class="priority-matrix">
+            
+            
+            
+            
+            
+            
+            
+        </div>
+        
+        
+        
+        
+        <div class="footer">
+            <h3>📊 Analysis Complete</h3>
+            <p>This report provides evidence-based insights for immediate action and strategic improvement planning.<br>
+            <strong>Next Step:</strong> Review recommendations with development and QA teams for implementation planning.</p>
+            <p style="font-size: 0.9em; color: #666; margin-top: 15px;">
+                <strong>📁 Artifacts Created:</strong> Reports saved to both Output_Defect_Intelligence and Output_Execution_RCA_Agent folders<br>
+                <strong>🤖 Analysis Framework:</strong> Senior QA Intelligence | Evidence-Based Root Cause Analysis
+            </p>
+        </div>
+    </div>
+</body>
+</html>

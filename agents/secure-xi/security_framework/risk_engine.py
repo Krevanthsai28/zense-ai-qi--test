@@ -7,17 +7,13 @@ from security_framework.schemas import CorrelatedRisk, Finding, SEVERITY_SCORES,
 
 
 def _severity_from_score(score: float) -> Severity:
-    # Thresholds are env-driven via config settings; imported lazily to avoid
-    # circular imports with security_framework during early boot.
-    from config import settings as _s  # noqa: PLC0415
-    t = _s.risk
-    if score >= t.score_critical:
+    if score >= 80:
         return Severity.CRITICAL
-    if score >= t.score_high:
+    if score >= 60:
         return Severity.HIGH
-    if score >= t.score_medium:
+    if score >= 35:
         return Severity.MEDIUM
-    if score >= t.score_low:
+    if score >= 15:
         return Severity.LOW
     return Severity.INFO
 

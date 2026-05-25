@@ -8,19 +8,19 @@ import requests
 from security_framework.llm import LlmClient, LlmConfig
 
 
-class GroqLlmClientTests(unittest.TestCase):
+class GrokLlmClientTests(unittest.TestCase):
     @patch("security_framework.llm.requests.post")
-    def test_generate_json_uses_groq_provider_and_parses_response(self, post_mock: MagicMock) -> None:
+    def test_generate_json_uses_grok_provider_and_parses_response(self, post_mock: MagicMock) -> None:
         response = MagicMock(status_code=200)
         response.json.return_value = {"choices": [{"message": {"content": '{"notes":["ok"]}'}}]}
         post_mock.return_value = response
 
         client = LlmClient(
             LlmConfig(
-                provider="groq",
-                model="llama-3.1-8b-instant",
-                api_key="gsk_test",
-                base_url="https://api.groq.com/openai/v1",
+                provider="grok",
+                model="grok-3-mini",
+                api_key="xai_test",
+                base_url="https://api.x.ai/v1",
                 timeout_seconds=5,
             )
         )
@@ -28,12 +28,12 @@ class GroqLlmClientTests(unittest.TestCase):
         result = client.generate_json(system_prompt="sys", user_prompt="user", max_tokens=200)
 
         self.assertEqual(result.get("notes"), ["ok"])
-        self.assertEqual(result.get("_provider"), "groq")
+        self.assertEqual(result.get("_provider"), "grok")
         self.assertEqual(post_mock.call_count, 1)
         endpoint = post_mock.call_args.args[0]
         headers = post_mock.call_args.kwargs["headers"]
-        self.assertEqual(endpoint, "https://api.groq.com/openai/v1/chat/completions")
-        self.assertEqual(headers.get("Authorization"), "Bearer gsk_test")
+        self.assertEqual(endpoint, "https://api.x.ai/v1/chat/completions")
+        self.assertEqual(headers.get("Authorization"), "Bearer xai_test")
 
     @patch("security_framework.llm.random.uniform", return_value=0.0)
     @patch("security_framework.llm.sleep")
@@ -54,10 +54,10 @@ class GroqLlmClientTests(unittest.TestCase):
 
         client = LlmClient(
             LlmConfig(
-                provider="groq",
-                model="llama-3.1-8b-instant",
-                api_key="gsk_test",
-                base_url="https://api.groq.com/openai/v1",
+                provider="grok",
+                model="grok-3-mini",
+                api_key="xai_test",
+                base_url="https://api.x.ai/v1",
                 timeout_seconds=5,
                 max_retries=2,
                 retry_backoff_seconds=0.01,
@@ -67,7 +67,7 @@ class GroqLlmClientTests(unittest.TestCase):
         result = client.generate_json(system_prompt="sys", user_prompt="user", max_tokens=200)
 
         self.assertEqual(result.get("notes"), ["ok-after-retry"])
-        self.assertEqual(result.get("_provider"), "groq")
+        self.assertEqual(result.get("_provider"), "grok")
         self.assertEqual(post_mock.call_count, 2)
         sleep_mock.assert_called_once()
 
@@ -88,10 +88,10 @@ class GroqLlmClientTests(unittest.TestCase):
 
         client = LlmClient(
             LlmConfig(
-                provider="groq",
-                model="llama-3.1-8b-instant",
-                api_key="gsk_test",
-                base_url="https://api.groq.com/openai/v1",
+                provider="grok",
+                model="grok-3-mini",
+                api_key="xai_test",
+                base_url="https://api.x.ai/v1",
                 timeout_seconds=5,
                 max_retries=1,
                 retry_backoff_seconds=0.01,
@@ -101,8 +101,8 @@ class GroqLlmClientTests(unittest.TestCase):
         result = client.generate_json(system_prompt="sys", user_prompt="user", max_tokens=200)
 
         self.assertIn("_error", result)
-        self.assertIn("Rate limited by groq", str(result.get("_error")))
-        self.assertEqual(result.get("_provider"), "groq")
+        self.assertIn("Rate limited by grok", str(result.get("_error")))
+        self.assertEqual(result.get("_provider"), "grok")
 
 
 if __name__ == "__main__":
