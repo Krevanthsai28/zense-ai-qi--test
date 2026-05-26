@@ -10,19 +10,24 @@ import {
   Square,
   MinusSquare,
   Search,
-  Filter,
   Clock,
-  Layers
+  Layers,
+  PackagePlus,
+  PackageCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useModuleSelection } from "../hooks/useModuleSelection";
 import type { TraceabilityNode, ModuleNode, TestSuiteType } from "../types";
+import { OverlayPills } from "../components/OverlayPills";
 
 interface ModuleViewProps {
   testCases: TraceabilityNode[];
-  onSelectionChange?: (selectedIds: string[]) => void;
   onExport?: () => void;
+  /** Push the currently-selected (in tree) TC ids into the active pack. */
+  onAddToPack?: (ids: string[]) => void;
+  /** TC ids already in the active pack — used to render in-pack badges. */
+  packTcIds?: string[];
 }
 
 const SUITE_TYPES: { value: TestSuiteType; label: string; description: string }[] = [
@@ -50,9 +55,10 @@ function formatDuration(seconds: number): string {
   return `${hours}h ${remainingMins}m`;
 }
 
-export function ModuleView({ testCases, onSelectionChange, onExport }: ModuleViewProps) {
+export function ModuleView({ testCases, onExport, onAddToPack, packTcIds = [] }: ModuleViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [showFilters, setShowFilters] = useState(true);
+
+  const packIdSet = useMemo(() => new Set(packTcIds), [packTcIds]);
 
   const {
     moduleTree,
@@ -200,6 +206,15 @@ export function ModuleView({ testCases, onSelectionChange, onExport }: ModuleVie
                   )}
                   <span className="font-mono text-xs text-muted-foreground shrink-0">{tc.id}</span>
                   <span className="truncate text-muted-foreground">{tc.label}</span>
+                  {(tc.metadata?.overlays || tc.metadata?.approvalState) && (
+                    <OverlayPills
+                      overlays={tc.metadata.overlays}
+                      approvalState={tc.metadata.approvalState}
+                      edited={tc.metadata.edited}
+                      size="xs"
+                      className="shrink-0"
+                    />
+                  )}
                   {tc.metadata?.priority && (
                     <span className={cn(
                       "ml-auto text-xs px-1.5 py-0.5 rounded shrink-0",
@@ -353,7 +368,7 @@ export function ModuleView({ testCases, onSelectionChange, onExport }: ModuleVie
                     )
                   : 0}%
               </p>
-              <p className="text-xs text-muted-foreground mt-1">Avg Coverage</p>
+              <p className="text-xs text-muted-foreground mt-1">Avg Module Coverage</p>
             </div>
           </div>
         </div>
@@ -389,6 +404,20 @@ export function ModuleView({ testCases, onSelectionChange, onExport }: ModuleVie
                       {tc.metadata?.module && (
                         <span className="text-xs text-muted-foreground">• {tc.metadata.module}</span>
                       )}
+                      {(tc.metadata?.overlays || tc.metadata?.approvalState) && (
+                        <OverlayPills
+                          overlays={tc.metadata.overlays}
+                          approvalState={tc.metadata.approvalState}
+                          edited={tc.metadata.edited}
+                          size="xs"
+                        />
+                      )}
+                      {packIdSet.has(tc.id) && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 font-medium uppercase">
+                          <PackageCheck className="w-3 h-3" />
+                          In pack
+                        </span>
+                      )}
                     </div>
                   </div>
                   {tc.metadata?.priority && (
@@ -414,7 +443,18 @@ export function ModuleView({ testCases, onSelectionChange, onExport }: ModuleVie
         </div>
 
         {/* Export button */}
-        <div className="p-4 border-t border-border">
+        <div className="p-4 border-t border-border space-y-2">
+          {onAddToPack && (
+            <Button
+              variant="outline"
+              onClick={() => onAddToPack(Array.from(selectedTestIds))}
+              disabled={selectedTests.length === 0}
+              className="w-full gap-2"
+            >
+              <PackagePlus className="w-4 h-4" />
+              Add {selectedTests.length} to Pack
+            </Button>
+          )}
           <Button
             onClick={onExport}
             disabled={selectedTests.length === 0}

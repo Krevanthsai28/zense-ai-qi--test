@@ -883,13 +883,27 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                     </div>
                                     <div className="space-y-1.5 ml-10">
                                       {runIds.map((runId, ri) => {
-                                        let run = getAgentRunById(pipelineId, agent.agentId, runId);
-                                        // Fallback: if run ID lookup fails (stale ID after backend sync),
-                                        // use the latest output for this agent so the entry still renders.
+                                        const run = getAgentRunById(pipelineId, agent.agentId, runId);
+                                        // If the runId can't be resolved (stale local ID that wasn't
+                                        // mapped to the backend UUID), render a clearly-unavailable
+                                        // placeholder. DO NOT fall back to the latest output — that
+                                        // duplicates the latest run's timestamp + validated flag
+                                        // across every stale slot.
                                         if (!run) {
-                                          run = getAgentOutput(pipelineId, agent.agentId);
+                                          return (
+                                            <div
+                                              key={`${runId}-${ri}`}
+                                              className="flex items-center justify-between py-1.5 px-3 rounded-lg border border-dashed border-border/60 bg-muted/20 opacity-70"
+                                              title={`Stale run id: ${runId}`}
+                                            >
+                                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                                <span className="font-mono">Run {ri + 1}</span>
+                                                <span>·</span>
+                                                <span className="italic">Run details unavailable</span>
+                                              </div>
+                                            </div>
+                                          );
                                         }
-                                        if (!run) return null;
                                         const isV = run.validated === true;
                                         const d = run.data as Record<string, unknown>;
                                         let summary = "";

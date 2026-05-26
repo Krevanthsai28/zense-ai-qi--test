@@ -1,6 +1,6 @@
 "use client";
 
-import { X, FileText, BookOpen, CheckSquare, Code, ListChecks, ExternalLink, Copy, Check } from "lucide-react";
+import { X, FileText, BookOpen, CheckSquare, Code, ListChecks, Copy, Check, Activity, PackagePlus, PackageCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TraceabilityNode, TraceabilityNodeType } from "../types";
@@ -10,6 +10,12 @@ interface NodeDetailPanelProps {
   node: TraceabilityNode | null;
   onClose: () => void;
   displayRunId?: string;
+  /** Show "View Impact" button — when set the callback receives the current node. */
+  onImpact?: (node: TraceabilityNode) => void;
+  /** Show "Add to Pack" button (only for test_case nodes). */
+  onAddToPack?: (node: TraceabilityNode) => void;
+  /** Whether the current node is already in the active pack (controls button label). */
+  isInPack?: boolean;
 }
 
 const NODE_ICONS: Record<TraceabilityNodeType, typeof FileText> = {
@@ -56,7 +62,7 @@ const NODE_LABELS: Record<TraceabilityNodeType, string> = {
   test_script: "Test Script",
 };
 
-export function NodeDetailPanel({ node, onClose, displayRunId }: NodeDetailPanelProps) {
+export function NodeDetailPanel({ node, onClose, displayRunId, onImpact, onAddToPack, isInPack }: NodeDetailPanelProps) {
   const [copied, setCopied] = useState(false);
 
   if (!node) return null;
@@ -267,11 +273,38 @@ export function NodeDetailPanel({ node, onClose, displayRunId }: NodeDetailPanel
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between p-3 border-t border-border bg-muted/30">
+      <div className="flex items-center justify-between gap-2 p-3 border-t border-border bg-muted/30">
         <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-2">
           {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
           {copied ? "Copied!" : "Copy JSON"}
         </Button>
+        <div className="flex items-center gap-1">
+          {onImpact && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onImpact(node)}
+              className="gap-1.5"
+              title="Show downstream impact"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Impact
+            </Button>
+          )}
+          {onAddToPack && node.type === "test_case" && (
+            <Button
+              variant={isInPack ? "secondary" : "default"}
+              size="sm"
+              onClick={() => onAddToPack(node)}
+              className="gap-1.5"
+              title={isInPack ? "Already in pack — click to add again is a no-op" : "Add this TC to the active pack"}
+              disabled={isInPack}
+            >
+              {isInPack ? <PackageCheck className="w-3.5 h-3.5" /> : <PackagePlus className="w-3.5 h-3.5" />}
+              {isInPack ? "In pack" : "Add to Pack"}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

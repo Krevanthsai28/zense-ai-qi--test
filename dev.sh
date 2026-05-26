@@ -48,26 +48,8 @@ cleanup() {
 }
 trap cleanup SIGINT SIGTERM
 
-# ── 0a. OWASP ZAP (container — port 8080) ────────────────────────────────
-# Required for Secure-Xi zap_scan agent. Skipped silently if no container runtime.
-if command -v podman &>/dev/null || command -v docker &>/dev/null; then
-  _ZAP_RUNTIME="$(command -v podman 2>/dev/null || command -v docker 2>/dev/null)"
-  if ! "$_ZAP_RUNTIME" ps --filter name=zap-daemon --format '{{.Names}}' 2>/dev/null | grep -q zap-daemon; then
-    "$_ZAP_RUNTIME" rm -f zap-daemon 2>/dev/null || true
-    "$_ZAP_RUNTIME" run -d --name zap-daemon -p 8080:8080 \
-      ghcr.io/zaproxy/zaproxy:stable \
-      zap.sh -daemon -host 0.0.0.0 -port 8080 \
-      -config api.disablekey=true \
-      -config 'api.addrs.addr(0).name=.*' \
-      -config 'api.addrs.addr(0).enabled=true' \
-      2>&1 | sed 's/^/[zap]           /' || true
-    echo '[zap]           OWASP ZAP daemon → http://localhost:8080'
-  else
-    echo '[zap]           OWASP ZAP daemon already running → http://localhost:8080'
-  fi
-else
-  echo '[zap]           ⚠ No container runtime — OWASP ZAP skipped. Install Podman Desktop: https://podman-desktop.io'
-fi
+# ── 0a. OWASP ZAP — disabled. Secure-Xi zap_scan capability will be unavailable.
+#         To re-enable, restore the block from git history (commit before this change).
 
 # ── 0. Common Backend (Node/Express + Prisma — port 3001) ─────────────────
 # Tenant-scoped API gateway: auth, project/pipeline CRUD, agent execution
