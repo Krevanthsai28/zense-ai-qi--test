@@ -311,6 +311,9 @@ export interface DeepSpecResult {
     fallback_used: boolean;
   }[];
   llm_warnings?: string[];
+
+  // Knowledge Base context used during analysis
+  rag_context?: string;
 }
 
 // ─── SSE Events ───────────────────────────────────────────────────────────────

@@ -52,6 +52,7 @@ class ConnectorTypeEnum(str, Enum):
     JIRA = "jira"
     CONFLUENCE = "confluence"
     GITHUB = "github"
+    AZURE_SEARCH = "azure_search"
     FILE_UPLOAD = "file_upload"
     URL_CRAWL = "url_crawl"
     AGENT_OUTPUT = "agent_output"
@@ -232,6 +233,7 @@ class RetrieveFilters(BaseModel):
     agent_source: Optional[List[AgentSourceEnum]] = None
     content_type: Optional[List[ContentTypeEnum]] = None
     external_id: Optional[str] = None
+    data_source_ids: Optional[List[str]] = None
     min_score: float = Field(default=0.3, ge=0.0, le=1.0)  # Default 0.3 to filter out weak matches
 
 

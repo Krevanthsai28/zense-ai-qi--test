@@ -64,7 +64,7 @@ npm run dev 2>&1 | sed 's/^/[frontend]      /' &
 
 # ── 2. DeepSpeci (Python FastAPI — port 8000) ─────────────────────────────
 cd "$AGENTS/deepspeci"
-$PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
+PYTHONUNBUFFERED=1 $PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
 
 # ── 3. CaseGeni (Python FastAPI — port 8001) ──────────────────────────────
 cd "$AGENTS/casegeni"
