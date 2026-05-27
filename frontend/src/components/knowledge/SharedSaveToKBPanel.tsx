@@ -57,6 +57,14 @@ interface KBProject {
   document_count?: number;
 }
 
+interface KBConnector {
+  id: string;
+  connector_type: string;
+  name: string;
+  enabled: boolean;
+  sync_status?: string;
+}
+
 interface KBBulkSaveRequest {
   project_id: string;
   agent_source?: string;
@@ -136,7 +144,8 @@ export function SharedSaveToKBPanel({
   const effectiveDomain = sectorConfig?.id || domain;
   
   const [projects, setProjects] = useState<KBProject[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [connectorsByProject, setConnectorsByProject] = useState<Record<string, KBConnector[]>>({});
   const [loading, setLoading] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [saveResult, setSaveResult] = useState<{
@@ -155,6 +164,68 @@ export function SharedSaveToKBPanel({
   const [newKBDomain, setNewKBDomain] = useState(effectiveDomain);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+
+  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
+  const TOKEN_STORAGE_KEY = "zenseai_api_token";
+
+  const connectorTypeLabels: Record<string, string> = {
+    jira: "Jira",
+    confluence: "Confluence",
+    github: "GitHub",
+    azure_search: "Azure AI Search",
+    file_upload: "File Upload",
+    url_crawl: "URL Crawl",
+    agent_output: "Agent Output",
+  };
+
+  const makeProjectOptionValue = (projectId: string) => `project::${projectId}`;
+  const makeConnectorOptionValue = (projectId: string, connectorId: string) =>
+    `connector::${projectId}::${connectorId}`;
+
+  const resolveSelectedProjectId = (selection: string): string => {
+    if (!selection) return "";
+    if (selection.startsWith("project::")) return selection.slice("project::".length);
+    if (selection.startsWith("connector::")) {
+      const parts = selection.split("::");
+      return parts[1] || "";
+    }
+    return selection;
+  };
+
+  const selectedProjectId = resolveSelectedProjectId(selectedTargetId);
+
+  const authHeaders = (): HeadersInit => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+
+    if (typeof window !== "undefined") {
+      try {
+        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+        if (stored) headers.Authorization = `Bearer ${stored}`;
+      } catch {
+        // Ignore localStorage failures.
+      }
+    }
+
+    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
+      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+    }
+    return headers;
+  };
+
+  const fetchConnectorsForProject = async (projectId: string): Promise<KBConnector[]> => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
+        headers: authHeaders(),
+      });
+      if (!response.ok) return [];
+      const data = (await response.json()) as KBConnector[];
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  };
   
   // Update domain when sector changes
   useEffect(() => {
@@ -175,15 +246,25 @@ export function SharedSaveToKBPanel({
         });
       }
       setProjects(kbs);
-      if (kbs.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(kbs[0].external_id || kbs[0].id);
+
+      const connectorEntries = await Promise.all(
+        kbs.map(async (kb) => {
+          const projectKey = kb.external_id || kb.id;
+          const connectors = await fetchConnectorsForProject(projectKey);
+          return [projectKey, connectors] as const;
+        })
+      );
+      setConnectorsByProject(Object.fromEntries(connectorEntries));
+
+      if (kbs.length > 0 && !selectedTargetId) {
+        setSelectedTargetId(makeProjectOptionValue(kbs[0].external_id || kbs[0].id));
       }
     } catch (err) {
       console.error("[KB] Failed to load projects:", err);
     } finally {
       setLoadingProjects(false);
     }
-  }, [fetchProjects, selectedProjectId, filterDomains, sectorConfig?.kbDomains]);
+  }, [fetchProjects, selectedTargetId, filterDomains, sectorConfig?.kbDomains]);
 
   useEffect(() => {
     loadProjects();
@@ -217,7 +298,7 @@ export function SharedSaveToKBPanel({
       });
       if (result.success) {
         await loadProjects();
-        setSelectedProjectId(newKBId.trim());
+        setSelectedTargetId(makeProjectOptionValue(newKBId.trim()));
         setShowCreateDialog(false);
         setNewKBName("");
         setNewKBId("");
@@ -302,8 +383,8 @@ export function SharedSaveToKBPanel({
         <Label>Select Knowledge Base</Label>
         <div className="flex gap-2">
           <Select
-            value={selectedProjectId}
-            onValueChange={setSelectedProjectId}
+            value={selectedTargetId}
+            onValueChange={setSelectedTargetId}
             disabled={loadingProjects}
           >
             <SelectTrigger className="flex-1 [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:text-left">
@@ -313,14 +394,34 @@ export function SharedSaveToKBPanel({
             </SelectTrigger>
             <SelectContent>
               {projects.map((project) => (
-                <SelectItem key={project.id} value={project.external_id || project.id}>
-                  <div className="flex items-center gap-2">
-                    <span>{project.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      ({project.document_count ?? 0} docs)
-                    </span>
-                  </div>
-                </SelectItem>
+                <div key={`${project.id}-group`}>
+                  <SelectItem key={`${project.id}-kb`} value={makeProjectOptionValue(project.external_id || project.id)}>
+                    <div className="flex items-center gap-2">
+                      <span>{project.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        ({project.document_count ?? 0} docs)
+                      </span>
+                    </div>
+                  </SelectItem>
+                  {(connectorsByProject[project.external_id || project.id] || [])
+                    .filter((connector) => connector.enabled)
+                    .map((connector) => (
+                    <SelectItem
+                      key={`${project.id}-connector-${connector.id}`}
+                      value={makeConnectorOptionValue(project.external_id || project.id, connector.id)}
+                    >
+                      <div className="flex items-center gap-2 pl-4">
+                        <span className="text-muted-foreground">↳</span>
+                        <span>{project.name}</span>
+                        <span className="text-xs text-muted-foreground">• {connectorTypeLabels[connector.connector_type] || connector.connector_type}</span>
+                        <span className="text-xs text-muted-foreground">({connector.name})</span>
+                        {connector.sync_status && (
+                          <span className="text-xs text-muted-foreground">[{connector.sync_status}]</span>
+                        )}
+                      </div>
+                    </SelectItem>
+                  ))}
+                </div>
               ))}
             </SelectContent>
           </Select>

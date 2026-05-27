@@ -15,13 +15,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import hashlib
 
-from db import get_db, DataSource, ConnectorType as DBConnectorType, Project, KnowledgeItem, AgentSource, ContentType as DBContentType
+from db import (
+    get_db,
+    DataSource,
+    ConnectorType as DBConnectorType,
+    Project,
+    KnowledgeItem,
+    AgentSource,
+    ContentType as DBContentType,
+    SyncStatus as DBSyncStatus,
+)
 from core.embeddings import get_embedding_service, EmbeddingService, set_embedding_config, clear_embedding_config
 from core.chunking import ContentChunker
 from connectors import (
     JiraConnector,
     ConfluenceConnector,
     GitHubConnector,
+    AzureSearchConnector,
     FileUploadHandler,
     URLCrawler,
     ConnectorConfig,
@@ -30,6 +40,43 @@ from connectors import (
 
 
 router = APIRouter(prefix="/connectors", tags=["Connectors"])
+
+
+def _to_ui_sync_status(raw: Optional[str]) -> Optional[str]:
+    """Map DB sync status values to UI-compatible values."""
+    if not raw:
+        return None
+    mapping = {
+        "idle": "pending",
+        "syncing": "in_progress",
+        "success": "completed",
+        "failed": "failed",
+        "partial": "partial",
+    }
+    return mapping.get(raw, raw)
+
+
+def _to_db_sync_status(raw: Optional[str]) -> DBSyncStatus:
+    """Map connector runtime statuses to DB sync_status enum."""
+    mapping = {
+        "pending": DBSyncStatus.IDLE,
+        "in_progress": DBSyncStatus.SYNCING,
+        "completed": DBSyncStatus.SUCCESS,
+        "partial": DBSyncStatus.PARTIAL,
+        "failed": DBSyncStatus.FAILED,
+    }
+    return mapping.get(raw or "", DBSyncStatus.FAILED)
+
+
+def _read_connector_config(data_source: DataSource) -> Dict[str, Any]:
+    """Read connector config from either legacy or current DB field names."""
+    legacy = getattr(data_source, "config", None)
+    if isinstance(legacy, dict) and legacy:
+        return legacy
+    modern = getattr(data_source, "connection_config", None)
+    if isinstance(modern, dict):
+        return modern
+    return {}
 
 
 # ── Request/Response Models ────────────────────────────────────────
@@ -43,6 +90,10 @@ class ConnectorCredentials(BaseModel):
     # GitHub
     token: Optional[str] = None
     base_url: Optional[str] = None
+    # Azure AI Search
+    endpoint: Optional[str] = None
+    admin_key: Optional[str] = None
+    index_name: Optional[str] = None
     # Generic
     headers: Optional[Dict[str, str]] = None
     cookies: Optional[Dict[str, str]] = None
@@ -80,7 +131,7 @@ class ConnectorFilters(BaseModel):
 class CreateConnectorRequest(BaseModel):
     """Request to create a connector."""
     project_id: str
-    connector_type: str  # "jira", "confluence", "github", "url_crawl"
+    connector_type: str  # "jira", "confluence", "github", "azure_search", "url_crawl"
     name: str
     credentials: ConnectorCredentials
     filters: Optional[ConnectorFilters] = None
@@ -158,12 +209,12 @@ async def create_connector(
         project_id=project.id,
         name=request.name,
         connector_type=db_connector_type,
-        config={
+        connection_config={
             "credentials": request.credentials.model_dump(exclude_none=True),
             "filters": request.filters.model_dump(exclude_none=True) if request.filters else {},
         },
-        sync_schedule=request.sync_schedule,
-        enabled=request.enabled,
+        sync_config={"schedule": request.sync_schedule} if request.sync_schedule else {},
+        is_active=request.enabled,
     )
 
     db.add(data_source)
@@ -175,7 +226,7 @@ async def create_connector(
         project_id=request.project_id,
         connector_type=request.connector_type,
         name=request.name,
-        enabled=request.enabled,
+            enabled=request.enabled,
     )
 
 
@@ -207,9 +258,9 @@ async def list_connectors(
             project_id=project_id,
             connector_type=ds.connector_type.value,
             name=ds.name,
-            enabled=ds.enabled,
+            enabled=getattr(ds, "enabled", getattr(ds, "is_active", True)),
             last_sync=ds.last_sync_at,
-            sync_status=ds.sync_status.value if ds.sync_status else None,
+            sync_status=_to_ui_sync_status(ds.sync_status.value if ds.sync_status else None),
         )
         for ds in data_sources
     ]
@@ -221,7 +272,7 @@ async def sync_connector(
     db: AsyncSession = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
-    """Trigger a sync for a connector."""
+    """Trigger a sync for a connector — fetches items, embeds, and persists to knowledge_items."""
     data_source = await db.get(DataSource, connector_id)
     
     if not data_source:
@@ -231,26 +282,117 @@ async def sync_connector(
         )
 
     started_at = datetime.utcnow()
+    data_source.sync_status = DBSyncStatus.SYNCING
+    await db.commit()
+    await db.refresh(data_source)
     
     try:
         # Create connector instance
         connector = _create_connector(data_source)
         
         async with connector:
-            result = await connector.sync()
+            # Fetch items from the external source
+            items = await connector.fetch()
+
+        if not items:
+            data_source.sync_status = DBSyncStatus.SUCCESS
+            data_source.last_sync_at = datetime.utcnow()
+            await db.commit()
+            await db.refresh(data_source)
+            return SyncResponse(
+                connector_id=connector_id,
+                status="completed",
+                items_synced=0,
+                started_at=started_at,
+                completed_at=datetime.utcnow(),
+            )
+
+        # Persist items into knowledge_items with embeddings
+        items_synced = 0
+        items_skipped = 0
+        items_failed = 0
+        errors = []
+
+        # Dedup: collect items that need embedding
+        items_to_embed = []
+        for item in items:
+            content_hash = hashlib.sha256(item.content.encode("utf-8")).hexdigest()
+            existing = await db.execute(
+                select(KnowledgeItem).where(
+                    KnowledgeItem.project_id == data_source.project_id,
+                    KnowledgeItem.content_hash == content_hash,
+                )
+            )
+            if existing.scalar_one_or_none():
+                items_skipped += 1
+                continue
+            items_to_embed.append((item, content_hash))
+
+        # Batch embed
+        if items_to_embed:
+            texts = [item.content[:2000] for (item, _) in items_to_embed]
+            try:
+                embeddings = await embedding_service.embed_texts(texts)
+            except Exception as e:
+                errors.append(f"Embedding failed: {str(e)}")
+                data_source.sync_status = DBSyncStatus.FAILED
+                data_source.last_sync_at = datetime.utcnow()
+                await db.commit()
+                await db.refresh(data_source)
+                return SyncResponse(
+                    connector_id=connector_id,
+                    status="failed",
+                    items_failed=len(items_to_embed),
+                    errors=errors,
+                    started_at=started_at,
+                    completed_at=datetime.utcnow(),
+                )
+
+            # Store each item
+            for idx, (item, content_hash) in enumerate(items_to_embed):
+                try:
+                    knowledge_item = KnowledgeItem(
+                        project_id=data_source.project_id,
+                        data_source_id=data_source.id,
+                        agent_source=AgentSource.MANUAL,
+                        content_type=DBContentType.DOCUMENTATION,
+                        title=item.title,
+                        content=item.content[:8000],
+                        content_hash=content_hash,
+                        embedding=embeddings[idx],
+                        external_id=item.external_id,
+                        external_url=item.external_url,
+                        metadata_=item.metadata or {},
+                    )
+                    db.add(knowledge_item)
+                    items_synced += 1
+                except Exception as e:
+                    items_failed += 1
+                    errors.append(f"Item '{item.title}': {str(e)}")
+
+        await db.commit()
+
+        data_source.sync_status = DBSyncStatus.SUCCESS
+        data_source.last_sync_at = datetime.utcnow()
+        await db.commit()
+        await db.refresh(data_source)
 
         return SyncResponse(
             connector_id=connector_id,
-            status=result.status.value,
-            items_synced=result.items_synced,
-            items_updated=result.items_updated,
-            items_failed=result.items_failed,
-            errors=result.errors,
+            status="completed",
+            items_synced=items_synced,
+            items_updated=items_skipped,
+            items_failed=items_failed,
+            errors=errors,
             started_at=started_at,
-            completed_at=result.completed_at,
+            completed_at=datetime.utcnow(),
         )
 
     except Exception as e:
+        data_source.sync_status = DBSyncStatus.FAILED
+        data_source.last_sync_at = datetime.utcnow()
+        await db.commit()
+        await db.refresh(data_source)
         return SyncResponse(
             connector_id=connector_id,
             status="failed",
@@ -561,12 +703,13 @@ async def crawl_url(
 
 def _create_connector(data_source: DataSource):
     """Create connector instance from data source."""
+    config_blob = _read_connector_config(data_source)
     config = ConnectorConfig(
         connector_type=ConnectorType(data_source.connector_type.value),
         project_id=str(data_source.project_id),
-        credentials=data_source.config.get("credentials", {}),
-        filters=data_source.config.get("filters", {}),
-        sync_schedule=data_source.sync_schedule,
+        credentials=config_blob.get("credentials", {}),
+        filters=config_blob.get("filters", {}),
+        sync_schedule=(getattr(data_source, "sync_config", {}) or {}).get("schedule"),
     )
     return _create_connector_from_config(config)
 
@@ -577,6 +720,7 @@ def _create_connector_from_config(config: ConnectorConfig):
         ConnectorType.JIRA: JiraConnector,
         ConnectorType.CONFLUENCE: ConfluenceConnector,
         ConnectorType.GITHUB: GitHubConnector,
+        ConnectorType.AZURE_SEARCH: AzureSearchConnector,
         ConnectorType.FILE_UPLOAD: FileUploadHandler,
         ConnectorType.URL_CRAWL: URLCrawler,
     }

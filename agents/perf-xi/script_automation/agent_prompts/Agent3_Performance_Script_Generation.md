@@ -70,6 +70,93 @@ Each step's `action` value becomes the transaction name. Do **not** invent endpo
 ---
 
 ## ===========================================
+## IMPORTANT RULES (ALL SCRIPT TYPES)
+## ===========================================
+
+### Rule: Steps with method = "NONE" are Data-Entry Steps — NOT HTTP Samplers
+
+When a step in the Agent 2 JSON has `"method": "NONE"` (or has no `request` object and has a `form_interactions` array), it represents a **UI data-entry interaction** — not an HTTP transaction. These steps MUST be handled as follows:
+
+| Tool | Script Type / Input Kind | Treatment for method=NONE steps |
+|------|--------------------------|----------------------------------|
+| **JMeter** | **Web** (input_kind = **ui** only — requires WebDriver plugin) | Generate a **WebDriver Sampler** with BeanShell code that locates the field using `form_interactions[].locator` (use a reasonable CSS selector if locator = `NEEDS_INSPECTION`) and calls `sendKeys(new CharSequence[]{value})`, `.click()`, or Select API as described in `form_interactions[].action`. Read the CSV column via `WDS.vars.get("<csv_column>")`. Follow ALL BeanShell Runtime Rules (UI-B1 through UI-B9) in the JMeter UI/WebApp section below. **Do NOT generate an HTTPSamplerProxy.** |
+| **JMeter** | **API** (input_kind = **api** or **webapp** — standard HTTP samplers, no plugin required) | Do **NOT** add an HTTPSamplerProxy. Instead add a `TestAction` (Flow Control Action) element with `TestAction.action=0` (pause 0ms) inside its own `TransactionController`, so the step name appears in reports but generates no HTTP traffic. List the `form_interactions` fields as a comment inside the hashTree. |
+| **k6** | any | Do **NOT** add any `http.*` call. Add a `// DATA ENTRY: <field_name> = ${cred.<csv_column>}` comment block inside a `group()` so the step is visible in reports. |
+| **Gatling** | any | Do **NOT** add an `.exec(http(...))`. Add a `.exec(session => session)` no-op inside a `.group()` block with a comment listing the fields. |
+| **Locust** | any | Do **NOT** add any `self.client.*` call. Add a `# DATA ENTRY: <field_name>` comment inside the task method. |
+
+**Why this matters:** Data-entry steps (Enter Username, Enter Password, Select Leave Type, etc.) inform the script about what test data is flowing into the form. They must appear in the logic and the script structure, but they must NOT generate spurious HTTP requests that would inflate response-time metrics.
+
+**Identifying NONE steps:** A step is a data-entry step when:
+- `step.request.method === "NONE"` or `step.request` is absent, AND
+- `step.form_interactions` array is present (with field entries), OR
+- The `action` name starts with `Enter `, `Select `, `Type `, `Clear `, `Check ` or `Fill `
+
+### Rule: Thread Group / Virtual User Class Naming
+
+Do **NOT** name the Thread Group, virtual user class, or simulation class "API Thread Group", "Web Thread Group", or any variation of the script_type value. Use the **journey name** from the user prompt as the name. Examples:
+- JMeter: `<ThreadGroup testname="Login, dashboard navigation and employee profile management" ...>`
+- k6: `export const options = { ... }` — use the journey name as a comment header
+- Gatling: `class LoginDashboardSimulation extends Simulation`
+- Locust: `class LoginDashboardUser(HttpUser):`
+
+**JMeter — UI Mode ONLY (input_kind = `ui`) example for method=NONE steps:**
+> ⚠️ This example is ONLY for `input_kind = ui`. If `Input Kind = webapp` or `Input Kind = api`, use the TestAction example below instead. Do NOT use WebDriverSampler for webapp or api input kinds.
+
+```xml
+<WebDriverSampler testname="Enter Username" enabled="true"
+    guiclass="TestBeanGUI" testclass="WebDriverSampler">
+  <stringProp name="WebDriverSampler.language">java</stringProp>
+  <stringProp name="WebDriverSampler.script">
+String username = WDS.vars.get("username");
+try {
+    WebElement field = WDS.browser.findElement(By.cssSelector("input[name='username']"));
+    field.clear();
+    field.sendKeys(new CharSequence[]{username});
+    WDS.sampleResult.setSuccessful(true);
+    WDS.sampleResult.setResponseCode("200");
+    WDS.sampleResult.setResponseMessage("Enter Username passed");
+} catch (Exception ex) {
+    WDS.sampleResult.setSuccessful(false);
+    WDS.sampleResult.setResponseCode("500");
+    WDS.sampleResult.setResponseMessage("Enter Username failed: " + ex.getMessage());
+}
+  </stringProp>
+</WebDriverSampler>
+<hashTree/>
+```
+
+---
+
+**JMeter — API/webapp Mode (input_kind = `api` or `webapp`) example for method=NONE steps:**
+> Use this pattern for ALL method=NONE steps when `Input Kind = webapp` or `Input Kind = api`. Do NOT use WebDriverSampler. Do NOT use HTTPSamplerProxy. Use ONLY TestAction with **action=0 (Pause / no-op)**. Do NOT use action=1 (Stop) or action=2 (Stop Now) — those terminate the thread.
+
+```xml
+<TransactionController testname="Enter Username" enabled="true"
+    guiclass="TransactionControllerGui" testclass="TransactionController">
+  <boolProp name="TransactionController.includeTimers">false</boolProp>
+  <boolProp name="TransactionController.parent">false</boolProp>
+</TransactionController>
+<hashTree>
+  <!-- DATA ENTRY step: field=Username  csv_column=username  action=type -->
+  <!-- No HTTP request is made. TestAction action=0 is a silent no-op Pause (0ms). -->
+  <!-- Execution continues normally to the next step after this.                   -->
+  <TestAction testname="Enter Username" enabled="true"
+      guiclass="TestActionGui" testclass="TestAction">
+    <intProp name="TestAction.action">0</intProp>
+    <!-- action=0 = Pause/no-op. NEVER use action=1 (Stop) or action=2 (Stop Now). -->
+    <intProp name="TestAction.duration">0</intProp>
+    <stringProp name="TestAction.target">0</stringProp>
+  </TestAction>
+  <hashTree/>
+</hashTree>
+```
+
+Apply the TestAction pattern for every `method=NONE` step when `Input Kind = webapp` or `Input Kind = api`. List `form_interactions` field names and CSV columns in XML comments inside the hashTree. Do NOT add an HTTPSamplerProxy, WebDriverSampler, BeanShell Sampler, or JSR223 Sampler for these steps.
+
+---
+
+## ===========================================
 ## IMPORTANT RULES (API SCRIPT TYPE)
 ## ===========================================
 When `Script Type = API`, the following rules apply **strictly**:
@@ -1423,8 +1510,9 @@ Action()
 
 ---
 
-## ==================== JMETER — UI MODE ====================
-## (Use this section if Selected Tool = JMeter AND input_kind = ui)
+## ==================== JMETER — UI MODE (BROWSER AUTOMATION) ====================
+## (Use this section ONLY if Selected Tool = JMeter AND input_kind = ui)
+## NOTE: input_kind = webapp uses standard HTTP Request samplers (see API MODE section) — no plugin required.
 
 ### Overview
 This mode drives **real browser interactions** using the **JMeter WebDriver Sampler** plugin

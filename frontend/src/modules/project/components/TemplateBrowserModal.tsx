@@ -5,7 +5,7 @@
  * it into a draft Project + Pipeline.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,7 @@ import {
   Loader2,
   FileText,
   LayoutGrid,
+  AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -69,6 +70,7 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
   const [sectorFilter, setSectorFilter] = useState<SectorId | "all">(sector ?? "all");
   const sectorLocked = !!sector;
   const [complexityFilter, setComplexityFilter] = useState<TemplateComplexity | "all">("all");
+  const [useCaseFilter, setUseCaseFilter] = useState<string | "all">("all");
   const [projectName, setProjectName] = useState("");
   const [seedSample, setSeedSample] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -76,14 +78,21 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
 
   const filteredTemplates = useMemo(() => {
     // If a sector is active, always filter by that sector regardless of chip state
-    const base = sectorLocked && sector
-      ? getTemplatesForSector(sector)
-      : sectorFilter === "all"
-        ? PIPELINE_TEMPLATES
-        : getTemplatesForSector(sectorFilter);
-    if (complexityFilter === "all") return base;
-    return base.filter((t) => t.complexity === complexityFilter);
-  }, [sectorFilter, sectorLocked, sector, complexityFilter]);
+    const activeSector = sectorLocked && sector ? sector : sectorFilter === "all" ? null : sectorFilter;
+    const base = activeSector
+      ? getTemplatesForSector(activeSector)
+      : PIPELINE_TEMPLATES.filter(t => !t.useCase.toLowerCase().startsWith("guidewire"));
+    let result = base;
+    if (complexityFilter !== "all") {
+      result = result.filter((t) => t.complexity === complexityFilter);
+    }
+    if (useCaseFilter !== "all") {
+      result = result.filter((t) => t.useCase.toLowerCase().startsWith(useCaseFilter.toLowerCase()));
+    }
+    return result;
+  }, [sectorFilter, sectorLocked, sector, complexityFilter, useCaseFilter]);
+
+  const isBfsiActive = (sectorLocked && sector === "bfsi") || (!sectorLocked && sectorFilter === "bfsi");
 
   const handleSelect = (tpl: PipelineTemplate) => {
     setSelectedTemplate(tpl);
@@ -168,6 +177,9 @@ export function TemplateBrowserModal({ open, onOpenChange }: TemplateBrowserModa
             onSectorFilterChange={setSectorFilter}
             complexityFilter={complexityFilter}
             onComplexityFilterChange={setComplexityFilter}
+            useCaseFilter={useCaseFilter}
+            onUseCaseFilterChange={setUseCaseFilter}
+            isBfsiActive={isBfsiActive}
             onSelect={handleSelect}
             sectorLocked={sectorLocked}
             activeSectorLabel={sectorConfig?.label ?? null}
@@ -186,6 +198,9 @@ interface BrowseViewProps {
   onSectorFilterChange: (s: SectorId | "all") => void;
   complexityFilter: TemplateComplexity | "all";
   onComplexityFilterChange: (c: TemplateComplexity | "all") => void;
+  useCaseFilter: string | "all";
+  onUseCaseFilterChange: (u: string | "all") => void;
+  isBfsiActive: boolean;
   onSelect: (tpl: PipelineTemplate) => void;
   sectorLocked: boolean;
   activeSectorLabel: string | null;
@@ -197,6 +212,9 @@ function BrowseView({
   onSectorFilterChange,
   complexityFilter,
   onComplexityFilterChange,
+  useCaseFilter,
+  onUseCaseFilterChange,
+  isBfsiActive,
   onSelect,
   sectorLocked,
   activeSectorLabel,
@@ -257,6 +275,23 @@ function BrowseView({
             onClick={() => onComplexityFilterChange(c)}
           />
         ))}
+
+        {isBfsiActive && (
+          <>
+            <span className="w-px h-4 bg-border mx-1" aria-hidden />
+            <span className="text-xs font-medium text-muted-foreground mr-1">Use Case:</span>
+            <FilterChip
+              label="All"
+              active={useCaseFilter === "all"}
+              onClick={() => onUseCaseFilterChange("all")}
+            />
+            <FilterChip
+              label="Guidewire"
+              active={useCaseFilter === "guidewire"}
+              onClick={() => onUseCaseFilterChange(useCaseFilter === "guidewire" ? "all" : "guidewire")}
+            />
+          </>
+        )}
       </div>
 
       {/* Template grid */}
@@ -391,6 +426,34 @@ function PreviewView({
   onBack,
   onCreate,
 }: PreviewViewProps) {
+  // Check if the required KB connector is active
+  const [kbConnectorStatus, setKbConnectorStatus] = useState<"checking" | "active" | "missing">(
+    template.requiredKBConnector ? "checking" : "active"
+  );
+
+  useEffect(() => {
+    if (!template.requiredKBConnector) return;
+
+    const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
+    const token = typeof window !== "undefined" ? window.localStorage.getItem("zenseai_api_token") : null;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
+      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+    }
+
+    // Check global project connectors for the required connector name
+    fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { headers })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((connectors: Array<{ name: string; enabled: boolean; sync_status?: string }>) => {
+        const found = connectors.find(
+          (c) => c.name.toLowerCase().includes(template.requiredKBConnector!.toLowerCase()) && c.enabled
+        );
+        setKbConnectorStatus(found ? "active" : "missing");
+      })
+      .catch(() => setKbConnectorStatus("missing"));
+  }, [template.requiredKBConnector]);
+
   return (
     <>
       <DialogHeader className="px-6 pt-6 pb-4 border-b">
@@ -416,6 +479,36 @@ function PreviewView({
       </DialogHeader>
 
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
+        {/* KB connector warning */}
+        {template.requiredKBConnector && kbConnectorStatus === "missing" && (
+          <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30">
+            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                {template.requiredKBConnector} Knowledge Base connector is not active
+              </p>
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                This template works best with the {template.requiredKBConnector} connector configured in the Knowledge Base.
+                You can still create the project, but AI agents won&apos;t have access to {template.requiredKBConnector} domain knowledge.
+                Go to Knowledge Base → Connectors to set it up.
+              </p>
+            </div>
+          </div>
+        )}
+        {template.requiredKBConnector && kbConnectorStatus === "active" && (
+          <div className="flex items-start gap-3 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                {template.requiredKBConnector} Knowledge Base connected
+              </p>
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
+                AI agents will use {template.requiredKBConnector} domain knowledge to enrich generated outputs.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Pipeline diagram */}
         <section>
           <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">

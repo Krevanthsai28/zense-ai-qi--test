@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSecureXi } from "../hooks/use-secure-xi";
 import { StepperBar } from "./StepperBar";
 import { CapabilitySelector } from "./CapabilitySelector";
@@ -75,6 +76,7 @@ export function SecureXiWorkspace() {
   const { sectorConfig } = useSector();
   const { status, progress, result, error, run, reset: resetAnalysis } = useSecureXi();
   const { Icon, gradient } = getAgentIcon("secure-xi");
+  const { context: pipelineContext } = usePipelineContext();
 
   // Wizard state
   const [step, setStep] = useState<WizardStep>("capabilities");
@@ -94,6 +96,14 @@ export function SecureXiWorkspace() {
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("secure-xi", pipelineContext);
+
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && selectedKBIds.length === 0) {
+      setSelectedKBIds(kbPreSelectedIds);
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-seed if provider was added after mount
   useEffect(() => {
@@ -223,11 +233,20 @@ export function SecureXiWorkspace() {
               </div>
               <KnowledgeBaseMultiSelect
                 selectedIds={selectedKBIds}
-                onChange={setSelectedKBIds}
+                onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
+                  setSelectedKBIds(merged);
+                }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment security analysis with domain-specific frameworks.
               </p>

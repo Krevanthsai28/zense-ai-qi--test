@@ -807,7 +807,26 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                     <div className="space-y-1.5 ml-10">
                                       {runIds.map((runId, ri) => {
                                         const run = getAgentRunById(pipelineId, agent.agentId, runId);
-                                        if (!run) return null;
+                                        // If the runId can't be resolved (stale local ID that wasn't
+                                        // mapped to the backend UUID), render a clearly-unavailable
+                                        // placeholder. DO NOT fall back to the latest output — that
+                                        // duplicates the latest run's timestamp + validated flag
+                                        // across every stale slot.
+                                        if (!run) {
+                                          return (
+                                            <div
+                                              key={`${runId}-${ri}`}
+                                              className="flex items-center justify-between py-1.5 px-3 rounded-lg border border-dashed border-border/60 bg-muted/20 opacity-70"
+                                              title={`Stale run id: ${runId}`}
+                                            >
+                                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                                <span className="font-mono">Run {ri + 1}</span>
+                                                <span>·</span>
+                                                <span className="italic">Run details unavailable</span>
+                                              </div>
+                                            </div>
+                                          );
+                                        }
                                         const isV = run.validated === true;
                                         const d = run.data as Record<string, unknown>;
                                         let summary = "";

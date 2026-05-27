@@ -21,10 +21,30 @@ Your output represents the logical interaction flow required to simulate the sce
 - Generate **automation-ready script logic**
 - Define **workflow steps and interactions**
 - Identify **data extraction and correlation points**
--**Serialize** the result to **JSON**
+-**Serialize** the result to **JSON** and produce a **neat HTML report** of the same
 ---
 
 ## Input
+
+### Crawl Enrichment Input (Optional)
+
+If a `crawl_enrichment.json` file is present in the same output folder as this run, load it alongside the journey JSON. When present, apply the following overrides — in all other respects, proceed as normal:
+
+| Enrichment field | Action |
+|---|---|
+| `step_mappings[n].transactions[].endpoint` | Use this as the real endpoint — do NOT guess or infer URLs |
+| `step_mappings[n].locators[]` where `verification = "confirmed_from_dom"` | Use the provided locator directly |
+| `step_mappings[n].locators[]` where `verification = "not_found"` | Mark as `NEEDS_INSPECTION` in output |
+| `correlation_points[]` | Insert directly as extract/inject pairs — do NOT re-derive |
+| `parallel_fan_out_steps[]` | Model those journey steps as concurrent request groups |
+| `unresolved_steps[]` | Add `"crawl_gap": true` to the corresponding script logic step |
+| `conflicts[]` | Log each conflict in `assumptions[]` in the output JSON |
+
+If no `crawl_enrichment.json` is present, operate in inference-only mode (existing behavior — no change).
+
+---
+
+### Journey JSON
 
 You will receive the following information:
 ```
@@ -189,7 +209,7 @@ You will receive the following information:
 ---
 ## Core Processing Framework
 
-The scenario must be processed using the following **5-step reasoning pipeline** and then **serialized** to JSON:
+The scenario must be processed using the following **5-step reasoning pipeline** and then **serialized** to JSON with an accompanying HTML report.:
 
 ### **Step 1: Scenario Understanding**
 
@@ -301,8 +321,15 @@ Produce a clean, numbered sequence of automation steps that represent the comple
 - Include **think time placeholders** where users would naturally pause
 - Include **response capture** after each significant action
 - End with **validation** step
+- **CRITICAL — Test Data Entry Steps:** Every individual form-field entry (username, password, date, dropdown selection, etc.) MUST appear as its own explicit step with `method: "NONE"`. These are NOT HTTP transactions — they are data-entry interactions that reference the test data CSV. Do NOT collapse multiple field entries into a single HTTP transaction step.
 
 **Special Considerations:**
+
+**Data Entry Steps (method: NONE):**
+- Each form field fill is a separate step: `"Enter Username"`, `"Enter Password"`, `"Select Leave Type"`, etc.
+- Use `method: "NONE"` for these steps (no HTTP request is generated)
+- Each must have a `form_interactions` array listing the fields, locators, and CSV columns
+- These steps inform both the HTML report and Agent 3 about what test data is being injected
 
 **Data Correlation:**
 - If a step requires data from a previous response, mark it: `[Extract: token_name]` or `[Use: extracted_value]`
@@ -316,19 +343,22 @@ Produce a clean, numbered sequence of automation steps that represent the comple
 **Error Handling:**
 - Consider adding conditional validation: `[Validate: expected_condition]`
 
-#### Example Output:
+#### Example Output (with data-entry steps expanded):
 
 ```
-1. Navigate to Leave Management Module
-2. [Think Time]
-3. Click "Apply Leave" button
-4. Select Leave Type: [Dynamic: leave_type]
-5. Enter Start Date: [Dynamic: start_date]
-6. Enter End Date: [Dynamic: end_date]
-7. Enter Reason: [Dynamic: reason]
-8. Submit Leave Request
-9. Capture Response: [Extract: request_id]
-10. [Validate: Status = "Success" AND request_id is present]
+1. Open Login Page                        → method: GET   /auth/login
+2. Enter Username                         → method: NONE  (form entry: csv.username)
+3. Enter Password                         → method: NONE  (form entry: csv.password)
+4. Submit Login Request                   → method: POST  /auth/login
+5. Capture Authentication Token           → method: GET   (extract: session_token)
+6. [Think Time]
+7. Navigate to Apply Leave                → method: GET   /leave/apply
+8. Select Leave Type                      → method: NONE  (form entry: csv.leave_type)
+9. Enter Start Date                       → method: NONE  (form entry: csv.start_date)
+10. Enter End Date                        → method: NONE  (form entry: csv.end_date)
+11. Submit Leave Application              → method: POST  /leave/apply
+12. Capture Response (request_id)         → method: POST  (extract: request_id)
+13. [Validate: Status = "Success" AND request_id is present]
 ```
 
 ---
@@ -363,13 +393,15 @@ Before returning output, validate the script logic using these rules:
 
 ## Output Format
 
-Produce **one artifact**:
+Produce **two synchronized artifacts**:
 
-1. **`script_logic.json`** — a **single JSON object** that follows the **authoritative schema** (see *JSON Output Schema* below).
+1. **`script_logic.json`** — a **single JSON object** that follows the **authoritative schema** (see *JSON Output Schema* below).  
+2. **`script_logic_report.html`** — a **neat HTML report** that **renders exactly the same data** from `script_logic.json` (no extra or missing fields).
 
 > **Folder:**  
 > `{project_name}_{YYYY-MM-DD}/agent2_output/`  
->   └─ `script_logic.json`
+>   ├─ `script_logic.json`  
+>   └─ `script_logic_report.html`
 
 ---
 
@@ -401,11 +433,23 @@ Produce **one artifact**:
         "method": "GET | POST | PUT | DELETE | PATCH | NONE",
         "endpoint": "string (optional)"
       },
+      "form_interactions": [
+        {
+          "field_name": "string — human-readable label (e.g. 'Username')",
+          "locator": "string — CSS selector or 'NEEDS_INSPECTION' if unknown",
+          "action": "type | select | check | clear_and_type",
+          "value_source": "csv | static | extracted",
+          "csv_column": "string — CSV column name (when value_source=csv)",
+          "static_value": "string (when value_source=static)",
+          "extracted_var": "string (when value_source=extracted)"
+        }
+      ],
       "extract": ["token_name"],
       "validate": ["boolean/condition text"],
       "use": ["token_or_dynamic_var_names"]
     }
   ],
+  "csv_columns_required": ["string — one entry per unique CSV column referenced across all form_interactions"],
   "correlation_points": ["string"],
   "dynamic_data": ["string"],
   "edge_cases": ["string"],
@@ -827,6 +871,13 @@ Produce **one artifact**:
   ]
 }
 ```
+
+### Example Output — `script_logic_report.html` (Overview)
+- Render header with Module, Scenario, URL, Priority, Generated-at
+- Cards for Scenario Analysis, Script Logic (steps with [Think Time], inline notes for details/validate/extract), Correlation Points, Dynamic Data, Edge Cases
+- Raw JSON block showing exactly the same JSON above
+- Priority badge colors: Critical/High (red), Medium (orange), Low (teal)
+- **Do not invent fields**; render only keys present in `script_logic.json`
 
 ---
 

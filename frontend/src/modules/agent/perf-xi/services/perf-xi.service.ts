@@ -6,6 +6,8 @@ import {
 import type {
   BrownfieldConfig,
   BrownfieldResult,
+  CrawlConfig,
+  CrawlResult,
   GreenfieldConfig,
   GreenfieldResult,
   LoadProfile,
@@ -169,14 +171,20 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
 export async function generateScriptLogic(
   config: ScriptAutomationConfig,
 ): Promise<ScriptLogicPreview> {
-  if (!config.inputFile) {
-    throw new Error("A journey input file is required");
+  if (!config.inputFile && !config.inputFilePath) {
+    throw new Error("A journey input file or file path is required");
   }
 
   const form = new FormData();
   form.append("journey_id", config.journeyId);
   form.append("input_kind", config.inputKind);
-  form.append("file", config.inputFile);
+  if (config.inputFile) {
+    form.append("file", config.inputFile);
+  } else if (config.inputFilePath) {
+    form.append("file_path", config.inputFilePath);
+  }
+  if (config.testDataFile) form.append("test_data_file", config.testDataFile);
+  if (config.baseUrl) form.append("base_url", config.baseUrl);
   if (config.llmModel) form.append("llm_model", config.llmModel);
   if (config.llmTemperature !== undefined)
     form.append("llm_temperature", String(config.llmTemperature));
@@ -190,6 +198,28 @@ export async function generateScriptLogic(
   return normaliseLogic(result.data);
 }
 
+// ─── Script Automation — Step 1.5: crawl enrichment ──────────────────────────
+
+export async function crawlApplication(config: CrawlConfig): Promise<CrawlResult> {
+  const body: Record<string, unknown> = {
+    journey_id: config.journeyId,
+    app_url: config.appUrl,
+  };
+  // Credentials travel in the request body over HTTPS — never stored
+  if (config.username) body.username = config.username;
+  if (config.password) body.password = config.password;
+  if (config.llmModel) body.llm_model = config.llmModel;
+  if (config.llmTemperature !== undefined) body.llm_temperature = config.llmTemperature;
+
+  const result = await executeAgent<CrawlResult>({
+    agentCode: "perf-xi",
+    subPath: "script-crawl",
+    runId: getCurrentPipelineRunId() ?? undefined,
+    input: body,
+  });
+  return result.data;
+}
+
 // ─── Script Automation — Step 2: bundle generation (JSON) ─────────────────
 
 export async function generateScriptBundle(
@@ -197,12 +227,14 @@ export async function generateScriptBundle(
   tool: ScriptAutomationConfig["tool"],
   approvedLogic: Record<string, unknown>,
   options?: { model?: string; temperature?: number },
+  crawlEnrichment?: Record<string, unknown>,
 ): Promise<ScriptAutomationResult> {
   const body: Record<string, unknown> = {
     journey_id: journeyId,
     tool,
     approved_logic: approvedLogic,
   };
+  if (crawlEnrichment) body.crawl_enrichment = crawlEnrichment;
   if (options?.model) body.llm_model = options.model;
   if (options?.temperature !== undefined) body.llm_temperature = options.temperature;
 

@@ -392,7 +392,7 @@ def retrieve_context_node(state: DeepSpecState):
     if kb_enabled and kb_project_ids:
         kb_names = ", ".join(kb_project_ids[:3]) + ("..." if len(kb_project_ids) > 3 else "")
         _emit_progress(f"Querying Knowledge Base ({kb_names})", 32)
-        print(f"-> Retrieving context from Knowledge Base (projects: {kb_project_ids})...")
+        print(f"-> Retrieving context from Knowledge Base (projects: {kb_project_ids})...", flush=True)
         try:
             kb_context = retrieve_knowledge_context(
                 domain=domain,
@@ -404,12 +404,13 @@ def retrieve_context_node(state: DeepSpecState):
                 context_parts.append("=== KNOWLEDGE BASE CONTEXT ===\n" + kb_context)
                 kb_chars = len(kb_context)
                 _emit_progress(f"KB context retrieved ({kb_chars} chars)", 35)
-                print(f"   Knowledge Base: Retrieved {kb_chars} chars of context")
+                print(f"   Knowledge Base: Retrieved {kb_chars} chars of context", flush=True)
             else:
                 _emit_progress("No KB context found", 35)
+                print("   Knowledge Base: No relevant context found", flush=True)
         except Exception as e:
             _emit_progress("KB retrieval skipped", 35)
-            print(f"   Knowledge Base retrieval skipped: {e}")
+            print(f"   Knowledge Base retrieval skipped: {e}", flush=True)
     else:
         _emit_progress("KB retrieval disabled", 32)
         print("-> Knowledge Base retrieval disabled")

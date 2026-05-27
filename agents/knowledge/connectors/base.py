@@ -19,6 +19,7 @@ class ConnectorType(str, Enum):
     JIRA = "jira"
     CONFLUENCE = "confluence"
     GITHUB = "github"
+    AZURE_SEARCH = "azure_search"
     FILE_UPLOAD = "file_upload"
     URL_CRAWL = "url_crawl"
     AGENT_OUTPUT = "agent_output"

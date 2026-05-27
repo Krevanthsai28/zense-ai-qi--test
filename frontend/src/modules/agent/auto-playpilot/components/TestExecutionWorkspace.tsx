@@ -44,6 +44,7 @@ import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
 import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
+import { useTemplateKBLock } from "@/components/knowledge/use-template-kb-lock";
 
 const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
 
@@ -119,6 +120,7 @@ export function TestExecutionWorkspace() {
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const [kbProjectIds, setKbProjectIds] = useState<string[]>([]);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("auto-playpilot", pipelineContext);
   const [tab, setTab] = useState<TabKey>("select");
   const [configs, setConfigs] = useState<Array<{ id: string; appName?: string; projectName?: string; framework?: string }>>([]);
   const [configId, setConfigId] = useState<string>("");
@@ -168,6 +170,13 @@ export function TestExecutionWorkspace() {
       .then((res) => setConfigs(res.configs || []))
       .catch(() => setConfigs([]));
   }, []);
+
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && kbProjectIds.length === 0) {
+      setKbProjectIds(kbPreSelectedIds);
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-select upstream configId when present (unless the user explicitly clicked "Change").
   const isViewResults = Boolean(pipelineContext?.viewResults);
@@ -563,9 +572,18 @@ export function TestExecutionWorkspace() {
               </div>
               <KnowledgeBaseMultiSelect
                 selectedIds={kbProjectIds}
-                onChange={(ids) => setKbProjectIds(ids)}
+                onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
+                  setKbProjectIds(merged);
+                }}
                 fetchProjects={fetchKBProjects}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment test execution with domain-specific patterns.
               </p>

@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { getAgentIcon } from "../../agent-icons";
 import { usePerfXi } from "../hooks/use-perf-xi";
-import { fetchKBProjects, createKBProject, bulkSaveKBItems, runGreenfield } from "../services/perf-xi.service";
-import type { GreenfieldResult } from "../types";
+import { fetchKBProjects, createKBProject, bulkSaveKBItems, runGreenfield } from "../services/perf-xi.service";import type { GreenfieldResult } from "../types";
 import type { GreenfieldRunItem } from "./greenfield/GreenfieldInputPanel";
 import { ALL_TEST_TYPES } from "./greenfield/GreenfieldInputPanel";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
@@ -32,6 +32,7 @@ import { ScriptResults } from "./script-automation/ScriptResults";
 export function PerfXiWorkspace() {
   const { sectorConfig } = useSector();
   const { Icon, gradient } = getAgentIcon("perf-xi");
+  const { context: pipelineContext } = usePipelineContext();
   const {
     status,
     progress,
@@ -43,9 +44,13 @@ export function PerfXiWorkspace() {
     scriptFixResult,
     fixStatus,
     fixError,
+    crawlResult,
+    crawlStatus,
+    crawlError,
     runGreenfieldFlow,
     runBrownfieldFlow,
     runScriptLogic,
+    runCrawl,
     runScriptBundle,
     runScriptFix,
     cancelScriptFix,
@@ -84,6 +89,14 @@ export function PerfXiWorkspace() {
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("perf-xi", pipelineContext);
+
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && selectedKBIds.length === 0) {
+      setSelectedKBIds(kbPreSelectedIds);
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!llmPicker.providerId) {
       const defaults = getDefaultLLMPickerValue();
@@ -260,13 +273,14 @@ export function PerfXiWorkspace() {
     });
   };
 
-  const handleApproveScript = (editedLogic: ScriptLogicJSON) => {
+  const handleApproveScript = (editedLogic: ScriptLogicJSON, crawlEnrichment?: Record<string, unknown>) => {
     setStep("results");
     runScriptBundle(
       activeJourneyId,
       selectedTool,
       editedLogic as Record<string, unknown>,
       { model: llmPicker.model, temperature: llmPicker.temperature },
+      crawlEnrichment,
     );
   };
 
@@ -360,6 +374,19 @@ export function PerfXiWorkspace() {
             tool={selectedTool}
             onApprove={handleApproveScript}
             onReject={handleRejectScript}
+            onCrawl={(appUrl, username, password) =>
+              runCrawl({
+                journeyId: activeJourneyId,
+                appUrl,
+                username: username || undefined,
+                password: password || undefined,
+                llmModel: llmPicker.model,
+                llmTemperature: llmPicker.temperature,
+              })
+            }
+            crawlStatus={crawlStatus}
+            crawlResult={crawlResult}
+            crawlError={crawlError}
           />
         );
       }
@@ -546,11 +573,20 @@ export function PerfXiWorkspace() {
               </div>
               <KnowledgeBaseMultiSelect
                 selectedIds={selectedKBIds}
-                onChange={setSelectedKBIds}
+                onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
+                  setSelectedKBIds(merged);
+                }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment performance analysis with domain-specific benchmarks.
               </p>

@@ -42,6 +42,7 @@ class KnowledgeBaseClient:
         search_mode: str = "hybrid",
         content_types: Optional[List[str]] = None,
         min_score: float = 0.3,
+        data_source_ids: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Search the Knowledge Base for relevant content.
@@ -57,10 +58,12 @@ class KnowledgeBaseClient:
                 "project_id": project_id,
                 "limit": limit,
                 "search_mode": search_mode,
-                "min_score": min_score,
+                "filters": {"min_score": min_score},
             }
             if content_types:
                 payload["content_types"] = content_types
+            if data_source_ids:
+                payload["filters"]["data_source_ids"] = data_source_ids
 
             response = self._get_client().post(
                 f"{self.base_url}/api/search",
@@ -327,15 +330,19 @@ def retrieve_knowledge_context(
     # Handle legacy single project_id string
     if isinstance(project_ids, str):
         project_ids = [project_ids]
+
+    # Separate connector IDs from project IDs
+    connector_ids = [pid.replace("connector::", "") for pid in project_ids if pid.startswith("connector::")]
+    project_ids = [pid for pid in project_ids if not pid.startswith("connector::")]
     
     client = get_knowledge_client()
     
     # Check if KB is available
     if not client.health_check():
-        print("[Knowledge Base] Service not available, skipping KB context retrieval.")
+        print("[Knowledge Base] Service not available, skipping KB context retrieval.", flush=True)
         return ""
 
-    print(f"[Knowledge Base] Retrieving context for domain='{domain}', doc_type='{doc_type}', projects={project_ids}")
+    print(f"[Knowledge Base] Retrieving context for domain='{domain}', doc_type='{doc_type}', projects={project_ids}", flush=True)
     
     context_parts = []
     
@@ -389,7 +396,25 @@ def retrieve_knowledge_context(
                 if content:
                     context_parts.append(content)
 
-    # ── Step 3: Handle specific query if provided ──
+    # ── Step 3: Get Connector-Specific Knowledge (e.g., Azure AI Search / Guidewire) ──
+    if connector_ids:
+        print(f"[Knowledge Base] Querying connector data sources: {connector_ids}", flush=True)
+        result = client.search(
+            query=f"{domain} {doc_type} requirements guidelines acceptance criteria",
+            project_id=None,
+            limit=8,
+            min_score=0.15,  # Lower threshold for external connector docs
+            data_source_ids=connector_ids,
+        )
+        if result.get("items"):
+            context_parts.append("\n\n=== CONNECTOR KNOWLEDGE (EXTERNAL DATA SOURCE) ===")
+            for item in result["items"]:
+                context_parts.append(f"\n🔗 {item.get('title', 'Untitled')}")
+                content = item.get('content', '')[:500]
+                if content:
+                    context_parts.append(content)
+
+    # ── Step 4: Handle specific query if provided ──
     if query:
         # Search in all selected projects
         for pid in project_ids:
@@ -401,12 +426,22 @@ def retrieve_knowledge_context(
                     content = item.get('content', '')[:300]
                     if content:
                         context_parts.append(content)
+        # Also search connectors with specific query
+        if connector_ids:
+            specific_results = client.search(query=query, project_id=None, limit=3, min_score=0.15, data_source_ids=connector_ids)
+            if specific_results.get("items"):
+                context_parts.append("\n\n=== CONNECTOR SEARCH RESULTS ===")
+                for item in specific_results["items"]:
+                    context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
+                    content = item.get('content', '')[:300]
+                    if content:
+                        context_parts.append(content)
 
     context = "\n".join(context_parts)
     
     if context:
-        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids}")
+        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids} + connectors {connector_ids}", flush=True)
     else:
-        print("[Knowledge Base] No relevant context found")
+        print("[Knowledge Base] No relevant context found", flush=True)
 
     return context

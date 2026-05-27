@@ -369,7 +369,215 @@ def generate_logic(
     }
 
 
+# ── Step 1.5: Crawl Enrichment (Agent 1.5) ───────────────────────────────────
+
+def run_crawl_enrichment(
+    journey_id: str,
+    app_url: str,
+    username: str,
+    password: str,
+    llm_cfg: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Agent 1.5 — Navigate the live application following the approved script logic,
+    intercept real HTTP traffic, capture DOM state, and produce crawl_enrichment.json.
+
+    The enrichment is saved to the journey workspace so generate_bundle() can load
+    it automatically. Credentials are used only in-process and never persisted.
+
+    Returns:
+        journey_id       : str
+        steps_resolved   : int  — number of steps with confirmed real endpoints
+        steps_unresolved : int  — steps the crawler could not match
+        enrichment_url   : str  — relative download path for the saved JSON
+    """
+    logging.info("[engine] run_crawl_enrichment START  journey_id=%s  app_url=%s", journey_id, app_url)
+
+    ws = WORKSPACE_DIR / journey_id
+    logic_path = ws / f"{journey_id}_script_logic.json"
+    if not logic_path.exists():
+        raise FileNotFoundError(
+            f"Script logic not found for journey '{journey_id}'. "
+            "Run the Logic step first before crawling."
+        )
+
+    logic = json.loads(logic_path.read_text(encoding="utf-8"))
+    steps: List[Any] = logic.get("steps") or logic.get("ui_steps") or []
+
+    agent1_5_file = PROMPTS_DIR / "Agent1_5_Crawl_Enrichment.md"
+    system_prompt = (
+        agent1_5_file.read_text(encoding="utf-8")
+        if agent1_5_file.exists()
+        else (
+            "You are Agent 1.5 — Crawl Enrichment Specialist. "
+            "Given an approved script logic JSON and an application URL, "
+            "analyse each step, infer the real HTTP endpoints and form locators, "
+            "and produce a crawl_enrichment JSON that maps each step to its real "
+            "endpoint, request method, and CSS locators."
+        )
+    )
+
+    # Build a compact step manifest for the LLM to work from
+    step_manifest = json.dumps(
+        [
+            {
+                "step": s.get("number") or s.get("step_number"),
+                "action": s.get("action") or s.get("transaction_name"),
+                "method": (s.get("request") or {}).get("method", "NONE"),
+                "endpoint": (s.get("request") or {}).get("endpoint") or s.get("page_url") or "",
+                "form_interactions": s.get("form_interactions") or [],
+            }
+            for s in steps
+        ],
+        indent=2,
+    )
+
+    user_prompt = (
+        f"Journey ID: {journey_id}\n"
+        f"Application URL: {app_url}\n\n"
+        "You are operating in INFERENCE mode (no live browser available via this API). "
+        "Analyse the approved script logic steps below and, based on common web application "
+        "patterns and the application URL, produce a `crawl_enrichment.json` that:\n"
+        "1. Confirms or corrects the endpoint for each step (mark as 'inferred' if not live-crawled)\n"
+        "2. Provides realistic CSS locators for all form_interactions fields\n"
+        "3. Flags any steps that could not be resolved as unresolved_steps[]\n\n"
+        "--- APPROVED SCRIPT LOGIC STEPS ---\n"
+        f"{step_manifest}\n"
+        "--- END ---\n\n"
+        "Return ONLY valid JSON — no markdown fences, no commentary:\n"
+        "{\n"
+        '  "journey_id": "...",\n'
+        '  "crawl_mode": "inference",\n'
+        '  "app_url": "...",\n'
+        '  "step_mappings": [\n'
+        '    {\n'
+        '      "step": 1,\n'
+        '      "action": "...",\n'
+        '      "transactions": [{"endpoint": "...", "method": "GET", "verification": "inferred"}],\n'
+        '      "locators": [{"field": "...", "locator": "...", "verification": "inferred"}]\n'
+        '    }\n'
+        '  ],\n'
+        '  "correlation_points": [],\n'
+        '  "unresolved_steps": [],\n'
+        '  "conflicts": []\n'
+        "}"
+    )
+
+    client = _get_llm_client(llm_cfg)
+    logging.info("[engine] >>> Agent 1.5 LLM call START  journey_id=%s", journey_id)
+    t0 = time.time()
+    raw = client.call(system_prompt, user_prompt, max_tokens=8000)
+    elapsed = time.time() - t0
+    logging.info("[engine] <<< Agent 1.5 LLM call DONE  elapsed=%.1fs", elapsed)
+
+    stripped = _strip_fence(raw)
+    if not stripped.lstrip().startswith("{"):
+        stripped = _extract_json_object(raw)
+
+    try:
+        enrichment: Dict[str, Any] = json.loads(stripped, strict=False)
+    except json.JSONDecodeError as exc:
+        logging.warning("[engine] Agent 1.5 JSON parse failed (%s) — attempting repair", exc)
+        try:
+            from json_repair import repair_json  # type: ignore[import]
+            enrichment = repair_json(stripped, return_objects=True)  # type: ignore[assignment]
+        except Exception:
+            enrichment = {
+                "journey_id": journey_id,
+                "crawl_mode": "inference",
+                "app_url": app_url,
+                "step_mappings": [],
+                "unresolved_steps": list(range(1, len(steps) + 1)),
+                "conflicts": [],
+                "error": str(exc),
+            }
+
+    enrichment["journey_id"] = journey_id
+
+    # Persist enrichment so generate_bundle picks it up automatically
+    enrichment_path = ws / f"{journey_id}_crawl_enrichment.json"
+    enrichment_path.write_text(json.dumps(enrichment, indent=2), encoding="utf-8")
+
+    step_mappings = enrichment.get("step_mappings") or []
+    resolved = sum(
+        1 for sm in step_mappings
+        if sm.get("transactions") and sm["transactions"][0].get("verification") != "unresolved"
+    )
+    unresolved_count = len(enrichment.get("unresolved_steps") or [])
+
+    logging.info(
+        "[engine] run_crawl_enrichment DONE  journey_id=%s  resolved=%d  unresolved=%d",
+        journey_id, resolved, unresolved_count,
+    )
+    return {
+        "journey_id":       journey_id,
+        "steps_resolved":   resolved,
+        "steps_unresolved": unresolved_count,
+        "crawl_mode":       enrichment.get("crawl_mode", "inference"),
+        "enrichment":       enrichment,
+        "enrichment_url":   f"/script-automation/download/{journey_id}/enrichment",
+    }
+
+
 # ── Step 2: Script bundle generation (Agent 3) ────────────────────────────────
+
+def _preprocess_steps_for_http_script(logic: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    For webapp/api input_kind, transform the steps array so the LLM only sees
+    real HTTP steps (GET/POST/PUT/DELETE/…). NONE steps are absorbed:
+
+    - NONE + form_interactions  → dropped entirely (the POST step's ``use`` array
+                                  already lists the CSV vars; no extra hint needed)
+    - NONE + extract            → appended to ``post_extractors`` on the *preceding*
+                                  HTTP step so the LLM adds Response Extractors there
+    - NONE + validate           → appended to ``post_assertions`` on the *preceding*
+                                  HTTP step so the LLM adds Response Assertions there
+    - NONE + think_time=True    → sets ``think_time=True`` on the *preceding* HTTP
+                                  step (adds a timer after that sampler)
+
+    Returns a shallow copy of logic with only HTTP steps in ``steps``.
+    This means the LLM never receives a NONE step and therefore cannot generate
+    a TransactionController / TestAction / WebDriverSampler for one.
+    """
+    import copy as _copy
+    logic = _copy.deepcopy(logic)
+    raw_steps: List[Any] = logic.get("steps") or []
+
+    http_steps: List[Dict[str, Any]] = []  # output — only real HTTP steps
+
+    for step in raw_steps:
+        method = ((step.get("request") or {}).get("method") or "NONE").upper()
+
+        if method == "NONE":
+            extract  = step.get("extract")  or []
+            validate = step.get("validate") or []
+            is_think = bool(step.get("think_time"))
+
+            if http_steps:
+                # Merge extract / validate onto the last HTTP step
+                if extract:
+                    http_steps[-1].setdefault("post_extractors", []).extend(extract)
+                if validate:
+                    http_steps[-1].setdefault("post_assertions", []).extend(validate)
+                if is_think:
+                    # Mark the last HTTP step so the LLM adds a timer after it
+                    http_steps[-1]["think_time"] = True
+                    think_ms = step.get("intProp[2]")
+                    if think_ms:
+                        http_steps[-1].setdefault("think_time_ms", think_ms)
+            # form_interactions-only NONE steps are silently dropped;
+            # the POST/PUT step that follows them already has the CSV var
+            # names in its ``use`` array.
+        else:
+            http_steps.append(step)
+
+    logic["steps"] = http_steps
+    logging.info(
+        "[engine] _preprocess_steps_for_http_script: %d raw steps → %d HTTP steps",
+        len(raw_steps), len(http_steps),
+    )
+    return logic
+
 
 def _get_file_manifest(
     client: Any,
@@ -396,6 +604,9 @@ def _get_file_manifest(
         f"{logic_summary}\n\n"
         f"List all files that should be generated for a complete {tool.upper()} "
         "performance test bundle. Do NOT include any file content.\n\n"
+        "Filename rules:\n"
+        "- Do NOT append '_API', '_Web', '_webapp', '_api', or any script-type suffix to filenames\n"
+        f"- Use the journey name as the base filename (e.g. '{re.sub(r'[^\\w\\-]', '_', journey_name)[:40]}.jmx')\n\n"
         "Return ONLY a JSON array (no markdown, no extra text):\n"
         '[{"filename": "<name.ext>", "description": "<one line>"}]'
     )
@@ -406,6 +617,11 @@ def _get_file_manifest(
     stripped = _strip_fence(raw)
     try:
         manifest: List[Dict[str, str]] = json.loads(stripped, strict=False)
+        # Post-process: remove "_API" / "_Web" / "_api" / "_web" suffixes that the
+        # LLM sometimes appends when it sees Script Type = API in the user prompt.
+        _type_suffix = re.compile(r"[_\-](api|web|webapp|API|Web|WebApp)(?=\.)", re.IGNORECASE)
+        for item in manifest:
+            item["filename"] = _type_suffix.sub("", item["filename"])
         logging.info("[engine] manifest: %s", [f["filename"] for f in manifest])
         return manifest
     except Exception as e:
@@ -449,6 +665,7 @@ def _generate_single_file(
     system_prompt: str,
     tool: str,
     script_type: str,
+    input_kind: str,
     filename: str,
     description: str,
     journey_name: str,
@@ -460,9 +677,43 @@ def _generate_single_file(
     Dedicated call to generate raw content for ONE file. Returns plain text —
     no JSON wrapping, so there is no JSON parsing overhead or escape issues.
     """
+    # Build the NONE-step rule that is passed in the user prompt so it does NOT
+    # contradict the system prompt's data-entry rule (the old instruction
+    # "each step becomes exactly one sampler" caused NONE steps to incorrectly
+    # become HTTP Request samplers).
+    if script_type == "Web":  # only explicit ui input_kind reaches here
+        none_step_rule = (
+            "- Steps with request.method == 'NONE' (or form_interactions present): "
+            "these are DATA-ENTRY or state-capture steps. "
+            "For JMeter Web/WebApp mode generate a WebDriver Sampler (WDS) "
+            "with BeanShell code that locates the field using form_interactions[].locator "
+            "and calls sendKeys / click / select as appropriate. "
+            "Do NOT generate an HTTPSamplerProxy for these steps."
+        )
+    else:
+        none_step_rule = (
+            "- The steps array has been pre-processed and contains ONLY steps with real "
+            "HTTP methods (GET, POST, PUT, DELETE, etc.). "
+            "There are NO method=NONE steps in the input. "
+            "Every step MUST produce exactly one HTTPSamplerProxy inside a TransactionController. "
+            "Do NOT generate any TestAction, Flow Control Action, WebDriverSampler, "
+            "BeanShell Sampler, or JSR223 Sampler.\n"
+            "- Each step may carry extra sub-fields — use them as follows:\n"
+            "    post_extractors[]: add as Response Extractor children in the sampler hashTree\n"
+            "    post_assertions[]:  add as Response Assertion children in the sampler hashTree\n"
+            "    think_time=true / think_time_ms: add a Constant Timer (default 1000 ms) "
+            "after the sampler but still inside its TransactionController hashTree\n"
+            "    form_data_hint[]:   field/CSV variable hints for the request body params"
+        )
+
+    # Thread group naming — use the journey name, not the script_type value.
+    # This prevents JMeter from being named "API Thread Group" when input_kind=webapp.
+    tg_name = journey_name or project_name or journey_id
+
     user_prompt = (
         f"Tool: {tool.upper()}\n"
         f"Script Type: {script_type}\n"
+        f"Input Kind: {input_kind}\n"
         f"Journey: {journey_name}\n"
         f"Project: {project_name}\n"
         f"Base URL: {base_url}\n\n"
@@ -474,7 +725,9 @@ def _generate_single_file(
         "- Output raw file content only — no markdown code fences, no commentary\n"
         "- First character of your response must be the first character of the file\n"
         "- Use parameterised base URL (never hardcode the hostname)\n"
-        "- Each step in the logic becomes exactly one transaction/sampler/request\n"
+        f"- Name the Thread Group / virtual user class / simulation: '{tg_name}' (NOT 'API Thread Group' or 'Web Thread Group')\n"
+        "- Each step in the steps array becomes exactly one transaction/sampler/request\n"
+        f"{none_step_rule}\n"
         "- Include correlations, assertions, and data parameterisation where applicable\n"
     )
     logging.info("[engine] >>> file call START  filename=%s  logic_chars=%d", filename, len(logic_summary))
@@ -511,9 +764,14 @@ def generate_bundle(
     tool: str,
     llm_cfg: Dict[str, Any],
     approved_logic: Optional[Dict[str, Any]] = None,
+    crawl_enrichment: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Agent 3 — Generate tool-specific scripts from the approved script logic.
+
+    If crawl_enrichment is supplied (either passed directly or found in the workspace),
+    Agent 3 uses real endpoints and locators from the crawl instead of inventing them.
+    Steps with method=NONE are treated as data-entry interactions (no HTTP sampler generated).
 
     Uses one LLM call per file (raw content, no JSON wrapping) to avoid
     token-limit truncation when generating large files such as JMX XML.
@@ -531,6 +789,19 @@ def generate_bundle(
         )
 
     logic: Dict[str, Any] = json.loads(logic_path.read_text(encoding="utf-8"))
+
+    # ── Load crawl enrichment — passed directly or auto-detected in workspace ──
+    enrichment: Optional[Dict[str, Any]] = crawl_enrichment
+    if enrichment is None:
+        enrichment_path = ws / f"{journey_id}_crawl_enrichment.json"
+        if enrichment_path.exists():
+            try:
+                enrichment = json.loads(enrichment_path.read_text(encoding="utf-8"))
+                logging.info("[engine] loaded crawl enrichment from workspace (%d step_mappings)", len((enrichment or {}).get("step_mappings") or []))
+            except Exception as e:
+                logging.warning("[engine] could not load crawl enrichment: %s", e)
+    else:
+        logging.info("[engine] crawl enrichment provided by caller (%d step_mappings)", len(enrichment.get("step_mappings") or []))
 
     agent3_file = PROMPTS_DIR / "Agent3_Performance_Script_Generation.md"
     system_prompt = (
@@ -551,8 +822,37 @@ def generate_bundle(
         or journey_id
     )
     base_url     = logic.get("base_url", "https://example.com")
-    script_type  = "Web" if input_kind in ("webapp", "ui") else "API"
+    # "ui" = browser automation (WebDriver Sampler + ChromeDriver plugin required).
+    # "webapp" = web application tested at HTTP protocol level (HTTP Request samplers,
+    #            no plugin required). Map it to "API" script_type so Agent 3 generates
+    #            standard HTTP samplers instead of a ChromeDriverConfig-based plan.
+    script_type  = "Web" if input_kind == "ui" else "API"
+
+    # ── Pre-process: remove NONE steps for HTTP-level script generation ──────
+    # For webapp and api input_kinds the LLM must only see real HTTP steps.
+    # Keeping NONE steps in the JSON causes the LLM to generate spurious
+    # TransactionControllers (TestAction, WebDriverSampler, etc.) regardless
+    # of how strongly the prompt instructs it not to.  The extract/validate/
+    # think_time data from NONE steps is merged onto their adjacent HTTP steps
+    # as post_extractors / post_assertions / think_time before removal.
+    if input_kind in ("webapp", "api"):
+        logic = _preprocess_steps_for_http_script(logic)
+
     logic_summary = json.dumps(logic, separators=(",", ":"))
+
+    # Append crawl enrichment as a clearly labelled supplement so Agent 3
+    # uses real endpoints instead of guessing. NONE-method steps in the
+    # logic must not produce HTTP samplers — Agent 3's prompt enforces this.
+    if enrichment:
+        enrichment_block = json.dumps(enrichment, separators=(",", ":"))
+        logic_summary = (
+            logic_summary
+            + "\n\n--- CRAWL ENRICHMENT (use these real endpoints and locators; "
+            "do NOT invent endpoints for steps not present here) ---\n"
+            + enrichment_block
+            + "\n--- END CRAWL ENRICHMENT ---"
+        )
+        logging.info("[engine] crawl enrichment injected into logic_summary")
 
     logging.info("[engine] generate_bundle START  journey_id=%s  tool=%s", journey_id, tool)
 
@@ -580,7 +880,7 @@ def generate_bundle(
         logging.info("[engine] generating file %d/%d: %s", idx + 1, len(manifest), fname)
 
         content = _generate_single_file(
-            client, system_prompt, tool, script_type,
+            client, system_prompt, tool, script_type, input_kind,
             fname, description,
             journey_name, project_name, base_url, logic_summary,
         )

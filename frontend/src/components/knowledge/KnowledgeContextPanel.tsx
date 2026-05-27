@@ -68,6 +68,14 @@ interface KnowledgeBase {
   domain?: string;
 }
 
+interface KBConnector {
+  id: string;
+  connector_type: string;
+  name: string;
+  enabled: boolean;
+  sync_status?: string;
+}
+
 interface KnowledgeContextPanelProps {
   /** Knowledge Base ID to filter knowledge (if provided, skips KB selector) */
   projectId?: string;
@@ -161,6 +169,19 @@ async function fetchKnowledgeBases(): Promise<KnowledgeBase[]> {
     }));
   } catch (err) {
     console.error('Failed to fetch Knowledge Bases:', err);
+    return [];
+  }
+}
+
+async function fetchKBConnectors(projectId: string): Promise<KBConnector[]> {
+  try {
+    const response = await fetch(kbProxyUrl(`/api/connectors/${projectId}`), {
+      headers: authHeaders(),
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
     return [];
   }
 }
@@ -277,19 +298,58 @@ export function KnowledgeContextPanel({
   
   // Knowledge Base selection state (for standalone mode)
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
-  const [selectedKBId, setSelectedKBId] = useState<string | null>(externalProjectId || null);
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(
+    externalProjectId ? `project::${externalProjectId}` : null
+  );
+  const [connectorsByKB, setConnectorsByKB] = useState<Record<string, KBConnector[]>>({});
   const [loadingKBs, setLoadingKBs] = useState(false);
 
+  const connectorTypeLabels: Record<string, string> = {
+    jira: 'Jira',
+    confluence: 'Confluence',
+    github: 'GitHub',
+    azure_search: 'Azure AI Search',
+    file_upload: 'File Upload',
+    url_crawl: 'URL Crawl',
+    agent_output: 'Agent Output',
+  };
+
+  const makeProjectOptionValue = (projectId: string) => `project::${projectId}`;
+  const makeConnectorOptionValue = (projectId: string, connectorId: string) =>
+    `connector::${projectId}::${connectorId}`;
+
+  const resolveProjectId = (selection: string | null | undefined): string | null => {
+    if (!selection) return null;
+    if (selection.startsWith('project::')) return selection.slice('project::'.length);
+    if (selection.startsWith('connector::')) {
+      const parts = selection.split('::');
+      return parts[1] || null;
+    }
+    return selection;
+  };
+
   // Use external projectId if provided, otherwise use selected
-  const activeKBId = externalProjectId || selectedKBId;
+  const activeKBId = externalProjectId || resolveProjectId(selectedTargetId);
 
   // Load available knowledge bases on mount (for standalone mode)
   useEffect(() => {
     if (!externalProjectId) {
       setLoadingKBs(true);
       fetchKnowledgeBases()
-        .then((kbs: KnowledgeBase[]) => {
+        .then(async (kbs: KnowledgeBase[]) => {
           setKnowledgeBases(kbs);
+
+          const connectorEntries = await Promise.all(
+            kbs.map(async (kb) => {
+              const connectors = await fetchKBConnectors(kb.externalId);
+              return [kb.externalId, connectors] as const;
+            })
+          );
+          setConnectorsByKB(Object.fromEntries(connectorEntries));
+
+          if (!selectedTargetId && kbs.length > 0) {
+            setSelectedTargetId(makeProjectOptionValue(kbs[0].externalId));
+          }
         })
         .finally(() => setLoadingKBs(false));
     }
@@ -344,13 +404,14 @@ export function KnowledgeContextPanel({
   };
 
   const handleKBChange = (value: string) => {
-    setSelectedKBId(value);
-    onProjectChange?.(value);
+    setSelectedTargetId(value);
+    const projectId = resolveProjectId(value);
+    if (projectId) onProjectChange?.(projectId);
     setItems([]); // Clear items when changing KB
   };
 
   // Get selected KB name for display
-  const selectedKB = knowledgeBases.find((kb: KnowledgeBase) => kb.externalId === selectedKBId);
+  const selectedKB = knowledgeBases.find((kb: KnowledgeBase) => kb.externalId === activeKBId);
 
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen} className={className}>
@@ -417,7 +478,7 @@ export function KnowledgeContextPanel({
                   </a>
                 </div>
               ) : (
-                <Select value={selectedKBId || ''} onValueChange={handleKBChange}>
+                <Select value={selectedTargetId || ''} onValueChange={handleKBChange}>
                   <SelectTrigger className="h-9">
                     <SelectValue placeholder="Select a knowledge base..." />
                   </SelectTrigger>
@@ -434,17 +495,39 @@ export function KnowledgeContextPanel({
                     </SelectItem>
                     <div className="h-px bg-border my-1" />
                     {knowledgeBases.map((kb: KnowledgeBase) => (
-                      <SelectItem key={kb.externalId} value={kb.externalId}>
-                        <div className="flex items-center gap-2">
-                          <Database className="h-3 w-3 text-muted-foreground" />
-                          <span>{kb.name}</span>
-                          {kb.domain && (
-                            <Badge variant="outline" className="text-[10px] ml-1">
-                              {kb.domain}
-                            </Badge>
-                          )}
-                        </div>
-                      </SelectItem>
+                      <div key={`${kb.externalId}-group`}>
+                        <SelectItem value={makeProjectOptionValue(kb.externalId)}>
+                          <div className="flex items-center gap-2">
+                            <Database className="h-3 w-3 text-muted-foreground" />
+                            <span>{kb.name}</span>
+                            {kb.domain && (
+                              <Badge variant="outline" className="text-[10px] ml-1">
+                                {kb.domain}
+                              </Badge>
+                            )}
+                          </div>
+                        </SelectItem>
+                        {(connectorsByKB[kb.externalId] || [])
+                          .filter((connector) => connector.enabled)
+                          .map((connector) => (
+                            <SelectItem
+                              key={`${kb.externalId}-connector-${connector.id}`}
+                              value={makeConnectorOptionValue(kb.externalId, connector.id)}
+                            >
+                              <div className="flex items-center gap-2 pl-4">
+                                <span className="text-muted-foreground">↳</span>
+                                <span>{kb.name}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  • {connectorTypeLabels[connector.connector_type] || connector.connector_type}
+                                </span>
+                                <span className="text-xs text-muted-foreground">({connector.name})</span>
+                                {connector.sync_status && (
+                                  <span className="text-xs text-muted-foreground">[{connector.sync_status}]</span>
+                                )}
+                              </div>
+                            </SelectItem>
+                          ))}
+                      </div>
                     ))}
                   </SelectContent>
                 </Select>
