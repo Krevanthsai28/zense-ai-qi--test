@@ -8,6 +8,7 @@ from .base import BaseConnector, ConnectorConfig, SyncResult, ConnectorType, Syn
 from .jira import JiraConnector
 from .confluence import ConfluenceConnector
 from .github import GitHubConnector
+from .azure_search import AzureSearchConnector
 from .file_upload import FileUploadHandler
 from .url_crawler import URLCrawler
 
@@ -21,6 +22,7 @@ __all__ = [
     "JiraConnector",
     "ConfluenceConnector",
     "GitHubConnector",
+    "AzureSearchConnector",
     "FileUploadHandler",
     "URLCrawler",
 ]

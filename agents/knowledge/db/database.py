@@ -83,6 +83,16 @@ async def init_db():
                 await conn.execute(text("SELECT 1"))
                 # Ensure pgvector extension is present (idempotent)
                 await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                # Keep connector_type enum forward-compatible for existing DBs.
+                await conn.execute(text("""
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'connector_type') THEN
+                        ALTER TYPE connector_type ADD VALUE IF NOT EXISTS 'azure_search';
+                    END IF;
+                END
+                $$;
+                """))
                 # Auto-create any new tables (e.g. llm_configurations)
                 await conn.run_sync(Base.metadata.create_all)
             return  # Success

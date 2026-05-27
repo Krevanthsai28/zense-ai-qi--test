@@ -726,6 +726,11 @@ async def _vector_search(
     if request.filters.content_type:
         types = [ContentType(t.value) for t in request.filters.content_type]
         query = query.where(KnowledgeItem.content_type.in_(types))
+
+    if request.filters.data_source_ids:
+        from uuid import UUID as _UUID
+        ds_uuids = [_UUID(ds_id) for ds_id in request.filters.data_source_ids]
+        query = query.where(KnowledgeItem.data_source_id.in_(ds_uuids))
     
     query = query.order_by(similarity_expr.desc()).limit(request.limit * 2)
     
@@ -781,6 +786,11 @@ async def _keyword_search(
     if request.filters.content_type:
         types = [ContentType(t.value) for t in request.filters.content_type]
         query = query.where(KnowledgeItem.content_type.in_(types))
+
+    if request.filters.data_source_ids:
+        from uuid import UUID as _UUID
+        ds_uuids = [_UUID(ds_id) for ds_id in request.filters.data_source_ids]
+        query = query.where(KnowledgeItem.data_source_id.in_(ds_uuids))
     
     query = query.order_by(rank_expr.desc()).limit(request.limit * 2)
     

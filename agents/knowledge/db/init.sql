@@ -45,6 +45,7 @@ CREATE TYPE connector_type AS ENUM (
     'jira',
     'confluence',
     'github',
+    'azure_search',
     'file_upload',
     'url_crawl',
     'agent_output'

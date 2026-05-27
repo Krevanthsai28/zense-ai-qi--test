@@ -2,14 +2,14 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain, Trash2 } from "lucide-react";
+import { AlertTriangle, RotateCcw, Settings2, Sparkles, ChevronDown, ArrowLeft, FolderOpen, History, Clock, CheckCircle2, ChevronRight, ChevronLeft, Brain, Trash2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import { useDeepSpeci } from "../hooks/use-deepspeci";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
-import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
@@ -57,16 +57,19 @@ export function DeepSpeciWorkspace() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Set knowledge project from pipeline context (no default selection)
+  // Set knowledge config from pipeline agent config (template pre-selection)
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("deepspeci", pipelineContext);
+
+  // Apply template KB pre-selection to config
   useEffect(() => {
-    if (pipelineContext?.projectId) {
+    if (kbPreSelectedIds.length > 0 && (config.kb_project_ids?.length ?? 0) === 0) {
       setConfig(prev => ({
         ...prev,
-        kb_project_ids: [],
-        kb_enabled: false,
+        kb_project_ids: kbPreSelectedIds,
+        kb_enabled: true,
       }));
     }
-  }, [pipelineContext?.projectId]);
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load previous results when viewResults is true — wait for hydration so the
   // in-memory cache has backend data available for getRunHistory / getOwnOutput.
@@ -283,6 +286,9 @@ export function DeepSpeciWorkspace() {
                     : "text-muted-foreground group-hover/kb:text-foreground"
               )} />
               <span className="hidden sm:inline">Knowledge</span>
+              {kbLockedByTemplate && (
+                <Lock className="w-3 h-3 text-amber-500" />
+              )}
               {config.kb_project_ids && config.kb_project_ids.length > 0 && (
                 <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500 group-hover/kb:bg-purple-400 text-white rounded-full transition-colors">
                   {config.kb_project_ids.length}
@@ -304,16 +310,24 @@ export function DeepSpeciWorkspace() {
               <KnowledgeBaseMultiSelect
                 selectedIds={config.kb_project_ids || []}
                 onChange={(ids) => {
+                  // Ensure locked IDs can never be removed
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
                   setConfig(prev => ({
                     ...prev,
-                    kb_project_ids: ids,
-                    kb_enabled: ids.length > 0,
+                    kb_project_ids: merged,
+                    kb_enabled: merged.length > 0,
                   }));
                 }}
                 disabled={status === "running"}
+                lockedIds={kbLockedIds}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template. You can still add other knowledge bases.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment AI analysis with domain-specific standards.
               </p>

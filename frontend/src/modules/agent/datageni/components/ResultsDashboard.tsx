@@ -27,6 +27,16 @@ interface ResultsDashboardProps {
 export function ResultsDashboard({ result }: ResultsDashboardProps) {
   const stats = result.stats;
   const compliance = result.compliance_report;
+  // Per-entity row count — the value the user actually requested.
+  // total_rows from backend is the SUM across all entities (rows_per_entity × entities),
+  // which surprised users when many entities were inferred. Show per-entity as primary.
+  const rowsPerEntity = useMemo(() => {
+    const counts = Object.values(result.records ?? {}).map((r) => r.length);
+    if (counts.length === 0) return 0;
+    const first = counts[0];
+    const allEqual = counts.every((c) => c === first);
+    return allEqual ? first : Math.round(stats.total_rows / Math.max(1, counts.length));
+  }, [result.records, stats.total_rows]);
 
   return (
     <div className="space-y-4">
@@ -62,7 +72,12 @@ export function ResultsDashboard({ result }: ResultsDashboardProps) {
 
       {/* Stats */}
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        <StatCard label="Total rows" value={stats.total_rows.toLocaleString()} />
+        <StatCard
+          label="Rows / entity"
+          value={rowsPerEntity.toLocaleString()}
+          sub={`${stats.total_rows.toLocaleString()} total · ${stats.entities} × ${rowsPerEntity}`}
+          tooltip={`Each entity contains ${rowsPerEntity.toLocaleString()} rows. Total across all ${stats.entities} entities: ${stats.total_rows.toLocaleString()}.`}
+        />
         <StatCard label="Entities" value={String(stats.entities)} />
         <StatCard
           label="Schema source"
@@ -112,11 +127,24 @@ export function ResultsDashboard({ result }: ResultsDashboardProps) {
   );
 }
 
-function StatCard({ label, value }: { label: string; value: string }) {
+function StatCard({
+  label,
+  value,
+  sub,
+  tooltip,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tooltip?: string;
+}) {
   return (
-    <div className="bg-card border border-border rounded-xl p-4">
+    <div className="bg-card border border-border rounded-xl p-4" title={tooltip}>
       <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className="text-lg font-bold text-foreground mt-1 truncate">{value}</p>
+      {sub && (
+        <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{sub}</p>
+      )}
     </div>
   );
 }
