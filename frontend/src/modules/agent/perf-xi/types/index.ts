@@ -474,9 +474,35 @@ export interface ScriptAutomationConfig {
   inputFile?: File;
   inputFilePath?: string;
   tool: ScriptTool;
+  /** Optional CSV test data file */
+  testDataFile?: File;
+  /** Optional base URL for the application under test */
+  baseUrl?: string;
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
+}
+
+// ── Agent 1.5 crawl types ─────────────────────────────────────────────────────
+
+export interface CrawlConfig {
+  journeyId: string;
+  appUrl: string;
+  username?: string;
+  password?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export type CrawlStatus = "idle" | "running" | "complete" | "error";
+
+export interface CrawlResult {
+  journey_id: string;
+  steps_resolved: number;
+  steps_unresolved: number;
+  crawl_mode: "live" | "inference";
+  enrichment: Record<string, unknown>;
+  enrichment_url?: string;
 }
 
 // ── Agent 2 output types ─────────────────────────────────────────────────────
@@ -496,6 +522,16 @@ export interface ScriptLogicStep {
   details?: string;
   think_time?: boolean;
   request?: ScriptLogicStepRequest;
+  /** Data-entry interactions for steps with method=NONE */
+  form_interactions?: Array<{
+    field_name: string;
+    locator: string;
+    action: string;
+    value_source: "csv" | "static" | "extracted";
+    csv_column?: string;
+    static_value?: string;
+    extracted_var?: string;
+  }>;
   extract?: Array<string | Record<string, unknown>>;
   validate?: string[];
   use?: string[];
