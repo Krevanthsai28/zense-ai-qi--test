@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -423,9 +425,12 @@ export function ScriptLogicReview({
   const [crawlUrl, setCrawlUrl] = useState("");
   const [crawlUser, setCrawlUser] = useState("");
   const [crawlPass, setCrawlPass] = useState("");
+  // Track how many crawl attempts have been made so we can change the message after a retry
+  const [crawlAttempts, setCrawlAttempts] = useState(0);
 
   const handleCrawl = async () => {
     if (!onCrawl || !crawlUrl.trim()) return;
+    setCrawlAttempts((n) => n + 1);
     await onCrawl(crawlUrl.trim(), crawlUser, crawlPass);
   };
 
@@ -654,6 +659,66 @@ export function ScriptLogicReview({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── HAR Crawl Summary — shown only after crawl completes ── */}
+      {crawlStatus === "complete" && crawlResult && (
+        <div className="rounded-xl border border-teal-500/40 bg-teal-50/40 dark:bg-teal-950/20 overflow-hidden">
+          {/* Header */}
+          <div className="flex items-center gap-2 px-5 py-3 border-b border-teal-500/20 bg-teal-50/60 dark:bg-teal-950/30">
+            <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold text-teal-800 dark:text-teal-200 flex-1">
+              HAR Crawl Summary — review before generating
+            </span>
+          </div>
+
+          {/* Stats row */}
+          <div className="px-5 py-4 space-y-3">
+            <div className="flex flex-wrap gap-4">
+              <div className="flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="text-sm">
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                    {crawlResult.steps_resolved}
+                  </span>
+                  <span className="text-muted-foreground ml-1">step{crawlResult.steps_resolved === 1 ? "" : "s"} resolved — real HAR data will be used</span>
+                </span>
+              </div>
+              {crawlResult.steps_unresolved > 0 && (
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span className="text-sm">
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      {crawlResult.steps_unresolved}
+                    </span>
+                    <span className="text-muted-foreground ml-1">step{crawlResult.steps_unresolved === 1 ? "" : "s"} not resolved — will fall back to script logic values</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {crawlResult.steps_unresolved > 0 ? (
+              <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+                <AlertTriangle className="w-3 h-3 inline mr-1 shrink-0" />
+                {crawlAttempts > 1
+                  ? `${crawlResult.steps_unresolved} step${crawlResult.steps_unresolved === 1 ? "" : "s"} could not be resolved after retry. The script will use inferred values from the script logic for these steps. Proceed if acceptable.`
+                  : "Unresolved steps will use inferred values from the script logic file. Use Re-crawl above to retry, or proceed if the gaps are acceptable."
+                }
+              </p>
+            ) : (
+              <p className="text-xs text-teal-700 dark:text-teal-300">
+                All steps resolved. The generated script will use 100% real captured traffic data.
+              </p>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              <span className="text-xs text-teal-700 dark:text-teal-300">
+                Click <strong>Approve &amp; generate</strong> below to proceed with this HAR enrichment.
+              </span>
+            </div>
+          </div>
         </div>
       )}
 

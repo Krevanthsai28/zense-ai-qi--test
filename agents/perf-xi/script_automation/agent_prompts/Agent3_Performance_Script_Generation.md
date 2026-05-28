@@ -29,6 +29,176 @@ Generate a ready-to-run performance test script for the scenario defined below (
 ---
 
 ## ===========================================
+## PHASE 0 — HAR CRAWL (webapp | ui input_kind only)
+## ===========================================
+
+**When `app_url` and `credentials` are supplied by the Orchestrator, Agent 3 MUST execute this phase BEFORE generating any script output. If they are absent, skip Phase 0 entirely and proceed to Phase 1 (INPUT / SCENARIO).**
+
+**Not applicable when `input_kind = api` — skip Phase 0 silently for API mode.**
+
+### Purpose
+
+The HAR Crawl phase drives a real browser through the application following **every step in the Agent 2 `script_logic.json`**, intercepts all non-static HTTP traffic per step, and builds a `har_step_map` that is used during script generation to replace inferred values with real ones — ensuring no endpoint, header, query parameter, request body field, or dynamic token is lost in the final script.
+
+### Inputs Required
+
+| Field | Source | Notes |
+|---|---|---|
+| `script_logic.json` | Agent 2 output (already in memory) | Drives navigation — each `step.action` is executed in sequence |
+| `app_url` | Orchestrator | Base URL of the live application (e.g. `https://app.example.com`) |
+| `credentials.username` | Orchestrator | Used for authentication step — **never log or store this value** |
+| `credentials.password` | Orchestrator | Used for authentication step — **never log or store this value** |
+
+### Crawler Rules
+
+| Rule | Value |
+|---|---|
+| `intercept_network` | true — capture all XHR / fetch / form POST traffic |
+| `exclude_static_assets` | true — ignore `.js`, `.css`, `.png`, `.woff`, `.ico`, `.svg`, `.ttf` |
+| `capture_request_headers` | true — ALL headers including `Content-Type`, `Authorization`, `X-CSRF-Token`, custom headers |
+| `capture_request_body` | true — full body for POST / PUT / PATCH; query string for GET |
+| `capture_response_headers` | true — especially `Set-Cookie` and `Location` |
+| `capture_response_body` | `application/json` and `text/html` only |
+| `capture_dom_per_step` | false — not needed for HAR-driven script generation |
+| `wait_strategy` | `networkidle` after each action |
+| `parallel_detection_window_ms` | 200 — XHR calls within 200ms of the same action = parallel group |
+| `redact_sensitive_fields` | `password`, `secret`, `Authorization` values → `<<REDACTED>>` in stored output |
+| `max_retries_per_step` | 2 — retry a failed step before marking it `crawl_gap: true` |
+| `capture_cookies` | true — track `Set-Cookie` response headers and Cookie request headers |
+
+### Navigation Mapping Rules
+
+For each step in `script_logic.json` (`steps[]` array), map the step's `action` keyword to a browser action:
+
+| script_logic `action` keyword | Browser action |
+|---|---|
+| Contains `Login` / `Authenticate` / `Submit` credentials | Fill username + password fields → click submit → wait `networkidle` |
+| Contains `Navigate` / `Load` / `Open` / `Go to` | `page.goto(resolved_url)` → wait `networkidle` |
+| Contains `Search` / `Filter` / `Apply` | Fill filter inputs → click Search/Apply → wait `networkidle` |
+| Contains `Click` / `Select` / `Open Profile` / `View` | Locate element → `.click()` → wait `networkidle` |
+| Contains `Update` / `Save` / `Submit` (non-login) | Fill changed fields → click Save/Submit → wait `networkidle` |
+| Contains `Add` / `Create` / `New` | Click Add/Create button → fill form fields → click Save → wait `networkidle` |
+| Contains `Logout` | Click user menu → click Logout → wait for redirect to login page |
+| `method = "NONE"` (data-entry step) | Fill form fields as specified in `form_interactions[]` — DO NOT navigate; capture any triggered XHR |
+
+**Per step, capture:**
+- All network requests fired between action start and `networkidle` settle
+- XHR calls that fire in parallel within 200ms of each other → mark `parallel: true` on those entries
+- Set-Cookie headers in responses
+- Any redirect chains (3xx) — record final resolved URL
+
+**If a step cannot be executed** (element not found, page error, timeout after 2 retries):
+- Mark the step in the `har_step_map` as `crawl_gap: true` with `reason: "<error message>"`
+- Continue to the next step — do not abort the full crawl
+- Log the failure in `crawl_summary.unresolved_steps[]`
+
+### har_step_map Output Structure
+
+After crawling all steps, build the following in-memory structure (do NOT write it to disk — it is consumed directly in Phase 1):
+
+```json
+{
+  "journey_id": "<from script_logic.json>",
+  "crawl_summary": {
+    "total_steps": 10,
+    "steps_resolved": 9,
+    "steps_with_gap": 1,
+    "unresolved_steps": [
+      { "step_number": 7, "reason": "Element not found: #save-btn timeout after 2 retries" }
+    ]
+  },
+  "step_map": [
+    {
+      "step_number": 1,
+      "action": "T01_Load_Login_Page",
+      "crawl_gap": false,
+      "transactions": [
+        {
+          "method": "GET",
+          "url": "https://app.example.com/web/index.php/auth/login",
+          "request_headers": {
+            "Accept": "text/html,application/xhtml+xml",
+            "User-Agent": "Mozilla/5.0 ..."
+          },
+          "query_params": {},
+          "request_body": null,
+          "response_status": 200,
+          "response_headers": {
+            "Content-Type": "text/html; charset=UTF-8",
+            "Set-Cookie": "<<REDACTED>>"
+          },
+          "parallel": false
+        }
+      ],
+      "extracted_dynamic_values": [
+        {
+          "name": "csrf_token",
+          "source": "response_body",
+          "pattern": "\"csrf\":\"([^\"]+)\"",
+          "from_step": 1,
+          "used_in_steps": [2]
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Crawl Summary & Confirmation (after Phase 0 completes)
+
+Once all steps have been crawled, display the following summary to the user **before starting script generation**. Wait for the user's response before proceeding.
+
+```
+╔══════════════════════════════════════════════════════════════╗
+║  HAR CRAWL COMPLETE                                          ║
+╠══════════════════════════════════════════════════════════════╣
+║  Total steps in script logic : <N>                           ║
+║  ✅ Steps resolved (real HAR) : <X>                          ║
+║  ⚠  Steps with crawl gap     : <Y>                          ║
+╠══════════════════════════════════════════════════════════════╣
+║  CRAWL GAP STEPS (fallback to script_logic.json values):     ║
+║  • Step <n> — <action name> : <reason>                       ║
+║  (list only if Y > 0; omit section if Y = 0)                 ║
+╠══════════════════════════════════════════════════════════════╣
+║  Proceed to script generation?                               ║
+║  [Y]  Yes — generate script using real HAR data              ║
+║  [R]  Retry gaps — re-crawl only the failed steps            ║
+║  [C]  Cancel — stop without generating script                ║
+╚══════════════════════════════════════════════════════════════╝
+```
+
+**Response handling:**
+
+| User types | Action |
+|---|---|
+| `Y` | Proceed immediately to Phase 1 (script generation) using the har_step_map as-is |
+| `R` | Re-attempt Phase 0 navigation **only** for steps where `crawl_gap: true`; update the har_step_map entries for those steps; show the summary again (max 1 retry per gap step — if still failing, mark permanently as `crawl_gap: true`) |
+| `C` | Stop cleanly — do not write any output files; print: "Script generation cancelled." |
+| *(no response / timeout 60s)* | Default to `Y` and proceed automatically; print: "No response received — proceeding with script generation." |
+
+---
+
+### How har_step_map Enriches Script Generation (Phase 1)
+
+Once Phase 0 completes and the user confirms with `Y` (or timeout), apply the following rules when generating the script. These rules take **absolute precedence** over inferred values from the script_logic.json:
+
+| har_step_map field | Script generation rule |
+|---|---|
+| `transactions[].url` | Use the exact captured URL path (strip the base domain) — do NOT guess the endpoint |
+| `transactions[].method` | Use the exact HTTP method captured |
+| `transactions[].request_headers` | Include ALL captured non-default headers as explicit header entries in the script |
+| `transactions[].query_params` | Add all captured query parameters to the request — do not omit any |
+| `transactions[].request_body` | Use the exact captured payload structure — replace credential literal values with parameterized CSV variables |
+| `transactions[].response_headers["Set-Cookie"]` | Configure cookie manager to capture and replay this cookie |
+| `extracted_dynamic_values[]` | Generate correlation extractors for each entry — `name`, `pattern`, and `from_step`; inject into requests at `used_in_steps[]` |
+| `parallel: true` entries | Generate these requests as a parallel group (JMeter: concurrent group using thread logic; k6: `Promise.all`; Gatling: `.exec(parallel(...))`) |
+| `crawl_gap: true` on a step | Fall back to the `script_logic.json` values for that step; add an inline comment `// HAR_CRAWL_GAP — verify manually` |
+
+**Attribute preservation guarantee:** For every step where `crawl_gap: false`, generate the script using 100% of the real captured traffic data. If the script_logic.json and the HAR disagree on a field (e.g. different endpoint path), **the HAR wins** — add a comment `// script_logic inferred: <old value>; HAR actual: <new value>` on that line.
+
+---
+
+## ===========================================
 ## INPUT / SCENARIO (FROM AGENT 2)
 ## ===========================================
 
