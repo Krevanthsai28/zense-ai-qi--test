@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Send, ArrowRight, CheckCircle, CheckCircle2, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { KnowledgeContextPanel } from "@/components/ui/knowledge-context-panel";
 import type { CaseGeniResult } from "../types";
 import { TestCasesTable } from "./TestCasesTable";
 import { TraceabilityPanel } from "./TraceabilityPanel";
@@ -56,8 +57,11 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
       else if (tc.approval_status === "rejected") rejected++;
       else untouched++;
     }
-    // Treat untouched as approved for backwards compat
-    return { approved: approved + untouched, pending, rejected, untouched };
+    // If any test case has been explicitly reviewed, the workflow is active —
+    // only explicitly approved items will pass downstream.
+    const workflowActive = approved + pending + rejected > 0;
+    const effectiveApproved = workflowActive ? approved : approved + untouched;
+    return { approved: effectiveApproved, pending, rejected, untouched };
   })();
 
   const downstreamCount = approvalCounts.approved;
@@ -184,10 +188,14 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
       <div>
         {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
         {activeTab === "tests" && (
-          <TestCasesTable
-            testCases={result.test_cases}
-            onChange={onResultChange ? handleTestCasesChange : undefined}
-          />
+          <div className="space-y-2">
+            {/* Knowledge Base context used (if any) */}
+            {result.rag_context && <KnowledgeContextPanel ragContext={result.rag_context} contextLabel="test case generation" />}
+            <TestCasesTable
+              testCases={result.test_cases}
+              onChange={onResultChange ? handleTestCasesChange : undefined}
+            />
+          </div>
         )}
         {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
         {activeTab === "export" && <ExportPanel result={result} />}

@@ -235,6 +235,7 @@ export interface CaseGeniResult {
   traceability: Traceability;
   review_summary: ReviewSummary;
   dashboard: Dashboard;
+  rag_context?: string;
   llm_errors?: {
     provider: string;
     model: string;

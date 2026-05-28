@@ -140,8 +140,8 @@ export function AgentUsageAnalytics() {
               </tr>
             </thead>
             <tbody>
-              {allRecentRuns.map((run) => (
-                <tr key={run.runId} className="border-b last:border-0 hover:bg-muted/30">
+              {allRecentRuns.map((run, idx) => (
+                <tr key={`${run.runId}-${idx}`} className="border-b last:border-0 hover:bg-muted/30">
                   <td className="py-2">
                     <span
                       className="inline-block w-2 h-2 rounded-full mr-2"

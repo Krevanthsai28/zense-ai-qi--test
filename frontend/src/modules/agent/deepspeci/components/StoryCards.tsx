@@ -10,20 +10,16 @@ import {
   Trash2,
   Plus,
   XCircle,
-  ThumbsUp,
-  ThumbsDown,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { ACApprovals, DeepSpecResult, InvestCompliance, UserStory, StoryApprovalStatus } from "../types";
+import type { DeepSpecResult, InvestCompliance, UserStory, StoryApprovalStatus } from "../types";
 import { UserStoryEditorModal } from "./UserStoryEditorModal";
 
 interface StoryCardsProps {
   result: DeepSpecResult;
   onResultChange?: (result: DeepSpecResult) => void;
-  acApprovals?: ACApprovals;
-  onACApprovalChange?: (storyId: string, acIndex: number, vote: 'up' | 'down') => void;
   // Story-level approval for KB save
   onStoryApprovalChange?: (storyId: string, status: StoryApprovalStatus) => void;
 }
@@ -77,8 +73,6 @@ interface StoryCardProps {
   compliance?: InvestCompliance;
   onEditClick?: () => void;
   onDeleteStory?: () => void;
-  storyApprovals?: { thumbsUpIndices: Set<number>; thumbsDownIndices: Set<number> };
-  onACVote?: (acIndex: number, vote: 'up' | 'down') => void;
   // Story-level approval for KB save
   onStoryApprovalChange?: (status: 'approved' | 'rejected' | 'pending') => void;
   // Multi-select for bulk operations
@@ -93,7 +87,7 @@ const APPROVAL_PILL: Record<StoryApprovalStatus | 'untouched', { label: string; 
   untouched: { label: "Untouched", cls: "bg-muted text-muted-foreground border-border" },
 };
 
-function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, storyApprovals, onACVote, onStoryApprovalChange, selected, onToggleSelect }: StoryCardProps) {
+function StoryCard({ story, original, improvementNotes, compliance, onEditClick, onDeleteStory, onStoryApprovalChange, selected, onToggleSelect }: StoryCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -113,7 +107,13 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
   return (
     <div className={cn(
       "rounded-xl border bg-card overflow-hidden",
-      confirmDelete ? "border-destructive/50" : "border-border",
+      confirmDelete
+        ? "border-destructive/50"
+        : story.approval_status === "approved"
+          ? "border-green-300 bg-green-50/40"
+          : story.approval_status === "rejected"
+            ? "border-red-200 bg-red-50/30"
+            : "border-border",
     )}>
       {/* Delete confirmation banner */}
       {confirmDelete && (
@@ -318,15 +318,11 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                   const severity = isPostRefinement && rawSeverity === "error" ? "warning" : rawSeverity;
                   const isError = severity === "error";
                   const isWarning = severity === "warning";
-                  const isApproved = storyApprovals?.thumbsUpIndices.has(i);
-                  const isRejected = storyApprovals?.thumbsDownIndices.has(i);
                   return (
                     <li key={i} className={cn(
                       "flex gap-2 text-sm rounded-md px-1.5 py-1 -mx-1.5",
                       isError && "bg-red-50 border border-red-200",
                       isWarning && "bg-amber-50 border border-amber-200",
-                      isApproved && !isError && !isWarning && "bg-green-50/60 border border-green-200/70",
-                      isRejected && !isError && !isWarning && "bg-red-50/60 border border-red-200/70",
                     )}>
                       <span className={cn(
                         "font-mono text-xs mt-0.5 shrink-0",
@@ -335,11 +331,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                         {String(i + 1).padStart(2, "0")}
                       </span>
                       <div className="flex-1">
-                        <span className={cn(
-                          "leading-relaxed",
-                          isApproved && "text-green-900",
-                          isRejected && "text-muted-foreground line-through decoration-red-400/60",
-                        )}>{ac}</span>
+                        <span className="leading-relaxed">{ac}</span>
                         {(isError || isWarning) && acDetail && acDetail.issues.length > 0 && (
                           <div className={cn(
                             "mt-1 text-xs flex items-start gap-1",
@@ -350,41 +342,6 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
                           </div>
                         )}
                       </div>
-                      {onACVote && (
-                        <div className="flex items-start gap-0.5 pt-0.5 shrink-0">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onACVote(i, 'up'); }}
-                            title={isApproved ? "Remove approval" : "Approve this AC"}
-                            className={cn(
-                              "h-5 w-5 flex items-center justify-center rounded transition-colors",
-                              isApproved
-                                ? "text-green-600 bg-green-100 opacity-100 hover:bg-green-200"
-                                : "text-muted-foreground hover:text-green-600 hover:bg-green-50",
-                            )}
-                          >
-                            <ThumbsUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onACVote(i, 'down'); }}
-                            title={isRejected ? "Remove rejection" : "Reject this AC"}
-                            className={cn(
-                              "h-5 w-5 flex items-center justify-center rounded transition-colors",
-                              isRejected
-                                ? "text-red-600 bg-red-100 opacity-100 hover:bg-red-200"
-                                : "text-muted-foreground hover:text-red-600 hover:bg-red-50",
-                            )}
-                          >
-                            <ThumbsDown className="w-3 h-3" />
-                          </button>
-                        </div>
-                      )}
-                      {/* Always-visible indicator when voted */}
-                      {!onACVote && (isApproved || isRejected) && (
-                        <div className="flex items-start pt-0.5 shrink-0">
-                          {isApproved && <ThumbsUp className="w-3 h-3 text-green-500" />}
-                          {isRejected && <ThumbsDown className="w-3 h-3 text-red-400" />}
-                        </div>
-                      )}
                     </li>
                   );
                 })}
@@ -528,7 +485,7 @@ function StoryCard({ story, original, improvementNotes, compliance, onEditClick,
   );
 }
 
-export function StoryCards({ result, onResultChange, acApprovals, onACApprovalChange, onStoryApprovalChange }: StoryCardsProps) {
+export function StoryCards({ result, onResultChange, onStoryApprovalChange }: StoryCardsProps) {
   const { user_stories, original_stories, improvement_notes, invest_compliance } = result;
 
   // Editor modal state — story_id of currently-editing story
@@ -741,27 +698,6 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
               ({filteredStories.length}{filter !== "all" && ` of ${user_stories.length}`})
             </span>
           </h3>
-          {(() => {
-            const totalUp = Object.values(acApprovals?.thumbsUp ?? {}).reduce((s, arr) => s + arr.length, 0);
-            const totalDown = Object.values(acApprovals?.thumbsDown ?? {}).reduce((s, arr) => s + arr.length, 0);
-            if (!totalUp && !totalDown) return null;
-            return (
-              <div className="flex items-center gap-1.5 text-xs">
-                {totalUp > 0 && (
-                  <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-green-100 text-green-700">
-                    <ThumbsUp className="w-3 h-3" />
-                    {totalUp}
-                  </span>
-                )}
-                {totalDown > 0 && (
-                  <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-red-100 text-red-600">
-                    <ThumbsDown className="w-3 h-3" />
-                    {totalDown}
-                  </span>
-                )}
-              </div>
-            );
-          })()}
         </div>
         {original_stories && original_stories.length > 0 && (
           <span className="text-xs text-muted-foreground">
@@ -772,9 +708,6 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
 
       {filteredStories.map((story) => {
         const index = user_stories.findIndex((s) => s.story_id === story.story_id);
-        const thumbsUpIndices = new Set(acApprovals?.thumbsUp[story.story_id] ?? []);
-        const thumbsDownIndices = new Set(acApprovals?.thumbsDown[story.story_id] ?? []);
-        const hasVotes = thumbsUpIndices.size > 0 || thumbsDownIndices.size > 0;
         return (
           <StoryCard
             key={story.story_id}
@@ -784,8 +717,6 @@ export function StoryCards({ result, onResultChange, acApprovals, onACApprovalCh
             compliance={complianceMap[story.story_id]}
             onEditClick={onResultChange ? () => setEditingId(story.story_id) : undefined}
             onDeleteStory={onResultChange ? () => handleDeleteStory(index) : undefined}
-            storyApprovals={hasVotes || onACApprovalChange ? { thumbsUpIndices, thumbsDownIndices } : undefined}
-            onACVote={onACApprovalChange ? (acIndex, vote) => onACApprovalChange(story.story_id, acIndex, vote) : undefined}
             onStoryApprovalChange={onResultChange ? (status) => setApprovalById(story.story_id, status) : undefined}
             selected={onResultChange ? selectedIds.has(story.story_id) : undefined}
             onToggleSelect={onResultChange ? () => toggleSelect(story.story_id) : undefined}

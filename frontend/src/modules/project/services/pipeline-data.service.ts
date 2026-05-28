@@ -824,18 +824,22 @@ function filterUpstreamHandoff(previousAgentId: string, output: AgentOutput): Ag
   if (previousAgentId === "casegeni") {
     const data = output.data as { test_cases?: Array<{ approval_status?: string }> } | undefined;
     if (!data || !Array.isArray(data.test_cases)) return output;
-    const filtered = data.test_cases.filter(
-      (tc) => !tc.approval_status || tc.approval_status === "approved",
-    );
+    // If any test case has been explicitly reviewed (approved/rejected/pending),
+    // the approval workflow is active — only pass explicitly approved items.
+    const workflowActive = data.test_cases.some((tc) => !!tc.approval_status);
+    const filtered = workflowActive
+      ? data.test_cases.filter((tc) => tc.approval_status === "approved")
+      : data.test_cases; // No reviews yet — pass all (backward compat)
     if (filtered.length === data.test_cases.length) return output;
     return { ...output, data: { ...data, test_cases: filtered } };
   }
   if (previousAgentId === "deepspeci") {
     const data = output.data as { user_stories?: Array<{ approval_status?: string }> } | undefined;
     if (!data || !Array.isArray(data.user_stories)) return output;
-    const filtered = data.user_stories.filter(
-      (s) => !s.approval_status || s.approval_status === "approved",
-    );
+    const workflowActive = data.user_stories.some((s) => !!s.approval_status);
+    const filtered = workflowActive
+      ? data.user_stories.filter((s) => s.approval_status === "approved")
+      : data.user_stories;
     if (filtered.length === data.user_stories.length) return output;
     return { ...output, data: { ...data, user_stories: filtered } };
   }

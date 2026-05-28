@@ -412,17 +412,31 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
     let url, headers, payload, data;
 
     // Route based on endpoint domain and model family
-    if (base.includes('cognitiveservices.azure.com')) {
-      // Azure OpenAI (GPT) — Responses API
-      url = base + '/openai/responses?api-version=2025-04-01-preview';
+    const isAzureOpenAI = base.includes('cognitiveservices.azure.com') || base.includes('services.ai.azure.com');
+
+    if (isAzureOpenAI && !model.toLowerCase().startsWith('claude-')) {
+      // Azure OpenAI / Azure AI Foundry — Chat Completions via deployments path
+      // This matches the pattern used by DeepSpeci's azure_client.py (proven to work).
+      const apiVersion = process.env.AZURE_OPENAI_API_VERSION || '2024-08-01-preview';
+      url = base + '/openai/deployments/' + encodeURIComponent(model) + '/chat/completions?api-version=' + apiVersion;
       headers = { 'Content-Type': 'application/json', 'api-key': apiKey };
+
+      const modelLower = (model || '').toLowerCase();
+      const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
+      const usesCompletionTokens = isReasoning || modelLower.includes('gpt-5.');
+      const tokenKey = usesCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
       payload = {
         model: model,
-        input: [{ role: 'user', content: systemPrompt + '\n\n' + userPrompt }],
-        temperature,
-        max_output_tokens: maxTokens,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        [tokenKey]: maxTokens,
       };
-      console.log('[LLM] Azure Foundry/GPT-Responses POST ' + url);
+      if (!isReasoning) {
+        payload.temperature = temperature;
+      }
+      console.log('[LLM] Azure OpenAI/ChatCompletions POST ' + url);
 
       const response = await fetch(url, {
         method: 'POST',
@@ -434,21 +448,10 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
 
       if (!response.ok) {
         const errorBody = await response.text();
-        throw new Error('Azure GPT API error ' + response.status + ': ' + errorBody.slice(0, 500));
+        throw new Error('Azure OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
       }
 
       data = await response.json();
-      // Parse Responses API format
-      for (const item of (data.output || [])) {
-        if (item.type === 'message') {
-          for (const part of (item.content || [])) {
-            if (part.type === 'output_text' || part.type === 'text') {
-              return part.text || '';
-            }
-          }
-        }
-      }
-      // Fallback to choices format
       if (data.choices && data.choices[0] && data.choices[0].message) {
         return data.choices[0].message.content || '';
       }
@@ -491,9 +494,11 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
     } else {
       // Azure AI Foundry + other models → Chat Completions API
       url = base + '/models/chat/completions';
+      // Azure AI Foundry endpoints accept both api-key and Bearer token —
+      // prefer api-key as standard Azure OpenAI uses it and it works for both.
       headers = {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + apiKey,
+        'api-key': apiKey,
       };
       const modelLower = (model || '').toLowerCase();
       const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
