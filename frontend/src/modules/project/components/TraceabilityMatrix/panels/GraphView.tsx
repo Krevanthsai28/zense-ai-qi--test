@@ -29,7 +29,8 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
-  Folder
+  Folder,
+  X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -42,6 +43,7 @@ import {
   findConnectedNodes 
 } from "../utils/graphLayout";
 import { NodeDetailPanel } from "./NodeDetailPanel";
+import { ImpactDialog } from "../components/ImpactDialog";
 import type { 
   ProjectTraceability, 
   TraceabilityFilters,
@@ -55,7 +57,12 @@ interface GraphViewProps {
   data: ProjectTraceability;
   filters: TraceabilityFilters;
   onUpdateFilters: (updates: Partial<TraceabilityFilters>) => void;
+  /** Optional callback when a node is clicked (in addition to internal selection). */
   onNodeClick?: (nodeId: string) => void;
+  /** Add a TC to the active pack. When provided, the NodeDetailPanel surfaces an "Add to Pack" button for test_case nodes. */
+  onAddToPack?: (nodeId: string) => void;
+  /** Whether a TC id is currently in the active pack (controls button state). */
+  isInPack?: (nodeId: string) => boolean;
 }
 
 const NODE_TYPE_CONFIG: { 
@@ -71,12 +78,13 @@ const NODE_TYPE_CONFIG: {
   { type: "test_script", label: "Test Scripts", Icon: Code, color: "text-amber-500" },
 ];
 
-export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: GraphViewProps) {
+export function GraphView({ data, filters, onUpdateFilters, onNodeClick, onAddToPack, isInPack }: GraphViewProps) {
   const [searchQuery, setSearchQuery] = useState(filters.searchQuery);
   const [highlightedNodes, setHighlightedNodes] = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(false);
   const [selectedNode, setSelectedNode] = useState<TraceabilityNode | null>(null);
   const [collapsedRuns, setCollapsedRuns] = useState<Set<string>>(new Set());
+  const [impactNode, setImpactNode] = useState<TraceabilityNode | null>(null);
 
   // Convert data to React Flow format and apply layout
   const { initialNodes, initialEdges } = useMemo(() => {
@@ -263,6 +271,74 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
         </div>
       </div>
 
+      {/* Active filter chips */}
+      {(() => {
+        const hiddenTypes = NODE_TYPE_CONFIG.filter(c => !filters.nodeTypes.includes(c.type));
+        const collapsedRunIds = Array.from(collapsedRuns);
+        const hasFilters = filters.searchQuery.length > 0 || hiddenTypes.length > 0 || collapsedRunIds.length > 0;
+        if (!hasFilters) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-border bg-muted/20">
+            <span className="text-xs font-medium text-muted-foreground">Active filters:</span>
+            {filters.searchQuery.length > 0 && (
+              <button
+                onClick={() => { setSearchQuery(""); onUpdateFilters({ searchQuery: "" }); }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+              >
+                <Search className="w-3 h-3" />
+                <span>“{filters.searchQuery}”</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {hiddenTypes.map(({ type, label }) => (
+              <button
+                key={type}
+                onClick={() => toggleNodeType(type)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                title="Hidden node type — click to show"
+              >
+                <EyeOff className="w-3 h-3" />
+                <span>{label} hidden</span>
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+            {collapsedRunIds.map(runId => {
+              const run = data.pipelineRuns.find(r => r.runId === runId);
+              return (
+                <button
+                  key={runId}
+                  onClick={() => {
+                    setCollapsedRuns(prev => {
+                      const next = new Set(prev);
+                      next.delete(runId);
+                      return next;
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <Folder className="w-3 h-3" />
+                  <span>Run {run ? new Date(run.timestamp).toLocaleDateString() : runId.slice(0, 6)} collapsed</span>
+                  <X className="w-3 h-3" />
+                </button>
+              );
+            })}
+            <button
+              onClick={() => {
+                setSearchQuery("");
+                setCollapsedRuns(new Set());
+                onUpdateFilters({
+                  searchQuery: "",
+                  nodeTypes: NODE_TYPE_CONFIG.map(c => c.type),
+                });
+              }}
+              className="ml-1 text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+            >
+              Clear all
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Filters panel */}
       {showFilters && (
         <div className="p-4 border-b border-border bg-muted/30 space-y-4">
@@ -379,6 +455,25 @@ export function GraphView({ data, filters, onUpdateFilters, onNodeClick }: Graph
                     })()
                   : undefined
               }
+              onImpact={(n) => setImpactNode(n)}
+              onAddToPack={onAddToPack ? (n) => onAddToPack(n.id) : undefined}
+              isInPack={selectedNode && isInPack ? isInPack(selectedNode.id) : false}
+            />
+
+            {/* Impact dialog */}
+            <ImpactDialog
+              open={!!impactNode}
+              onClose={() => setImpactNode(null)}
+              node={impactNode}
+              data={data}
+              onJumpToNode={(id) => {
+                const target = data.nodes.find(n => n.id === id);
+                if (target) {
+                  setSelectedNode(target);
+                  setImpactNode(null);
+                  onNodeClick?.(id);
+                }
+              }}
             />
           </>
         )}

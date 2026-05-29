@@ -50,6 +50,7 @@ export type ConnectorType =
   | 'jira'
   | 'confluence'
   | 'github'
+  | 'azure_search'
   | 'file_upload'
   | 'url_crawl'
   | 'agent_output';
@@ -218,6 +219,12 @@ export interface ConnectorCredentials {
   // GitHub
   token?: string;
   baseUrl?: string;
+  // Azure AI Search
+  endpoint?: string;
+  adminKey?: string;
+  admin_key?: string;
+  indexName?: string;
+  index_name?: string;
   // Generic
   headers?: Record<string, string>;
   cookies?: Record<string, string>;

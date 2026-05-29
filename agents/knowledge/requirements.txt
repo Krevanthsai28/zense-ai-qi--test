@@ -41,3 +41,6 @@ structlog>=24.1.0  # Structured logging
 croniter>=2.0.1  # Cron-based scheduling
 python-jose[cryptography]>=3.3.0  # JWT
 passlib[bcrypt]>=1.7.4  # Password hashing
+
+# Azure AI Search connector
+azure-search-documents==11.6.0b7

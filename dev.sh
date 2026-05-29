@@ -19,8 +19,7 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
-echo "  Common Backend (API)      → http://localhost:3001"
-echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Common Backend (API)      → http://localhost:3001"  echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -49,6 +48,9 @@ cleanup() {
 }
 trap cleanup SIGINT SIGTERM
 
+# ── 0a. OWASP ZAP — disabled. Secure-Xi zap_scan capability will be unavailable.
+#         To re-enable, restore the block from git history (commit before this change).
+
 # ── 0. Common Backend (Node/Express + Prisma — port 3001) ─────────────────
 # Tenant-scoped API gateway: auth, project/pipeline CRUD, agent execution
 # proxy, encrypted LLM-config storage, KB proxy, RIA proxy. Frontend talks to
@@ -62,7 +64,7 @@ npm run dev 2>&1 | sed 's/^/[frontend]      /' &
 
 # ── 2. DeepSpeci (Python FastAPI — port 8000) ─────────────────────────────
 cd "$AGENTS/deepspeci"
-$PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
+PYTHONUNBUFFERED=1 $PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
 
 # ── 3. CaseGeni (Python FastAPI — port 8001) ──────────────────────────────
 cd "$AGENTS/casegeni"

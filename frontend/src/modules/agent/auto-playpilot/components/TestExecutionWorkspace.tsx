@@ -33,7 +33,7 @@ import { listConfigs, getExecutionArtifactUrl, cloneRepository, listRepoBranches
 import { useTestExecution } from "../hooks/use-test-execution";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { resolveAgentRoute, getNextAgentInPipeline, getAgentDisplayName } from "@/modules/project/utils/agent-routes";
-import type { DiscoveredTest, ExecutionHistoryItem, ExecutionSummary } from "../types";
+import type { DiscoveredTest, ExecutionSummary } from "../types";
 import { getAgentIcon } from "../../agent-icons";
 import { LLMConfigWarning } from "@/components/ui/llm-config-warning";
 import {
@@ -44,6 +44,7 @@ import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge/KnowledgeBaseMultiSelect";
 import { KnowledgePopover } from "@/components/knowledge/KnowledgePopover";
+import { useTemplateKBLock } from "@/components/knowledge/use-template-kb-lock";
 
 const BASE_URL = process.env.NEXT_PUBLIC_AUTOPLAYPILOT_URL ?? "http://localhost:8002";
 
@@ -106,19 +107,20 @@ function getPrismLanguage(filename: string): Language {
   return "typescript";
 }
 
-type TabKey = "select" | "result" | "history";
+type TabKey = "select" | "result";
 
 export function TestExecutionWorkspace() {
   const exec = useTestExecution();
   const router = useRouter();
   const { Icon, gradient } = getAgentIcon("auto-playpilot");
-  const { context: pipelineContext, getInputFromPreviousAgent, getOwnOutput, saveOutput, updateOutput, validateOutput, completePipeline, backUrl, clearContext } = usePipelineContext();
+  const { context: pipelineContext, getInputFromPreviousAgent, getOwnOutput, saveOutput, updateOutput, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => getDefaultLLMPickerValue() || { providerId: '', model: '', temperature: 0.7 });
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const [kbProjectIds, setKbProjectIds] = useState<string[]>([]);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("auto-playpilot", pipelineContext);
   const [tab, setTab] = useState<TabKey>("select");
   const [configs, setConfigs] = useState<Array<{ id: string; appName?: string; projectName?: string; framework?: string }>>([]);
   const [configId, setConfigId] = useState<string>("");
@@ -169,19 +171,43 @@ export function TestExecutionWorkspace() {
       .catch(() => setConfigs([]));
   }, []);
 
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && kbProjectIds.length === 0) {
+      setKbProjectIds(kbPreSelectedIds);
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auto-select upstream configId when present (unless the user explicitly clicked "Change").
+  const isViewResults = Boolean(pipelineContext?.viewResults);
   useEffect(() => {
     if (upstreamConfigId && !configId && !userOverrodeSource) {
       setConfigId(upstreamConfigId);
       setSource("generated");
+      // Auto-selecting the upstream framework should still land the user on
+      // Select & Run (not Latest Result). The viewResults restore effect
+      // below handles the "View Results" entry point separately.
+      if (!isViewResults) {
+        setTab("select");
+      }
     }
-  }, [upstreamConfigId, configId, userOverrodeSource]);
+  }, [upstreamConfigId, configId, userOverrodeSource, isViewResults]);
 
-  // When configId changes, discover tests + reload history.
+  // ── Visible configs ───────────────────────────────────────────────────
+  // Inside a pipeline we only want to expose the framework produced by the
+  // previous Auto-PlayPilot step in THIS pipeline run — not every saved
+  // project the user has ever generated. Outside a pipeline (standalone
+  // Test Execution mode) we show the full list.
+  const visibleConfigs = useMemo(() => {
+    if (!pipelineContext) return configs;
+    if (!upstreamConfigId) return [];
+    return configs.filter((c) => c.id === upstreamConfigId);
+  }, [pipelineContext, upstreamConfigId, configs]);
+
+  // When configId changes, discover tests.
   useEffect(() => {
     if (!configId) return;
     exec.discover(configId);
-    exec.loadHistory(configId);
     setSelectedFiles(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configId]);
@@ -192,6 +218,14 @@ export function TestExecutionWorkspace() {
   // the saved execution (configId + executionId) and jump straight to
   // the result tab so the previous run is visible without re-running.
   const restoredOnceRef = useRef(false);
+  // Track which executionIds we've already persisted to pipeline storage so
+  // we don't double-save when the status/summary effect re-runs.
+  const savedExecutionIdRef = useRef<string | null>(null);
+  // Set to true only when the user clicks "Run" in this session. Used to
+  // distinguish a fresh execution (auto-jump to the Latest Result tab) from
+  // simply loading prior history when a configId is selected (stay on
+  // Select & Run so the user can choose tests and re-run).
+  const justRanRef = useRef(false);
   useEffect(() => {
     if (restoredOnceRef.current) return;
     if (!pipelineContext?.viewResults) return;
@@ -225,13 +259,24 @@ export function TestExecutionWorkspace() {
   }, [pipelineContext?.viewResults, getOwnOutput]);
 
   // When status flips to complete, hop to result tab AND save to pipeline storage.
+  // NOTE: `exec.summary` and `exec.executionId` are included in deps because
+  // SSE may deliver `status: complete` BEFORE the summary payload lands in
+  // state; without depending on them, this effect would fire once with a null
+  // summary and never persist the result (card stays "Ready/Start").
   useEffect(() => {
     if (exec.status === "complete" || exec.status === "cancelled" || exec.status === "error") {
-      setTab("result");
-      if (configId) exec.loadHistory(configId);
+      // Only auto-switch to the Latest Result tab when this terminal state
+      // came from a run the user just kicked off in this session — NOT when
+      // loadHistory replayed a prior execution after the user picked a
+      // saved project from the dropdown.
+      if (justRanRef.current) {
+        setTab("result");
+        justRanRef.current = false;
+      }
 
       // Save output for downstream Defect Intelligence consumption.
-      if (pipelineContext && exec.summary && exec.executionId && configId) {
+      if (pipelineContext && exec.summary && exec.executionId && configId
+        && savedExecutionIdRef.current !== exec.executionId) {
         const reportUrl = getExecutionArtifactUrl(configId, exec.executionId, "report");
         const logUrl = getExecutionArtifactUrl(configId, exec.executionId, "log");
         const summaryUrl = getExecutionArtifactUrl(configId, exec.executionId, "summary");
@@ -256,13 +301,14 @@ export function TestExecutionWorkspace() {
             // mark validated only when complete and there are some test results
             exec.summary.status === "complete",
           );
+          savedExecutionIdRef.current = exec.executionId;
         } catch {
           // saveOutput already logs; ignore here
         }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exec.status]);
+  }, [exec.status, exec.summary, exec.executionId]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -325,6 +371,7 @@ export function TestExecutionWorkspace() {
     }
     const files = Array.from(selectedFiles);
     console.log("[TestExecutionWorkspace] Run clicked", { configId, files, browser, headed, workers, selfHealEnabled });
+    justRanRef.current = true;
     try {
       await exec.run(configId, files, { browser, headed, workers, selfHeal: selfHealEnabled });
     } catch (e) {
@@ -422,7 +469,6 @@ export function TestExecutionWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     } else {
       router.push("/agents/auto-playpilot");
@@ -526,9 +572,18 @@ export function TestExecutionWorkspace() {
               </div>
               <KnowledgeBaseMultiSelect
                 selectedIds={kbProjectIds}
-                onChange={(ids) => setKbProjectIds(ids)}
+                onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
+                  setKbProjectIds(merged);
+                }}
                 fetchProjects={fetchKBProjects}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment test execution with domain-specific patterns.
               </p>
@@ -641,22 +696,41 @@ export function TestExecutionWorkspace() {
       {/* Generated framework picker (pipeline only) */}
       {!configId && source === "generated" && pipelineContext && (
         <div className="space-y-2">
-          <label className="text-sm font-medium">Saved Project</label>
+          <label className="text-sm font-medium">
+            Saved Project
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              (from previous Auto-PlayPilot step in this pipeline)
+            </span>
+          </label>
           <select
             value={configId}
-            onChange={(e) => setConfigId(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setConfigId(next);
+              // After picking a project from the dropdown, always land on
+              // Select & Run so the user can choose tests and kick off a run.
+              // Reset any stale execution state from a prior run so we don't
+              // get auto-bounced to the Latest Result tab by the terminal-
+              // status effect when history is replayed.
+              if (next) {
+                exec.reset();
+                setTab("select");
+              }
+            }}
             className="w-full px-3 py-2 rounded border bg-background text-sm"
           >
             <option value="">— Select a generated project —</option>
-            {configs.map((c) => (
+            {visibleConfigs.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.projectName || c.appName || c.id} {c.framework ? `(${c.framework})` : ""}
               </option>
             ))}
           </select>
-          {configs.length === 0 && (
+          {visibleConfigs.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              No saved projects found. Generate scripts via the Framework / Test-Script mode first, or pick &ldquo;From Git Repository&rdquo;.
+              {upstreamConfigId
+                ? "Upstream framework is still loading. If this persists, re-run the previous Auto-PlayPilot step."
+                : "No upstream framework found from this pipeline. Run the previous Auto-PlayPilot step, or pick \u201cGit Repository\u201d / \u201cUpload Folder\u201d to bring your own."}
             </p>
           )}
         </div>
@@ -906,9 +980,7 @@ export function TestExecutionWorkspace() {
           {([
             ["select", "Select & Run"],
             ["result", "Latest Result"],
-            ["history", "Run History"],
-          ] as Array<[TabKey, string]>).map(([key, label]) => (
-            <button
+          ] as Array<[TabKey, string]>).map(([key, label]) => (            <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
@@ -1285,17 +1357,6 @@ export function TestExecutionWorkspace() {
       )}
       {configId && tab === "result" && !exec.summary && exec.status !== "running" && (
         <div className="text-sm text-muted-foreground">No completed run yet. Run tests from the Select & Run tab.</div>
-      )}
-
-      {/* Tab: History */}
-      {configId && tab === "history" && (
-        <HistoryView
-          history={exec.history}
-          onSelect={(run) => {
-            exec.loadDetail(configId, run.executionId).catch(() => {});
-            setTab("result");
-          }}
-        />
       )}
 
       {/* Pipeline Complete CTA - only when result available and in pipeline */}
@@ -1778,64 +1839,6 @@ function RichReportView({
           })}
         </ul>
       )}
-    </div>
-  );
-}
-
-// ─── History view (with new-failure delta highlighting) ──────────────────────
-
-function HistoryView({
-  history,
-  onSelect,
-}: {
-  history: ExecutionHistoryItem[];
-  onSelect: (run: ExecutionHistoryItem) => void;
-}) {
-  if (history.length === 0) {
-    return <div className="text-sm text-muted-foreground">No past runs found for this project.</div>;
-  }
-
-  // Highlight runs that introduced more failures than the prior run.
-  // (`history` is newest-first; "prior" = the next item in the array.)
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
-        Up to 20 most recent runs are retained. New failures vs. the prior run are highlighted.
-      </p>
-      <div className="rounded-lg border divide-y">
-        {history.map((run, idx) => {
-          const prior = history[idx + 1];
-          const newFailures = prior && run.totals && prior.totals
-            ? Math.max(0, run.totals.failed - prior.totals.failed)
-            : 0;
-          return (
-            <button
-              key={run.executionId}
-              type="button"
-              onClick={() => onSelect(run)}
-              className="w-full grid grid-cols-12 gap-3 px-3 py-2 text-left text-sm hover:bg-muted/30 items-center"
-            >
-              <div className="col-span-3 truncate text-xs text-muted-foreground">{run.executionId}</div>
-              <div className="col-span-3 text-xs">
-                {new Date(run.startedAt).toLocaleString()}
-              </div>
-              <div className="col-span-2 text-xs">
-                <span className="text-emerald-600">{run.totals?.passed ?? 0}P</span>{" "}
-                <span className="text-rose-600">{run.totals?.failed ?? 0}F</span>{" "}
-                <span className="text-muted-foreground">{run.totals?.skipped ?? 0}S</span>
-              </div>
-              <div className="col-span-2 text-xs">
-                {newFailures > 0 && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-                    +{newFailures} new failure{newFailures === 1 ? "" : "s"}
-                  </span>
-                )}
-              </div>
-              <div className="col-span-2 text-xs uppercase text-muted-foreground">{run.status}</div>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }

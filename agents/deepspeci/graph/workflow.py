@@ -250,11 +250,11 @@ def build_workflow():
     # ── Linear flow: no validation loop ─────────────────────────
     workflow.add_edge(START, "classify_and_detect")
 
-    # ── Route early: user stories skip embeddings & retrieval ──
+    # ── Route early: user stories skip embeddings but still retrieve KB context ──
     workflow.add_conditional_edges("classify_and_detect", route_document, {
         "brd_pipeline": "store_embeddings",
         "tech_spec_pipeline": "store_embeddings",
-        "user_story_pipeline": "load_existing_stories",
+        "user_story_pipeline": "retrieve_context",
     })
 
     workflow.add_edge("store_embeddings", "retrieve_context")
@@ -274,7 +274,7 @@ def build_workflow():
     workflow.add_edge("extract_capabilities", "generate_tech_stories")
     workflow.add_edge("generate_tech_stories", "structure_stories")
 
-    # Pipeline 3: User Story — skips embeddings & retrieval entirely
+    # Pipeline 3: User Story — skips embeddings but gets KB context via retrieve_context
     workflow.add_edge("load_existing_stories", "structure_stories")
 
     # Story structuring → parallel quality analysis (NLP + LLM agents) → ...

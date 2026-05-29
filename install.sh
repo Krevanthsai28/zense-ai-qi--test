@@ -198,6 +198,12 @@ install_python() {
     $PIP install --quiet -r requirements.txt
   else
     # Mac/Linux: create a per-agent venv and install into it.
+    # Treat a venv as broken if pip is missing (e.g. created against a
+    # Python version that's since been removed) and recreate it.
+    if [ -d ".venv" ] && [ ! -x ".venv/bin/pip" ]; then
+      echo "  Found broken .venv (missing pip) — recreating"
+      rm -rf .venv
+    fi
     if [ ! -d ".venv" ]; then
       $SYS_PY -m venv .venv
       echo "  Created .venv"
@@ -603,6 +609,31 @@ fi
 echo ""
 echo "========================================"
 echo "  ✓ All dependencies installed!"
+echo ""
+
+# ── Start OWASP ZAP daemon ───────────────────────────────────────────────────
+if command -v podman &>/dev/null || command -v docker &>/dev/null; then
+  _ZAP_RT="$(command -v podman 2>/dev/null || command -v docker 2>/dev/null)"
+  echo "▶ Starting OWASP ZAP daemon..."
+  if "$_ZAP_RT" ps --filter name=zap-daemon --format '{{.Names}}' 2>/dev/null | grep -q zap-daemon; then
+    echo "  ✓ OWASP ZAP daemon already running → http://localhost:8080"
+  else
+    "$_ZAP_RT" rm -f zap-daemon 2>/dev/null || true
+    "$_ZAP_RT" run -d --name zap-daemon -p 8080:8080 \
+      ghcr.io/zaproxy/zaproxy:stable \
+      zap.sh -daemon -host 0.0.0.0 -port 8080 \
+      -config api.disablekey=true \
+      -config 'api.addrs.addr(0).name=.*' \
+      -config 'api.addrs.addr(0).enabled=true' \
+      >/dev/null 2>&1 && \
+      echo "  ✓ OWASP ZAP daemon started → http://localhost:8080" || \
+      echo "  ⚠ OWASP ZAP failed to start (run: make zap-start)"
+  fi
+else
+  echo "  ⚠ No container runtime found — OWASP ZAP skipped."
+  echo "    Install Podman Desktop (https://podman-desktop.io) then run: make zap-start"
+fi
+
 echo ""
 echo "  Next steps:"
 echo "    1. Verify agents/.env has your API keys"

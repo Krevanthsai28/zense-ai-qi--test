@@ -8,6 +8,8 @@ import type {
 } from "../types";
 import { getAllPipelineData, type PipelineData, type AgentOutput } from "@/modules/project/services/pipeline-data.service";
 import { getProject } from "@/modules/project/services/project.service";
+import { attachOverlays, buildOverlayMaps } from "../utils/overlayExtractor";
+import { detectConfiguredAgents, type ConfiguredAgents } from "./useConfiguredAgents";
 
 /**
  * Get all pipeline data keys that belong to a project (projectId itself + all pipeline IDs)
@@ -129,8 +131,22 @@ function transformPipelineDataToTraceability(
   // Track test case nodes for linking (tcId -> nodeId)
   const testCaseNodeMap: Record<string, string> = {};
 
+  // Process agent outputs in canonical dependency order so upstream nodes
+  // (user stories → acceptance criteria) always exist before downstream nodes
+  // (test cases, test scripts) try to link to them. Without this guarantee,
+  // test cases can fall through to the user-story fallback simply because
+  // AC nodes haven't been built yet at TC processing time.
+  const AGENT_ORDER: Record<string, number> = {
+    deepspeci: 0,
+    casegeni: 1,
+    "auto-playpilot": 2,
+  };
+  const orderedOutputs = Object.entries(pipelineData.outputs).sort(
+    ([a], [b]) => (AGENT_ORDER[a] ?? 99) - (AGENT_ORDER[b] ?? 99),
+  );
+
   // Process agent outputs to extract nodes
-  Object.entries(pipelineData.outputs).forEach(([agentId, output]) => {
+  orderedOutputs.forEach(([agentId, output]) => {
     const data = output.data as Record<string, unknown>;
     const runId = output.runId || pipelineData.currentPipelineRunId || "PIP001";
 
@@ -157,6 +173,12 @@ function transformPipelineDataToTraceability(
             qualityScore: story.llm_score as number || story.pre_score as number,
             status: "completed",
             module: story.module as string,
+            storyId,
+            approvalState: story.approval_state as 'pending' | 'approved' | 'rejected' | undefined
+              ?? (story.approved_by ? 'approved' : 'pending'),
+            approvedBy: story.approved_by as string | undefined,
+            approvedAt: story.approved_at as string | undefined,
+            edited: story.edited as boolean | undefined,
             acceptanceCriteria: acceptanceCriteria.map(ac => 
               typeof ac === 'string' ? ac : (ac.description as string || ac.text as string || String(ac))
             ),
@@ -218,6 +240,8 @@ function transformPipelineDataToTraceability(
             metadata: {
               status: "completed",
               module: story.module as string,
+              storyId,
+              acId,
             },
           });
           
@@ -262,6 +286,14 @@ function transformPipelineDataToTraceability(
             expectedResult: tc.expected_result as string,
             preconditions: tc.preconditions as string[],
             automationHint: tc.automation_hint as string,
+            storyId,
+            acId,
+            testCaseId: tcId,
+            approvalState: tc.approval_state as 'pending' | 'approved' | 'rejected' | undefined
+              ?? (tc.approved_by ? 'approved' : 'pending'),
+            approvedBy: tc.approved_by as string | undefined,
+            approvedAt: tc.approved_at as string | undefined,
+            edited: tc.edited as boolean | undefined,
           },
         });
 
@@ -337,7 +369,34 @@ function transformPipelineDataToTraceability(
           }
         }
         
-        // Method 4: If still not linked, try to find first available AC (for cases where story_id is missing)
+        // Method 4: If still not linked, prefer ACs under the SAME story before
+        // distributing randomly. Random distribution across unrelated stories
+        // produces misleading edges — a TC for "login" linked to an AC under
+        // "checkout" is worse than no link at all.
+        if (!linkedToAC) {
+          // First try: ACs that share the same storyId prefix.
+          if (storyId) {
+            const storyNum = storyId.replace(/\D/g, "");
+            const sameStoryAcKeys = Object.keys(acceptanceCriteriaNodeMap).filter((k) =>
+              k.startsWith(`${storyId}-`) ||
+              k.startsWith(`ST${storyNum}-AC`) ||
+              k.startsWith(`story-${storyNum}-ac-`),
+            );
+            if (sameStoryAcKeys.length > 0) {
+              const acNodeId = acceptanceCriteriaNodeMap[sameStoryAcKeys[idx % sameStoryAcKeys.length]];
+              edges.push({
+                id: `edge-ac-samestory-${tcId}`,
+                source: acNodeId,
+                target: tcNodeId,
+                relationship: "covers",
+              });
+              linkedToAC = true;
+            }
+          }
+        }
+
+        // Method 5: Last AC-level resort — distribute across any AC. Only fires
+        // when storyId is missing or no AC exists under that story.
         if (!linkedToAC) {
           const allAcNodeIds = Object.values(acceptanceCriteriaNodeMap);
           if (allAcNodeIds.length > 0) {
@@ -354,8 +413,16 @@ function transformPipelineDataToTraceability(
           }
         }
         
-        // FALLBACK: Only link to user story if NO acceptance criteria exist at all
+        // FALLBACK: Only link to user story if NO acceptance criteria exist at all.
+        // This is a data-quality red flag — DeepSpeci should have produced ACs for
+        // the story before CaseGeni created test cases against it.
         if (!linkedToAC) {
+          if (Object.keys(acceptanceCriteriaNodeMap).length === 0 && typeof console !== "undefined") {
+            console.warn(
+              `[Traceability] TC ${tcId} linked to user story (no acceptance criteria exist). ` +
+              `Run DeepSpeci to extract ACs for proper TC → AC → Story linkage.`,
+            );
+          }
           const userStoryNodeId = storyId ? userStoryNodeMap[storyId] : null;
           if (userStoryNodeId) {
             edges.push({
@@ -510,6 +577,10 @@ function transformPipelineDataToTraceability(
     run.nodeCount = nodes.filter(n => n.pipelineRunId === run.pipelineRunId).length;
   });
 
+  // Attach overlays from configured quality agents (defects, security, a11y, perf, predictive, RIA)
+  const overlayMaps = buildOverlayMaps(pipelineData);
+  attachOverlays(nodes, overlayMaps);
+
   return {
     projectId,
     projectName,
@@ -562,7 +633,7 @@ export function useTraceabilityData(projectId: string, projectName: string) {
   }, []);
 
   // Load and transform data
-  const traceabilityData = useMemo(() => {
+  const { traceabilityData, configuredAgents } = useMemo(() => {
     // Include refreshTrigger to force re-computation
     const allData = getAllPipelineData();
     
@@ -576,7 +647,10 @@ export function useTraceabilityData(projectId: string, projectName: string) {
       console.log("[Traceability] Found data for project:", projectId, "agents:", Object.keys(pipelineData.outputs));
     }
     
-    return transformPipelineDataToTraceability(projectId, projectName, pipelineData);
+    return {
+      traceabilityData: transformPipelineDataToTraceability(projectId, projectName, pipelineData),
+      configuredAgents: detectConfiguredAgents(pipelineData),
+    };
   }, [projectId, projectName, refreshTrigger]);
 
   // Apply filters
@@ -728,6 +802,7 @@ export function useTraceabilityData(projectId: string, projectName: string) {
     rawData: traceabilityData,
     testCases,
     userStories,
+    configuredAgents,
     filters,
     updateFilters,
     resetFilters,

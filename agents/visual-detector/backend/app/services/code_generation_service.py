@@ -5,6 +5,8 @@ price pattern — works for any page type (product, contact, landing, checkout, 
 
 Never raises — all errors are caught and logged so the run continues without code gen.
 """
+from __future__ import annotations
+
 import json
 import logging
 import re

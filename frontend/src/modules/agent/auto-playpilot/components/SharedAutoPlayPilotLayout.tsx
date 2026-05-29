@@ -72,7 +72,7 @@ const MODE_PIPELINE_ID: Record<Mode, string> = {
 
 const MODE_LABELS: Record<Mode, string> = {
   framework: "Framework and Script Generation",
-  "test-script": "Test Script Generation (Existing Framework)",
+  "test-script": "Test Script Generation",
   "code-conversion": "Code Conversion",
   "test-execution": "Test Execution",
 };
@@ -138,7 +138,6 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   const {
     context: pipelineContext,
     backUrl,
-    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -338,7 +337,6 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   // ── Handlers ────────────────────────────────────────────────────────────
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

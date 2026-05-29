@@ -11,6 +11,8 @@ Features:
 Recommended model: GPT-4o (best vision accuracy), Gemini 2.5 Flash (fastest + cheapest),
 Claude Sonnet 4 (best reasoning). All support image input.
 """
+from __future__ import annotations
+
 import base64
 import json
 import logging

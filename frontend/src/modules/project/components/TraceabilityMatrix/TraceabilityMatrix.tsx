@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { 
   Network, 
   Layers, 
@@ -16,12 +16,20 @@ import {
   ArrowRight,
   Sparkles,
   Check,
+  LayoutGrid,
+  Gauge,
+  GitCompare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { GraphView, ModuleView, ExportView, SimilarTestsPanel } from "./panels";
+import { toast } from "sonner";
+import { GraphView, ModuleView, ExportView, SimilarTestsPanel, WorkspacePanel, CoveragePanel } from "./panels";
+import { RunDiffDialog } from "./components/RunDiffDialog";
 import { useTraceabilityData } from "./hooks/useTraceabilityData";
 import { useModuleSelection } from "./hooks/useModuleSelection";
+import { usePackBuilder } from "./hooks/usePackBuilder";
+import { useSimilarMerges } from "./hooks/useSimilarMerges";
+import { findSimilarTestCases } from "./utils/testSimilarity";
 import type { TraceabilityView, SimilarTestGroup } from "./types";
 
 interface TraceabilityMatrixProps {
@@ -32,6 +40,8 @@ interface TraceabilityMatrixProps {
 }
 
 const TABS: { id: TraceabilityView | "similar"; label: string; icon: typeof Network }[] = [
+  { id: "workspace", label: "Workspace", icon: LayoutGrid },
+  { id: "coverage", label: "Coverage", icon: Gauge },
   { id: "graph", label: "Graph View", icon: Network },
   { id: "module", label: "Module Selection", icon: Layers },
   { id: "similar", label: "Similar Tests", icon: GitMerge },
@@ -39,40 +49,69 @@ const TABS: { id: TraceabilityView | "similar"; label: string; icon: typeof Netw
 ];
 
 export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchToPipeline }: TraceabilityMatrixProps) {
-  const [activeTab, setActiveTab] = useState<TraceabilityView | "similar">("graph");
+  const tabStorageKey = `zenseai_traceability_active_tab_${projectId}`;
+  const [activeTab, setActiveTab] = useState<TraceabilityView | "similar">(() => {
+    if (typeof window === "undefined") return "workspace";
+    const stored = window.localStorage.getItem(tabStorageKey);
+    if (stored && ["workspace", "coverage", "graph", "module", "similar", "export"].includes(stored)) {
+      return stored as TraceabilityView | "similar";
+    }
+    return "workspace";
+  });
+
+  // Persist tab changes
+  const setActiveTabPersisted = useCallback(
+    (tab: TraceabilityView | "similar") => {
+      setActiveTab(tab);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(tabStorageKey, tab);
+        } catch {
+          // ignore quota errors
+        }
+      }
+    },
+    [tabStorageKey],
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showExportFromModule, setShowExportFromModule] = useState(false);
+  const [showRunDiff, setShowRunDiff] = useState(false);
 
   // Load traceability data
   const {
     data,
     testCases,
     userStories,
+    configuredAgents,
     filters,
     updateFilters,
     isLoading,
     refresh,
   } = useTraceabilityData(projectId, projectName);
 
+  // Hoisted pack builder — shared across Workspace, Module View, and Graph
+  const pack = usePackBuilder(projectId, data.nodes);
+
+  // Similar test groups — used for the tab badge so users see pending count up front.
+  const similarMerges = useSimilarMerges(projectId);
+  const similarPendingCount = useMemo(() => {
+    if (testCases.length === 0) return 0;
+    const groups = findSimilarTestCases(testCases, 0.75);
+    return groups.filter((g) => !similarMerges.isHandled(g)).length;
+  }, [testCases, similarMerges]);
+
   // Module selection (for export)
   const moduleSelection = useModuleSelection(testCases);
-
-  // Handle node click from graph
-  const handleNodeClick = useCallback((nodeId: string) => {
-    console.log("Node clicked:", nodeId);
-    // Could be used to show node details in a sidebar
-  }, []);
 
   // Handle export from module view
   const handleExportFromModule = useCallback(() => {
     setShowExportFromModule(true);
-    setActiveTab("export");
-  }, []);
+    setActiveTabPersisted("export");
+  }, [setActiveTabPersisted]);
 
-  // Handle similar test merge
-  const handleSimilarMerge = useCallback((group: SimilarTestGroup, action: "merge" | "keep") => {
-    console.log(`${action} group ${group.groupId}:`, group.testCaseIds);
-    // In a real implementation, this would update the data
+  // Handle similar test merge — panel persists via useSimilarMerges; this is just a hook for future side-effects.
+  const handleSimilarDecision = useCallback((_group: SimilarTestGroup, _action: "merge" | "keep") => {
+    // Decision is persisted in useSimilarMerges hook; refresh underlying data isn't needed today.
   }, []);
 
   // Toggle fullscreen
@@ -109,6 +148,19 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Compare runs */}
+          {data.pipelineRuns.length >= 2 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRunDiff(true)}
+              className="gap-1.5 h-8"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              Compare Runs
+            </Button>
+          )}
+
           {/* Refresh */}
           <Button
             variant="ghost"
@@ -143,7 +195,7 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
           <button
             key={tab.id}
             onClick={() => {
-              setActiveTab(tab.id);
+              setActiveTabPersisted(tab.id);
               setShowExportFromModule(false);
             }}
             className={cn(
@@ -155,9 +207,9 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
           >
             <tab.icon className="w-4 h-4" />
             {tab.label}
-            {tab.id === "similar" && testCases.length > 0 && (
-              <span className="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-                !
+            {tab.id === "similar" && similarPendingCount > 0 && (
+              <span className="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 min-w-[20px] text-center font-semibold">
+                {similarPendingCount}
               </span>
             )}
           </button>
@@ -166,28 +218,68 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
 
       {/* Content */}
       <div className="flex-1 overflow-hidden">
+        {activeTab === "workspace" && (
+          <WorkspacePanel
+            data={data}
+            configuredAgents={configuredAgents}
+            projectId={projectId}
+            projectName={projectName}
+            pack={pack}
+            onGoToExport={() => setActiveTabPersisted("export")}
+          />
+        )}
+
+        {activeTab === "coverage" && (
+          <CoveragePanel
+            data={data}
+            onJumpToNode={(nodeId) => {
+              setActiveTabPersisted("graph");
+              // GraphView keeps its own selection; the user can click the node there. Future: pan-to-node.
+              void nodeId;
+            }}
+          />
+        )}
+
         {activeTab === "graph" && (
           <GraphView
             data={data}
             filters={filters}
             onUpdateFilters={updateFilters}
-            onNodeClick={handleNodeClick}
+            onAddToPack={(nodeId) => {
+              if (pack.isSelected(nodeId)) return;
+              pack.toggle(nodeId);
+              toast.success("Added to pack", {
+                action: { label: "Undo", onClick: () => pack.toggle(nodeId) },
+              });
+            }}
+            isInPack={(nodeId) => pack.isSelected(nodeId)}
           />
         )}
 
         {activeTab === "module" && (
           <ModuleView
             testCases={testCases}
-            onSelectionChange={(ids) => console.log("Selected:", ids)}
             onExport={handleExportFromModule}
+            onAddToPack={(ids) => {
+              const newOnes = ids.filter((id) => !pack.isSelected(id));
+              if (newOnes.length === 0) {
+                toast.info("All selected tests are already in the pack");
+                return;
+              }
+              pack.addTcIds(newOnes);
+              toast.success(`Added ${newOnes.length} test${newOnes.length === 1 ? "" : "s"} to pack`, {
+                action: { label: "Undo", onClick: () => newOnes.forEach((id) => pack.toggle(id)) },
+              });
+            }}
+            packTcIds={pack.selectedTcIds}
           />
         )}
 
         {activeTab === "similar" && (
           <SimilarTestsPanel
             testCases={testCases}
-            onMerge={handleSimilarMerge}
-            onMergeAll={(groups: SimilarTestGroup[]) => groups.forEach(g => handleSimilarMerge(g, "merge"))}
+            projectId={projectId}
+            onDecision={handleSimilarDecision}
           />
         )}
 
@@ -196,12 +288,19 @@ export function TraceabilityMatrix({ projectId, projectName, onClose, onSwitchTo
             selectedTests={showExportFromModule ? moduleSelection.selectedTests : testCases}
             suiteType={moduleSelection.suiteType}
             onBack={showExportFromModule ? () => {
-              setActiveTab("module");
+              setActiveTabPersisted("module");
               setShowExportFromModule(false);
             } : undefined}
           />
         )}
       </div>
+
+      {/* Run diff dialog */}
+      <RunDiffDialog
+        open={showRunDiff}
+        onClose={() => setShowRunDiff(false)}
+        data={data}
+      />
 
       {/* Empty state overlay */}
       {data.nodes.length === 0 && activeTab === "graph" && (

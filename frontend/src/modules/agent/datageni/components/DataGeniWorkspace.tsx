@@ -74,7 +74,6 @@ export function DataGeniWorkspace() {
   const {
     context: pipelineContext,
     backUrl,
-    clearContext,
     getInputFromPreviousAgent,
     getOwnOutput,
     getRunHistory,
@@ -325,6 +324,27 @@ export function DataGeniWorkspace() {
     if (!proseRowCount) proseRowApplied.current = false;
   }, [proseRowCount]);
 
+  // Auto-apply suggested row count whenever the user's test-case selection
+  // changes — so picking a different subset visibly updates the row count
+  // and the dataset that gets generated. Skips if the user manually edited
+  // rowsPerEntity since the last selection-driven update.
+  const lastSelectionSuggestion = useRef<number | null>(null);
+  useEffect(() => {
+    if (sourceMode !== "test_cases" || suggestedRows == null) return;
+    // Only auto-apply when current value matches the previous auto-applied
+    // suggestion (i.e. user hasn't manually typed a different number).
+    if (
+      lastSelectionSuggestion.current === null ||
+      rowsPerEntity === lastSelectionSuggestion.current
+    ) {
+      setRowsPerEntity(suggestedRows);
+      lastSelectionSuggestion.current = suggestedRows;
+    }
+    // We intentionally depend only on suggestedRows + sourceMode — not on
+    // rowsPerEntity — so the user's manual edits aren't reverted on rerender.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestedRows, sourceMode]);
+
   const handleRun = useCallback(() => {
     if (!canRun) return;
     setError(null);
@@ -418,7 +438,6 @@ export function DataGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

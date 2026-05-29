@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:clean": "rm -rf .next && next dev",
+    "kill:port": "lsof -ti :3000 | xargs -r kill -9 || true",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

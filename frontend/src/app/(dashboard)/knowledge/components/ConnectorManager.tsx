@@ -60,6 +60,7 @@ const connectorConfig: Record<ConnectorType, { icon: string; label: string; colo
   jira: { icon: '🎫', label: 'Jira', color: 'bg-blue-500/20 text-blue-400' },
   confluence: { icon: '📄', label: 'Confluence', color: 'bg-green-500/20 text-green-400' },
   github: { icon: '🐙', label: 'GitHub', color: 'bg-purple-500/20 text-purple-400' },
+  azure_search: { icon: '☁️', label: 'Azure AI Search', color: 'bg-sky-500/20 text-sky-400' },
   file_upload: { icon: '📁', label: 'File Upload', color: 'bg-yellow-500/20 text-yellow-400' },
   url_crawl: { icon: '🌐', label: 'URL Crawl', color: 'bg-cyan-500/20 text-cyan-400' },
   agent_output: { icon: '🤖', label: 'Agent Output', color: 'bg-pink-500/20 text-pink-400' },
@@ -68,7 +69,7 @@ const connectorConfig: Record<ConnectorType, { icon: string; label: string; colo
 const statusConfig: Record<SyncStatus, { icon: React.ReactNode; label: string; color: string }> = {
   pending: { icon: <Clock className="h-4 w-4" />, label: 'Pending', color: 'text-gray-400' },
   in_progress: { icon: <RefreshCw className="h-4 w-4 animate-spin" />, label: 'Syncing', color: 'text-blue-400' },
-  completed: { icon: <CheckCircle className="h-4 w-4" />, label: 'Completed', color: 'text-green-400' },
+  completed: { icon: <CheckCircle className="h-4 w-4" />, label: 'Synced', color: 'text-green-400' },
   failed: { icon: <XCircle className="h-4 w-4" />, label: 'Failed', color: 'text-red-400' },
   partial: { icon: <AlertCircle className="h-4 w-4" />, label: 'Partial', color: 'text-yellow-400' },
 };
@@ -264,9 +265,20 @@ function AddConnectorDialog({
     jira: ['server', 'email', 'apiToken'],
     confluence: ['server', 'email', 'apiToken'],
     github: ['token', 'baseUrl'],
+    azure_search: ['endpoint', 'admin_key', 'index_name'],
     file_upload: [],
     url_crawl: [],
     agent_output: [],
+  };
+
+  const connectorNamePlaceholders: Record<ConnectorType, string> = {
+    jira: 'My Jira Project',
+    confluence: 'Confluence Space',
+    github: 'GitHub Repository',
+    azure_search: 'Azure AI Search Index',
+    file_upload: 'Uploaded Documents',
+    url_crawl: 'Website Crawl Source',
+    agent_output: 'Agent Output Feed',
   };
 
   async function handleTest() {
@@ -340,7 +352,7 @@ function AddConnectorDialog({
         <div className="grid gap-2">
           <Label>Name</Label>
           <Input
-            placeholder="My Jira Project"
+            placeholder={connectorNamePlaceholders[connectorType]}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -348,9 +360,9 @@ function AddConnectorDialog({
 
         {credentialFields[connectorType].map((field) => (
           <div key={field} className="grid gap-2">
-            <Label className="capitalize">{field.replace(/([A-Z])/g, ' $1').trim()}</Label>
+            <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
             <Input
-              type={field.includes('token') || field.includes('Token') ? 'password' : 'text'}
+              type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
               placeholder={`Enter ${field}`}
               value={credentials[field] || ''}
               onChange={(e) =>

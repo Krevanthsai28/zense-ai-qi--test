@@ -33,9 +33,9 @@ const MODES: ModeCard[] = [
   },
   {
     id: "test-script",
-    title: "Test Script Generation (Existing Framework)",
+    title: "Test Script Generation",
     description:
-      "Generate automation test scripts into an existing framework — upload your project or connect to a Git repository.",
+      "Generate automation test scripts — create a new framework or use an existing one (upload your project or connect a Git repository).",
     bullets: [
       "Upload framework ZIP or connect Git repo",
       "GitHub, Azure DevOps, GitLab, Bitbucket",

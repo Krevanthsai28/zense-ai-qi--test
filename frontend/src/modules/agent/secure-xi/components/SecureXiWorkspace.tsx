@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
 import type { LLMPickerValue } from "@/components/ui/llm-provider-model-picker";
-import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
 import { useSector } from "@/modules/sector";
+import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSecureXi } from "../hooks/use-secure-xi";
 import { StepperBar } from "./StepperBar";
 import { AgentSelector } from "./AgentSelector";
@@ -38,6 +39,13 @@ const DEFAULT_INPUT: SecureXiInput = {
     internet_exposed: false,
     business_criticality: "medium",
     deployment_env: "production",
+  },
+  sso_credentials: {
+    enabled: false,
+  },
+  scan_mode: {
+    dry_run: true,
+    per_agent: {},
   },
 };
 
@@ -71,6 +79,19 @@ const SAMPLE_INPUT: SecureXiInput = {
     business_criticality: "critical",
     deployment_env: "production",
   },
+  sso_credentials: {
+    enabled: true,
+    idp_type: "auth0",
+    username: "testuser@payments.example.com",
+    password: "TestPassword123!",
+    oauth_authorize_url: "https://payments.auth0.com/authorize",
+    token_url: "https://payments.auth0.com/oauth/token",
+    client_id: "xyz789abc",
+    scope: "openid profile email api",
+  },
+  scan_mode: {
+    dry_run: false,
+  },
 };
 
 const SAMPLE_AGENTS: SecureXiAgentId[] = [
@@ -86,6 +107,7 @@ export function SecureXiWorkspace() {
   const { sectorConfig } = useSector();
   const { status, progress, result, error, run, reset: resetAnalysis } = useSecureXi();
   const { Icon, gradient } = getAgentIcon("secure-xi");
+  const { context: pipelineContext } = usePipelineContext();
 
   // Wizard state
   const [step, setStep] = useState<WizardStep>("agents");
@@ -102,6 +124,14 @@ export function SecureXiWorkspace() {
   const [selectedKBIds, setSelectedKBIds] = useState<string[]>([]);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const knowledgeRef = useRef<HTMLDivElement>(null);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("secure-xi", pipelineContext);
+
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && selectedKBIds.length === 0) {
+      setSelectedKBIds(kbPreSelectedIds);
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Seed LLM defaults on mount (avoids flash from hardcoded fallback)
   useEffect(() => {
@@ -231,11 +261,20 @@ export function SecureXiWorkspace() {
               </div>
               <KnowledgeBaseMultiSelect
                 selectedIds={selectedKBIds}
-                onChange={setSelectedKBIds}
+                onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
+                  setSelectedKBIds(merged);
+                }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment security analysis with domain-specific frameworks.
               </p>
@@ -308,6 +347,16 @@ export function SecureXiWorkspace() {
           onChange={setSelectedAgents}
           onContinue={() => setStep("configure")}
           onLoadSample={handleLoadSample}
+          onSsoInit={(email) => {
+            setForm((prev) => ({
+              ...prev,
+              sso_credentials: {
+                ...prev.sso_credentials,
+                enabled: true,
+                username: email,
+              },
+            }));
+          }}
         />
       )}
 

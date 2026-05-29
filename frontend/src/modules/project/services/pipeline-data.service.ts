@@ -190,9 +190,9 @@ export function getProjectPipelineData(projectId: string): PipelineData | null {
   return merged;
 }
 
-function save(allData: Record<string, PipelineData>) {
+function save(allData: Record<string, PipelineData>, options: { silent?: boolean } = {}) {
   pipelineDataCache = allData;
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && !options.silent) {
     window.dispatchEvent(new CustomEvent("pipeline-data-updated"));
   }
 }
@@ -797,7 +797,7 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
       found: !!run,
       validated: run?.validated,
     });
-    if (run) return run;
+    if (run) return filterUpstreamHandoff(previousAgentId, run);
   }
 
   // Otherwise, use the current/latest output
@@ -807,9 +807,43 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
     validated: output?.validated,
     runId: output?.runId,
   });
-  if (output?.data) return output;
+  if (output?.data) return filterUpstreamHandoff(previousAgentId, output);
 
   return null;
+}
+
+/**
+ * When an upstream agent supports per-item approval, only forward approved
+ * items to the downstream agent. Items with no approval_status are treated
+ * as approved (backward compatibility for outputs generated before the
+ * approval workflow shipped).
+ *  - CaseGeni filters `data.test_cases` by `approval_status`
+ *  - DeepSpeci filters `data.user_stories` by `approval_status`
+ */
+function filterUpstreamHandoff(previousAgentId: string, output: AgentOutput): AgentOutput {
+  if (previousAgentId === "casegeni") {
+    const data = output.data as { test_cases?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.test_cases)) return output;
+    // If any test case has been explicitly reviewed (approved/rejected/pending),
+    // the approval workflow is active — only pass explicitly approved items.
+    const workflowActive = data.test_cases.some((tc) => !!tc.approval_status);
+    const filtered = workflowActive
+      ? data.test_cases.filter((tc) => tc.approval_status === "approved")
+      : data.test_cases; // No reviews yet — pass all (backward compat)
+    if (filtered.length === data.test_cases.length) return output;
+    return { ...output, data: { ...data, test_cases: filtered } };
+  }
+  if (previousAgentId === "deepspeci") {
+    const data = output.data as { user_stories?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.user_stories)) return output;
+    const workflowActive = data.user_stories.some((s) => !!s.approval_status);
+    const filtered = workflowActive
+      ? data.user_stories.filter((s) => s.approval_status === "approved")
+      : data.user_stories;
+    if (filtered.length === data.user_stories.length) return output;
+    return { ...output, data: { ...data, user_stories: filtered } };
+  }
+  return output;
 }
 
 // ─── Backend hydration ────────────────────────────────────────────────────────
@@ -978,13 +1012,51 @@ async function _hydrateProjectImpl(
   const existingData = getPipelineData(projectId);
   const outputs: Record<string, AgentOutput> = { ...(existingData?.outputs ?? {}) };
   for (const [agentCode, dto] of Object.entries(latestOutputs)) {
-    outputs[agentCode] = toFEAgentOutput(dto);
+    const incoming = toFEAgentOutput(dto);
+    const local = outputs[agentCode];
+    // Race-condition guard: validateOutput() fires the backend PATCH async
+    // and the user often navigates away before it completes. If the local
+    // cache already has `validated: true` for the same backend row
+    // (matching runId), don't let stale hydration downgrade it back to false.
+    if (
+      local?.validated === true &&
+      incoming.validated === false &&
+      local.runId !== undefined &&
+      local.runId === incoming.runId
+    ) {
+      outputs[agentCode] = { ...incoming, validated: true };
+    } else {
+      outputs[agentCode] = incoming;
+    }
   }
   const runHistory: Record<string, AgentRunHistory> = { ...(existingData?.runHistory ?? {}) };
   for (const [agentCode, hist] of Object.entries(histories)) {
+    // Race-condition guard (mirrors the outputs[] preservation above):
+    // `validateOutput()` writes `validated: true` to the local run history
+    // and fires `PATCH /agent-outputs/:id/validate` asynchronously. The user
+    // typically navigates back to the pipeline view (which triggers this
+    // hydration) before that PATCH completes, so the backend still returns
+    // `validated: false`. Wholesale-overwriting runHistory would then knock
+    // the just-validated run back to "Pending Review" until the next
+    // hydration round-trip. Preserve `validated: true` for any backend run
+    // whose id matches a locally-validated run.
+    const existingHist = existingData?.runHistory?.[agentCode];
+    const localValidatedRunIds = new Set<string>();
+    if (existingHist) {
+      for (const r of existingHist.runs) {
+        if (r.validated && r.runId) localValidatedRunIds.add(r.runId);
+      }
+    }
+    const mergedRuns = localValidatedRunIds.size > 0
+      ? hist.map((r) =>
+          r.runId && localValidatedRunIds.has(r.runId) && r.validated === false
+            ? { ...r, validated: true }
+            : r,
+        )
+      : hist;
     runHistory[agentCode] = {
-      runs: hist,
-      ...(hist[0]?.runId !== undefined && { latestRunId: hist[0].runId }),
+      runs: mergedRuns,
+      ...(mergedRuns[0]?.runId !== undefined && { latestRunId: mergedRuns[0].runId }),
     };
   }
 
@@ -1025,8 +1097,47 @@ async function _hydrateProjectImpl(
     // in the backend (e.g. auto-playpilot:execution which streams directly to
     // the agent service without creating a backend AgentOutput row).
     const existingPipelineData = allData[pipelineId] as PipelineData | undefined;
-    const pipelineOutputs: Record<string, AgentOutput> = { ...(existingPipelineData?.outputs ?? {}), ...outputs };
-    const pipelineRunHistory: Record<string, AgentRunHistory> = { ...(existingPipelineData?.runHistory ?? {}), ...runHistory };
+    const pipelineOutputs: Record<string, AgentOutput> = { ...(existingPipelineData?.outputs ?? {}) };
+    for (const [agentCode, incoming] of Object.entries(outputs)) {
+      // Race-condition guard (mirrors the projectId-keyed preservation above):
+      // `validateOutput()` from agent workspaces writes to `allData[pipelineId]`
+      // (because usePipelineContext uses `pipelineId ?? projectId` as the cache
+      // key), so the local validated=true lives here — not under the projectId
+      // key. Without this guard, the backend's stale `validated: false` would
+      // overwrite the freshly-validated row and flip it back to "Pending Review".
+      const local = pipelineOutputs[agentCode];
+      if (
+        local?.validated === true &&
+        incoming.validated === false &&
+        local.runId !== undefined &&
+        local.runId === incoming.runId
+      ) {
+        pipelineOutputs[agentCode] = { ...incoming, validated: true };
+      } else {
+        pipelineOutputs[agentCode] = incoming;
+      }
+    }
+    const pipelineRunHistory: Record<string, AgentRunHistory> = { ...(existingPipelineData?.runHistory ?? {}) };
+    for (const [agentCode, incomingHist] of Object.entries(runHistory)) {
+      const existingHist = pipelineRunHistory[agentCode];
+      const localValidatedRunIds = new Set<string>();
+      if (existingHist) {
+        for (const r of existingHist.runs) {
+          if (r.validated && r.runId) localValidatedRunIds.add(r.runId);
+        }
+      }
+      const mergedRuns = localValidatedRunIds.size > 0
+        ? incomingHist.runs.map((r) =>
+            r.runId && localValidatedRunIds.has(r.runId) && r.validated === false
+              ? { ...r, validated: true }
+              : r,
+          )
+        : incomingHist.runs;
+      pipelineRunHistory[agentCode] = {
+        runs: mergedRuns,
+        ...(mergedRuns[0]?.runId !== undefined && { latestRunId: mergedRuns[0].runId }),
+      };
+    }
 
     // Also preserve any local agentRuns entries in the current pipeline run
     // that the backend doesn't know about yet.
@@ -1062,6 +1173,10 @@ async function _hydrateProjectImpl(
     };
   }
 
-  save(allData);
+  // Silent save: listeners on `pipeline-data-updated` (e.g. PipelineDetailPage)
+  // call back into the project-load path that triggers this hydration, so
+  // dispatching the event here would create an infinite
+  // hydrate → listener → loadData → hydrate loop.
+  save(allData, { silent: true });
   return merged;
 }

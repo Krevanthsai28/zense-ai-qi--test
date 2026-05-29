@@ -1,5 +1,9 @@
 from security_framework.agents.analysis_agent import AnalysisAgent
 from security_framework.agents.api_fuzz_agent import ApiFuzzAgent
+from security_framework.agents.sso_planning_agent import SsoPlanningAgent
+from security_framework.agents.sso_vuln_scan_agent import SsoVulnScanAgent
+from security_framework.agents.sso_auth_executor import SsoAuthExecutorAgent
+from security_framework.agents.authenticated_api_testing import AuthenticatedApiTestingAgent
 from security_framework.agents.api_vulnerability_testing import ApiVulnerabilityTestingAgent
 from security_framework.agents.asset_discovery import AssetDiscoveryAgent
 from security_framework.agents.burp_scan_agent import BurpScanAgent
@@ -28,4 +32,8 @@ __all__ = [
     "SastDastOrchestrationAgent",
     "ThreatModelingAgent",
     "ZapScanAgent",
+    "SsoPlanningAgent",
+    "SsoVulnScanAgent",
+    "SsoAuthExecutorAgent",
+    "AuthenticatedApiTestingAgent",
 ]

@@ -412,17 +412,31 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
     let url, headers, payload, data;
 
     // Route based on endpoint domain and model family
-    if (base.includes('cognitiveservices.azure.com')) {
-      // Azure OpenAI (GPT) — Responses API
-      url = base + '/openai/responses?api-version=2025-04-01-preview';
+    const isAzureOpenAI = base.includes('cognitiveservices.azure.com') || base.includes('services.ai.azure.com');
+
+    if (isAzureOpenAI && !model.toLowerCase().startsWith('claude-')) {
+      // Azure OpenAI / Azure AI Foundry — Chat Completions via deployments path
+      // This matches the pattern used by DeepSpeci's azure_client.py (proven to work).
+      const apiVersion = process.env.AZURE_OPENAI_API_VERSION || '2024-08-01-preview';
+      url = base + '/openai/deployments/' + encodeURIComponent(model) + '/chat/completions?api-version=' + apiVersion;
       headers = { 'Content-Type': 'application/json', 'api-key': apiKey };
+
+      const modelLower = (model || '').toLowerCase();
+      const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
+      const usesCompletionTokens = isReasoning || modelLower.includes('gpt-5.');
+      const tokenKey = usesCompletionTokens ? 'max_completion_tokens' : 'max_tokens';
       payload = {
         model: model,
-        input: [{ role: 'user', content: systemPrompt + '\n\n' + userPrompt }],
-        temperature,
-        max_output_tokens: maxTokens,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        [tokenKey]: maxTokens,
       };
-      console.log('[LLM] Azure Foundry/GPT-Responses POST ' + url);
+      if (!isReasoning) {
+        payload.temperature = temperature;
+      }
+      console.log('[LLM] Azure OpenAI/ChatCompletions POST ' + url);
 
       const response = await fetch(url, {
         method: 'POST',
@@ -434,21 +448,10 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
 
       if (!response.ok) {
         const errorBody = await response.text();
-        throw new Error('Azure GPT API error ' + response.status + ': ' + errorBody.slice(0, 500));
+        throw new Error('Azure OpenAI API error ' + response.status + ': ' + errorBody.slice(0, 500));
       }
 
       data = await response.json();
-      // Parse Responses API format
-      for (const item of (data.output || [])) {
-        if (item.type === 'message') {
-          for (const part of (item.content || [])) {
-            if (part.type === 'output_text' || part.type === 'text') {
-              return part.text || '';
-            }
-          }
-        }
-      }
-      // Fallback to choices format
       if (data.choices && data.choices[0] && data.choices[0].message) {
         return data.choices[0].message.content || '';
       }
@@ -491,9 +494,11 @@ async function generateWithAzureFoundry(systemPrompt, userPrompt, options = {}, 
     } else {
       // Azure AI Foundry + other models → Chat Completions API
       url = base + '/models/chat/completions';
+      // Azure AI Foundry endpoints accept both api-key and Bearer token —
+      // prefer api-key as standard Azure OpenAI uses it and it works for both.
       headers = {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + apiKey,
+        'api-key': apiKey,
       };
       const modelLower = (model || '').toLowerCase();
       const isReasoning = ['o1', 'o3', 'o4-mini', 'o1-mini', 'o3-mini'].some(x => modelLower.includes(x));
@@ -717,11 +722,13 @@ async function generateTestScript(testCase, config) {
     'TEST CASE:\n' +
     'Title: ' + testCase.title + '\n' +
     'Description: ' + (testCase.description || testCase.title) + '\n' +
-    'Application URL: ' + (appUrl || 'https://example.com') + '\n' +
+    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n' +
     credentialsInfo + '\n\n' +
     'TEST STEPS:\n' + stepsText + '\n\n' +
     'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully and all steps pass') + '\n\n' +
-    'IMPORTANT: Use the Application URL "' + (appUrl || 'https://example.com') + '" as the base URL in the test. Do NOT use example.com or any placeholder URL.\n\n' +
+    (appUrl
+      ? 'CRITICAL URL RULE: The ONLY URL allowed anywhere in the generated test is "' + appUrl + '". Do NOT invent, substitute, shorten, or normalize this URL. Do NOT use example.com, playwright.dev, localhost, or any other host. Every navigation, every config baseURL, every assertion against href/url MUST use exactly "' + appUrl + '".\n\n'
+      : 'CRITICAL: No Application URL was supplied. Do NOT invent one — use a single placeholder constant `APPLICATION_URL` at the top of the file and reference it for navigation.\n\n') +
     'Generate the complete, working test file code in ' + outputLangLabel + ' using ' + framework + '. Output ONLY ' + outputLangLabel + ' code — no other language.';
 
   try {
@@ -1579,7 +1586,7 @@ async function generateFeatureFile(testCase, config) {
     '- Do NOT add API verification scenarios unless the test case explicitly mentions API calls\n' +
     '- Use Given/When/Then/And/But steps with clear, reusable phrasing\n' +
     '- Tags (e.g. @smoke, @regression) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin and will fail to parse.\n' +
-    '- Any URL, file path, email, or value containing forward slashes ("/"), colons, or special characters MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "https://example.com/login"`. Bare URLs in step text are forbidden.\n' +
+    '- Any URL, file path, email, or value containing forward slashes ("/"), colons, or special characters MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "<APPLICATION_URL>"`. Bare URLs in step text are forbidden.\n' +
     '- Steps should be concrete and map to real UI actions (clicks, fills, navigations)\n' +
     '- Use the provided Application URL in Background steps, wrapped in double quotes\n' +
     '- Each step should be atomic and independently testable\n' +
@@ -1592,10 +1599,13 @@ async function generateFeatureFile(testCase, config) {
     'ID: ' + (testCase.id || 'TC-001') + '\n' +
     'Title: ' + testCase.title + '\n' +
     'Description: ' + (testCase.description || testCase.title) + '\n' +
-    'Application URL: ' + (appUrl || 'https://example.com') + '\n\n' +
+    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n\n' +
     'TEST STEPS:\n' + stepsText + '\n\n' +
     'EXPECTED RESULTS:\n' + (testCase.expected || 'Verify the test completes successfully') + '\n\n' +
     'Framework: ' + (framework || 'playwright') + '\n\n' +
+    (appUrl
+      ? 'CRITICAL URL RULE: The ONLY URL allowed in the .feature file is "' + appUrl + '". Do NOT invent, substitute, or use any other host (no example.com, no playwright.dev, no localhost). Use exactly this URL in Background/Given navigation steps.\n'
+      : '') +
     'IMPORTANT: The Feature name MUST be derived from the test case Title above — do NOT use generic names like "Sample Application Tests". ' +
     'For example, if the title is "Login with valid credentials", the feature should be "Feature: Login with valid credentials".\n' +
     'Generate a complete, production-ready .feature file with proper Gherkin syntax.';
@@ -1642,7 +1652,7 @@ async function generateFeatureFileMulti(featureName, description, testCases, con
     '- One `Scenario:` per supplied test case, in the same order, using the test case Title as the scenario name.\n' +
     '- Each Scenario MUST faithfully reflect ONLY that test case\'s steps — no invented assertions.\n' +
     '- Tags (@smoke / @regression / @<area>) MUST appear ONLY directly above `Feature:` or directly above a `Scenario:`/`Scenario Outline:` line. NEVER place a tag above `Background:` — that is invalid Gherkin.\n' +
-    '- Any URL, file path, or value containing forward slashes ("/") MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "https://example.com"`. Bare URLs are forbidden.\n' +
+    '- Any URL, file path, or value containing forward slashes ("/") MUST be wrapped in double quotes in the step body. Example: `Given the user navigates to "<APPLICATION_URL>"`. Bare URLs are forbidden.\n' +
     '- Use Given/When/Then/And consistently. Keep step phrasing reusable across scenarios.\n' +
     '- Use the provided Application URL in Background steps, wrapped in double quotes.\n' +
     '- Output ONLY valid Gherkin content. No markdown fences, no explanations.';
@@ -1650,8 +1660,11 @@ async function generateFeatureFileMulti(featureName, description, testCases, con
   const userPrompt =
     'FEATURE NAME: ' + featureName + '\n' +
     'DESCRIPTION: ' + (description || '') + '\n' +
-    'Application URL: ' + (appUrl || 'https://example.com') + '\n' +
+    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n' +
     'Framework: ' + (framework || 'playwright') + '\n\n' +
+    (appUrl
+      ? 'CRITICAL URL RULE: The ONLY URL allowed in the .feature file is "' + appUrl + '". Do NOT invent or substitute any other host.\n\n'
+      : '') +
     'TEST CASES TO COVER:\n\n' + tcBlocks;
 
   try {
@@ -1679,7 +1692,7 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const frameworkGuide = getFrameworkGuide(fw, language);
   const langLabel = isTs ? 'TypeScript' : 'JavaScript';
 
-  const appUrl = config.appUrl || 'https://example.com';
+  const appUrl = (config.appUrl && config.appUrl.trim()) ? config.appUrl.trim() : '';
   const pageObjects = Array.isArray(extras.pageObjects) ? extras.pageObjects : [];
   const dslTestCase = extras.dslTestCase || null;
   const commonStepPatterns = Array.isArray(extras.commonStepPatterns) ? extras.commonStepPatterns : [];
@@ -1733,9 +1746,9 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
     '- If you absolutely need a hook (you should not), you MUST add its symbol to the cucumber import line — calling `Before(...)` without importing `Before` throws `ReferenceError: Before is not defined` and aborts the entire test run.\n' +
     '- Use ONLY this import for Playwright primitives: `import { expect } from \'@playwright/test\';` \u2014 NEVER `from \'playwright\'`.\n' +
     '- DO NOT declare module-level `let browser`, `let page`, `let context`. The shared World already exposes `this.page`, `this.context`, `this.browser`. Use `this.page` inside every step body.\n' +
-    '- Use the APPLICATION URL (' + appUrl + ') as the base URL \u2014 do NOT use example.com or placeholders\n' +
-    '- Use Cucumber expressions with {string}, {int}, {float} parameters AND pass those parameters through to the Page Object call. Example: `When(\'I enter {string} in the username field\', async function (value) { await loginPage.enterUsername(value); });` \u2014 NEVER hard-code values when the step provides a parameter.\n' +
-    '- Step pattern strings (the first argument to Given/When/Then) MUST NEVER contain literal forward slashes (\"/\"), URLs, or file paths. Cucumber-expressions treats \"/\" as an alternation delimiter and will reject patterns like `Given(\'the user navigates to https://example.com\')`. Instead, use a `{string}` placeholder and pass the URL as a parameter: `Given(\'the user navigates to {string}\', async function (url) { ... })`.\n' +
+    '- Use the APPLICATION URL (' + (appUrl || '<APPLICATION_URL>') + ') as the base URL — this is the ONLY URL allowed; do NOT invent or substitute any other host\n' +
+    '- Use Cucumber expressions with {string}, {int}, {float} parameters AND pass those parameters through to the Page Object call. Example: `When(\'I enter {string} in the username field\', async function (value) { await loginPage.enterUsername(value); });` — NEVER hard-code values when the step provides a parameter.\n' +
+    '- Step pattern strings (the first argument to Given/When/Then) MUST NEVER contain literal forward slashes ("/"), URLs, or file paths. Cucumber-expressions treats "/" as an alternation delimiter and will reject patterns like `Given(\'the user navigates to <URL>\')`. Instead, use a `{string}` placeholder and pass the URL as a parameter: `Given(\'the user navigates to {string}\', async function (url) { ... })`.\n' +
     '- Add proper assertions using `expect()` from @playwright/test\n' +
     '- Make code production-ready and immediately executable\n' +
     '- CRITICAL — DO NOT DEFINE these step patterns. They are ALREADY defined in `common.steps` and redefining them causes a fatal "Ambiguous step" Cucumber error that aborts the entire test run:\n' +
@@ -1806,7 +1819,7 @@ async function parseTestCasesToDSL(rawText, appUrl) {
     '- Output ONLY a JSON array. No markdown fences, no commentary.';
 
   const userPrompt =
-    'Application URL: ' + (appUrl || 'https://example.com') + '\n\n' +
+    'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n\n' +
     'TEST CASE CONTENT:\n' + rawText;
 
   try {

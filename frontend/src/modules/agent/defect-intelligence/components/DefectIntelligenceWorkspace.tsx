@@ -43,11 +43,10 @@ export function DefectIntelligenceWorkspace() {
 
   const router = useRouter();
   // Pipeline upstream from auto-playpilot:execution
-  const { context: pipelineContext, getInputFromPreviousAgent, getOwnOutput, saveOutput, validateOutput, completePipeline, backUrl, clearContext, hydrated } = usePipelineContext();
+  const { context: pipelineContext, getInputFromPreviousAgent, getOwnOutput, saveOutput, validateOutput, completePipeline, backUrl, hydrated } = usePipelineContext();
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     } else {
       router.push("/agents/defect-intelligence");

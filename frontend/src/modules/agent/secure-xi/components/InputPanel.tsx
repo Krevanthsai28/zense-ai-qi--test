@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import type {
   SecureXiInput,
   ArtifactType,
@@ -20,9 +21,11 @@ import type {
   DeploymentEnv,
   SecureXiAgentId,
   InputFieldKey,
+  SsoCredentials,
 } from "../types";
 import { SECUREXI_AGENTS, getRequiredFields } from "../types";
 import { FileImportSection } from "./FileImportSection";
+import { ScannerConfigPanel } from "./ScannerConfigPanel";
 
 interface InputPanelProps {
   form: SecureXiInput;
@@ -383,6 +386,7 @@ export function InputPanel({
           relevance={agentLabels([
             "api_vulnerability_testing", "fuzzing_pentest_automation",
             "recon", "zap_scan", "burp_scan", "api_fuzz",
+            "sso_auth_executor", "authenticated_api_testing",
           ])}
         >
           <div className="space-y-1.5">
@@ -405,6 +409,209 @@ export function InputPanel({
             </p>
           </div>
         </SectionCard>
+      )}
+
+      {/* Authentication — SSO credentials for authenticated testing */}
+      {(has("app_url") || hasExecution) && (
+        <SectionCard
+          title="Authentication"
+          relevance={agentLabels(["sso_auth_executor", "authenticated_api_testing"])}
+        >
+          <div className="space-y-3">
+            {/* SSO toggle */}
+            <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.sso_credentials?.enabled ?? false}
+                  onClick={() =>
+                    set("sso_credentials", {
+                      ...(form.sso_credentials ?? { enabled: false }),
+                      enabled: !(form.sso_credentials?.enabled ?? false),
+                    })
+                  }
+                  className={cn(
+                    "relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none",
+                    form.sso_credentials?.enabled ? "bg-blue-500" : "bg-muted-foreground/30"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform",
+                      form.sso_credentials?.enabled ? "translate-x-4" : "translate-x-1"
+                    )}
+                  />
+                </button>
+                <span className="text-sm font-medium">Enable SSO / Authenticated Testing</span>
+              </div>
+              <span
+                className={cn(
+                  "text-[10px] font-medium px-1.5 py-0.5 rounded",
+                  form.sso_credentials?.enabled
+                    ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                    : "bg-muted text-muted-foreground"
+                )}
+              >
+                {form.sso_credentials?.enabled ? "Enabled" : "Disabled"}
+              </span>
+            </div>
+
+            {/* SSO credential fields — shown when toggle is on */}
+            {form.sso_credentials?.enabled && (
+              <div className="space-y-3 p-4 rounded-lg bg-blue-50/30 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-800/50">
+                <p className="text-xs text-blue-700 dark:text-blue-300 font-medium flex items-center gap-1.5">
+                  <Info className="w-3 h-3 flex-shrink-0" />
+                  Credentials used to authenticate and test protected endpoints
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="idp-type">IdP Type</Label>
+                    <Select
+                      value={form.sso_credentials?.idp_type ?? "oauth2"}
+                      onValueChange={(v) =>
+                        set("sso_credentials", {
+                          ...(form.sso_credentials ?? { enabled: true }),
+                          idp_type: v as SsoCredentials["idp_type"],
+                        })
+                      }
+                    >
+                      <SelectTrigger id="idp-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="oauth2">OAuth 2.0 (Auto-detect)</SelectItem>
+                        <SelectItem value="oauth2_password_grant">OAuth 2.0 (Password Grant)</SelectItem>
+                        <SelectItem value="oauth2_implicit">OAuth 2.0 (Implicit Flow)</SelectItem>
+                        <SelectItem value="oidc">OpenID Connect (OIDC)</SelectItem>
+                        <SelectItem value="saml2">SAML 2.0</SelectItem>
+                        <SelectItem value="basic_auth">HTTP Basic Auth</SelectItem>
+                        <SelectItem value="auth0">Auth0</SelectItem>
+                        <SelectItem value="okta">Okta</SelectItem>
+                        <SelectItem value="keycloak">Keycloak</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="idp-username">Username</Label>
+                    <Input
+                      id="idp-username"
+                      type="email"
+                      placeholder="test@example.com"
+                      value={form.sso_credentials?.username ?? ""}
+                      onChange={(e) =>
+                        set("sso_credentials", {
+                          ...(form.sso_credentials ?? { enabled: true }),
+                          username: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="idp-password">Password</Label>
+                    <Input
+                      id="idp-password"
+                      type="password"
+                      placeholder="••••••••"
+                      value={form.sso_credentials?.password ?? ""}
+                      onChange={(e) =>
+                        set("sso_credentials", {
+                          ...(form.sso_credentials ?? { enabled: true }),
+                          password: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  {["oauth2_password_grant", "oauth2_implicit", "oidc", "auth0", "okta", "keycloak"].includes(
+                    form.sso_credentials?.idp_type ?? ""
+                  ) && (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="oauth-url">OAuth/OIDC Authorize URL</Label>
+                        <Input
+                          id="oauth-url"
+                          type="url"
+                          placeholder="https://idp.example.com/oauth/authorize"
+                          value={form.sso_credentials?.oauth_authorize_url ?? ""}
+                          onChange={(e) =>
+                            set("sso_credentials", {
+                              ...(form.sso_credentials ?? { enabled: true }),
+                              oauth_authorize_url: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="token-url">Token Endpoint URL</Label>
+                        <Input
+                          id="token-url"
+                          type="url"
+                          placeholder="https://idp.example.com/oauth/token"
+                          value={form.sso_credentials?.token_url ?? ""}
+                          onChange={(e) =>
+                            set("sso_credentials", {
+                              ...(form.sso_credentials ?? { enabled: true }),
+                              token_url: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-id">Client ID</Label>
+                        <Input
+                          id="client-id"
+                          placeholder="abc123xyz"
+                          value={form.sso_credentials?.client_id ?? ""}
+                          onChange={(e) =>
+                            set("sso_credentials", {
+                              ...(form.sso_credentials ?? { enabled: true }),
+                              client_id: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="client-secret">Client Secret</Label>
+                        <Input
+                          id="client-secret"
+                          type="password"
+                          placeholder="••••••••"
+                          value={form.sso_credentials?.client_secret ?? ""}
+                          onChange={(e) =>
+                            set("sso_credentials", {
+                              ...(form.sso_credentials ?? { enabled: true }),
+                              client_secret: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <p className="text-[10px] text-blue-600 dark:text-blue-400 flex items-start gap-1">
+                  <Info className="w-3 h-3 mt-0.5 flex-shrink-0" />
+                  Credentials are encrypted in transit and at rest. Used only for authentication testing.
+                </p>
+              </div>
+            )}
+
+            {!form.sso_credentials?.enabled && (
+              <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                <Info className="w-3 h-3" />
+                Enable to test authenticated API endpoints using OAuth / SAML / Basic Auth credentials.
+              </p>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {/* Per-agent Scanner Configuration */}
+      {hasExecution && (
+        <ScannerConfigPanel
+          selectedAgents={selectedAgents}
+          scanMode={form.scan_mode}
+          onChange={(sm) => set("scan_mode", sm)}
+        />
       )}
 
       {/* Services & APIs */}

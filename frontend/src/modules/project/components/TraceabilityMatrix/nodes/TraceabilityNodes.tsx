@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Handle, Position } from "@xyflow/react";
 import { FileText, BookOpen, CheckSquare, Code, ChevronRight, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { OverlayPills } from "../components/OverlayPills";
 import type { FlowNodeData, TraceabilityNodeType } from "../types";
 
 const NODE_ICONS: Record<TraceabilityNodeType, typeof FileText> = {
@@ -134,6 +135,18 @@ function RequirementNode({ data, selected }: TraceabilityNodeProps) {
               {data.metadata.layer}
             </span>
           )}
+        </div>
+      )}
+
+      {/* Overlay pills (defects / security / a11y / perf / approval) */}
+      {(data.metadata?.overlays || data.metadata?.approvalState || data.metadata?.edited) && (
+        <div className="mt-1.5">
+          <OverlayPills
+            overlays={data.metadata.overlays}
+            approvalState={data.metadata.approvalState}
+            edited={data.metadata.edited}
+            size="xs"
+          />
         </div>
       )}
 

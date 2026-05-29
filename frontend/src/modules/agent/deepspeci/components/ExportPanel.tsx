@@ -97,6 +97,14 @@ function downloadExcel(result: DeepSpecResult, filename: string) {
 
   XLSX.utils.book_append_sheet(workbook, summarySheet, "Analysis Summary");
 
+  // Sheet 3: Knowledge Base Context (if available)
+  if (result.rag_context) {
+    const contextData = [{ "Knowledge Base Context Used": result.rag_context }];
+    const contextSheet = XLSX.utils.json_to_sheet(contextData);
+    contextSheet["!cols"] = [{ wch: 120 }];
+    XLSX.utils.book_append_sheet(workbook, contextSheet, "KB Context");
+  }
+
   // Generate and download the Excel file
   XLSX.writeFile(workbook, filename);
 }
@@ -124,6 +132,10 @@ function buildTextReport(result: DeepSpecResult): string {
   if (result.critique_feedback) {
     lines.push("\n=== AI Critique ===");
     lines.push(result.critique_feedback);
+  }
+  if (result.rag_context) {
+    lines.push("\n=== Knowledge Base Context Used ===");
+    lines.push(result.rag_context);
   }
   return lines.join("\n");
 }
