@@ -18,9 +18,11 @@ BRANCH="main"
 DEPLOY_LOG="$APP_DIR/.last-deploy.log"
 LAST_COMMIT_FILE="$APP_DIR/.last-deployed-commit"
 
-# Ensure PM2 uses the correct user's process list (critical when run by
-# GitHub Actions runner service which may run as a different user).
-export PM2_HOME="${PM2_HOME:-/home/aztimsadm/.pm2}"
+# Ensure PM2 uses the correct daemon. The long-running PM2 God Daemon on this
+# VM was started with PM2_HOME=/data/pm2 (see `ps -ef | grep "PM2.*God Daemon"`).
+# Pointing at /home/aztimsadm/.pm2 here spawns a second, empty daemon and the
+# restart loop hangs trying to bind ports that the real daemon already owns.
+export PM2_HOME="${PM2_HOME:-/data/pm2}"
 export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$PATH"
 
 # Colors for output
