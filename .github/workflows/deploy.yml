@@ -34,7 +34,7 @@ jobs:
         run: |
           # Ensure PATH includes node, npm, pm2, python3.11
           export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$HOME/.local/bin:$PATH"
-          export PM2_HOME="/home/aztimsadm/.pm2"
+          export PM2_HOME="/data/pm2"
 
           cd /opt/zenseai
 
