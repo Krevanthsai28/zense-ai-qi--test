@@ -172,4 +172,13 @@ def _collect_artifacts(dest: Path) -> None:
 
 def _copy_dir(src: Path, dst: Path) -> None:
     if src.exists():
-        shutil.copytree(src, dst, dirs_exist_ok=True)
+        if sys.platform == "win32":
+            # Playwright report trees easily exceed Windows' 260-char MAX_PATH.
+            # The \\?\ prefix tells Win32 to bypass that limit (up to 32767 chars).
+            shutil.copytree(
+                "\\\\?\\" + str(src.resolve()),
+                "\\\\?\\" + str(dst.resolve()),
+                dirs_exist_ok=True,
+            )
+        else:
+            shutil.copytree(src, dst, dirs_exist_ok=True)
