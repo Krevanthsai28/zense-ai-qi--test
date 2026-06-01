@@ -12,8 +12,6 @@
 - input_kind (ALWAYS ask — NEVER assume or infer): webapp | api | ui
 - crawl_file (optional)  path to a `.har` file, DOM snapshot JSON, or combined crawl artifact — used when user selects File mode in step 1.5
 - crawl_mode (set at runtime by user choice in step 1.5): live | file | skip
-- session.application_url (set when user provides it in step 1.5 [L] — reused automatically in step 4a; NEVER ask again if already set)
-- session.credentials (set when user provides credentials in step 1.5 [L] — reused automatically in step 4a; NEVER ask again if already set)
 - selection.tool (ask once AFTER APPROVE if missing):
   - If input_kind = webapp or api → jmeter | k6 | gatling | locust (default jmeter)
   - If input_kind = ui → jmeter | k6 ONLY (default jmeter)  ← UI testing is restricted to these two tools
@@ -95,7 +93,6 @@
    IF user selects [L] — LIVE CRAWL MODE (mirrors Agent 1 Step 0):
    - Ask for: application_url, credentials (username / password)
      ⚠ Credentials are passed directly to Agent 1.5 and are NEVER stored, logged, or written to any file.
-   - Store as session.application_url and session.credentials — these will be reused automatically in step 4a so the user is not asked again.
    - Pass: journey_json (from input_file_path), application_url, credentials, output_folder (resolved {RoundN} path)
    - Agent 1.5 navigates the app step-by-step following end_to_end_flow, intercepts real HTTP traffic, and captures DOM state per step — same browser tooling as Agent 1 Step 0.
  
@@ -147,54 +144,16 @@
        - If input_kind = ui AND user types gatling or locust → reject: "UI testing is supported only for jmeter and k6."
  
 4) AGENT 3 (BRANCH)
-
-   4a) HAR CRAWL PROMPT (webapp and ui only — skip for input_kind = api)
-   Before invoking Agent 3, ask the user:
-   ┌──────────────────────────────────────────────────────────────────────────────┐
-   │  Agent 3 can crawl the live application using the approved script logic     │
-   │  steps to capture real HTTP traffic (HAR). This ensures every endpoint,    │
-   │  header, query parameter, request body field, and dynamic token is         │
-   │  preserved in the generated script — nothing is inferred.                  │
-   │                                                                              │
-   │  [C] Crawl (recommended) — provide application URL + credentials           │
-   │  [S] Skip                — generate script from script logic only           │
-   └──────────────────────────────────────────────────────────────────────────────┘
-
-   IF user selects [C] — HAR CRAWL MODE:
-   - IF session.application_url and session.credentials are already set (from step 1.5 [L]):
-       → Do NOT ask again. Print: "Using application URL and credentials from Step 1.5."
-       → Proceed using session.application_url and session.credentials.
-   - IF session.application_url / session.credentials are NOT set (step 1.5 was [S] or [F]):
-       → Ask for: application_url (e.g. https://app.example.com)
-       → Ask for: credentials (username / password)
-         ⚠ NEVER stored, logged, or written to any output file. Sensitive values
-           are <<REDACTED>> in all artifacts.
-   - Set crawl_mode = "live" and pass: script_logic_json_path, application_url,
-     credentials to Agent 3 alongside journey_id and selection.tool.
-   - Agent 3 executes Phase 0 (HAR Crawl), then displays a crawl summary:
-       ✅ <X>/<N> steps resolved  ⚠ <Y> gaps
-       [Y] Proceed  [R] Retry gaps  [C] Cancel
-   - Wait for user response before script generation begins:
-       • Y → Agent 3 proceeds to Phase 1 (script generation)
-       • R → Agent 3 re-crawls failed steps once, shows updated summary, waits for Y/C
-       • C → stop cleanly; no output files written
-
-   IF user selects [S] — SKIP:
-   - Do NOT ask for URL or credentials.
-   - Pass only: journey_id, selection.tool, input_kind to Agent 3 (existing behaviour).
-   - Agent 3 skips Phase 0 and generates script from script_logic.json values only.
-
-   4b) INVOKE AGENT 3
    - If webapp → use: agent_prompts/Agent3_Performance_Script_Generation.md  (section: JMETER/K6/GATLING/LOCUST — WEB MODE)
    - If api → use: agent_prompts/Agent3_Performance_Script_Generation.md  (section: JMETER/K6/GATLING/LOCUST — API MODE)
    - If ui → use: agent_prompts/Agent3_Performance_Script_Generation.md  (section: JMETER — UI MODE  or  K6 — UI MODE, based on selected tool)
-
-   WAIT POLICY (Agent 3):
+   - Pass only: journey_id, selection.tool, input_kind
+   - WAIT POLICY (Agent 3):
      - Poll every 2s.
-     - Soft timeout 90s (extended from 60s to account for Phase 0 HAR crawl time) → print: "Still generating {ext}... (HAR crawl may still be running)"
-     - Hard timeout 180s (extended from 120s) → one automatic retry (+90s).
+     - Soft timeout 60s → print: “Still generating {ext}...”
+     - Hard timeout 120s → one automatic retry (+90s).
      - If still missing any file → ask: RETRY | EDIT | CANCEL
-       • RETRY → re-invoke Agent 3 once (re-runs Phase 0 if crawl_mode = "live")
+       • RETRY → re-invoke Agent 3 once
        • EDIT → return to approval step (patch script_logic and continue)
        • CANCEL → stop cleanly
  
@@ -234,21 +193,7 @@
 
 - Example 8 (WebApp + HAR file, skip live crawl):
   input_kind=webapp, journey_id=J01, input_file_path=/uploads/journey_flow.json, crawl_file=/uploads/session.har
-  → Step 1.5: user selects [F] → Agent 1.5 (HAR enrichment) → Agent 2 (WebApp, enriched) → APPROVE → tool=jmeter → Step 4a: user selects [S] → Agent 3 (WebApp, inference-only)
-
-- Example 9 (WebApp + Agent 3 live HAR crawl — recommended for zero-attribute-loss scripts):
-  input_kind=webapp, journey_id=J01, input_file_path=/uploads/journey_flow.json
-  → Step 1.5: user selects [S] (skip pre-crawl) → Agent 2 (WebApp) → APPROVE → tool=jmeter
-  → Step 4a: user selects [C], provides app_url + credentials
-  → Agent 3 Phase 0: crawls live app step-by-step following script_logic.json steps, captures real HAR per step, builds har_step_map
-  → Agent 3 Phase 1: generates JMX using 100% real captured values — no inferred endpoints, headers, or tokens
-
-- Example 10 (UI + Agent 3 live HAR crawl, k6 browser):
-  input_kind=ui, journey_id=J01, input_file_path=/uploads/journey_flow.json
-  → Step 1.5: user selects [S] → Agent 2 (UI) → APPROVE → tool=k6
-  → Step 4a: user selects [C], provides app_url + credentials
-  → Agent 3 Phase 0: crawls live app using ui_steps[] from script_logic.json, captures HAR per step
-  → Agent 3 Phase 1: generates k6 browser script with real locators and real XHR traffic
+  → Step 1.5: user selects [F] → Agent 1.5 (HAR enrichment) → Agent 2 (WebApp, enriched) → APPROVE → tool=jmeter → Agent 3 (WebApp)
  
 ## guardrails:
   - "Do not hallucinate. Only return pages, modules, links, CRUD operations, roles, and transaction types that are actually discovered by the crawler."
