@@ -5,10 +5,15 @@ MVP serializes runs with a threading.Lock so report dirs don't collide.
 import logging
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+# On Windows, npm's CLI wrappers are .cmd scripts and cannot be resolved by
+# subprocess without shell=True unless the full name including extension is used.
+_NPX = "npx.cmd" if sys.platform == "win32" else "npx"
 
 from app.core.paths import (
     PLAYWRIGHT_PROJECT_DIR,
@@ -75,11 +80,11 @@ def _invoke_playwright(env: dict[str, str], log_path: Path) -> int:
             cmd = ["node", "tests/run-ios-safari.js"]
         else:
             spec_file = "tests/visual-validation-lt-android.spec.ts"
-            cmd = ["npx", "playwright", "test", spec_file, "--config", "playwright.config.ts"]
+            cmd = [_NPX, "playwright", "test", spec_file, "--config", "playwright.config.ts"]
         timeout = PLAYWRIGHT_CLOUD_TIMEOUT
     else:
         from app.core.settings import settings
-        cmd = ["npx", "playwright", "test", "tests/visual-validation.spec.ts", "--config", "playwright.config.ts"]
+        cmd = [_NPX, "playwright", "test", "tests/visual-validation.spec.ts", "--config", "playwright.config.ts"]
         if settings.PLAYWRIGHT_HEADED:
             cmd.append("--headed")
         timeout = PLAYWRIGHT_TIMEOUT
