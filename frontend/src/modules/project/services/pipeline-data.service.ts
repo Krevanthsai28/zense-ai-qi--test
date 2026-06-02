@@ -793,6 +793,40 @@ export function getAgentInput(projectId: string, agentId: string, previousRunId?
   return null;
 }
 
+/**
+ * When an upstream agent supports per-item approval, only forward approved
+ * items to the downstream agent. Items with no approval_status are treated
+ * as approved (backward compatibility for outputs generated before the
+ * approval workflow shipped).
+ *  - CaseGeni filters `data.test_cases` by `approval_status`
+ *  - DeepSpeci filters `data.user_stories` by `approval_status`
+ */
+function filterUpstreamHandoff(previousAgentId: string, output: AgentOutput): AgentOutput {
+  if (previousAgentId === "casegeni") {
+    const data = output.data as { test_cases?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.test_cases)) return output;
+    // If any test case has been explicitly reviewed (approved/rejected/pending),
+    // the approval workflow is active — only pass explicitly approved items.
+    const workflowActive = data.test_cases.some((tc) => !!tc.approval_status);
+    const filtered = workflowActive
+      ? data.test_cases.filter((tc) => tc.approval_status === "approved")
+      : data.test_cases; // No reviews yet — pass all (backward compat)
+    if (filtered.length === data.test_cases.length) return output;
+    return { ...output, data: { ...data, test_cases: filtered } };
+  }
+  if (previousAgentId === "deepspeci") {
+    const data = output.data as { user_stories?: Array<{ approval_status?: string }> } | undefined;
+    if (!data || !Array.isArray(data.user_stories)) return output;
+    const workflowActive = data.user_stories.some((s) => !!s.approval_status);
+    const filtered = workflowActive
+      ? data.user_stories.filter((s) => s.approval_status === "approved")
+      : data.user_stories;
+    if (filtered.length === data.user_stories.length) return output;
+    return { ...output, data: { ...data, user_stories: filtered } };
+  }
+  return output;
+}
+
 // ─── Backend hydration ────────────────────────────────────────────────────────
 //
 // Pipeline run + agent output state lives canonically on the Node backend

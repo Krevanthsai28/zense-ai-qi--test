@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Send, ArrowRight, CheckCircle, CheckCircle2, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { KnowledgeContextPanel } from "@/components/ui/knowledge-context-panel";
 import type { CaseGeniResult } from "../types";
 import { TestCasesTable } from "./TestCasesTable";
 import { TraceabilityPanel } from "./TraceabilityPanel";
@@ -44,6 +45,29 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
   const { manifest } = result;
+
+  const approvalCounts = (() => {
+    let approved = 0, pending = 0, rejected = 0, untouched = 0;
+    for (const tc of result.test_cases ?? []) {
+      if (tc.approval_status === "approved") approved++;
+      else if (tc.approval_status === "pending") pending++;
+      else if (tc.approval_status === "rejected") rejected++;
+      else untouched++;
+    }
+    // If any test case has been explicitly reviewed, the workflow is active —
+    // only explicitly approved items will pass downstream.
+    const workflowActive = approved + pending + rejected > 0;
+    const effectiveApproved = workflowActive ? approved : approved + untouched;
+    return { approved: effectiveApproved, pending, rejected, untouched };
+  })();
+
+  const downstreamCount = approvalCounts.approved;
+  const hasUnresolved = approvalCounts.pending > 0;
+
+  const handleTestCasesChange = (next: Parameters<NonNullable<typeof onResultChange>>[0]["test_cases"]) => {
+    if (!onResultChange) return;
+    onResultChange({ ...result, test_cases: next });
+  };
 
   const kbEnabled = !!(fetchProjects && createProject && bulkSave);
 
@@ -160,7 +184,16 @@ export function ResultsDashboard({ result, selectedRunId, providerId, filterDoma
       {/* Tab content */}
       <div>
         {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
-        {activeTab === "tests" && <TestCasesTable testCases={result.test_cases} />}
+        {activeTab === "tests" && (
+          <div className="space-y-2">
+            {/* Knowledge Base context used (if any) */}
+            {result.rag_context && <KnowledgeContextPanel ragContext={result.rag_context} contextLabel="test case generation" />}
+            <TestCasesTable
+              testCases={result.test_cases}
+              onChange={onResultChange ? handleTestCasesChange : undefined}
+            />
+          </div>
+        )}
         {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
         {activeTab === "export" && <ExportPanel result={result} />}
       </div>

@@ -341,11 +341,23 @@ app.post('/api/save-config', upload.fields([
       repoBranch: repoBranch || 'main',
       repoToken: repoToken || null,
       bddEnabled: req.body.bddEnabled === 'true' || req.body.bddEnabled === true,
-      llmModel: req.body.llmModel || null,
+      // Flow Preview settings — forwarded as JSON from the UI. Without
+      // parsing this, the per-tenant toggles (recordVideo, autoStart,
+      // captureAppSignals, etc.) are silently dropped and the preview
+      // always runs with backend defaults (recordVideo=false → no .webm).
+      flowPreview: safeParseJson(req.body.flowPreview) || null,
+      // Existing-framework integration fields
+      frameworkSource: req.body.frameworkSource || 'generate',
+      githubRepoUrl: req.body.githubRepoUrl || null,
+      githubBranch: req.body.githubBranch || null,
+      githubToken: req.body.githubToken || null,
+      detectedProfile: safeParseJson(req.body.detectedProfile),
+      detectedLlmInsights: safeParseJson(req.body.detectedLlmInsights),
+      llmModel: req.body.llmModel || req.body.llm_model || null,
       llmTemperature: req.body.llmTemperature ? parseFloat(req.body.llmTemperature) : 1.0,
-      llmProvider: req.body.llmProvider || null,
-      llmApiKey: req.body.llmApiKey || null,
-      llmEndpoint: req.body.llmEndpoint || null,
+      llmProvider: req.body.llmProvider || req.body.llm_provider || null,
+      llmApiKey: req.body.llmApiKey || req.body.llm_api_key || null,
+      llmEndpoint: req.body.llmEndpoint || req.body.llm_endpoint || null,
       llmDeploymentName: req.body.llmDeploymentName || null,
       llmApiVersion: req.body.llmApiVersion || null,
       kb_enabled: req.body.kb_enabled === 'true' || req.body.kb_enabled === true,

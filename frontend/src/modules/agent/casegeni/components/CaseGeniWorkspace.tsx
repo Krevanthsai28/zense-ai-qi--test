@@ -149,11 +149,11 @@ export function CaseGeniWorkspace() {
   // Apply template KB pre-selection
   useEffect(() => {
     if (kbPreSelectedIds.length > 0 && config.kb_project_ids?.length === 0) {
-      setConfig(prev => ({
-        ...prev,
+      setConfig({
+        ...config,
         kb_project_ids: kbPreSelectedIds,
         kb_enabled: true,
-      }));
+      });
     }
   }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
