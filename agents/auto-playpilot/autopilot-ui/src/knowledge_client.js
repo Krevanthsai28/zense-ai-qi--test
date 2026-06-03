@@ -58,8 +58,12 @@ async function retrieveKnowledgeContext(query, projectIds, options = {}) {
     return '';
   }
 
-  // Try dynamic RAG first
-  let allItems = await smartRetrieve(query, projectIds, options);
+  // Separate connector IDs (e.g. "connector::uuid") from project IDs
+  const connectorIds = projectIds.filter(id => id.startsWith('connector::')).map(id => id.replace('connector::', ''));
+  projectIds = projectIds.filter(id => !id.startsWith('connector::'));
+
+  // Try dynamic RAG first (only for regular project IDs)
+  let allItems = projectIds.length > 0 ? await smartRetrieve(query, projectIds, options) : null;
 
   // Fallback to legacy per-project /api/search
   if (!allItems || allItems.length === 0) {
@@ -87,6 +91,31 @@ async function retrieveKnowledgeContext(query, projectIds, options = {}) {
       } catch (err) {
         console.warn(`[knowledge_client] Failed to search project ${projectId}:`, err.message);
       }
+    }
+  }
+
+  // Query connector data sources (filtered by data_source_ids)
+  if (connectorIds.length > 0) {
+    const { limit = 5 } = options;
+    try {
+      const res = await fetch(`${KB_SERVICE_URL}/api/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          search_mode: 'hybrid',
+          limit,
+          filters: { data_source_ids: connectorIds, min_score: 0.15 },
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const items = data.items || data.results || [];
+        allItems.push(...items);
+      }
+    } catch (err) {
+      console.warn('[knowledge_client] Connector search failed:', err.message);
     }
   }
 

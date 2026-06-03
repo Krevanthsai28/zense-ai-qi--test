@@ -24,11 +24,31 @@ This output is consumed by **Agent 3** to generate executable real-browser perfo
 - Identify **UI element locators** (CSS selectors preferred, XPath as fallback)
 - Define **wait conditions** and **assertion points**
 - Flag **dynamic data** that must be extracted from the DOM
-- **Serialize** the result to **JSON**
+- **Serialize** the result to **JSON** and produce a **neat HTML report**
 
 ---
 
 ## Input
+
+### Crawl Enrichment Input (Optional)
+
+If a `crawl_enrichment.json` file is present in the same output folder as this run, load it alongside the journey JSON. When present, apply the following overrides — in all other respects, proceed as normal:
+
+| Enrichment field | Action |
+|---|---|
+| `step_mappings[n].locators[]` where `verification = "confirmed_from_dom"` | Use the provided locator directly — do NOT mark as `NEEDS_INSPECTION` |
+| `step_mappings[n].locators[]` where `verification = "not_found"` | Mark as `NEEDS_INSPECTION` in output |
+| `step_mappings[n].transactions[].endpoint` | Use as the real page URL for navigation steps |
+| `correlation_points[]` | Insert directly as extract entries (cookie/dom_text sources) — do NOT re-derive |
+| `parallel_fan_out_steps[]` | Model those journey steps as concurrent browser request groups |
+| `unresolved_steps[]` | Add `"crawl_gap": true` to the corresponding `ui_steps` entry |
+| `conflicts[]` | Surface in the HTML report under a "Crawl Conflicts" section |
+
+If no `crawl_enrichment.json` is present, operate in inference-only mode (existing behavior — mark unknown locators as `NEEDS_INSPECTION`).
+
+---
+
+### Journey JSON
 
 You will receive a journey JSON file (same structure as produced by the Perf_E2E_BS_Identifier pipeline). Key fields used:
 
@@ -56,7 +76,7 @@ You will receive a journey JSON file (same structure as produced by the Perf_E2E
 
 ## Core Processing Framework
 
-Process the journey using the following **5-step reasoning pipeline**, then serialize to JSON.
+Process the journey using the following **5-step reasoning pipeline**, then serialize to JSON + HTML report.
 
 ---
 
@@ -327,6 +347,15 @@ Each transaction MUST define at least one wait strategy and one assertion:
 }
 ```
 
+### 2. HTML Report (`{ProjectName}_{Date}_report.html`)
+
+Produce a clean, self-contained HTML report with:
+- **Header**: Project name, journey ID, journey name, generated date
+- **Summary table**: Step count, modules covered, user roles, CSV columns required
+- **Step-by-step table**: Transaction name | Page URL | Interactions | Wait Strategy | Assertion | Locators | Extract variables
+- **Locator Inspection Notes**: Highlight all steps where `locator = "NEEDS_INSPECTION"` in amber
+- **Data Requirements**: List of CSV columns needed with value sources
+- Inline CSS only — no external dependencies
 
 ---
 
@@ -339,7 +368,7 @@ Each transaction MUST define at least one wait strategy and one assertion:
 5. Do NOT include load parameters (VUs, ramp-up, duration) — those are set at Agent 3 / runtime.
 6. Do NOT generate tool-specific code — only the abstract interaction logic.
 7. The `transaction_name` format is `T{NN}_{SnakeCaseAction}` — e.g., `T03_Navigate_Leave_Module`.
-8. Output EXACTLY one file: `*_script_logic.json`. Nothing else.
+8. Output EXACTLY two files: `*_script_logic.json` and `*_report.html`. Nothing else.
 
 ---
 

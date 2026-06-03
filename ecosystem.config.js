@@ -117,6 +117,14 @@ module.exports = {
       interpreter: 'none',
       env: { PYTHONUNBUFFERED: '1' },
     },
+    {
+      name: 'visual-detector',
+      cwd: `${AGENTS}/visual-detector/backend`,
+      script: `${AGENTS}/visual-detector/backend/.venv/bin/uvicorn`,
+      args: 'main:app --host 0.0.0.0 --port 8013 --workers 2',
+      interpreter: 'none',
+      env: { PYTHONUNBUFFERED: '1' },
+    },
 
     // ─── Node Agents ────────────────────────────────────────────────────
 

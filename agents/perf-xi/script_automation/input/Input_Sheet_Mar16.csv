@@ -1,7 +1,0 @@
-API #,API Name,Method,Endpoint,Headers,Payload,Authentication,Expected Status,Demo Focus
-1,Get Users,GET,https://jsonplaceholder.typicode.com/users,Content-Type: application/json,N/A,None,200 OK,"Response validation, SLA"
-2,Create Post,POST,https://jsonplaceholder.typicode.com/posts,Content-Type: application/json,"{""title"":""API Testing Demo"",""body"":""Demo POST"",""userId"":1}",None,201 Created,"Payload validation, ID generation"
-3,Update User,PUT,https://jsonplaceholder.typicode.com/users/1,Content-Type: application/json,"{""name"":""Updated Name"",""email"":""updated@mail.com""}",None,200 OK,"Path params, update validation"
-4,Delete Post,DELETE,https://jsonplaceholder.typicode.com/posts/1,Content-Type: application/json,N/A,None,200/204,"Idempotency, negative tests"
-5,Login,POST,https://reqres.in/api/login,Content-Type: application/json,"{""email"":""eve.holt@reqres.in"",""password"":""cityslicka""}",None (Token returned),200 OK,Token extraction
-6,Get Users (Auth),GET,https://reqres.in/api/users?page=2,Authorization: Bearer {{token}},N/A,Bearer Token,200 OK,Auth validation

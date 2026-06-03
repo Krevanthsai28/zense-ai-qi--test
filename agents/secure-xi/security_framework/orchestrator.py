@@ -3,16 +3,25 @@ from __future__ import annotations
 import hashlib
 import os
 import random
+from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from time import sleep
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 from security_framework.agent_registry import AgentRegistry
 from security_framework.connectors import UpstreamNormalizer
 from security_framework.constants import AGENT_ORDER
-from security_framework.internal_logging import get_logger, log_event, trace_event
+from security_framework.internal_logging import (
+    get_logger,
+    log_event,
+    set_correlation_id,
+    trace_event,
+)
 from security_framework.llm import LlmClient
+from security_framework.observability.metrics import MetricsRegistry
+from security_framework.observability.siem import SiemForwarder
 from security_framework.risk_engine import correlate_risk
 from security_framework.routing import build_route_plan
 from security_framework.schemas import (
@@ -24,10 +33,29 @@ from security_framework.schemas import (
     Severity,
 )
 from security_framework.strategy_reporting import export_strategy_reports
+from security_framework.agent_reporting import export_all_agent_reports
 
 
 LOGGER = get_logger(__name__)
 ProgressCallback = Callable[[Dict[str, Any]], None]
+
+
+@dataclass
+class _AgentReportBundle:
+    """Lightweight bundle passed to export_all_agent_reports."""
+    run_id: str
+    metadata: Any
+    run_status: str
+    total_findings: int
+    findings_by_severity: Dict[str, int]
+    failed_agents: List[str]
+    duration_seconds: float
+    started_at: Any
+    finished_at: Any
+    llm_provider: str
+    llm_model: str
+    agent_results: List[Any]
+    remediation_backlog: List[Any]
 
 
 @dataclass
@@ -41,9 +69,9 @@ class OrchestratorRuntimePolicy:
 class SecurityOrchestrator:
     def __init__(
         self,
-        normalizer: Optional[UpstreamNormalizer] = None,
-        registry: Optional[AgentRegistry] = None,
-        llm_client: Optional[LlmClient] = None,
+        normalizer: UpstreamNormalizer | None = None,
+        registry: AgentRegistry | None = None,
+        llm_client: LlmClient | None = None,
     ) -> None:
         self.normalizer = normalizer or UpstreamNormalizer()
         self.llm_client = llm_client or LlmClient.from_env()
@@ -96,7 +124,7 @@ class SecurityOrchestrator:
         self,
         *,
         execution_events: List[Dict[str, Any]],
-        progress_callback: Optional[ProgressCallback],
+        progress_callback: ProgressCallback | None,
         event: Dict[str, Any],
     ) -> None:
         payload = dict(event)
@@ -126,9 +154,11 @@ class SecurityOrchestrator:
             return 0.0
 
         provider_defaults = {
-            "grok": 1.4,
-            "claude": 1.0,
+            "groq": 1.5,
+            "anthropic": 1.0,
+            "gemini": 0.9,
             "openai": 0.8,
+            "openai_compatible": 0.6,
             "copilot_cli": 0.0,
             "ollama_cli": 0.0,
         }
@@ -162,7 +192,7 @@ class SecurityOrchestrator:
         )
         sleep(wait_seconds)
 
-    def _apply_selected_agents(self, route_plan: Any, selected_agents: Optional[List[str]]) -> Any:
+    def _apply_selected_agents(self, route_plan: Any, selected_agents: List[str] | None) -> Any:
         if not selected_agents:
             if len(route_plan.selected_agents) > self.runtime_policy.max_agents_per_run:
                 route_plan.selected_agents = route_plan.selected_agents[: self.runtime_policy.max_agents_per_run]
@@ -209,7 +239,7 @@ class SecurityOrchestrator:
             return
 
         run_meta = {
-            "llm_provider": llm_provider or "",
+            "llm_provider": llm_provider or "none",
             "llm_model": llm_model or "",
             "content_source_mode": content_source_mode,
             "analysis_started_at": analysis_started_at.isoformat(),
@@ -337,7 +367,7 @@ class SecurityOrchestrator:
             "llm_provider": llm_provider,
             "llm_model": llm_model,
             "llm_mode": llm_mode,
-            "llm_strict_mode": True,
+            "llm_strict_mode": llm_requested,
             "strategy_report_dir": strategy_report_dir,
             "analysis_started_at": pipeline_started_at.isoformat(),
             "orchestrator_policy": {
@@ -357,7 +387,7 @@ class SecurityOrchestrator:
         policy_context: Dict[str, Any],
         shared_context: Dict[str, Any],
         execution_events: List[Dict[str, Any]],
-        progress_callback: Optional[ProgressCallback],
+        progress_callback: ProgressCallback | None,
         agent_index: int,
         total_agents: int,
     ) -> AgentExecutionResult:
@@ -509,43 +539,66 @@ class SecurityOrchestrator:
         self,
         payload: Dict[str, Any],
         tenant_id: str = "TENANT_DEFAULT",
-        selected_agents: Optional[List[str]] = None,
-        progress_callback: Optional[ProgressCallback] = None,
-        kb_context: str = "",
+        selected_agents: List[str] | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> PipelineReport:
         pipeline_started_at = datetime.now(timezone.utc)
+        correlation_id = set_correlation_id()
         metadata = self.normalize_input(payload, tenant_id=tenant_id)
         run_id = self._new_run_id(metadata.tenant_id)
-        route_plan = build_route_plan(metadata, run_id)
+
+        # Extract request-scoped SSO + scan-mode hints from raw payload so they
+        # can drive routing and reach the auth/api-testing agents (these fields
+        # are stripped during canonical normalization).
+        raw_sso_creds: Dict[str, Any] = {}
+        raw_scan_mode: Dict[str, Any] = {}
+        if isinstance(payload, dict):
+            sc = payload.get("sso_credentials") or payload.get("test_credentials")
+            if isinstance(sc, dict):
+                raw_sso_creds = sc
+            sm = payload.get("scan_mode")
+            if isinstance(sm, dict):
+                raw_scan_mode = sm
+
+        route_plan = build_route_plan(
+            metadata,
+            run_id,
+            sso_credentials=raw_sso_creds,
+            scan_mode=raw_scan_mode,
+        )
         route_plan = self._apply_selected_agents(route_plan, selected_agents)
         strategy_report_dir = os.getenv("STRATEGY_REPORT_DIR", "reports")
         llm_provider = self.llm_client.config.normalized_provider
         llm_model = self.llm_client.config.model
-        llm_enabled = bool(self.llm_client and self.llm_client.is_enabled)
-        if not llm_enabled:
-            raise ValueError(
-                "LLM-only execution is enforced. Configure a valid LLM provider/model/API credentials before running."
-            )
-        llm_mode = "llm_only"
+        llm_requested = llm_provider not in {"none", ""}
+        llm_enabled = self.llm_client.is_enabled and llm_requested
+        llm_mode = "llm_only" if llm_requested else "deterministic"
         agent_throttle_seconds = self._agent_throttle_seconds(
             llm_mode=llm_mode,
             llm_provider=llm_provider,
             llm_model=llm_model,
         )
 
+        metrics = MetricsRegistry.get()
+        siem = SiemForwarder()
+
         all_results: List[AgentExecutionResult] = []
         all_findings: List[Finding] = []
         shared_context: Dict[str, Any] = {}
-        if kb_context:
-            shared_context["kb_context"] = kb_context
+        if raw_sso_creds:
+            shared_context["sso_credentials"] = raw_sso_creds
+        if raw_scan_mode:
+            shared_context["scan_mode"] = raw_scan_mode
         failed_agents: List[str] = []
         execution_events: List[Dict[str, Any]] = []
+        aborted = False
 
         log_event(
             LOGGER,
             "pipeline_start",
             run_id=run_id,
             tenant_id=metadata.tenant_id,
+            correlation_id=correlation_id,
             selected_agents=route_plan.selected_agents,
             llm_mode=llm_mode,
             llm_provider=llm_provider,
@@ -575,46 +628,122 @@ class SecurityOrchestrator:
             llm_provider=llm_provider,
             llm_model=llm_model,
             llm_mode=llm_mode,
-            llm_requested=True,
+            llm_requested=llm_requested,
             strategy_report_dir=strategy_report_dir,
             pipeline_started_at=pipeline_started_at,
         )
 
-        # Execute non-remediation agents first, remediation aggregator last.
-        non_remediation_agents = [
-            agent_id for agent_id in route_plan.selected_agents if agent_id != "remediation_dashboarding"
+        # Separate terminal agents from the execution pool
+        terminal_agents = {"remediation_dashboarding"}
+        non_terminal_agents = [
+            agent_id for agent_id in route_plan.selected_agents if agent_id not in terminal_agents
         ]
         total_agents = len(route_plan.selected_agents)
+
+        # Build dependency graph for determining parallelism
+        deps = route_plan.dependencies
+        completed_agents: set[str] = set()
+        pending = list(non_terminal_agents)
         executed_count = 0
 
-        for agent_id in non_remediation_agents:
-            if executed_count > 0:
-                self._agent_throttle_wait(
-                    agent_throttle_seconds,
-                    agent_id=agent_id,
-                    llm_provider=llm_provider,
-                    llm_model=llm_model,
-                )
+        def _deps_met(agent_id: str) -> bool:
+            agent_deps = deps.get(agent_id, [])
+            return all(d in completed_agents or d not in set(route_plan.selected_agents) for d in agent_deps)
 
-            result = self._execute_agent_with_retry(
-                agent_id=agent_id,
-                run_id=run_id,
-                metadata=metadata,
-                policy_context=base_policy_context,
-                shared_context=shared_context,
-                execution_events=execution_events,
-                progress_callback=progress_callback,
-                agent_index=executed_count + 1,
-                total_agents=total_agents,
-            )
-            all_results.append(result)
-            all_findings.extend(result.findings)
-            shared_context[agent_id] = result.outputs
-            if result.status == "failed":
-                failed_agents.append(agent_id)
-            executed_count += 1
+        while pending and not aborted:
+            # Find agents whose dependencies are satisfied
+            ready = [a for a in pending if _deps_met(a)]
+            if not ready:
+                # All remaining agents have unmet deps — shouldn't happen, but avoid infinite loop
+                ready = pending[:1]
 
-        if "remediation_dashboarding" in route_plan.selected_agents:
+            if len(ready) == 1 or agent_throttle_seconds > 0:
+                # Execute sequentially (LLM throttling or single agent)
+                for agent_id in ready:
+                    if executed_count > 0 and agent_throttle_seconds > 0:
+                        self._agent_throttle_wait(
+                            agent_throttle_seconds,
+                            agent_id=agent_id,
+                            llm_provider=llm_provider,
+                            llm_model=llm_model,
+                        )
+                    agent_context = deepcopy(shared_context)
+                    result = self._execute_agent_with_retry(
+                        agent_id=agent_id,
+                        run_id=run_id,
+                        metadata=metadata,
+                        policy_context=base_policy_context,
+                        shared_context=agent_context,
+                        execution_events=execution_events,
+                        progress_callback=progress_callback,
+                        agent_index=executed_count + 1,
+                        total_agents=total_agents,
+                    )
+                    all_results.append(result)
+                    all_findings.extend(result.findings)
+                    shared_context[agent_id] = result.outputs
+                    completed_agents.add(agent_id)
+                    pending.remove(agent_id)
+                    if result.status == "failed":
+                        failed_agents.append(agent_id)
+                        metrics.agent_error_total.inc({"agent": agent_id})
+                    executed_count += 1
+
+                    # Record scan duration
+                    if result.finished_at and result.started_at:
+                        dur = (result.finished_at - result.started_at).total_seconds()
+                        metrics.scan_duration_seconds.observe(dur, {"agent": agent_id})
+
+                    # Circuit breaker: abort if >50% of executed agents have failed
+                    if executed_count >= 2 and len(failed_agents) / executed_count > 0.5:
+                        aborted = True
+                        log_event(LOGGER, "circuit_breaker_triggered", run_id=run_id,
+                                  failed=len(failed_agents), executed=executed_count)
+                        break
+            else:
+                # Execute ready agents in parallel
+                with ThreadPoolExecutor(max_workers=min(len(ready), 4)) as pool:
+                    futures = {}
+                    for agent_id in ready:
+                        agent_context = deepcopy(shared_context)
+                        future = pool.submit(
+                            self._execute_agent_with_retry,
+                            agent_id=agent_id,
+                            run_id=run_id,
+                            metadata=metadata,
+                            policy_context=base_policy_context,
+                            shared_context=agent_context,
+                            execution_events=execution_events,
+                            progress_callback=progress_callback,
+                            agent_index=executed_count + 1,
+                            total_agents=total_agents,
+                        )
+                        futures[future] = agent_id
+
+                    for future in as_completed(futures):
+                        agent_id = futures[future]
+                        result = future.result()
+                        all_results.append(result)
+                        all_findings.extend(result.findings)
+                        shared_context[agent_id] = result.outputs
+                        completed_agents.add(agent_id)
+                        pending.remove(agent_id)
+                        if result.status == "failed":
+                            failed_agents.append(agent_id)
+                            metrics.agent_error_total.inc({"agent": agent_id})
+                        executed_count += 1
+
+                        if result.finished_at and result.started_at:
+                            dur = (result.finished_at - result.started_at).total_seconds()
+                            metrics.scan_duration_seconds.observe(dur, {"agent": agent_id})
+
+                # Circuit breaker check after parallel batch
+                if executed_count >= 2 and len(failed_agents) / executed_count > 0.5:
+                    aborted = True
+                    log_event(LOGGER, "circuit_breaker_triggered", run_id=run_id,
+                              failed=len(failed_agents), executed=executed_count)
+
+        if "remediation_dashboarding" in route_plan.selected_agents and not aborted:
             remediation_agent_id = "remediation_dashboarding"
             if executed_count > 0:
                 self._agent_throttle_wait(
@@ -659,11 +788,17 @@ class SecurityOrchestrator:
         )
 
         run_status = "success"
-        if failed_agents:
+        if aborted:
+            run_status = "aborted"
+        elif failed_agents:
             if len(failed_agents) >= len(route_plan.selected_agents):
                 run_status = "failed"
             else:
                 run_status = "partial_success"
+
+        # Record findings metrics
+        for finding in all_findings:
+            metrics.findings_total.inc({"severity": finding.severity.value, "agent": finding.agent_id})
 
         self._refresh_strategy_exports(
             all_results=all_results,
@@ -678,6 +813,28 @@ class SecurityOrchestrator:
             strategy_report_dir=strategy_report_dir,
             run_status=run_status,
         )
+
+        try:
+            export_all_agent_reports(
+                pipeline_report=_AgentReportBundle(
+                    run_id=run_id,
+                    metadata=metadata,
+                    run_status=run_status,
+                    total_findings=len(all_findings),
+                    findings_by_severity=severity_counts,
+                    failed_agents=failed_agents,
+                    duration_seconds=pipeline_duration_seconds,
+                    started_at=pipeline_started_at,
+                    finished_at=pipeline_finished_at,
+                    llm_provider=llm_provider,
+                    llm_model=llm_model,
+                    agent_results=all_results,
+                    remediation_backlog=remediation_backlog,
+                ),
+                base_dir=strategy_report_dir,
+            )
+        except Exception as _exp:  # noqa: BLE001
+            log_event(LOGGER, "agent_report_export_failed", run_id=run_id, error=str(_exp))
 
         self._emit_progress(
             execution_events=execution_events,
@@ -703,6 +860,15 @@ class SecurityOrchestrator:
             failed_agents=failed_agents,
             duration_seconds=pipeline_duration_seconds,
         )
+
+        # SIEM alert threshold checks
+        if siem.enabled:
+            siem.check_thresholds(
+                total_agents=total_agents,
+                failed_agents=len(failed_agents),
+                scan_duration_seconds=pipeline_duration_seconds,
+                critical_findings=severity_counts.get("CRITICAL", 0),
+            )
 
         return PipelineReport(
             run_id=run_id,

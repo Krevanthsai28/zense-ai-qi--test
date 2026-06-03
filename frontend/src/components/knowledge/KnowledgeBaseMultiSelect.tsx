@@ -14,6 +14,7 @@ import {
   Globe,
   Building2,
   Loader2,
+  Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -28,10 +29,19 @@ const DOMAIN_LABELS: Record<string, string> = {
 
 export interface KnowledgeBase {
   id: string;
+  external_id?: string;
   name: string;
   description?: string;
   domain?: string;
   document_count?: number;
+}
+
+interface KBConnector {
+  id: string;
+  connector_type: string;
+  name: string;
+  enabled: boolean;
+  sync_status?: string;
 }
 
 interface KnowledgeBaseMultiSelectProps {
@@ -41,6 +51,8 @@ interface KnowledgeBaseMultiSelectProps {
   onChange: (ids: string[]) => void;
   /** Whether the component is disabled */
   disabled?: boolean;
+  /** IDs that cannot be deselected (template-locked) */
+  lockedIds?: string[];
   /** Additional CSS classes */
   className?: string;
   /** Function to fetch KB projects - allows each agent to use its own service */
@@ -55,20 +67,66 @@ export function KnowledgeBaseMultiSelect({
   selectedIds,
   onChange,
   disabled = false,
+  lockedIds = [],
   className,
   fetchProjects,
   showGlobal = true,
   filterDomains,
 }: KnowledgeBaseMultiSelectProps) {
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
+  const [connectorsByKB, setConnectorsByKB] = useState<Record<string, KBConnector[]>>({});
   const [loading, setLoading] = useState(true);
+
+  const kbKey = (kb: KnowledgeBase): string => kb.external_id || kb.id;
+
+  const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
+  const TOKEN_STORAGE_KEY = 'zenseai_api_token';
+
+  const connectorTypeLabels: Record<string, string> = {
+    jira: 'Jira',
+    confluence: 'Confluence',
+    github: 'GitHub',
+    azure_search: 'Azure AI Search',
+    file_upload: 'File Upload',
+    url_crawl: 'URL Crawl',
+    agent_output: 'Agent Output',
+  };
+
+  const authHeaders = (): HeadersInit => {
+    const headers: Record<string, string> = {};
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+        if (stored) headers.Authorization = `Bearer ${stored}`;
+      } catch {
+        // ignore localStorage failures
+      }
+    }
+    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
+      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
+    }
+    return headers;
+  };
+
+  const fetchConnectorsForKB = async (projectId: string): Promise<KBConnector[]> => {
+    try {
+      const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
+        headers: authHeaders(),
+      });
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  };
 
   // Fetch knowledge bases
   useEffect(() => {
     setLoading(true);
     console.log('[KB] Fetching projects...');
     fetchProjects()
-      .then((kbs) => {
+      .then(async (kbs) => {
         console.log('[KB] Fetched projects:', kbs?.length || 0, kbs);
         // Filter by sector domains if specified
         if (filterDomains && filterDomains.length > 0) {
@@ -77,6 +135,16 @@ export function KnowledgeBaseMultiSelect({
             return filterDomains.some(fd => fd.toLowerCase() === d);
           });
         }
+
+        const connectorEntries = await Promise.all(
+          kbs.map(async (kb) => {
+            const key = kbKey(kb);
+            const connectors = await fetchConnectorsForKB(key);
+            return [key, connectors] as const;
+          })
+        );
+        setConnectorsByKB(Object.fromEntries(connectorEntries));
+
         // Add "Global" as a pseudo-KB if not already in the list
         if (showGlobal) {
           const hasGlobal = kbs.some(
@@ -112,6 +180,8 @@ export function KnowledgeBaseMultiSelect({
 
   const toggleSelection = (kbId: string) => {
     if (disabled) return;
+    // Prevent deselecting locked items
+    if (lockedIds.includes(kbId)) return;
     
     if (selectedIds.includes(kbId)) {
       onChange(selectedIds.filter(id => id !== kbId));
@@ -145,6 +215,72 @@ export function KnowledgeBaseMultiSelect({
     <div className={cn("space-y-1", className)}>
       {/* Scrollable list container */}
       <div className="max-h-[280px] overflow-y-auto -mx-1 px-1 scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent">
+        {/* Connectors section — top-level checkboxes */}
+        {(() => {
+          const allConnectors = Object.entries(connectorsByKB).flatMap(([parentKey, conns]) =>
+            conns.map(c => ({ ...c, parentKey }))
+          );
+          if (allConnectors.length === 0) return null;
+          return (
+            <div className="mb-3">
+              <div className="flex items-center gap-1.5 px-2 py-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0 bg-card/95 backdrop-blur-sm z-10 border-b border-border/50 -mx-1">
+                <Search className="h-3 w-3 text-blue-500" />
+                <span>Connectors</span>
+                <span className="ml-auto text-[9px] opacity-60">{allConnectors.length}</span>
+              </div>
+              <div className="space-y-0.5 pt-1">
+                {allConnectors.map((connector) => {
+                  const connId = `connector::${connector.id}`;
+                  const isSelected = selectedIds.includes(connId);
+                  const isLocked = lockedIds.includes(connId);
+                  const displayStatus = connector.sync_status === 'completed' ? 'active' : connector.sync_status;
+                  const statusColor = displayStatus === 'active' ? 'text-green-500' : connector.sync_status === 'failed' ? 'text-red-500' : 'text-amber-500';
+                  return (
+                    <div
+                      key={connId}
+                      onClick={() => toggleSelection(connId)}
+                      className={cn(
+                        "group flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer transition-all",
+                        isSelected ? "bg-blue-500/15 hover:bg-blue-500/20" : "hover:bg-muted/80",
+                        (disabled || isLocked) && "opacity-70 cursor-not-allowed",
+                      )}
+                    >
+                      <div className={cn(
+                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-all",
+                        isSelected
+                          ? "bg-blue-500 border-blue-500"
+                          : "border-muted-foreground/40 group-hover:border-muted-foreground"
+                      )}>
+                        {isSelected && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+                      </div>
+                      <Search className={cn(
+                        "h-3.5 w-3.5 shrink-0 transition-colors",
+                        isSelected ? "text-blue-400" : "text-blue-500/60 group-hover:text-blue-500"
+                      )} />
+                      <div className="flex-1 min-w-0">
+                        <div className={cn(
+                          "text-sm font-medium leading-snug transition-colors",
+                          isSelected ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
+                        )}>
+                          {connector.name}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground/70">
+                          ({connectorTypeLabels[connector.connector_type] || connector.connector_type})
+                        </div>
+                      </div>
+                      {displayStatus && (
+                        <span className={cn("text-[10px] font-medium", statusColor)}>
+                          [{displayStatus}]
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {sortedDomains.map((domain, domainIdx) => (
           <div key={domain} className={cn(domainIdx > 0 && "mt-3")}>
             {/* Domain Header - sticky */}
@@ -163,71 +299,75 @@ export function KnowledgeBaseMultiSelect({
             {/* KBs in this domain */}
             <div className="space-y-0.5 pt-1">
               {groupedByDomain[domain].map((kb) => {
-                const isSelected = selectedIds.includes(kb.id);
-                const isGlobal = kb.id === 'global';
+                const key = kbKey(kb);
+                const isSelected = selectedIds.includes(key);
+                const isGlobal = key === 'global';
                 
                 return (
-                  <div
-                    key={kb.id}
-                    onClick={() => toggleSelection(kb.id)}
-                    className={cn(
-                      "group flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer transition-all",
-                      isSelected 
-                        ? isGlobal 
-                          ? "bg-purple-500/15 hover:bg-purple-500/20" 
-                          : "bg-primary/10 hover:bg-primary/15"
-                        : "hover:bg-muted/80",
-                      disabled && "opacity-50 cursor-not-allowed",
-                    )}
-                  >
-                    {/* Checkbox */}
-                    <div className={cn(
-                      "flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-all",
-                      isSelected
-                        ? isGlobal
-                          ? "bg-purple-500 border-purple-500"
-                          : "bg-primary border-primary"
-                        : "border-muted-foreground/40 group-hover:border-muted-foreground"
-                    )}>
-                      {isSelected && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
-                    </div>
-
-                    {/* Icon */}
-                    {isGlobal ? (
-                      <Globe className={cn(
-                        "h-4 w-4 shrink-0 transition-colors",
-                        isSelected ? "text-purple-400" : "text-purple-500/60 group-hover:text-purple-500"
-                      )} />
-                    ) : (
-                      <Database className={cn(
-                        "h-3.5 w-3.5 shrink-0 transition-colors",
-                        isSelected ? "text-primary" : "text-muted-foreground/70 group-hover:text-muted-foreground"
-                      )} />
-                    )}
-
-                    {/* Name & Description */}
-                    <div className="flex-1 min-w-0">
-                      <div className={cn(
-                        "text-sm font-medium leading-snug transition-colors",
+                  <div key={key} className="space-y-0.5">
+                    <div
+                      onClick={() => toggleSelection(key)}
+                      className={cn(
+                        "group flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer transition-all",
                         isSelected 
-                          ? isGlobal ? "text-purple-300" : "text-foreground"
-                          : "text-muted-foreground group-hover:text-foreground"
+                          ? isGlobal 
+                            ? "bg-purple-500/15 hover:bg-purple-500/20" 
+                            : "bg-primary/10 hover:bg-primary/15"
+                          : "hover:bg-muted/80",
+                        disabled && "opacity-50 cursor-not-allowed",
+                      )}
+                    >
+                      {/* Checkbox */}
+                      <div className={cn(
+                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-all",
+                        isSelected
+                          ? isGlobal
+                            ? "bg-purple-500 border-purple-500"
+                            : "bg-primary border-primary"
+                          : "border-muted-foreground/40 group-hover:border-muted-foreground"
                       )}>
-                        {kb.name}
+                        {isSelected && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
                       </div>
-                      {kb.description && (
-                        <div className="text-[10px] text-muted-foreground/70 line-clamp-2">
-                          {kb.description}
+
+                      {/* Icon */}
+                      {isGlobal ? (
+                        <Globe className={cn(
+                          "h-4 w-4 shrink-0 transition-colors",
+                          isSelected ? "text-purple-400" : "text-purple-500/60 group-hover:text-purple-500"
+                        )} />
+                      ) : (
+                        <Database className={cn(
+                          "h-3.5 w-3.5 shrink-0 transition-colors",
+                          isSelected ? "text-primary" : "text-muted-foreground/70 group-hover:text-muted-foreground"
+                        )} />
+                      )}
+
+                      {/* Name & Description */}
+                      <div className="flex-1 min-w-0">
+                        <div className={cn(
+                          "text-sm font-medium leading-snug transition-colors",
+                          isSelected 
+                            ? isGlobal ? "text-purple-300" : "text-foreground"
+                            : "text-muted-foreground group-hover:text-foreground"
+                        )}>
+                          {kb.name}
+                        </div>
+                        {kb.description && (
+                          <div className="text-[10px] text-muted-foreground/70 line-clamp-2">
+                            {kb.description}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Document count badge */}
+                      {(kb.document_count ?? 0) > 0 && (
+                        <div className="text-[9px] text-muted-foreground/60 bg-muted/50 px-1.5 py-0.5 rounded">
+                          {kb.document_count}
                         </div>
                       )}
                     </div>
 
-                    {/* Document count badge */}
-                    {(kb.document_count ?? 0) > 0 && (
-                      <div className="text-[9px] text-muted-foreground/60 bg-muted/50 px-1.5 py-0.5 rounded">
-                        {kb.document_count}
-                      </div>
-                    )}
+
                   </div>
                 );
               })}

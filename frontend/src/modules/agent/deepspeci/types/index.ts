@@ -27,8 +27,11 @@ export interface UserStory {
   ac_quality?: ACQuality;
   _refinement_error?: string;
   _ac_generation_error?: string;
-  // Story approval status for KB save
+  // Story approval status for KB save + pipeline handoff
   approval_status?: StoryApprovalStatus;
+  approved_by?: string;
+  approved_at?: string;
+  edited?: boolean;
 }
 
 export interface ImprovementNote {
@@ -308,6 +311,9 @@ export interface DeepSpecResult {
     fallback_used: boolean;
   }[];
   llm_warnings?: string[];
+
+  // Knowledge Base context used during analysis
+  rag_context?: string;
 }
 
 // ─── SSE Events ───────────────────────────────────────────────────────────────

@@ -37,6 +37,75 @@ export type CIProvider =
 
 // ─── Core Data Structures ─────────────────────────────────────────────────────
 
+// ─── Overlay types (configured-agent data attached to spine nodes) ───────────
+
+export type DefectSeverity = 'p1' | 'p2' | 'p3' | 'p4';
+export type DefectStatus = 'open' | 'fixed' | 'wontfix' | 'flaky';
+
+export interface DefectItem {
+  id: string;
+  title: string;
+  severity: DefectSeverity;
+  status: DefectStatus;
+  runId: string;
+  timestamp: string;
+  userStoryId?: string;
+  acceptanceCriteria?: string;
+  testCaseId?: string;
+  automationSpec?: string;
+}
+
+export interface DefectOverlay {
+  total: number;
+  open: number;
+  bySeverity: { p1: number; p2: number; p3: number; p4: number };
+  flaky: boolean;
+  items: DefectItem[];
+}
+
+export interface SecurityOverlay {
+  count: number;
+  critical: number;
+  high: number;
+  items: Array<{ id: string; title: string; severity: string }>;
+}
+
+export interface AccessibilityOverlay {
+  count: number;
+  serious: number;
+  critical: number;
+  items: Array<{ id: string; rule: string; impact: string }>;
+}
+
+export interface PerfOverlay {
+  score?: number;
+  regressions: number;
+  items: Array<{ metric: string; value: number; threshold?: number }>;
+}
+
+export interface PredictiveOverlay {
+  risk: number;
+  reason?: string;
+}
+
+export interface RiaOverlay {
+  score: number;
+  impact?: string;
+}
+
+export interface NodeOverlays {
+  defects?: DefectOverlay;
+  security?: SecurityOverlay;
+  accessibility?: AccessibilityOverlay;
+  perf?: PerfOverlay;
+  predictive?: PredictiveOverlay;
+  ria?: RiaOverlay;
+}
+
+// ─── Approval (already produced by DeepSpeci / CaseGeni editors) ─────────────
+
+export type ApprovalState = 'pending' | 'approved' | 'rejected';
+
 export interface TraceabilityNode {
   id: string;
   type: TraceabilityNodeType;
@@ -64,6 +133,17 @@ export interface TraceabilityNode {
     language?: string;
     // For project root node
     isProjectRoot?: boolean;
+    // Approval workflow (from DeepSpeci/CaseGeni editors)
+    approvalState?: ApprovalState;
+    approvedBy?: string;
+    approvedAt?: string;
+    edited?: boolean;
+    // Source story/AC/TC ids for join keys
+    storyId?: string;
+    acId?: string;
+    testCaseId?: string;
+    // Overlays from configured quality agents
+    overlays?: NodeOverlays;
   };
 }
 
@@ -218,7 +298,7 @@ export interface FlowEdgeData {
 
 // ─── View State ───────────────────────────────────────────────────────────────
 
-export type TraceabilityView = 'graph' | 'module' | 'export';
+export type TraceabilityView = 'workspace' | 'graph' | 'module' | 'coverage' | 'export';
 
 export interface TraceabilityFilters {
   pipelineRunIds: string[];

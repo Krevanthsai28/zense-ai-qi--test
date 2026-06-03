@@ -36,6 +36,9 @@ export interface PipelineTemplate {
   tagline: string;
   /** Bullet list of what the user gets at the end */
   outcomes: string[];
+  /** Optional: name of a KB connector that should be active for this template.
+   *  If set, the template picker shows a warning when the connector is not found. */
+  requiredKBConnector?: string;
 }
 
 export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
@@ -84,7 +87,7 @@ export const PIPELINE_TEMPLATES: PipelineTemplate[] = [
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: {
           framework: "playwright",
           language: "typescript",
@@ -152,8 +155,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:framework-scripts",
-        config: { framework: "playwright", language: "typescript" },
+        agentId: "auto-playpilot",
+        config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
   },
@@ -325,7 +328,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability from requirement to executable script",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -335,8 +341,8 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:framework-scripts",
-        config: { framework: "playwright", language: "typescript" },
+        agentId: "auto-playpilot",
+        config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
   },
@@ -357,7 +363,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Perf-Xi workload model + benchmark report",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -391,7 +400,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Predictive flag on tests likely to fail",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -400,8 +412,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 70,
         },
       },
-      { agentId: "predictive-intelligence" },
-      { agentId: "test-optimization" },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
     ],
   },
 
@@ -448,7 +466,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Traceability matrix from requirement to test",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -476,7 +497,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Playwright/TypeScript test scripts ready for CI",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -486,7 +510,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -509,7 +533,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "code-conversion" },
       },
     ],
@@ -532,7 +556,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     ],
     agents: [
       {
-        agentId: "auto-playpilot:framework-scripts",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "framework" },
       },
     ],
@@ -576,7 +600,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
     ],
@@ -623,7 +647,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suite optimised for sub-15-minute runs",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 70 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -659,7 +686,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           maxTestCount: 80,
         },
       },
-      { agentId: "test-optimization" },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
     ],
   },
 
@@ -681,8 +711,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Suggested fixes per defect cluster",
     ],
     agents: [
-      { agentId: "defect-intelligence" },
-      { agentId: "predictive-intelligence" },
+      {
+        agentId: "defect-intelligence",
+        config: { rootCauseDepth: "standard", clusterFailures: true },
+      },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
     ],
   },
   {
@@ -702,8 +738,14 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Prioritised optimisation backlog",
     ],
     agents: [
-      { agentId: "test-optimization" },
-      { agentId: "predictive-intelligence" },
+      {
+        agentId: "test-optimization",
+        config: { strategy: "risk-based", maxSuiteRuntimeMinutes: 30 },
+      },
+      {
+        agentId: "predictive-intelligence",
+        config: { mode: "flake-detection", confidenceThreshold: 0.7 },
+      },
     ],
   },
   {
@@ -723,7 +765,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Graph export for downstream RAG",
     ],
     agents: [
-      { agentId: "knowledge-graph" },
+      {
+        agentId: "knowledge-graph",
+        config: { extractionDepth: "standard", includeEntities: true, includeRelations: true },
+      },
     ],
   },
 
@@ -814,7 +859,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Edge-case scenarios for gamified flows",
     ],
     agents: [
-      { agentId: "game-xi" },
+      {
+        agentId: "game-xi",
+        config: { coverageMode: "player-journey", includeRewardBalance: true },
+      },
     ],
   },
 
@@ -833,10 +881,13 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
     outcomes: [
       "Refined requirements with quality gates",
       "Prioritised test cases + automation scripts",
-      "Post-execution triage and suite optimisation",
+      "Post-execution defect triage",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -854,11 +905,13 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
-      { agentId: "defect-intelligence" },
-      { agentId: "test-optimization" },
+      {
+        agentId: "defect-intelligence",
+        config: { rootCauseDepth: "standard", clusterFailures: true },
+      },
     ],
   },
   {
@@ -878,7 +931,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Security findings + WCAG audit",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 80 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -896,7 +952,7 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         },
       },
       {
-        agentId: "auto-playpilot:test-script",
+        agentId: "auto-playpilot",
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       {
@@ -928,7 +984,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
       "Ready-to-load JSON/CSV/Excel fixtures",
     ],
     agents: [
-      { agentId: "deepspeci" },
+      {
+        agentId: "deepspeci",
+        config: { gateComplianceThreshold: 75 },
+      },
       {
         agentId: "casegeni",
         config: {
@@ -947,6 +1006,290 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
           compliancePacks: ["pii"],
           useLLM: true,
         },
+      },
+    ],
+  },
+
+  // ───────── GUIDEWIRE (BFSI — Insurance) ─────────
+  {
+    id: "tpl-guidewire-user-stories",
+    slug: "guidewire-user-stories",
+    name: "Guidewire — User Story Refinement",
+    description:
+      "Refine insurance user stories with Guidewire knowledge base context. Generates INVEST-compliant stories enriched with Guidewire InsuranceSuite domain expertise.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "basic",
+    estimatedRuntime: "~4 min",
+    tagline: "Guidewire-enriched user story refinement for insurance QA",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Refined user stories with Guidewire domain context",
+      "INVEST compliance validation",
+      "Quality gate scoring with insurance-specific criteria",
+      "Acceptance criteria aligned with Guidewire UI/API patterns",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 80,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire ClaimCenter — FNOL (First Notice of Loss)
+
+## Business Goal
+Allow policyholders to file a First Notice of Loss (FNOL) claim through the Guidewire ClaimCenter web interface within 10 minutes, with automatic policy verification and coverage determination.
+
+## In-Scope User Journeys
+1. Customer or agent initiates a new claim selecting the loss type (Auto, Property, Workers' Comp).
+2. System validates the policy number, effective dates, and coverage type against PolicyCenter.
+3. Claimant provides loss details: date/time, location, description, and involved parties.
+4. System auto-assigns adjuster based on loss type, severity, and jurisdiction rules.
+5. System sends acknowledgment notification with claim number and next steps.
+
+## Functional Requirements
+- FR-1: FNOL must validate policy status is "In Force" before proceeding.
+- FR-2: Duplicate claim detection based on policy + loss date + loss type within 72-hour window.
+- FR-3: Auto-assign adjuster based on configurable assignment rules (round-robin, workload, expertise).
+- FR-4: Support file attachments (photos, police reports) up to 25MB per file.
+- FR-5: Generate ISO ClaimSearch report request upon FNOL completion.
+
+## Non-Functional Requirements
+- NFR-1: FNOL submission latency < 3 seconds end-to-end.
+- NFR-2: Support 200 concurrent FNOL submissions.
+- NFR-3: All claim data encrypted at rest (AES-256) and in transit (TLS 1.3).
+`,
+  },
+  {
+    id: "tpl-guidewire-stories-to-testcases",
+    slug: "guidewire-stories-to-testcases",
+    name: "Guidewire — Stories to Test Cases",
+    description:
+      "End-to-end pipeline from user story refinement to test case generation, leveraging Guidewire knowledge base for insurance-specific coverage patterns.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "intermediate",
+    estimatedRuntime: "~8 min",
+    tagline: "Guidewire-aware user stories with full test case coverage",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Refined stories with Guidewire ClaimCenter/PolicyCenter context",
+      "Test cases covering UI, API, and integration layers",
+      "Insurance-specific negative paths (policy lapse, coverage exclusion, etc.)",
+      "Traceability from requirements to test cases",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 80,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API", "Integration"],
+          testTypes: ["Functional", "Smoke", "Regression", "Negative"],
+          maxTestCount: 50,
+          executionMode: "online",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire PolicyCenter — Policy Renewal
+
+## Business Goal
+Automate the policy renewal workflow in Guidewire PolicyCenter, allowing underwriters to review, modify, and approve renewals with pre-populated premium calculations.
+
+## In-Scope User Journeys
+1. System triggers renewal job 60 days before policy expiration.
+2. Underwriter reviews auto-generated renewal with updated premium based on claims history.
+3. Underwriter applies mid-term endorsements or coverage changes.
+4. System recalculates premium with rating engine and presents quote.
+5. Policyholder receives renewal offer via email with accept/decline options.
+
+## Functional Requirements
+- FR-1: Renewal job must process 5000 policies per batch run.
+- FR-2: Premium calculation must incorporate loss ratio from ClaimCenter.
+- FR-3: Underwriter can override automated premium within ±15% authority limit.
+- FR-4: Declined renewals must trigger non-renewal notice per state regulations.
+- FR-5: Renewal history must be maintained for 7 years for audit compliance.
+`,
+  },
+  {
+    id: "tpl-guidewire-full-automation",
+    slug: "guidewire-full-automation",
+    name: "Guidewire — Stories to Automation",
+    description:
+      "Complete pipeline from Guidewire-enriched user stories through test cases to Playwright automation scripts, designed for InsuranceSuite UI testing.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "advanced",
+    estimatedRuntime: "~14 min",
+    tagline: "Guidewire requirements to executable Playwright tests",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Refined stories with Guidewire domain context",
+      "Comprehensive test cases for ClaimCenter/PolicyCenter/BillingCenter",
+      "Playwright automation scripts targeting Guidewire UI components",
+      "Ready-to-run test suite with page objects and fixtures",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 80,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API", "Integration"],
+          testTypes: ["Functional", "Smoke", "Regression"],
+          maxTestCount: 50,
+          executionMode: "online",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "auto-playpilot",
+        config: {
+          framework: "playwright",
+          language: "typescript",
+          mode: "test-script",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire BillingCenter — Payment Processing
+
+## Business Goal
+Process premium payments through Guidewire BillingCenter supporting multiple payment methods (ACH, credit card, check) with automated reconciliation and delinquency management.
+
+## In-Scope User Journeys
+1. Policyholder makes a one-time payment via the self-service portal.
+2. System processes payment through configured payment gateway.
+3. BillingCenter updates account balance and payment history.
+4. System generates receipt and sends confirmation notification.
+5. Failed payments trigger retry logic and delinquency workflow.
+
+## Functional Requirements
+- FR-1: Support ACH, credit card (Visa/MC/Amex), and check payments.
+- FR-2: Payment posting must occur within 2 business days for ACH.
+- FR-3: Automatic retry for failed payments (max 3 attempts over 7 days).
+- FR-4: Delinquency notice generation after grace period expiry (state-specific).
+- FR-5: Commission disbursement to agents based on payment allocation rules.
+`,
+  },
+  {
+    id: "tpl-guidewire-security",
+    slug: "guidewire-security-assessment",
+    name: "Guidewire — Security Assessment",
+    description:
+      "Security-focused pipeline for Guidewire applications. Refines insurance stories, generates security test cases, then runs Secure-Xi against the deployed Guidewire environment.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance Security",
+    complexity: "intermediate",
+    estimatedRuntime: "~9 min",
+    tagline: "Security hardening for Guidewire InsuranceSuite deployments",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Security-focused user stories for insurance workflows",
+      "OWASP-aligned security test cases for Guidewire APIs",
+      "Secure-Xi vulnerability findings against InsuranceSuite endpoints",
+      "PII/PCI compliance validation for policyholder data handling",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 80,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["API", "UI"],
+          testTypes: ["Security", "Negative", "Boundary"],
+          maxTestCount: 40,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "secure-xi",
+        config: { profile: "owasp", depth: "deep", kb_enabled: true, kb_project_ids: [], requiredKBConnector: "Guidewire" },
+      },
+    ],
+  },
+  {
+    id: "tpl-guidewire-performance",
+    slug: "guidewire-performance-benchmark",
+    name: "Guidewire — Performance Benchmark",
+    description:
+      "Performance-focused pipeline for Guidewire Cloud deployments. Refines stories with performance criteria, generates performance test scenarios, and runs Perf-Xi benchmarking.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance Performance",
+    complexity: "intermediate",
+    estimatedRuntime: "~10 min",
+    tagline: "Performance validation for Guidewire Cloud workloads",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "User stories with performance acceptance criteria",
+      "Performance-oriented test cases for batch jobs and UI flows",
+      "Perf-Xi load benchmarks for Guidewire Cloud endpoints",
+      "Latency and throughput analysis for claim/policy operations",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 75,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["API", "Database"],
+          testTypes: ["Performance", "Load", "Stress"],
+          maxTestCount: 30,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "perf-xi",
+        config: { mode: "greenfield", kb_enabled: true, kb_project_ids: [], requiredKBConnector: "Guidewire" },
       },
     ],
   },

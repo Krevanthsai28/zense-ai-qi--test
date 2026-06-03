@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List
 
 from security_framework.constants import DEFAULT_COMPLIANCE_BY_CLASSIFICATION
 from security_framework.masking import MaskingEngine
@@ -77,7 +77,7 @@ def _to_source_type(value: Any) -> SourceType:
 
 
 class UpstreamNormalizer:
-    def __init__(self, masking_engine: Optional[MaskingEngine] = None) -> None:
+    def __init__(self, masking_engine: MaskingEngine | None = None) -> None:
         self.masker = masking_engine or MaskingEngine()
 
     def _build_display_trace(self, canonical: Dict[str, Any], masked_payload: Dict[str, Any]) -> Dict[str, Any]:

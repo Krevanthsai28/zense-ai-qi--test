@@ -39,7 +39,6 @@ export function SectorLanding() {
             height={80}
             className="object-contain"
             unoptimized
-            loading="eager"
           />
         </div>
         <div className="space-y-1">

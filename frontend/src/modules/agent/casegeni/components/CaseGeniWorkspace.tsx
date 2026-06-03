@@ -17,7 +17,7 @@ import type { AgentOutput } from "@/modules/project/services/pipeline-data.servi
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
-import { KnowledgeBaseMultiSelect, KnowledgePopover } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useSector } from "@/modules/sector";
 import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
@@ -126,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -144,6 +144,18 @@ export function CaseGeniWorkspace() {
   // Knowledge Base context
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("casegeni", pipelineContext);
+
+  // Apply template KB pre-selection
+  useEffect(() => {
+    if (kbPreSelectedIds.length > 0 && config.kb_project_ids?.length === 0) {
+      setConfig({
+        ...config,
+        kb_project_ids: kbPreSelectedIds,
+        kb_enabled: true,
+      });
+    }
+  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Seed LLM config from first configured provider on mount
   useEffect(() => {
@@ -233,7 +245,6 @@ export function CaseGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };
@@ -344,16 +355,23 @@ export function CaseGeniWorkspace() {
               <KnowledgeBaseMultiSelect
                 selectedIds={config.kb_project_ids || []}
                 onChange={(ids) => {
+                  const merged = [...new Set([...kbLockedIds, ...ids])];
                   setConfig({
                     ...config,
-                    kb_project_ids: ids,
-                    kb_enabled: ids.length > 0,
+                    kb_project_ids: merged,
+                    kb_enabled: merged.length > 0,
                   });
                 }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
+                lockedIds={kbLockedIds}
               />
+              {kbLockedByTemplate && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 pt-1">
+                  Guidewire connector locked by template.
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
                 Select knowledge bases to augment AI test generation with domain-specific patterns and standards.
               </p>
@@ -603,6 +621,14 @@ export function CaseGeniWorkspace() {
           <ResultsDashboard
             result={result}
             selectedRunId={selectedRunId}
+            onResultChange={(next) => {
+              setResult(next);
+              // Persist edits to pipeline data so the next agent reads the
+              // updated test cases (and approval state is durable across reloads).
+              if (pipelineContext) {
+                updateOutput("casegeni", next, selectedRunId ?? undefined);
+              }
+            }}
             providerId={config.providerId}
             filterDomains={sectorConfig?.kbDomains}
             fetchProjects={fetchKBProjects}

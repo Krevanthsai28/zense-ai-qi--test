@@ -904,6 +904,7 @@ class ScriptGenerateRequest(BaseModel):
     journey_id: str
     tool: str
     approved_logic: Optional[Dict[str, Any]] = None
+    crawl_enrichment: Optional[Dict[str, Any]] = None
     llm_provider: Optional[str] = None
     llm_model: Optional[str] = None
     llm_api_key: Optional[str] = None
@@ -911,32 +912,103 @@ class ScriptGenerateRequest(BaseModel):
     llm_endpoint: Optional[str] = None
 
 
+class ScriptCrawlRequest(BaseModel):
+    journey_id: str
+    app_url: str
+    username: Optional[str] = None
+    password: Optional[str] = None
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_temperature: Optional[float] = None
+    llm_endpoint: Optional[str] = None
+
+
+@app.post("/script-automation/crawl")
+async def script_crawl(req: ScriptCrawlRequest):
+    """
+    Agent 1.5: Crawl the live application following the approved script logic
+    and produce crawl_enrichment.json with real endpoints and locators.
+    The enrichment is stored in the journey workspace and automatically loaded
+    by Agent 3 when /script-automation/generate is called next.
+    """
+    logging.info(">>> /script-automation/crawl HIT  journey_id=%s  app_url=%s", req.journey_id, req.app_url)
+
+    from script_automation_engine import run_crawl_enrichment  # noqa: PLC0415
+
+    llm_cfg = _build_llm_cfg(
+        req.llm_provider, req.llm_model, req.llm_api_key,
+        str(req.llm_temperature) if req.llm_temperature is not None else None,
+        req.llm_endpoint,
+    )
+    if llm_cfg:
+        _apply_llm_env(llm_cfg)
+
+    try:
+        prev_cwd = os.getcwd()
+        result = run_crawl_enrichment(
+            journey_id=req.journey_id,
+            app_url=req.app_url,
+            username=req.username or "",
+            password=req.password or "",
+            llm_cfg=llm_cfg,
+        )
+        os.chdir(prev_cwd)
+        logging.info("    crawl done  steps_resolved=%s", result.get("steps_resolved"))
+        return JSONResponse(content=result)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.post("/script-automation/logic")
 async def script_logic(
     journey_id: str = Form(...),
     input_kind: str = Form("api"),
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
+    file_path: Optional[str] = Form(None),
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
     llm_api_key: Optional[str] = Form(None),
     llm_temperature: Optional[str] = Form(None),
     llm_endpoint: Optional[str] = Form(None),
 ):
-    """Agent 2: Parse uploaded journey file and produce the full script logic JSON."""
+    """Agent 2: Parse uploaded journey file (or server-side file path) and produce the full script logic JSON."""
     logging.info(">>> /script-automation/logic HIT  journey_id=%s  input_kind=%s", journey_id, input_kind)
 
     from script_automation_engine import generate_logic, validate_file_extension  # noqa: PLC0415
 
-    file_name = file.filename or "journey.json"
-    logging.info("    file_name=%s  llm_provider=%s  llm_model=%s", file_name, llm_provider, llm_model)
-
-    # Validate file extension before consuming the body
-    try:
-        validate_file_extension(file_name, input_kind)
-        logging.info("    file extension OK")
-    except ValueError as e:
-        logging.warning("    file extension REJECTED: %s", e)
-        raise HTTPException(status_code=422, detail=str(e))
+    # ── Resolve file content from upload or server path ────────────────────
+    if file is not None and file.filename:
+        file_name = file.filename
+        logging.info("    mode=upload  file_name=%s  llm_provider=%s  llm_model=%s", file_name, llm_provider, llm_model)
+        try:
+            validate_file_extension(file_name, input_kind)
+            logging.info("    file extension OK")
+        except ValueError as e:
+            logging.warning("    file extension REJECTED: %s", e)
+            raise HTTPException(status_code=422, detail=str(e))
+        logging.info("    reading file bytes ...")
+        file_content = await file.read()
+        logging.info("    file bytes read: %d bytes", len(file_content))
+    elif file_path:
+        fp = Path(file_path)
+        logging.info("    mode=path  file_path=%s  llm_provider=%s  llm_model=%s", file_path, llm_provider, llm_model)
+        if not fp.exists():
+            raise HTTPException(status_code=422, detail=f"File not found on server: {file_path}")
+        file_name = fp.name
+        try:
+            validate_file_extension(file_name, input_kind)
+            logging.info("    file extension OK")
+        except ValueError as e:
+            logging.warning("    file extension REJECTED: %s", e)
+            raise HTTPException(status_code=422, detail=str(e))
+        file_content = fp.read_bytes()
+        logging.info("    file bytes read: %d bytes", len(file_content))
+    else:
+        raise HTTPException(status_code=422, detail="Either a file upload or file_path is required")
 
     llm_cfg = _build_llm_cfg(
         llm_provider, llm_model, llm_api_key, llm_temperature, llm_endpoint,
@@ -944,10 +1016,6 @@ async def script_logic(
     logging.info("    llm_cfg keys: %s", list(llm_cfg.keys()))
     if llm_cfg:
         _apply_llm_env(llm_cfg)
-
-    logging.info("    reading file bytes ...")
-    file_content = await file.read()
-    logging.info("    file bytes read: %d bytes", len(file_content))
 
     try:
         prev_cwd = os.getcwd()
@@ -984,7 +1052,7 @@ async def script_generate(req: ScriptGenerateRequest):
     try:
         prev_cwd = os.getcwd()
         logging.info("    calling generate_bundle() ...")
-        result = generate_bundle(req.journey_id, req.tool, llm_cfg, req.approved_logic)
+        result = generate_bundle(req.journey_id, req.tool, llm_cfg, req.approved_logic, req.crawl_enrichment)
         os.chdir(prev_cwd)
         logging.info("    generate_bundle() returned OK  files=%d", len(result.get("files", [])))
         return JSONResponse(content=result)
@@ -1067,6 +1135,19 @@ async def download_logic_json(journey_id: str):
         path=str(path),
         media_type="application/json",
         filename=f"{journey_id}_script_logic.json",
+    )
+
+
+@app.get("/script-automation/download/{journey_id}/enrichment")
+async def download_enrichment_json(journey_id: str):
+    """Download the Agent 1.5 crawl enrichment JSON for a given journey."""
+    path = ROOT / "workspace" / "script_automation" / journey_id / f"{journey_id}_crawl_enrichment.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Crawl enrichment JSON not found")
+    return FileResponse(
+        path=str(path),
+        media_type="application/json",
+        filename=f"{journey_id}_crawl_enrichment.json",
     )
 
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RefreshCw, CheckCircle2, LayoutDashboard, FileText, Share2, ArrowRight, Send, CheckCircle, Layers, GitMerge, AlertCircle, Wifi, Shield, Clock, ThumbsUp, Database } from "lucide-react";
+import { AlertTriangle, RefreshCw, CheckCircle2, LayoutDashboard, FileText, Share2, ArrowRight, Send, CheckCircle, Layers, GitMerge, AlertCircle, Wifi, Shield, Clock, Database, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { ACApprovals, DeepSpecResult, QualityStatus, StoryApprovalStatus } from "../types";
+import { KnowledgeContextPanel } from "@/components/ui/knowledge-context-panel";
+import type { DeepSpecResult, QualityStatus, StoryApprovalStatus } from "../types";
 import { ClassificationPanel } from "./ClassificationPanel";
 import { ExportPanel } from "./ExportPanel";
 import { GoldenChecklistPanel } from "./GoldenChecklistPanel";
@@ -91,26 +92,17 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
   const [showLLMErrorDetails, setShowLLMErrorDetails] = useState(false);
   const { context: pipelineContext, validateOutput, updateOutput, completePipeline, backUrl } = usePipelineContext();
 
-  // ── AC Approval state ──────────────────────────────────────────────────────
-  const [acApprovals, setACApprovals] = useState<ACApprovals>(
-    () => result.ac_approvals ?? { thumbsUp: {}, thumbsDown: {} }
-  );
-
-  // Reset approvals when a different run is loaded
-  const prevRunIdRef = useRef(selectedRunId);
-  useEffect(() => {
-    if (selectedRunId !== prevRunIdRef.current) {
-      prevRunIdRef.current = selectedRunId;
-      setACApprovals(result.ac_approvals ?? { thumbsUp: {}, thumbsDown: {} });
-    }
-  }, [selectedRunId, result.ac_approvals]);
-
-  const totalApprovedACs = Object.values(acApprovals.thumbsUp).reduce((s, arr) => s + arr.length, 0);
-  const hasAtLeastOneApproval = totalApprovedACs > 0;
-
-  // ── Story Approval state (for KB save) ─────────────────────────────────────
+  // ── Story Approval state ───────────────────────────────────────────────────
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const { sectorConfig } = useSector();
+
+  // Check if at least one story is approved (for pipeline continue gate)
+  const hasAtLeastOneApproval = result.user_stories.some(
+    (s) => s.approval_status === "approved"
+  );
+  const totalApprovedStories = result.user_stories.filter(
+    (s) => s.approval_status === "approved"
+  ).length;
 
   // Handler to update story approval status
   const handleStoryApprovalChange = useCallback((storyId: string, status: StoryApprovalStatus) => {
@@ -126,63 +118,10 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
     onResultChange({ ...result, user_stories: newStories });
   }, [result, onResultChange]);
 
-  const handleACApprovalChange = useCallback((storyId: string, acIndex: number, vote: 'up' | 'down') => {
-    setACApprovals(prev => {
-      const upArr = [...(prev.thumbsUp[storyId] ?? [])];
-      const downArr = [...(prev.thumbsDown[storyId] ?? [])];
-      const upSet = new Set(upArr);
-      const downSet = new Set(downArr);
-
-      if (vote === 'up') {
-        if (upSet.has(acIndex)) { upSet.delete(acIndex); }
-        else { upSet.add(acIndex); downSet.delete(acIndex); }
-      } else {
-        if (downSet.has(acIndex)) { downSet.delete(acIndex); }
-        else { downSet.add(acIndex); upSet.delete(acIndex); }
-      }
-
-      return {
-        thumbsUp: { ...prev.thumbsUp, [storyId]: [...upSet] },
-        thumbsDown: { ...prev.thumbsDown, [storyId]: [...downSet] },
-      };
-    });
-  }, []);
-
-  // Auto-persist acApprovals to pipeline data on every change
-  // so that thumbs up/down survive navigation (View button round-trips)
-  const isInitialMount = useRef(true);
-  useEffect(() => {
-    // Skip the initial mount to avoid overwriting data on first render
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
-    if (updateOutput) {
-      updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
-    }
-  }, [acApprovals]);
-
   // Build the data payload for updateOutput — mirrors what DeepSpeciWorkspace saves.
-  // user_stories always keeps ALL ACs (for history display).
-  // When filterStories=true, filtered_user_stories holds only approved ACs for the next agent.
-  const buildOutputPayload = useCallback((overrideApprovals?: ACApprovals, filterStories?: boolean) => {
-    const approvals = overrideApprovals ?? acApprovals;
-
-    const filteredUserStories = filterStories
-      ? result.user_stories.map(story => {
-          const approvedIndices = approvals.thumbsUp[story.story_id];
-          if (!approvedIndices || approvedIndices.length === 0) return story;
-          const approvedSet = new Set(approvedIndices);
-          return {
-            ...story,
-            acceptance_criteria: story.acceptance_criteria.filter((_, i) => approvedSet.has(i)),
-          };
-        })
-      : undefined;
-
+  const buildOutputPayload = useCallback(() => {
     return {
-      user_stories: result.user_stories,           // full set — always preserved for history
-      ...(filteredUserStories && { filtered_user_stories: filteredUserStories }), // approved-only for next agent
+      user_stories: result.user_stories,
       original_stories: result.original_stories,
       domain: result.domain,
       document_type: result.document_type,
@@ -203,9 +142,8 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
       refinement_metadata: result.refinement_metadata,
       traceability: result.traceability,
       golden_checklist_result: result.golden_checklist_result,
-      ac_approvals: approvals,
     };
-  }, [acApprovals, result]);
+  }, [result]);
 
   const refinement = result.refinement_metadata;
   const dynamicThreshold = refinement?.target_threshold ?? result.threshold ?? 80;
@@ -402,7 +340,6 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           stories={result.user_stories}
           domain={result.domain}
           providerId={providerId}
-          acApprovals={acApprovals}
           onStoryApprovalChange={handleStoryApprovalChange}
           onClose={() => setShowSaveToKB(false)}
           filterDomains={sectorConfig?.kbDomains}
@@ -428,13 +365,14 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
 
         {activeTab === "stories" && (
           <div className="space-y-4">
+            {/* Knowledge Base context used (if any) */}
+            {result.rag_context && <KnowledgeContextPanel ragContext={result.rag_context} contextLabel="story generation" />}
+
             {result.user_stories?.length > 0 ? (
               <>
                 <StoryCards
                   result={result}
                   onResultChange={onResultChange}
-                  acApprovals={acApprovals}
-                  onACApprovalChange={handleACApprovalChange}
                   onStoryApprovalChange={showSaveToKB ? handleStoryApprovalChange : undefined}
                 />
               </>
@@ -522,19 +460,19 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   </h3>
                   <p className="text-sm text-muted-foreground mt-0.5">
                     {pipelineContext.humanInLoop
-                      ? `Review the Acceptance Criteria in the Stories tab, then approve the ones you want to pass to ${nextAgentName}.`
-                      : `Approve the Acceptance Criteria in the Stories tab, then validate to send them to ${nextAgentName}.`
+                      ? `Review the stories, then approve the ones you want to pass to ${nextAgentName} using the edit popup or story approve buttons.`
+                      : `Approve stories you want to send to ${nextAgentName}, then validate to continue.`
                     }
                   </p>
                   {!hasAtLeastOneApproval && (
                     <p className="text-xs text-amber-600 mt-1.5 flex items-center gap-1">
-                      <ThumbsUp className="w-3 h-3 shrink-0" />
-                      Go to the <strong className="mx-0.5">Stories</strong> tab and approve at least one Acceptance Criterion to enable these buttons.
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      Go to the <strong className="mx-0.5">Stories</strong> tab and approve at least one story to enable these buttons.
                     </p>
                   )}
                   {hasAtLeastOneApproval && (
                     <p className="text-xs text-green-600 mt-1.5">
-                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved — only these will be passed to {nextAgentName}.
+                      {totalApprovedStories} stor{totalApprovedStories !== 1 ? 'ies' : 'y'} approved — only approved stories will be passed to {nextAgentName}.
                     </p>
                   )}
                 </div>
@@ -544,7 +482,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                       variant="outline"
                       disabled={!hasAtLeastOneApproval}
                       onClick={() => {
-                        updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
+                        updateOutput("deepspeci", buildOutputPayload(), selectedRunId ?? undefined);
                         validateOutput("deepspeci", selectedRunId ?? undefined);
                         router.push(backUrl);
                       }}
@@ -557,8 +495,8 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   <Button
                     disabled={!hasAtLeastOneApproval}
                     onClick={() => {
-                      // Persist filtered stories + full approvals record before navigating
-                      updateOutput("deepspeci", buildOutputPayload(acApprovals, true), selectedRunId ?? undefined);
+                      // Persist approved stories before navigating
+                      updateOutput("deepspeci", buildOutputPayload(), selectedRunId ?? undefined);
                       validateOutput("deepspeci", selectedRunId ?? undefined);
                       sessionStorage.setItem("pipelineContext", JSON.stringify({
                         projectId: pipelineContext.projectId,
@@ -586,24 +524,24 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                 <div className="flex-1">
                   <h3 className="font-medium text-primary">Pipeline Complete!</h3>
                   <p className="text-sm text-muted-foreground mt-0.5">
-                    Review and approve the Acceptance Criteria in the Stories tab, then mark as complete.
+                    Review and approve stories in the Stories tab, then mark as complete.
                   </p>
                   {!hasAtLeastOneApproval && (
                     <p className="text-xs text-amber-600 mt-1.5 flex items-center gap-1">
-                      <ThumbsUp className="w-3 h-3 shrink-0" />
-                      Go to the <strong className="mx-0.5">Stories</strong> tab and approve at least one Acceptance Criterion to continue.
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      Go to the <strong className="mx-0.5">Stories</strong> tab and approve at least one story to continue.
                     </p>
                   )}
                   {hasAtLeastOneApproval && (
                     <p className="text-xs text-green-600 mt-1.5">
-                      {totalApprovedACs} AC{totalApprovedACs !== 1 ? 's' : ''} approved.
+                      {totalApprovedStories} stor{totalApprovedStories !== 1 ? 'ies' : 'y'} approved.
                     </p>
                   )}
                 </div>
                 <Button
                   disabled={!hasAtLeastOneApproval}
                   onClick={() => {
-                    updateOutput("deepspeci", buildOutputPayload(acApprovals, false), selectedRunId ?? undefined);
+                    updateOutput("deepspeci", buildOutputPayload(), selectedRunId ?? undefined);
                     validateOutput("deepspeci", selectedRunId ?? undefined);
                     completePipeline();
                     router.push(backUrl);

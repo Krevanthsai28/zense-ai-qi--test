@@ -3,13 +3,15 @@
 ## GOAL
 - Route a single user input to the correct branch (webapp | api | ui).
 - Run Agent 2 → approval → tool pick → Agent 3.
-- Produce EXACTLY FOUR artifacts and one final ZIP.
+- Produce EXACTLY FOUR artifacts.
 - The same navigation works for WebApp, API, and UI (real-browser) entry points.
  
 ## INPUTS
 - journey_id (required)  e.g., API01, J02
 - input_file_path (required)  absolute/working path to the uploaded file
 - input_kind (ALWAYS ask — NEVER assume or infer): webapp | api | ui
+- crawl_file (optional)  path to a `.har` file, DOM snapshot JSON, or combined crawl artifact — used when user selects File mode in step 1.5
+- crawl_mode (set at runtime by user choice in step 1.5): live | file | skip
 - selection.tool (ask once AFTER APPROVE if missing):
   - If input_kind = webapp or api → jmeter | k6 | gatling | locust (default jmeter)
   - If input_kind = ui → jmeter | k6 ONLY (default jmeter)  ← UI testing is restricted to these two tools
@@ -23,6 +25,9 @@
  
 ## FIXED LOCATIONS (MUST USE)
 - Input (persisted copy): input/journeys/JOURNEY_ID.[json|xml|xlsx|csv]
+- Agent 1.5 output (only when crawl_file supplied):
+  - Output/Agent2/WebApp/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_crawl_enrichment.json (when input_kind=webapp)
+  - Output/Agent2/UI/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_crawl_enrichment.json     (when input_kind=ui)
 - Agent 2 outputs:
   - Output/Agent2/API/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_script_logic.json    (when input_kind=api)
   - Output/Agent2/WebApp/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_script_logic.json (when input_kind=webapp)
@@ -52,7 +57,7 @@
 - locust → py
  
 ## STRICT RULES
-- Create ONLY the four artifacts + one ZIP. No other files, logs, or dumps.
+- Create ONLY the four artifacts. No other files, logs, or dumps.
 - Do not print or store payload bodies outside the artifacts.
 - Postman Collection v2.1 JSON is accepted as API input (Agent 2 handles parsing).
 - Keep prompts/tooling agnostic and stable for both a webapp and a pure API caller.
@@ -72,6 +77,40 @@
 1) PERSIST INPUT
    - Copy the uploaded file into: input/JOURNEY_ID.[json|xml|xlsx]
    - Determine {RoundN}: inspect Output/Agent2/API/{ProjectName}_{Date}/ (or WebApp/ or UI/) for existing Round* sub-folders; next round = count + 1; if none exist, use Round1.
+ 
+1.5) AGENT 1.5 — CRAWL ENRICHMENT (OPTIONAL)
+   - Not applicable when input_kind = api → skip silently and go to step 2.
+   - Always ask the user:
+     ┌──────────────────────────────────────────────────────────────────────┐
+     │  To generate a more accurate script, Agent 1.5 can crawl the live  │
+     │  application. Choose an option:                                     │
+     │  [L] Live crawl  — provide application URL + credentials (recommended) │
+     │  [F] File        — provide a pre-recorded .har / DOM snapshot file  │
+     │  [S] Skip        — proceed with inference-only (no crawl)           │
+     └──────────────────────────────────────────────────────────────────────┘
+   - Use: agent_prompts/Agent1_5_Crawl_Enrichment.md
+ 
+   IF user selects [L] — LIVE CRAWL MODE (mirrors Agent 1 Step 0):
+   - Ask for: application_url, credentials (username / password)
+     ⚠ Credentials are passed directly to Agent 1.5 and are NEVER stored, logged, or written to any file.
+   - Pass: journey_json (from input_file_path), application_url, credentials, output_folder (resolved {RoundN} path)
+   - Agent 1.5 navigates the app step-by-step following end_to_end_flow, intercepts real HTTP traffic, and captures DOM state per step — same browser tooling as Agent 1 Step 0.
+ 
+   IF user selects [F] — FILE MODE:
+   - Ask for: crawl_file path (.har file, DOM snapshot JSON, or combined JSON)
+   - Pass: journey_json, crawl_file, base_url (ask if not embedded in crawl_file), output_folder
+ 
+   IF user selects [S] — SKIP:
+   - Proceed directly to step 2 in inference-only mode (no enrichment file passed to Agent 2).
+ 
+   WAIT POLICY (Agent 1.5 — both L and F modes):
+     - Poll every 2s for:
+       If webapp: Output/Agent2/WebApp/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_crawl_enrichment.json
+       If ui:     Output/Agent2/UI/{ProjectName}_{Date}/{RoundN}/{ProjectName}_{Date}_crawl_enrichment.json
+     - Hard timeout 120s (live crawl navigates full journey — allow more time) → message: "Agent 1.5 timeout. Type SKIP to proceed without enrichment or RETRY to try again."
+     - If SKIP → continue to Agent 2 in inference-only mode.
+     - If RETRY → re-invoke Agent 1.5 once; if still fails, proceed in inference-only mode.
+   - On success: pass crawl_enrichment.json path to Agent 2 alongside the journey JSON.
  
 2) AGENT 2 (BRANCH)
    - If webapp → use existing prompt at: agent_prompts/Agent2/Agent2_WebApps_Script_Logic_Design.md
@@ -126,23 +165,35 @@
 ## QUICK EXAMPLES (FOR CLARITY; DO NOT EXECUTE)
 - Example 1 (API — Postman JSON):
   input_kind=api, journey_id=API01, input_file_path=/uploads/collection.json
-  → Agent 2 (API) → APPROVE → tool=jmeter → Agent 3 (API) → ZIP (4 artifacts)
+  → Agent 2 (API) → APPROVE → tool=jmeter → Agent 3 (API)
  
 - Example 3 (API — CSV):
   input_kind=api, journey_id=API02, input_file_path=/uploads/API_Testing_Test_Data.csv
-  → Agent 2 (API) → APPROVE → tool=jmeter → Agent 3 (API) → ZIP (4 artifacts)
+  → Agent 2 (API) → APPROVE → tool=jmeter → Agent 3 (API)
  
 - Example 2 (WebApp):
   input_kind=webapp, journey_id=J02, input_file_path=/uploads/ui_flow.json
-  → Agent 2 (WebApp) → EDIT (patch) → APPROVE → tool=k6 → Agent 3 (WebApp) → ZIP
+  → Agent 2 (WebApp) → EDIT (patch) → APPROVE → tool=k6 → Agent 3 (WebApp)
 
 - Example 4 (UI — Real Browser):
   input_kind=ui, journey_id=J01, input_file_path=/uploads/journey_flow.json
-  → Agent 2 (UI) → APPROVE → tool=k6 → Agent 3 (UI/K6 Browser) → ZIP
+  → Agent 2 (UI) → APPROVE → tool=k6 → Agent 3 (UI/K6 Browser)
 
 - Example 5 (UI — JMeter WebDriver):
   input_kind=ui, journey_id=J02, input_file_path=/uploads/journey_flow.json
-  → Agent 2 (UI) → APPROVE → tool=jmeter → Agent 3 (UI/JMeter WebDriver Sampler) → ZIP
+  → Agent 2 (UI) → APPROVE → tool=jmeter → Agent 3 (UI/JMeter WebDriver Sampler)
+
+- Example 6 (WebApp + Live Crawl):
+  input_kind=webapp, journey_id=J01, input_file_path=/uploads/journey_flow.json
+  → Step 1.5: user selects [L], provides URL + credentials → Agent 1.5 navigates live app → Agent 2 (WebApp, enriched) → APPROVE → tool=k6 → Agent 3 (WebApp)
+
+- Example 7 (UI + Live Crawl → JMeter, real locators):
+  input_kind=ui, journey_id=J01, input_file_path=/uploads/journey_flow.json
+  → Step 1.5: user selects [L], provides URL + credentials → Agent 1.5 navigates live app, captures DOM per step → Agent 2 (UI, zero NEEDS_INSPECTION locators) → APPROVE → tool=jmeter → Agent 3 (UI/JMeter WebDriver Sampler)
+
+- Example 8 (WebApp + HAR file, skip live crawl):
+  input_kind=webapp, journey_id=J01, input_file_path=/uploads/journey_flow.json, crawl_file=/uploads/session.har
+  → Step 1.5: user selects [F] → Agent 1.5 (HAR enrichment) → Agent 2 (WebApp, enriched) → APPROVE → tool=jmeter → Agent 3 (WebApp)
  
 ## guardrails:
   - "Do not hallucinate. Only return pages, modules, links, CRUD operations, roles, and transaction types that are actually discovered by the crawler."

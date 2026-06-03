@@ -1,268 +1,273 @@
-# Security Agent Mesh (`security_os_env`)
+# SecureXi — Enterprise Security Intelligence Platform
 
-Production-style foundation for a decoupled security testing multi-agent platform with:
+SecureXi is a **production-grade, multi-agent security analysis and active scanning platform** that converts raw software delivery artefacts (Jira stories, local documents, GitHub repos) into structured security test strategies, live vulnerability scan results, and prioritised remediation backlogs — with full LLM augmentation, CI/CD gating, enterprise observability, and zero-trust tool execution.
 
-- Main orchestrator agent (routing + correlation)
-- Masking/normalization intake for Jira/custom/local-doc sources
-- Eight independent security agents
-- Pluggable LLM provider support (Copilot CLI/Ollama CLI/Claude/OpenAI/Grok)
-- Streamlit dashboard (replaceable UI)
-- FastAPI backend endpoints for future enterprise UI
+---
 
-## Implemented Agents
+## Contents
 
-1. Application asset discovery and attack surface mapping
-2. Threat modeling and risk profiling
-3. SAST/DAST scan orchestration
-4. API and endpoint vulnerability testing
-5. Fuzzing and pentest automation planning
-6. Dependency and CVE risk analysis
-7. Security strategy and estimation generation (JSON/Markdown/HTML/CSV/XLSX/PDF)
-8. Remediation and security dashboarding
+- [Features](#features)
+- [Architecture Overview](#architecture-overview)
+- [Folder Structure](#folder-structure)
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+- [Usage](#usage)
+- [Agent Pipeline](#agent-pipeline)
+- [Configuration](#configuration)
+- [CI/CD Integration](#cicd-integration)
+- [Security Hardening](#security-hardening)
 
-## Core Design Goals
+---
 
-- Decoupled: agents are independent classes with shared schemas
-- Scalable: orchestration, API layer, and worker logic are separated
-- Enterprise-safe: metadata masking before analysis
-- Replaceable UI: Streamlit is presentation-only, backend stays stable
-- Plug-and-play: new agents/connectors can be added without rewiring core
+## Features
 
-## Project Structure
+| Capability | Description |
+|---|---|
+| **14-Agent Pipeline** | 8 LLM advisory agents + 6 active scan execution agents |
+| **Active Scanning** | OWASP ZAP, Nuclei, Burp Suite Enterprise, custom API fuzzer |
+| **Multi-Source Input** | Jira issues, local files (PDF/JSON/Markdown/YAML), GitHub repos |
+| **Multi-LLM Support** | OpenAI, Groq, Anthropic, Gemini, Copilot CLI, Ollama, OpenAI-compatible |
+| **Secure Tool Gateway** | HMAC-signed manifests, RBAC, token-bucket rate limiting, binary SHA256 |
+| **Enterprise Auth** | Dual API key + JWT, CORS, slowapi rate limiting |
+| **CI/CD Security Gate** | Policy-based gate: max critical/high/medium findings, exit code 1 on violation |
+| **Prometheus Metrics** | `scan_duration_seconds`, `findings_total`, `agent_error_total`, `llm_latency_ms` |
+| **SIEM Forwarding** | Generic webhook for critical findings, failure rate, scan duration alerts |
+| **PII Masking** | Deterministic tokenisation of all sensitive artefact fields before LLM exposure |
+| **Prompt Injection Defence** | Regex pattern detection, shared-context allowlisting, input sanitisation |
+| **Streamlit UI** | Full interactive dashboard: Control Centre + 8 Analysis tabs |
+| **FastAPI REST API** | v2.0.0, fully authenticated, rate-limited REST interface |
 
-- `security_framework/schemas.py`: canonical contracts (`security_metadata.v1`, findings, reports)
-- `security_framework/connectors.py`: upstream normalization
-- `security_framework/masking.py`: deterministic tokenization and mask report
-- `security_framework/llm.py`: provider-agnostic LLM client/config
-- `security_framework/jira.py`: Jira ingestion and issue-to-payload mapping
-- `security_framework/local_docs.py`: local document parsing (JSON/PDF/text-like docs) to payload
-- `security_framework/prompts.py`: global + per-agent prompt registry
-- `security_framework/routing.py`: main-agent route policy
-- `security_framework/risk_engine.py`: correlated risk score and severity
-- `security_framework/orchestrator.py`: pipeline runtime
-- `security_framework/agents/`: eight decoupled agents
-- `security_framework/strategy_reporting.py`: strategy exports (multi-format reports)
-- `api_server.py`: API endpoints for payload/jira/local-file execution
-- `app.py`: Streamlit dashboard
+---
 
-## Input Modes
+## Architecture Overview
 
-- Manual JSON payload
-- Jira issue integration (live fetch)
-- Local document path or URL (`.json`, `.pdf`, `.txt`, `.md`, `.rst`, `.log`, `.csv`, `.yaml`, `.yml`, `.html`, `.htm`, `.xml`, `.drawio`, `.puml`, `.mmd` + `http(s)` URLs)
-  - GitHub repository URLs are supported (example: `https://github.com/org/repo`) and trigger repository security intake scanning.
+```
+┌──────────────────────────────────────────────────────────────┐
+│                     Entry Points                             │
+│  ┌─────────────┐   ┌──────────────┐   ┌──────────────────┐  │
+│  │  app.py     │   │ api_server.py│   │ run_pipeline.py  │  │
+│  │ (Streamlit) │   │  (FastAPI)   │   │   (CLI)          │  │
+│  └──────┬──────┘   └──────┬───────┘   └────────┬─────────┘  │
+└─────────┼────────────────┼────────────────────┼─────────────┘
+          └────────────────┼────────────────────┘
+                           ▼
+              ┌─────────────────────────┐
+              │   SecurityOrchestrator  │
+              │  - Normalises payload   │
+              │  - Builds route plan    │
+              │  - Parallel execution   │
+              │  - Circuit breaker      │
+              │  - Metrics + SIEM       │
+              └────────────┬────────────┘
+          ┌────────────────┼────────────────┐
+          ▼                ▼                ▼
+  ┌──────────────┐ ┌──────────────┐ ┌─────────────────┐
+  │ Intelligence │ │  Execution   │ │   Strategy &    │
+  │  Layer       │ │   Engine     │ │  Remediation    │
+  │  (8 agents)  │ │  (6 agents)  │ │   (2 agents)    │
+  └──────────────┘ └──────┬───────┘ └─────────────────┘
+                           │
+                  ┌────────▼────────┐
+                  │ Secure Tool     │
+                  │    Gateway      │
+                  │ RBAC/HMAC/Audit │
+                  └────────┬────────┘
+                           │
+              ┌────────────▼────────────┐
+              │  External Scanners      │
+              │  ZAP · Nuclei · Burp    │
+              └─────────────────────────┘
 
-## LLM Provider Configuration
-
-You can set LLM config in Streamlit/API request/CLI flags, or by environment variables.
-In Streamlit, model selection is provider-aware: selecting a provider shows top model picks for this security-testing scenario, plus a custom override option.
-The default selected model is optimized for lower-latency/lower-rate-limit-pressure security analysis runs.
-Execution mode behavior:
-- Runs are LLM-only.
-- If a provider is selected but not fully configured, execution fails fast instead of silently falling back to defaults.
-
-### Generic env vars
-
-- `LLM_PROVIDER` (`copilot_cli`, `ollama_cli`, `claude`, `openai`, `grok`)
-- `LLM_API_KEY`
-- `LLM_MODEL`
-- `LLM_BASE_URL`
-- `LLM_TIMEOUT_SECONDS`
-- `LLM_MAX_RETRIES` (default `4`)
-- `LLM_RETRY_BACKOFF_SECONDS` (default `1.0`)
-- `LLM_RETRY_MAX_BACKOFF_SECONDS` (default `20.0`)
-- `LLM_AGENT_THROTTLE_SECONDS` (optional override; auto-optimized by provider/model when unset)
-- `LLM_THROTTLE_JITTER_SECONDS` (default `0.25`)
-
-### Provider-specific fallback env vars
-
-- OpenAI: `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`
-- Grok: `GROK_API_KEY`, `GROK_MODEL`, `GROK_BASE_URL`
-- Claude: `CLAUDE_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_BASE_URL`
-- Copilot CLI: `COPILOT_CLI_CMD` (optional command override, default auto-detects `copilot` or `gh copilot`), `COPILOT_CLI_MODEL`
-- Ollama CLI: `OLLAMA_CLI_CMD` (optional command override), `OLLAMA_MODEL` (default `qwen2.5-coder:7b`)
-- Optional for GitHub private repos or higher API limits: `GITHUB_TOKEN`
-
-### Internal Trace Logging
-
-- Detailed internal traces are written to `internal_logs/security_trace_YYYYMMDD.jsonl`
-- Captures prompt generation events, LLM request metadata, elapsed time, raw model response, and parsed JSON
-- Control via env vars:
-  - `SECURITY_TRACE_ENABLED` (`1` by default, set `0` to disable)
-  - `SECURITY_TRACE_DIR` (optional custom output directory)
-
-### Application Logging
-
-- Structured app logs are written to `internal_logs/securexi_app.log` with rotation.
-- Logging controls:
-  - `SECURITY_APP_LOG_ENABLED` (`1` by default)
-  - `SECURITY_LOG_LEVEL` (`INFO` default; use `DEBUG`, `WARNING`, etc.)
-  - `SECURITY_LOG_MAX_BYTES` (default `5242880`)
-  - `SECURITY_LOG_BACKUP_COUNT` (default `7`)
-
-### Orchestrator Runtime Controls
-
-- `ORCH_CONTINUE_ON_AGENT_ERROR` (default `1`): continue other agents and mark run as `partial_success` when one agent fails.
-- `ORCH_MAX_AGENT_RETRIES` (default `1`): retry attempts per agent.
-- `ORCH_AGENT_RETRY_BACKOFF_SECONDS` (default `1.0`): exponential backoff base for agent retries.
-- `ORCH_MAX_AGENTS_PER_RUN` (default number of registered agents): safety cap for large runs.
-
-## Run
-
-### 0) One-command trigger (recommended)
-
-Run setup + tests + full orchestration + strategy report generation in one command:
-
-```bash
-./trigger.sh
+  ┌───────────────────────────────────────┐
+  │          Observability Layer          │
+  │  Prometheus Metrics  │  SIEM Webhook  │
+  └───────────────────────────────────────┘
 ```
 
-By default, `./trigger.sh` now starts Streamlit at `http://127.0.0.1:8501` after the run completes.
+---
 
-Useful variants:
+## Folder Structure
 
-```bash
-# Faster local run if dependencies are already installed
-./trigger.sh --skip-install
-
-# Fastest demo run (skip install + tests)
-./trigger.sh --skip-install --skip-tests
-
-# Run pipeline and exit without opening Streamlit
-./trigger.sh --no-ui
-
-# Run from local document source
-./trigger.sh --source local_doc --input examples/local_story.md
-
-# Run from GitHub repository URL (repository scan intake)
-./trigger.sh --source local_doc --input https://github.com/your-org/your-repo
-
-# Run from Jira source
-./trigger.sh --source jira --jira-url https://your-org.atlassian.net --jira-issue SEC-123 --jira-email you@company.com --jira-token <token>
-
-# Run and then launch API server
-./trigger.sh --start-api
+```
+SecureXi Agent/
+├── app.py                      # Streamlit UI
+├── api_server.py               # FastAPI REST API (v2.0.0)
+├── orchestrator.py             # Factory shim for SecurityOrchestrator
+├── run_pipeline.py             # CLI entry point
+├── requirements.txt            # Python dependencies
+├── conftest.py                 # pytest sys.path bootstrap
+├── .env.example                # All environment variables documented
+├── sample_input.json           # Example payload
+│
+├── security_framework/         # Core platform library
+│   ├── schemas.py              # Pydantic v2 data contracts
+│   ├── constants.py            # AGENT_ORDER, compliance defaults
+│   ├── connectors.py           # UpstreamNormalizer
+│   ├── masking.py              # PII tokenisation
+│   ├── llm.py                  # Multi-provider LLM client
+│   ├── prompts.py              # Agent prompt registry
+│   ├── routing.py              # build_route_plan()
+│   ├── orchestrator.py         # SecurityOrchestrator
+│   ├── agent_registry.py       # AgentRegistry (14 agents)
+│   ├── risk_engine.py          # correlate_risk()
+│   ├── strategy_reporting.py   # Report export (HTML/CSV/JSON)
+│   ├── internal_logging.py     # Structured logging + traces
+│   ├── jira.py                 # Jira REST connector
+│   ├── local_docs.py           # Local file/URL/GitHub loader
+│   │
+│   ├── agents/                 # 14 agent implementations
+│   ├── gateway/                # Secure Tool Gateway (6 files)
+│   ├── observability/          # Prometheus metrics + SIEM
+│   ├── cicd/                   # Security gate
+│   └── data/cve_cwe_map.json   # CVE→CWE lookup
+│
+├── tests/                      # pytest test suite (45 tests)
+├── docs/                       # Full documentation
+├── internal_logs/              # JSONL security trace files
+└── reports/                    # Generated strategy documents
 ```
 
-### 1) Streamlit dashboard
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **UI** | Streamlit ≥ 1.32 |
+| **API** | FastAPI ≥ 0.110, Uvicorn ≥ 0.29 |
+| **Data Contracts** | Pydantic v2 ≥ 2.6 |
+| **Active Scanning** | `httpx` (ZAP/Burp/fuzzer), `subprocess` (Nuclei) |
+| **Auth** | `python-jose[cryptography]` (JWT), `slowapi` (rate limiting) |
+| **Reports** | `reportlab`, `openpyxl`, `python-docx`, `pypdf` |
+| **Testing** | pytest, unittest.mock |
+
+---
+
+## Quick Start
 
 ```bash
+# 1. Clone and create venv
+python3 -m venv .venv && source .venv/bin/activate
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Configure environment
+cp .env.example .env   # then edit .env
+
+# 4. Run UI
 streamlit run app.py
+
+# 5. Or run API
+uvicorn api_server:app --host 0.0.0.0 --port 8000
+
+# 6. Or run CLI
+python run_pipeline.py --source payload_json --input sample_input.json
 ```
 
-### 2) API server
+---
+
+## Usage
+
+### CLI Examples
 
 ```bash
-uvicorn api_server:app --reload
+# Dry-run with scan agents
+python run_pipeline.py --source payload_json --input sample_input.json \
+  --dry-run --scan-agents recon,zap_scan,nuclei_scan,api_fuzz
+
+# With LLM
+python run_pipeline.py --source payload_json --input sample_input.json \
+  --llm-provider groq --llm-model llama-3.1-8b-instant
+
+# With CI/CD gate
+python run_pipeline.py --source payload_json --input sample_input.json \
+  --dry-run --gate
+
+# From Jira
+python run_pipeline.py --source jira \
+  --jira-url https://company.atlassian.net \
+  --jira-issue SEC-123 \
+  --jira-email user@company.com \
+  --jira-token <api-token>
 ```
 
-### 3) CLI examples
-
-Run from JSON payload:
+### REST API Examples
 
 ```bash
-python run_pipeline.py --source payload_json --input examples/jira_story_payload.json --tenant TENANT_ACME
+# Health check
+curl http://localhost:8000/health
+
+# Run pipeline
+curl -X POST http://localhost:8000/run \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"tenant_id":"ACME","payload":{"source_type":"jira","project":"SEC","application_name":"PaymentsAPI","api_inventory":["/v1/payments/transfer"],"security_context":{"internet_exposed":true,"business_criticality":"high"}}}'
 ```
 
-Run from local document:
+---
 
-```bash
-python run_pipeline.py --source local_doc --input ./docs/security_story.md --tenant TENANT_ACME
-```
+## Agent Pipeline
 
-Run from GitHub repository URL:
+| # | Agent ID | Type | Purpose |
+|---|---|---|---|
+| 1 | `asset_discovery` | Intelligence | Attack surface, asset graph, trust boundaries |
+| 2 | `threat_modeling` | Intelligence | STRIDE/PASTA threat analysis |
+| 3 | `sast_dast_orchestration` | Intelligence | SAST/DAST scan planning |
+| 4 | `api_vulnerability_testing` | Intelligence | API vulnerability advisory |
+| 5 | `fuzzing_pentest_automation` | Intelligence | Fuzz plan generation |
+| 6 | `dependency_cve_analysis` | Intelligence | Supply chain CVE analysis |
+| 7 | `recon` | **Execution** | HTTP probing, DNS enum, OpenAPI discovery |
+| 8 | `zap_scan` | **Execution** | OWASP ZAP: spider → active → alerts |
+| 9 | `nuclei_scan` | **Execution** | Nuclei CLI via gateway |
+| 10 | `burp_scan` | **Execution** | Burp Enterprise: create → poll → issues |
+| 11 | `api_fuzz` | **Execution** | OpenAPI-driven fuzzing |
+| 12 | `findings_analysis` | **Execution** | Aggregation + deduplication |
+| 13 | `security_strategy` | Strategy | Test strategy + plan documents |
+| 14 | `remediation_dashboarding` | Strategy | Prioritised remediation backlog |
 
-```bash
-python run_pipeline.py --source local_doc --input https://github.com/your-org/your-repo --tenant TENANT_ACME
-```
+---
 
-Run from Jira issue:
+## Configuration
 
-```bash
-python run_pipeline.py --source jira --jira-url https://yourcompany.atlassian.net --jira-issue SEC-123 --jira-email you@company.com --jira-token <token> --tenant TENANT_ACME
-```
+See [`.env.example`](.env.example) for all variables. Key ones:
 
-Run with explicit LLM provider:
+| Variable | Default | Purpose |
+|---|---|---|
+| `GATEWAY_API_KEY` | _(none)_ | API key for REST auth |
+| `JWT_SECRET` | _(none)_ | JWT Bearer auth |
+| `SCAN_EXECUTION_ENABLED` | `false` | Enable live scanning |
+| `SCAN_DRY_RUN` | `true` | Use synthetic findings |
+| `ZAP_API_URL` | `http://localhost:8080` | ZAP proxy URL |
+| `BURP_ENTERPRISE_URL` | _(none)_ | Burp Enterprise URL |
+| `SECURITY_SIEM_WEBHOOK_URL` | _(none)_ | SIEM webhook endpoint |
+| `MASKING_SALT` | _(auto-generated)_ | PII tokenisation salt |
 
-```bash
-python run_pipeline.py --source payload_json --input sample_input.json --llm-provider openai --llm-model gpt-4o-mini --llm-api-key <key>
-```
+---
 
-Run with Grok:
+## CI/CD Integration
 
-```bash
-python run_pipeline.py --source payload_json --input sample_input.json --llm-provider grok --llm-model grok-3-mini --llm-api-key <grok_key>
-```
+GitHub Actions workflow at `.github/workflows/security_scan.yml`:
 
-Run with GitHub Copilot CLI as LLM (no API key required):
+- **pre-deployment**: Full dry-run scan + gate (blocks merge on violation)
+- **post-deployment**: Nuclei-only live scan against staging
+- **regression**: Detects finding count regressions on PRs
 
-```bash
-python run_pipeline.py --source payload_json --input sample_input.json --llm-provider copilot_cli
-```
+---
 
-Run with Copilot CLI command override:
+## Security Hardening
 
-```bash
-COPILOT_CLI_CMD="gh copilot" python run_pipeline.py --source payload_json --input sample_input.json --llm-provider copilot_cli
-```
+| Concern | Mitigation |
+|---|---|
+| API key leakage in logs | Traces store `api_key_present: bool` only |
+| Prompt injection | Regex detection; flagged findings get `needs_human_review=True` |
+| Shell injection | Shell metachar sanitisation; `shell=False` in all subprocesses |
+| Path traversal | `ALLOWED_FILE_DIRS` allowlist with `Path.resolve()` |
+| Tool integrity | HMAC-SHA256 manifest signing + binary SHA256 checksum |
+| PII in LLM | All fields tokenised before reaching LLM prompts |
+| Log permissions | Trace files created with `0o600` |
+| Context pollution | Per-agent `deepcopy`, 30-key allowlist, 4 KB cap |
 
-Run with local Ollama CLI (no API key required):
+---
 
-```bash
-python run_pipeline.py --source payload_json --input sample_input.json --llm-provider ollama_cli --llm-model qwen2.5-coder:7b
-```
-
-Run with Ollama CLI command override:
-
-```bash
-OLLAMA_CLI_CMD="ollama run {model}" python run_pipeline.py --source payload_json --input sample_input.json --llm-provider ollama_cli
-```
-
-## API Endpoints
-
-- `POST /run` (manual payload)
-- `POST /run/source/jira`
-- `POST /run/source/local-file`
-- `GET /agents`
-- `GET /prompts`
-- `GET /llm/config`
-
-## Strategy Report Outputs
-
-The `security_strategy` agent exports multi-format artifacts per run under:
-
-- `reports/<TENANT_ID>/<RUN_ID>/`
-
-Generated outputs include:
-
-- Security Test Strategy:
-  - `security_test_strategy.json`
-  - `security_test_strategy.md`
-  - `security_test_strategy.html`
-  - `security_test_strategy.xlsx` (if `openpyxl` installed)
-  - `security_test_strategy.pdf` (if `reportlab` installed)
-- Security Test Plan:
-  - `security_test_plan.json`
-  - `security_test_plan.md`
-  - `security_test_plan.html`
-  - `security_test_plan.xlsx` (if `openpyxl` installed)
-  - `security_test_plan.pdf` (if `reportlab` installed)
-
-The strategy document excludes `Risk Assessment & Scoring`, `Vulnerability Findings (Strategy-Driven)`, and `Threat Mapping to Features`; those sections are emitted in the dedicated test plan document.
-
-Readable ID behavior:
-- Dashboard and strategy documents prefer readable source/app identifiers (for example, `WalletPlatform`, `SECOPS-4451`) while retaining masked tokens in the payload for traceability.
-- Strategy documents include a tool recommendation matrix with columns for `related task`, `tool`, `license model (open source/paid/freemium/internal)`, and `primary use`.
-
-## Testing
-
-```bash
-python -m unittest discover -s tests
-```
-
-## Extension Model
-
-1. Add a new class in `security_framework/agents/` inheriting `SecurityAgent`
-2. Register it in `security_framework/agent_registry.py`
-3. Add prompt entry in `security_framework/prompts.py`
-4. Add routing condition in `security_framework/routing.py`
+> See [`docs/`](docs/) for full architecture, codebase walkthrough, API reference, and setup guide.

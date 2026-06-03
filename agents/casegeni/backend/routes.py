@@ -640,6 +640,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
             },
             "review_summary": state["review_summary"],
             "dashboard": dashboard,                          # includes optimization_impact inside
+            "rag_context": kb_context or None,
         }
 
         q.put(_sse({"event": "complete", "result": result}))

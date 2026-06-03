@@ -129,6 +129,17 @@ export function useAutoPlayPilot(): UseAutoPlayPilotReturn {
           filesCreated: generated.filesCreated,
           config: generated.config,
           validation: generated.validation,
+          existingFrameworkMode: generated.existingFrameworkMode,
+          bddMode: generated.bddMode,
+          newTests: generated.newTests,
+          skippedTestCases: generated.skippedTestCases,
+          totalRequested: generated.totalRequested,
+          automatedTitlesFound: generated.automatedTitlesFound,
+          updatedFiles: generated.updatedFiles,
+          reusedFiles: generated.reusedFiles,
+          featureGroups: generated.featureGroups,
+          frameworkReview: generated.frameworkReview,
+          pomValidations: generated.pomValidations,
           _elapsedMs: Date.now() - runStartTime,
         });
         setStatus("complete");

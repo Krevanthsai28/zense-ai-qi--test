@@ -19,8 +19,7 @@ echo "  ZenseAI.QI — Starting All Services"
 echo "========================================"
 echo ""
 echo "  Frontend                  → http://localhost:3000"
-echo "  Common Backend (API)      → http://localhost:3001"
-echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
+echo "  Common Backend (API)      → http://localhost:3001"  echo "  OWASP ZAP                 → http://localhost:8080  (Podman container)"echo "  Backend Postgres          → localhost:5432 (Podman: zenseai-backend-db)"
 echo "  DeepSpeci                 → http://localhost:8000"
 echo "  CaseGeni                  → http://localhost:8001"
 echo "  Auto-PlayPilot            → http://localhost:8002"
@@ -34,6 +33,7 @@ echo "  RIA Assistant             → http://localhost:8010"
 echo "  Defect Intelligence       → http://localhost:8011"
 echo "  DataGeni                  → http://localhost:8007"
 echo "  Payments Rail QE          → http://localhost:8012"
+echo "  Visual Detector           → http://localhost:8013"
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "========================================"
@@ -48,6 +48,9 @@ cleanup() {
 }
 trap cleanup SIGINT SIGTERM
 
+# ── 0a. OWASP ZAP — disabled. Secure-Xi zap_scan capability will be unavailable.
+#         To re-enable, restore the block from git history (commit before this change).
+
 # ── 0. Common Backend (Node/Express + Prisma — port 3001) ─────────────────
 # Tenant-scoped API gateway: auth, project/pipeline CRUD, agent execution
 # proxy, encrypted LLM-config storage, KB proxy, RIA proxy. Frontend talks to
@@ -61,7 +64,7 @@ npm run dev 2>&1 | sed 's/^/[frontend]      /' &
 
 # ── 2. DeepSpeci (Python FastAPI — port 8000) ─────────────────────────────
 cd "$AGENTS/deepspeci"
-$PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
+PYTHONUNBUFFERED=1 $PY backend/main.py 2>&1 | sed 's/^/[deepspeci]     /' &
 
 # ── 3. CaseGeni (Python FastAPI — port 8001) ──────────────────────────────
 cd "$AGENTS/casegeni"
@@ -77,7 +80,7 @@ npm run dev 2>&1 | sed 's/^/[other-agents]  /' &
 
 # ── 6. Secure-Xi (Python FastAPI — port 8004) ─────────────────────────────
 cd "$AGENTS/secure-xi"
-$UVICORN api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
+PYTHONUNBUFFERED=1 $UVICORN api_server:app --host 0.0.0.0 --port 8004 --reload 2>&1 | sed 's/^/[secure-xi]     /' &
 
 # ── 7. Accessibility Intelligence (Node/Express — port 8005) ──────────────
 cd "$AGENTS/Accessibility"
@@ -131,5 +134,10 @@ PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8007 --reload
 # ── 15. Payments Rail QE (FastAPI — port 8012) ────────────────────────
 cd "$AGENTS/payments-rail"
 PYTHONUNBUFFERED=1 $UVICORN backend.main:app --host 0.0.0.0 --port 8012 --reload 2>&1 | sed 's/^/[payments-rail] /' &
+
+# ── 16. Visual Detector (Python FastAPI — port 8013) ──────────────────
+cd "$AGENTS/visual-detector/backend"
+$UVICORN main:app --host 0.0.0.0 --port 8013 --reload 2>&1 | sed 's/^/[visual-detect] /' &
+
 # Wait for all background processes
 wait

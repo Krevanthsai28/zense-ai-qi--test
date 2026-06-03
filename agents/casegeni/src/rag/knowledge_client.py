@@ -232,6 +232,10 @@ def retrieve_knowledge_context(
     # Handle legacy single project_id string
     if isinstance(project_ids, str):
         project_ids = [project_ids]
+
+    # Separate connector IDs (e.g. "connector::uuid") from project IDs
+    connector_ids = [pid.replace("connector::", "") for pid in project_ids if pid.startswith("connector::")]
+    project_ids = [pid for pid in project_ids if not pid.startswith("connector::")]
         
     if not test_types:
         test_types = ["functional"]
@@ -288,7 +292,30 @@ def retrieve_knowledge_context(
                 if content:
                     context_parts.append(content)
 
-    # ── Step 3: Handle specific query if provided ──
+    # ── Step 3: Get Connector-Specific Knowledge (e.g., Azure AI Search) ──
+    if connector_ids:
+        print(f"[Knowledge Base] Querying connector data sources: {connector_ids}")
+        payload = {
+            "query": f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}",
+            "limit": 8,
+            "search_mode": "hybrid",
+            "filters": {"data_source_ids": connector_ids, "min_score": 0.15},
+        }
+        try:
+            response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
+            if response.status_code == 200:
+                items = response.json().get("items") or []
+                if items:
+                    context_parts.append("\n\n=== CONNECTOR KNOWLEDGE (EXTERNAL DATA SOURCE) ===")
+                    for item in items:
+                        context_parts.append(f"\n🔗 {item.get('title', 'Untitled')}")
+                        content = item.get('content', '')[:500]
+                        if content:
+                            context_parts.append(content)
+        except Exception as e:
+            print(f"[Knowledge Base] Connector search failed: {e}")
+
+    # ── Step 4: Handle specific query if provided ──
     if query:
         for pid in project_ids:
             specific_results = client.search(query=query, project_id=pid, limit=2)
@@ -299,11 +326,27 @@ def retrieve_knowledge_context(
                     content = item.get('content', '')[:300]
                     if content:
                         context_parts.append(content)
+        # Also search connectors with specific query
+        if connector_ids:
+            payload = {"query": query, "limit": 3, "search_mode": "hybrid", "filters": {"data_source_ids": connector_ids, "min_score": 0.15}}
+            try:
+                response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
+                if response.status_code == 200:
+                    items = response.json().get("items") or []
+                    if items:
+                        context_parts.append("\n\n=== CONNECTOR SEARCH RESULTS ===")
+                        for item in items:
+                            context_parts.append(f"\n🔍 {item.get('title', 'Untitled')}")
+                            content = item.get('content', '')[:300]
+                            if content:
+                                context_parts.append(content)
+            except Exception:
+                pass
 
     context = "\n".join(context_parts)
     
     if context:
-        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids}")
+        print(f"[Knowledge Base] Retrieved {len(context)} chars of context from projects {project_ids} + connectors {connector_ids}")
     else:
         print("[Knowledge Base] No relevant context found")
 

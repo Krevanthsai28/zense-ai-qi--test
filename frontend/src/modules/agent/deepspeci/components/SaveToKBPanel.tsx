@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import type { UserStory, KnowledgeBase, StoryApprovalStatus, ACApprovals } from "../types";
+import type { UserStory, KnowledgeBase, StoryApprovalStatus } from "../types";
 import {
   fetchKBProjects,
   type KBBulkSaveItem,
@@ -83,8 +83,6 @@ interface SaveToKBPanelProps {
   onClose?: () => void;
   /** Only show KBs whose domain is in this list (sector filtering) */
   filterDomains?: string[];
-  /** AC-level thumbs up/down approvals */
-  acApprovals?: ACApprovals;
 }
 
 export function SaveToKBPanel({
@@ -94,7 +92,6 @@ export function SaveToKBPanel({
   onStoryApprovalChange,
   onClose,
   filterDomains,
-  acApprovals,
 }: SaveToKBPanelProps) {
   const { sectorConfig } = useSector();
   // Active sector takes priority over filterDomains mapping or prop
@@ -253,14 +250,6 @@ export function SaveToKBPanel({
     try {
       // Format stories as KB items
       const items: KBBulkSaveItem[] = storiesToSave.map((story) => {
-        const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
-        const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
-        const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
-                             (rejectedIndices && rejectedIndices.length > 0);
-        const effectiveACCount = hasAnyReview
-          ? (approvedIndices?.length || 0)
-          : (story.acceptance_criteria?.length || 0);
-
         return {
           title: story.title,
           content: formatStoryContent(story),
@@ -269,9 +258,8 @@ export function SaveToKBPanel({
           metadata: {
             story_id: story.story_id,
             description: story.description,
-            acceptance_criteria_count: effectiveACCount,
+            acceptance_criteria_count: story.acceptance_criteria?.length || 0,
             total_acceptance_criteria: story.acceptance_criteria?.length || 0,
-            approved_ac_indices: approvedIndices || [],
             domain: domain,
           },
         };
@@ -320,23 +308,10 @@ export function SaveToKBPanel({
     lines.push(story.description);
     lines.push("");
     if (story.acceptance_criteria?.length > 0) {
-      const approvedIndices = acApprovals?.thumbsUp?.[story.story_id];
-      const rejectedIndices = acApprovals?.thumbsDown?.[story.story_id];
-      const hasAnyReview = (approvedIndices && approvedIndices.length > 0) ||
-                           (rejectedIndices && rejectedIndices.length > 0);
-
-      // Filter ACs: if user reviewed, only include approved ones;
-      // if no review at all, include everything
-      const filteredACs = hasAnyReview
-        ? story.acceptance_criteria.filter((_, i) => approvedIndices?.includes(i))
-        : story.acceptance_criteria;
-
-      if (filteredACs.length > 0) {
-        lines.push("## Acceptance Criteria");
-        filteredACs.forEach((ac, i) => {
-          lines.push(`${i + 1}. ${ac}`);
-        });
-      }
+      lines.push("## Acceptance Criteria");
+      story.acceptance_criteria.forEach((ac, i) => {
+        lines.push(`${i + 1}. ${ac}`);
+      });
     }
     return lines.join("\n");
   };

@@ -112,6 +112,10 @@ def retrieve_defect_kb_context(
     if isinstance(project_ids, str):
         project_ids = [project_ids]
 
+    # Separate connector IDs (e.g. "connector::uuid") from project IDs
+    connector_ids = [pid.replace("connector::", "") for pid in project_ids if pid.startswith("connector::")]
+    project_ids = [pid for pid in project_ids if not pid.startswith("connector::")]
+
     client = _Client()
     if not client.health_check():
         print("[DefectIntel KB] Service unreachable, skipping KB context.")
@@ -138,6 +142,35 @@ def retrieve_defect_kb_context(
                     break
         if len(hits) >= max_items:
             break
+
+    # Query connector data sources (e.g., Azure AI Search)
+    if connector_ids and len(hits) < max_items:
+        import httpx as _httpx
+        try:
+            for q in queries:
+                if len(hits) >= max_items:
+                    break
+                r = client._http.post(
+                    f"{client.base_url}/api/search",
+                    json={
+                        "query": q,
+                        "limit": 3,
+                        "search_mode": "hybrid",
+                        "filters": {"data_source_ids": connector_ids, "min_score": 0.15},
+                    },
+                )
+                if r.status_code == 200:
+                    items = r.json().get("items") or []
+                    for item in items:
+                        title = (item.get("title") or "").strip()
+                        if not title or title in seen_titles:
+                            continue
+                        seen_titles.add(title)
+                        hits.append({**item, "project_id": "connector"})
+                        if len(hits) >= max_items:
+                            break
+        except Exception as e:
+            print(f"[DefectIntel KB] Connector search failed: {e}")
 
     if not hits:
         print(f"[DefectIntel KB] No relevant context found in projects {project_ids}.")
