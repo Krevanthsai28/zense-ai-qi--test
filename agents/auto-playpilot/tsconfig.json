@@ -5,6 +5,10 @@
     "rootDir": "./",
     "outDir": "./dist",
     "strict": true,
-    "esModuleInterop": true
-  }
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "mcp/**/*.ts", "execution/**/*.ts"],
+  "exclude": ["node_modules", "dist", "config/frameworks/offline-framework"]
 }

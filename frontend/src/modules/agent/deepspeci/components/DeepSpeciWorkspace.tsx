@@ -27,7 +27,7 @@ export function DeepSpeciWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset, setResult } =
     useDeepSpeci();
   const { Icon, gradient, iconColor } = getAgentIcon("deepspeci");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<GenerationConfig>(DEFAULT_GENERATION_CONFIG);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -161,7 +161,6 @@ export function DeepSpeciWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };

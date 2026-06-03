@@ -26,7 +26,6 @@ import { toast } from "sonner";
 import type { LLMProvider, ExternalSource, ConnectedLLM, ConnectedSource, LLMProviderExtraConfig } from "../types";
 import {
   getConnectedLLMs,
-  saveConnectedLLMs,
   onConnectedLLMsChange,
   saveLLMApiKey,
   deleteLLMApiKey,
@@ -36,6 +35,7 @@ import {
   saveConnectedSources,
   updateLLMDefaultModel,
   updateLLMEvaluationModel,
+  refreshLLMCache,
 } from "../services/integration.service";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
 import { discoverAzureModels, validateAzureDeployments, fetchGeminiModels, type AzureDiscoveredModel, type GeminiModel } from "../services/integration.service";
@@ -316,28 +316,6 @@ export function IntegrationsWorkspace() {
         }
       : undefined;
 
-    const entry: ConnectedLLM = {
-      ...selectedLLM,
-      model: llmSelectedModel,
-      models: isAzure
-        ? azureSelectedModels
-        : (selectedLLM.id === "gemini" && geminiFetchedModels.length > 0)
-          ? geminiFetchedModels.map(m => m.id)
-          : selectedLLM.models,
-      apiKeyMasked: effectiveKey ? maskKey(effectiveKey) : editingLLM?.apiKeyMasked || "",
-      extraConfig,
-    };
-
-    let updatedLLMs: ConnectedLLM[];
-    if (editingLLM) {
-      updatedLLMs = connectedLLMs.map((l) => (l.id === editingLLM.id ? entry : l));
-    } else {
-      updatedLLMs = [...connectedLLMs, entry];
-    }
-
-    setConnectedLLMs(updatedLLMs);
-    saveConnectedLLMs(updatedLLMs);
-
     // Close dialog and sync to backend
     setLlmDialogOpen(false);
     setSaveSyncing(true);
@@ -345,10 +323,13 @@ export function IntegrationsWorkspace() {
 
     const result = await saveLLMApiKey(selectedLLM.id, effectiveKey, llmSelectedModel, extraConfig);
 
+    // Cache refresh (inside saveLLMApiKey) fires onConnectedLLMsChange,
+    // which updates connectedLLMs state via the useEffect subscription.
+
     if (result.synced) {
       setSaveSyncResult({ status: "success", message: `${selectedLLM.name} saved & synced to backend` });
     } else {
-      setSaveSyncResult({ status: "saved-locally", message: `${selectedLLM.name} saved locally (backend sync failed — KB may be offline)` });
+      setSaveSyncResult({ status: "error", message: `${selectedLLM.name} failed to save — backend may be offline` });
     }
     setSaveSyncing(false);
 
@@ -366,11 +347,8 @@ export function IntegrationsWorkspace() {
 
   const deleteLLM = (id: string) => {
     const provider = connectedLLMs.find((l) => l.id === id);
-    const updatedLLMs = connectedLLMs.filter((l) => l.id !== id);
-    setConnectedLLMs(updatedLLMs);
-    
-    // Persist to localStorage
-    saveConnectedLLMs(updatedLLMs);
+    // deleteLLMApiKey calls the backend DELETE and refreshes the cache,
+    // which fires onConnectedLLMsChange → updates connectedLLMs state.
     deleteLLMApiKey(id);
     toast.success("Provider removed", { description: `${provider?.name || id} has been disconnected.` });
   };
@@ -394,23 +372,27 @@ export function IntegrationsWorkspace() {
   };
 
   const saveSource = () => {
-    if (!selectedSource || !sourceEmail || !sourceToken) return;
-    const entry: ConnectedSource = {
+    if (!selectedSource || !sourceToken) return;
+    // Figma and Design Tools don't require email
+    const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma";
+    if (needsEmail && !sourceEmail) return;
+    const entry: ConnectedSource & { _rawToken?: string } = {
       ...selectedSource,
-      email: sourceEmail,
+      email: sourceEmail || "",
       apiTokenMasked: maskKey(sourceToken),
+      _rawToken: sourceToken,
     };
-    
+
     let updatedSources: ConnectedSource[];
     if (editingSource) {
       updatedSources = connectedSources.map((s) => (s.id === editingSource.id ? entry : s));
     } else {
       updatedSources = [...connectedSources, entry];
     }
-    
+
     setConnectedSources(updatedSources);
-    
-    // Persist to localStorage
+
+    // Persist to localStorage (includes _rawToken for agents that need it client-side)
     saveConnectedSources(updatedSources);
     toast.success(editingSource ? "Source updated" : "Source connected", { description: `${selectedSource.name} configured successfully.` });
     
@@ -815,7 +797,9 @@ export function IntegrationsWorkspace() {
                       </Button>
                     </div>
                   </div>
-                  <CardDescription className="text-xs mt-2">{source.email}</CardDescription>
+                  {source.email && (
+                    <CardDescription className="text-xs mt-2">{source.email}</CardDescription>
+                  )}
                 </CardHeader>
                 <CardContent className="pt-0 space-y-1.5">
                   <div className="text-xs text-muted-foreground font-mono bg-muted px-2 py-1.5 rounded">
@@ -1560,30 +1544,111 @@ export function IntegrationsWorkspace() {
                 Credentials are encrypted and stored securely — used only to sync data with your tools.
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="source-email">Account Email</Label>
-                <Input
-                  id="source-email"
-                  type="email"
-                  placeholder="your.email@company.com"
-                  value={sourceEmail}
-                  onChange={(e) => setSourceEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="source-token">API Token / Key</Label>
-                <Input
-                  id="source-token"
-                  type="password"
-                  placeholder="Enter your API token or key"
-                  value={sourceToken}
-                  onChange={(e) => setSourceToken(e.target.value)}
-                />
-              </div>
+              {/* Security Tools — URL + API Key fields */}
+              {selectedSource.category === "Security Tools" ? (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="source-email">
+                      {selectedSource.id === "nuclei" ? "Binary Path" : "Service URL"}
+                    </Label>
+                    <Input
+                      id="source-email"
+                      type={selectedSource.id === "nuclei" ? "text" : "url"}
+                      placeholder={
+                        selectedSource.id === "owasp-zap"
+                          ? "http://localhost:8080"
+                          : selectedSource.id === "burp-suite"
+                            ? "https://burp-enterprise.company.com"
+                            : "/usr/local/bin/nuclei"
+                      }
+                      value={sourceEmail}
+                      onChange={(e) => setSourceEmail(e.target.value)}
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      {selectedSource.id === "owasp-zap"
+                        ? "The base URL where your ZAP proxy is running"
+                        : selectedSource.id === "burp-suite"
+                          ? "Your Burp Suite Enterprise server URL"
+                          : "Path to the Nuclei binary on the agent host (optional)"}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="source-token">API Key</Label>
+                    <Input
+                      id="source-token"
+                      type="password"
+                      placeholder={
+                        selectedSource.id === "nuclei"
+                          ? "Not required for Nuclei"
+                          : "Enter the API key"
+                      }
+                      value={sourceToken}
+                      onChange={(e) => setSourceToken(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
+                  {selectedSource.id === "lambdatest" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="source-email">Username</Label>
+                      <Input
+                        id="source-email"
+                        type="text"
+                        placeholder="your-lambdatest-username"
+                        value={sourceEmail}
+                        onChange={(e) => setSourceEmail(e.target.value)}
+                      />
+                    </div>
+                  ) : selectedSource.category !== "Design Tools" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="source-email">Account Email</Label>
+                      <Input
+                        id="source-email"
+                        type="email"
+                        placeholder="your.email@company.com"
+                        value={sourceEmail}
+                        onChange={(e) => setSourceEmail(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="source-token">
+                      {selectedSource.id === "lambdatest"
+                        ? "Access Key"
+                        : selectedSource.id === "figma"
+                          ? "Personal Access Token"
+                          : "API Token / Key"}
+                    </Label>
+                    <Input
+                      id="source-token"
+                      type="password"
+                      placeholder={
+                        selectedSource.id === "lambdatest"
+                          ? "Enter your LambdaTest access key"
+                          : selectedSource.id === "figma"
+                            ? "figd_xxxxxxxxxxxxxxxxxxxx"
+                            : "Enter your API token or key"
+                      }
+                      value={sourceToken}
+                      onChange={(e) => setSourceToken(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="flex gap-2 justify-end">
                 <Button variant="outline" onClick={() => setSourceDialogOpen(false)}>Cancel</Button>
-                <Button onClick={saveSource} disabled={!sourceEmail || !sourceToken}>
+                <Button
+                  onClick={saveSource}
+                  disabled={
+                    selectedSource.category === "Security Tools"
+                      ? (selectedSource.id !== "nuclei" && (!sourceEmail || !sourceToken))
+                      : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail))
+                  }
+                >
                   {editingSource ? "Update" : "Connect"} Source
                 </Button>
               </div>

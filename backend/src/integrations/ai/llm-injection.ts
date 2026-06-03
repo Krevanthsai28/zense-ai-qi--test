@@ -63,6 +63,14 @@ export function mergeLLMConfigIntoBody(
     evaluationModel: llm.evaluationModel,
   };
 
-  // Caller's fields win on conflict.
-  return { ...injected, ...inputBody };
+  // Caller's fields win on conflict — but only when the caller actually
+  // supplied a value. `null` / `undefined` from the frontend means "not
+  // specified" and must NOT clobber the tenant-resolved credentials
+  // injected above (otherwise the upstream agent ends up with a missing
+  // api_key / endpoint and 401s against the LLM provider).
+  const sanitisedInput: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(inputBody)) {
+    if (v !== null && v !== undefined) sanitisedInput[k] = v;
+  }
+  return { ...injected, ...sanitisedInput };
 }

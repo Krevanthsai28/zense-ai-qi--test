@@ -74,4 +74,11 @@ export const agentOutputRepository = {
       take: args.take,
     });
   },
+
+  updateData(id: string, data: unknown) {
+    return prisma.agentOutput.update({
+      where: { id },
+      data: { data: data as Prisma.InputJsonValue },
+    });
+  },
 };

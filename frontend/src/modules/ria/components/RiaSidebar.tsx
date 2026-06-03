@@ -402,10 +402,26 @@ function RAGModeSelector({
 // RiaSidebar
 // ═══════════════════════════════════════════════════════════════════════════
 
-export function RiaSidebar() {
+/**
+ * Props for `<RiaSidebar />`.
+ *
+ *  - When `embedded` is true the component renders ONLY the panel chrome
+ *    (no fixed-position wrapper, no floating FAB, no mobile backdrop) so it
+ *    can be slotted into a docked split-pane layout or a `/ria` full-page
+ *    route. The host is responsible for sizing/positioning.
+ *
+ *  - When `embedded` is false (default) the legacy floating-overlay
+ *    behaviour is preserved: the panel docks itself to the right of the
+ *    viewport as a fixed-position drawer.
+ */
+interface RiaSidebarProps {
+  embedded?: boolean;
+}
+
+export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   const {
     isOpen, setIsOpen, currentPage, activeProjectId,
-    hasSuggestion, clearSuggestion,
+    clearSuggestion,
   } = useRia();
   const { sector } = useSector();
   const theme = sector ? SECTOR_THEME[sector] : DEFAULT_THEME;
@@ -646,64 +662,32 @@ export function RiaSidebar() {
     localStorage.removeItem(CHAT_STORAGE_KEY);
   };
 
-  const handleOpen = () => { setIsOpen(true); clearSuggestion(); };
+  // Auto-clear the suggestion dot whenever the panel becomes visible.
+  useEffect(() => {
+    if (isOpen) clearSuggestion();
+  }, [isOpen, clearSuggestion]);
 
   const ThinkIcon = THINKING_PHASES[thinkingPhase]?.icon || Loader2;
   const thinkLabel = THINKING_PHASES[thinkingPhase]?.label || "Thinking…";
 
+  // Outer wrapper styling switches based on host responsibility.
+  //
+  //  - embedded → host (`/ria` full-page route) controls sizing &
+  //               visibility; we just render contents in a flex column.
+  //  - default  → legacy slide-in overlay drawer fixed to the right.
+  const panelWrapperClass = embedded
+    ? "h-full w-full bg-background border-l flex flex-col"
+    : cn(
+        "fixed top-0 right-0 z-50 h-full w-[420px] max-w-[90vw]",
+        "bg-background border-l shadow-2xl flex flex-col",
+        "transition-transform duration-300 ease-out",
+        isOpen ? "translate-x-0" : "translate-x-full",
+      );
+
   return (
     <>
-      {/* ── Floating Trigger Button ─────────────────────────────────── */}
-      {!isOpen && (
-        <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-2">
-          <button
-            onClick={handleOpen}
-            className={cn(
-              "relative group w-16 h-16 rounded-2xl",
-              `bg-gradient-to-br ${theme.gradient}`,
-              theme.shadow, theme.shadowHover,
-              "flex items-center justify-center",
-              "transition-all duration-300 hover:scale-110 hover:brightness-110 cursor-pointer",
-            )}
-            title="Ask ZenRia (⌘⇧K)"
-          >
-            <span className={cn("absolute inset-0 rounded-2xl bg-gradient-to-br opacity-0 group-hover:opacity-30 blur-md transition-opacity duration-500", theme.glowGradient)} />
-            <span className={cn("absolute inset-[-3px] rounded-2xl border-2 animate-pulse", theme.borderRing)} />
-            <div className="relative flex flex-col items-center justify-center gap-1">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
-                {/* Sparkle top-right */}
-                <path d="M18 2l.8 2.2L21 5l-2.2.8L18 8l-.8-2.2L15 5l2.2-.8z" fill="white" opacity="0.85"/>
-                {/* Brain/head circle */}
-                <circle cx="12" cy="13" r="7.5" fill="white" opacity="0.15" stroke="white" strokeWidth="1.5"/>
-                {/* Neural paths */}
-                <path d="M9 11.5c0-1.1.9-2 2-2h2c1.1 0 2 .9 2 2v1c0 1.1-.9 2-2 2h-2c-1.1 0-2-.9-2-2v-1z" fill="white" opacity="0.3"/>
-                <circle cx="10.5" cy="12" r="0.8" fill="white"/>
-                <circle cx="13.5" cy="12" r="0.8" fill="white"/>
-                <path d="M10.5 14.5c.4.6 1 .8 1.5.8s1.1-.2 1.5-.8" stroke="white" strokeWidth="1" strokeLinecap="round" fill="none"/>
-                {/* Sparkle bottom-left */}
-                <path d="M5 17l.5 1.5L7 19l-1.5.5L5 21l-.5-1.5L3 19l1.5-.5z" fill="white" opacity="0.6"/>
-              </svg>
-              <span className="text-[9px] font-extrabold text-white tracking-wide leading-none" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.3)" }}>ZenRia</span>
-            </div>
-            {hasSuggestion && (
-              <span className="absolute -top-1 -right-1 flex items-center justify-center">
-                <span className="absolute w-5 h-5 bg-emerald-400 rounded-full animate-ping opacity-50" />
-                <span className="relative w-4 h-4 bg-emerald-400 rounded-full border-2 border-white" />
-              </span>
-            )}
-          </button>
-        </div>
-      )}
-
       {/* ── Sidebar Panel ───────────────────────────────────────────── */}
-      <div
-        className={cn(
-          "fixed top-0 right-0 z-50 h-full w-[420px] max-w-[90vw]",
-          "bg-background border-l shadow-2xl flex flex-col",
-          "transition-transform duration-300 ease-out",
-          isOpen ? "translate-x-0" : "translate-x-full",
-        )}
-      >
+      <div className={panelWrapperClass}>
         {/* Header */}
         <div className={cn("flex items-center justify-between px-4 py-3 border-b bg-gradient-to-r", theme.headerBg)}>
           <div className="flex items-center gap-3">
@@ -881,8 +865,8 @@ export function RiaSidebar() {
         </div>
       </div>
 
-      {/* Backdrop on mobile */}
-      {isOpen && (
+      {/* Backdrop on mobile (overlay mode only) */}
+      {!embedded && isOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm md:hidden"
           onClick={() => setIsOpen(false)}

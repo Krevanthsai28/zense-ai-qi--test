@@ -49,8 +49,8 @@ export function RiskOverview({ report }: RiskOverviewProps) {
   const severities: FindingSeverity[] = ["critical", "high", "medium", "low", "info"];
   const maxCount = Math.max(...severities.map((s) => findings_by_severity[s] ?? 0), 1);
 
-  const completedAgents = agent_results.filter((a) => a.status === "completed").length;
-  const failedAgents = agent_results.filter((a) => a.status === "failed").length;
+  const completedAgents = (agent_results ?? []).filter((a) => a.status === "completed").length;
+  const failedAgents = (agent_results ?? []).filter((a) => a.status === "failed").length;
 
   return (
     <div className="space-y-6">

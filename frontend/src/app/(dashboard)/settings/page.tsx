@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import {
   Bot, Brain, Database, Save, Loader2, CheckCircle2,
   AlertTriangle, Sun, Moon, Monitor, Bell, BellOff,
-  User, Mail, Shield, Sparkles, ChevronDown,
+  User, Mail, Shield, Sparkles, ChevronDown, Cpu,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,7 @@ import {
 } from "@/modules/ria/services/ria-config.service";
 import { getStoredUser } from "@/modules/auth/services/mock-auth.service";
 import type { User as AuthUser } from "@/modules/auth/types";
+import { SystemPrerequisitesPanel } from "@/modules/system-health/components/SystemPrerequisitesPanel";
 
 /* ── Collapsible Section ───────────────────────────────────────────────────── */
 function CollapsibleSection({
@@ -543,6 +544,17 @@ export default function SettingsPage() {
         ) : (
           <p className="text-sm text-muted-foreground">No user session found.</p>
         )}
+      </CollapsibleSection>
+
+      {/* ── Environment Health ───────────────────────────────────────────── */}
+      <CollapsibleSection
+        icon={<Cpu className="w-5 h-5 text-white" />}
+        iconBg="bg-gradient-to-br from-slate-500 to-zinc-700"
+        title="Environment Health"
+        description="Verify system prerequisites: Podman, Python 3.10+, Node.js 18+, Tesseract OCR"
+        defaultOpen={false}
+      >
+        <SystemPrerequisitesPanel />
       </CollapsibleSection>
     </div>
   );

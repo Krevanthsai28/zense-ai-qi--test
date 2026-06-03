@@ -47,7 +47,7 @@ export function AccessibilityWorkspace() {
   const { Icon, gradient } = getAgentIcon("accessibility-intelligence");
 
   // Pipeline context (only set when navigated to from a project pipeline)
-  const { context: pipelineContext, backUrl, clearContext, getOwnOutput, getRunHistory, saveOutput, validateOutput } = usePipelineContext();
+  const { context: pipelineContext, backUrl, getOwnOutput, getRunHistory, saveOutput, validateOutput } = usePipelineContext();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const hasLoadedViewResults = useRef(false);
   const hasSavedResult = useRef(false);
@@ -117,10 +117,9 @@ export function AccessibilityWorkspace() {
 
   const handleBackToProject = useCallback(() => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
-  }, [pipelineContext, clearContext, router, backUrl]);
+  }, [pipelineContext, router, backUrl]);
 
   const resetAll = useCallback(() => {
     resetAudit();

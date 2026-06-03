@@ -126,7 +126,7 @@ export function CaseGeniWorkspace() {
     setResult,
   } = useCaseGeni();
   const { Icon, gradient } = getAgentIcon("casegeni");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getInputFromPreviousAgent, getOwnOutput, getRunHistory, selectRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [pipelineInput, setPipelineInput] = useState<DeepSpeciOutput | null>(null);
   const [usePipelineInput, setUsePipelineInput] = useState(true);
@@ -245,7 +245,6 @@ export function CaseGeniWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };
@@ -622,6 +621,14 @@ export function CaseGeniWorkspace() {
           <ResultsDashboard
             result={result}
             selectedRunId={selectedRunId}
+            onResultChange={(next) => {
+              setResult(next);
+              // Persist edits to pipeline data so the next agent reads the
+              // updated test cases (and approval state is durable across reloads).
+              if (pipelineContext) {
+                updateOutput("casegeni", next, selectedRunId ?? undefined);
+              }
+            }}
             providerId={config.providerId}
             filterDomains={sectorConfig?.kbDomains}
             fetchProjects={fetchKBProjects}

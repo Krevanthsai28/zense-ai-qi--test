@@ -24,6 +24,8 @@ export type ExecutionTag =
   | "Parity"
   | "Migration";
 
+export type ApprovalStatus = "approved" | "rejected" | "pending";
+
 export interface TestCase {
   test_case_id: string;
   story_id: string;
@@ -52,6 +54,14 @@ export interface TestCase {
   reviewer_score?: number;
   reviewer_grade?: ReviewGrade | string;
   review_profile?: string;
+  // ─── Edit / approval workflow ──────────────────────────────────────────────
+  // approval_status defaults to undefined (≈ approved, for backwards compat at
+  // pipeline handoff). When the user edits a test case it flips to "pending"
+  // and must be re-approved before being sent to downstream agents.
+  approval_status?: ApprovalStatus;
+  approved_by?: string;
+  approved_at?: string;
+  edited?: boolean;
 }
 
 // ─── Domain analysis ──────────────────────────────────────────────────────────

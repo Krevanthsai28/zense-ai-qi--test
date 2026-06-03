@@ -198,6 +198,12 @@ install_python() {
     $PIP install --quiet -r requirements.txt
   else
     # Mac/Linux: create a per-agent venv and install into it.
+    # Treat a venv as broken if pip is missing (e.g. created against a
+    # Python version that's since been removed) and recreate it.
+    if [ -d ".venv" ] && [ ! -x ".venv/bin/pip" ]; then
+      echo "  Found broken .venv (missing pip) — recreating"
+      rm -rf .venv
+    fi
     if [ ! -d ".venv" ]; then
       $SYS_PY -m venv .venv
       echo "  Created .venv"
@@ -272,6 +278,9 @@ install_python "datageni" "$AGENTS/datageni"
 # 15. Payments Rail QE — Rail-aware test scenario generator (Python FastAPI — port 8012)
 install_python "payments-rail" "$AGENTS/payments-rail"
 
+# 16. Visual Detector — Figma-to-live visual comparison (Python FastAPI — port 8013)
+install_python "visual-detector" "$AGENTS/visual-detector/backend"
+
 # ── Playwright browser binaries ──────────────────────────────────────────────
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."
@@ -281,6 +290,10 @@ echo "  ✓ Playwright browsers installed (auto-playpilot)"
 cd "$AGENTS/Accessibility"
 npx playwright install chromium 2>&1 | tail -1
 echo "  ✓ Playwright browsers installed (accessibility)"
+cd "$AGENTS/visual-detector/playwright-runner"
+npm install --silent 2>&1 | tail -3
+npx playwright install chromium 2>&1 | tail -1
+echo "  ✓ Playwright browsers installed (visual-detector)"
 cd "$ROOT"
 
 # ── Environment file setup ───────────────────────────────────────────────────
@@ -498,6 +511,69 @@ else
   echo "  ⚠ [backend] Skipping .env scaffold and Prisma setup — bring up Postgres on :${BACKEND_DB_PORT} and re-run."
 fi
 
+# ── Visual Detector .env (mirrors DATABASE_URL + ENCRYPTION_KEY from backend) ─
+write_visual_detector_env() {
+  local vd_env="$AGENTS/visual-detector/backend/.env"
+  local vd_example="$AGENTS/visual-detector/backend/.env.example"
+  local backend_env="$BACKEND_DIR/.env"
+
+  if [ -f "$vd_env" ]; then
+    echo "  ✓ [visual-detector] .env already exists"
+    return 0
+  fi
+
+  if [ ! -f "$vd_example" ]; then
+    echo "  ⚠ [visual-detector] .env.example missing — skipping"
+    return 0
+  fi
+
+  if [ ! -f "$backend_env" ]; then
+    echo "  ⚠ [visual-detector] backend/.env not found — cannot derive DATABASE_URL / ENCRYPTION_KEY"
+    cp "$vd_example" "$vd_env"
+    echo "  ⚠ [visual-detector] Copied .env.example as-is — edit manually"
+    return 0
+  fi
+
+  echo "▶ [visual-detector] Generating .env from backend/.env values..."
+  cp "$vd_example" "$vd_env"
+
+  PY_BIN="python3"
+  command -v python3 &>/dev/null || PY_BIN="python"
+
+  "$PY_BIN" - "$vd_env" "$backend_env" <<'PY'
+import sys, re, pathlib
+
+vd_path = pathlib.Path(sys.argv[1])
+backend_path = pathlib.Path(sys.argv[2])
+
+vd_text = vd_path.read_text()
+backend_text = backend_path.read_text()
+
+def read_kv(text, key):
+    m = re.search(rf'^{re.escape(key)}\s*=\s*"?([^"\n]*)"?', text, re.MULTILINE)
+    return m.group(1) if m else None
+
+def replace_kv(text, key, value):
+    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(f'{key}="{value}"', text, count=1)
+    return text + f'\n{key}="{value}"\n'
+
+db_url = read_kv(backend_text, "DATABASE_URL")
+enc_key = read_kv(backend_text, "ENCRYPTION_KEY")
+
+if db_url:
+    vd_text = replace_kv(vd_text, "DATABASE_URL", db_url)
+if enc_key:
+    vd_text = replace_kv(vd_text, "ENCRYPTION_KEY", enc_key)
+
+vd_path.write_text(vd_text)
+PY
+  echo "  ✓ [visual-detector] .env written (DATABASE_URL + ENCRYPTION_KEY from backend/.env)"
+}
+
+write_visual_detector_env
+
 # ── Knowledge Base Podman data setup ──────────────────────────────────────────
 echo ""
 if ! command -v podman &>/dev/null; then
@@ -533,6 +609,31 @@ fi
 echo ""
 echo "========================================"
 echo "  ✓ All dependencies installed!"
+echo ""
+
+# ── Start OWASP ZAP daemon ───────────────────────────────────────────────────
+if command -v podman &>/dev/null || command -v docker &>/dev/null; then
+  _ZAP_RT="$(command -v podman 2>/dev/null || command -v docker 2>/dev/null)"
+  echo "▶ Starting OWASP ZAP daemon..."
+  if "$_ZAP_RT" ps --filter name=zap-daemon --format '{{.Names}}' 2>/dev/null | grep -q zap-daemon; then
+    echo "  ✓ OWASP ZAP daemon already running → http://localhost:8080"
+  else
+    "$_ZAP_RT" rm -f zap-daemon 2>/dev/null || true
+    "$_ZAP_RT" run -d --name zap-daemon -p 8080:8080 \
+      ghcr.io/zaproxy/zaproxy:stable \
+      zap.sh -daemon -host 0.0.0.0 -port 8080 \
+      -config api.disablekey=true \
+      -config 'api.addrs.addr(0).name=.*' \
+      -config 'api.addrs.addr(0).enabled=true' \
+      >/dev/null 2>&1 && \
+      echo "  ✓ OWASP ZAP daemon started → http://localhost:8080" || \
+      echo "  ⚠ OWASP ZAP failed to start (run: make zap-start)"
+  fi
+else
+  echo "  ⚠ No container runtime found — OWASP ZAP skipped."
+  echo "    Install Podman Desktop (https://podman-desktop.io) then run: make zap-start"
+fi
+
 echo ""
 echo "  Next steps:"
 echo "    1. Verify agents/.env has your API keys"

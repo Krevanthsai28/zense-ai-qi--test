@@ -125,7 +125,7 @@ export function streamAnalyze(
 
 export async function cancelAnalysis(taskId: string): Promise<void> {
   await fetch(
-    `${BASE_URL}/analyze/cancel?task_id=${encodeURIComponent(taskId)}`,
+    `${API_BASE_URL}/agents/defect-intelligence/cancel?task_id=${encodeURIComponent(taskId)}`,
     { method: "POST" },
   );
 }
@@ -133,7 +133,7 @@ export async function cancelAnalysis(taskId: string): Promise<void> {
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${BASE_URL}/health`);
+  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`);
   if (!res.ok) throw new Error("Defect Intelligence service unreachable");
   return res.json();
 }
