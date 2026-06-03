@@ -1,10 +1,12 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
+import type React from "react";
 import {
   Activity,
   AlertCircle,
   BarChart2,
+  ChevronDown,
   Loader2,
   Play,
   RefreshCw,
@@ -26,20 +28,26 @@ import type {
   RampSchedulePoint,
 } from "../../types";
 
-// ─── Props ───────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Props ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 interface LoadProfilePanelProps {
   personaModel: BrownfieldResult["persona_model"];
   endpoints: BrownfieldEndpointStat[];
   peakTps: number;
+  /** When true, labels say "Journey" instead of "Persona" */
+  journeyMode?: boolean;
+  /** Optional custom expand content per allocation row */
+  expandContent?: (allocation: PersonaAllocation) => React.ReactNode;
 }
 
-// ─── Main component ──────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Main component ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 export function LoadProfilePanel({
   personaModel,
   endpoints,
   peakTps,
+  journeyMode = false,
+  expandContent,
 }: LoadProfilePanelProps) {
   const [mode, setMode] = useState<"auto" | "manual">("manual");
   const [targetVu, setTargetVu] = useState<number>(200);
@@ -48,11 +56,11 @@ export function LoadProfilePanel({
   const [steadyMin, setSteadyMin] = useState<number>(45);
   const [rampDownMin, setRampDownMin] = useState<number>(5);
 
-  // Think time — "observed" uses trace data; "custom" lets the user set a min/max range.
+  // Think time ΓÇö "observed" uses trace data; "custom" lets the user set a min/max range.
   const [thinkMode, setThinkMode] = useState<"observed" | "custom">("observed");
   const [thinkMinSec, setThinkMinSec] = useState<number>(3);
   const [thinkMaxSec, setThinkMaxSec] = useState<number>(5);
-  // Advanced Gaussian σ (hidden under an expander; defaults to 1 when custom range is used).
+  // Advanced Gaussian ╧â (hidden under an expander; defaults to 1 when custom range is used).
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [sigmaFactor, setSigmaFactor] = useState<number>(0);
 
@@ -90,6 +98,8 @@ export function LoadProfilePanel({
       <LoadProfileResults
         profile={profile}
         onReset={() => setProfile(null)}
+        journeyMode={journeyMode}
+        expandContent={expandContent}
       />
     );
   }
@@ -100,7 +110,7 @@ export function LoadProfilePanel({
         <div>
           <h3 className="font-semibold text-sm">Load Profile Configuration</h3>
           <p className="text-xs text-muted-foreground">
-            Generate VU distribution, pacing, and ramp schedule from the persona model.
+            Generate VU distribution, pacing, and ramp schedule from the {journeyMode ? "journey" : "persona"} model.
           </p>
         </div>
 
@@ -116,7 +126,7 @@ export function LoadProfilePanel({
             active={mode === "manual"}
             onClick={() => setMode("manual")}
             title="Manual (set target VUs)"
-            description="Specify VU count — pacing locked to observed TPS"
+            description="Specify VU count ΓÇö pacing locked to observed TPS"
           />
         </div>
 
@@ -230,7 +240,7 @@ export function LoadProfilePanel({
                     onChange={(e) => setThinkMinSec(Math.max(0, Number(e.target.value)))}
                   />
                 </div>
-                <span className="text-muted-foreground text-sm mt-4">–</span>
+                <span className="text-muted-foreground text-sm mt-4">ΓÇô</span>
                 <div className="flex-1 space-y-1">
                   <Label className="text-[10px] text-muted-foreground">Max (seconds)</Label>
                   <Input
@@ -244,32 +254,32 @@ export function LoadProfilePanel({
                 </div>
               </div>
               <p className="text-[10px] text-muted-foreground">
-                Gaussian mean = {(((thinkMinSec + thinkMaxSec) / 2)).toFixed(1)} s &nbsp;± {((thinkMaxSec - thinkMinSec) / 2).toFixed(1)} s std — VU count will be sized for this range.
+                Gaussian meanΓÇë=ΓÇë{(((thinkMinSec + thinkMaxSec) / 2)).toFixed(1)}ΓÇësΓÇë&nbsp;┬▒ΓÇë{((thinkMaxSec - thinkMinSec) / 2).toFixed(1)}ΓÇës stdΓÇëΓÇöΓÇëVU count will be sized for this range.
               </p>
             </div>
           )}
 
-          {/* Advanced: σ factor */}
+          {/* Advanced: ╧â factor */}
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
             className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
           >
-            <span>{showAdvanced ? "▾" : "▸"}</span>
-            Advanced — Gaussian percentile (σ factor)
+            <span>{showAdvanced ? "Γû╛" : "Γû╕"}</span>
+            Advanced ΓÇö Gaussian percentile (╧â factor)
           </button>
 
           {showAdvanced && (
             <div className="space-y-2 pl-3 border-l-2 border-muted">
               <p className="text-[10px] text-muted-foreground">
-                Scales effective think = μ + σ × std. Use this to size VUs for slower-user percentiles.
+                Scales effective thinkΓÇë=ΓÇë╬╝ΓÇë+ΓÇë╧âΓÇë├ùΓÇëstd. Use this to size VUs for slower-user percentiles.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {([
-                  { v: 0,     label: "0 — Mean" },
-                  { v: 1.0,   label: "1σ — 84th" },
-                  { v: 1.645, label: "1.645σ — 95th" },
-                  { v: 2.0,   label: "2σ — 97.7th" },
+                  { v: 0,     label: "0ΓÇëΓÇöΓÇëMean" },
+                  { v: 1.0,   label: "1╧âΓÇëΓÇöΓÇë84th" },
+                  { v: 1.645, label: "1.645╧âΓÇëΓÇöΓÇë95th" },
+                  { v: 2.0,   label: "2╧âΓÇëΓÇöΓÇë97.7th" },
                 ] as { v: number; label: string }[]).map((p) => (
                   <button
                     key={p.v}
@@ -324,22 +334,27 @@ export function LoadProfilePanel({
 
       {!personaModel.available && (
         <div className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
-          Persona model is unavailable — run traffic analysis first to enable load profile
-          generation.
+          {journeyMode
+            ? "Journey model is unavailable ΓÇö run the Greenfield pipeline first to enable load profile generation."
+            : "Persona model is unavailable ΓÇö run traffic analysis first to enable load profile generation."}
         </div>
       )}
     </div>
   );
 }
 
-// ─── Results view ─────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Results view ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function LoadProfileResults({
   profile,
   onReset,
+  journeyMode = false,
+  expandContent,
 }: {
   profile: LoadProfile;
   onReset: () => void;
+  journeyMode?: boolean;
+  expandContent?: (allocation: PersonaAllocation) => React.ReactNode;
 }) {
   const totalMin = (profile.total_duration_sec / 60).toFixed(1);
   const rampUpMin = (profile.ramp_up_sec / 60).toFixed(1);
@@ -371,7 +386,7 @@ function LoadProfileResults({
         <KpiCard
           label="Test Duration"
           value={`${totalMin} min`}
-          sub={`${rampUpMin}↑ · ${steadyMin} · ${rampDownMin}↓`}
+          sub={`${rampUpMin}Γåæ ┬╖ ${steadyMin} ┬╖ ${rampDownMin}Γåô`}
           Icon={Clock}
           grad="from-emerald-500/15 to-teal-500/5"
           ring="ring-emerald-500/20"
@@ -381,7 +396,7 @@ function LoadProfileResults({
         <KpiCard
           label="Mode"
           value={profile.mode.charAt(0).toUpperCase() + profile.mode.slice(1)}
-          sub={profile.think_sigma_factor > 0 ? `σ = ${profile.think_sigma_factor.toFixed(3)}` : undefined}
+          sub={profile.think_sigma_factor > 0 ? `╧âΓÇë=ΓÇë${profile.think_sigma_factor.toFixed(3)}` : undefined}
           Icon={Activity}
           grad="from-amber-500/15 to-orange-500/5"
           ring="ring-amber-500/20"
@@ -390,25 +405,25 @@ function LoadProfileResults({
         />
       </div>
 
-      {/* TPS-lock info box — manual mode only */}
+      {/* TPS-lock info box ΓÇö manual mode only */}
       {profile.mode === "manual" && (
         <div className="flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/20 px-4 py-2.5 text-xs text-blue-700 dark:text-blue-400">
           <Timer className="w-3.5 h-3.5 shrink-0" />
           <span>
-            Locked to <strong>{profile.observed_tps_used.toFixed(4)} txn/s</strong> — increasing VUs
+            Locked to <strong>{profile.observed_tps_used.toFixed(4)} txn/s</strong> ΓÇö increasing VUs
             extends pacing, not throughput. See <em>Rec. think time</em> column for per-persona
             values.
           </span>
         </div>
       )}
 
-      {/* Gaussian timer info — when σ > 0 */}
+      {/* Gaussian timer info ΓÇö when ╧â > 0 */}
       {profile.think_sigma_factor > 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/20 px-4 py-2.5 text-xs text-violet-700 dark:text-violet-400">
           <Activity className="w-3.5 h-3.5 shrink-0" />
           <span>
-            Gaussian timer: σ = <strong>{profile.think_sigma_factor.toFixed(3)}</strong> applied —
-            effective think = μ + {profile.think_sigma_factor.toFixed(3)} × σ. VU counts sized for this percentile.
+            Gaussian timer: ╧âΓÇë=ΓÇë<strong>{profile.think_sigma_factor.toFixed(3)}</strong> applied ΓÇö
+            effective thinkΓÇë=ΓÇë╬╝ΓÇë+ΓÇë{profile.think_sigma_factor.toFixed(3)}ΓÇë├ùΓÇë╧â. VU counts sized for this percentile.
           </span>
         </div>
       )}
@@ -419,11 +434,11 @@ function LoadProfileResults({
           <Timer className="w-3.5 h-3.5 shrink-0" />
           <span>
             Custom think time range:{" "}
-            <strong>{(profile.think_override_min_ms / 1000).toFixed(1)} s</strong>
-            {" "}–{" "}
-            <strong>{(profile.think_override_max_ms / 1000).toFixed(1)} s</strong>
-            {" "}(mean {((profile.think_override_min_ms + profile.think_override_max_ms) / 2000).toFixed(1)} s
-            , ±{((profile.think_override_max_ms - profile.think_override_min_ms) / 2000).toFixed(1)} s std).
+            <strong>{(profile.think_override_min_ms / 1000).toFixed(1)}ΓÇës</strong>
+            {" "}ΓÇô{" "}
+            <strong>{(profile.think_override_max_ms / 1000).toFixed(1)}ΓÇës</strong>
+            {" "}(meanΓÇë{((profile.think_override_min_ms + profile.think_override_max_ms) / 2000).toFixed(1)}ΓÇës
+            , ┬▒{((profile.think_override_max_ms - profile.think_override_min_ms) / 2000).toFixed(1)}ΓÇës std).
             Trace think times overridden.
           </span>
         </div>
@@ -439,7 +454,7 @@ function LoadProfileResults({
           <table className="w-full text-xs">
             <thead className="bg-muted/30">
               <tr className="text-left">
-                <th className="py-2 px-4">Persona</th>
+                <th className="py-2 px-4">{journeyMode ? "Journey" : "Persona"}</th>
                 <th className="py-2 px-4 text-right">VUs</th>
                 <th className="py-2 px-4 text-right">Traffic %</th>
                 <th className="py-2 px-4 text-right">Iter. dur (s)</th>
@@ -449,12 +464,11 @@ function LoadProfileResults({
                 <th className="py-2 px-4 text-right" title="How much the think time varied in real traffic (standard deviation)">Variation (ms)</th>
                 <th className="py-2 px-4 text-right" title="Think time that will be scripted into the load test">Script Think (ms)</th>
                 <th className="py-2 px-4 text-right">Steps</th>
-                <th className="py-2 px-4">Journey</th>
               </tr>
             </thead>
             <tbody>
               {profile.allocations.map((a) => (
-                <AllocationRow key={a.name} allocation={a} />
+                <AllocationRow key={a.name} allocation={a} expandContent={expandContent} />
               ))}
             </tbody>
           </table>
@@ -483,33 +497,93 @@ function LoadProfileResults({
   );
 }
 
-function AllocationRow({ allocation: a }: { allocation: PersonaAllocation }) {
+function AllocationRow({
+  allocation: a,
+  expandContent,
+}: {
+  allocation: PersonaAllocation;
+  expandContent?: (a: PersonaAllocation) => React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  // Default expand content: numbered list of journey steps
+  const defaultContent =
+    a.journey_steps.length > 0 ? (
+      <div className="space-y-2 py-1">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Transaction steps
+        </p>
+        <ol className="space-y-1">
+          {a.journey_steps.map((step, i) => (
+            <li key={i} className="flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-semibold text-muted-foreground shrink-0">
+                {i + 1}
+              </span>
+              <span className="text-xs font-mono">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) : null;
+
+  const content = expandContent ? expandContent(a) : defaultContent;
+
   return (
-    <tr className="border-t hover:bg-muted/20 transition-colors">
-      <td className="py-2 px-4 font-medium">{a.name}</td>
-      <td className="py-2 px-4 text-right font-semibold">{a.allocated_vus}</td>
-      <td className="py-2 px-4 text-right">{a.traffic_share_pct.toFixed(1)}%</td>
-      <td className="py-2 px-4 text-right">{a.pacing_sec.toFixed(1)}</td>
-      <td className="py-2 px-4 text-right">{a.iteration_rate.toFixed(4)}</td>
-      <td className="py-2 px-4 text-right">{a.target_tps.toFixed(4)}</td>
-      <td className="py-2 px-4 text-right text-muted-foreground" title="Average think time from traffic traces">
-        {a.think_time_mean_ms.toFixed(0)}
-      </td>
-      <td className="py-2 px-4 text-right text-muted-foreground" title="How much think time varied in traces">
-        ±{a.think_time_std_ms.toFixed(0)}
-      </td>
-      <td className="py-2 px-4 text-right font-semibold text-violet-700" title="Think time scripted into the load test (Gaussian mean + σ offset if set)">
-        {a.gaussian_think_ms.toFixed(0)}
-      </td>
-      <td className="py-2 px-4 text-right">{a.step_count}</td>
-      <td className="py-2 px-4 max-w-xs truncate font-mono text-[10px] text-muted-foreground">
-        {a.journey_steps.join(" → ")}
-      </td>
-    </tr>
+    <>
+      <tr
+        className="border-t hover:bg-muted/20 transition-colors cursor-pointer select-none"
+        onClick={() => content && setExpanded((v) => !v)}
+      >
+        <td className="py-2 px-4 font-medium">
+          <span className="flex items-center gap-1.5">
+            {content && (
+              <ChevronDown
+                className={cn(
+                  "w-3.5 h-3.5 text-muted-foreground transition-transform duration-150 shrink-0",
+                  expanded && "rotate-180",
+                )}
+              />
+            )}
+            {a.name}
+          </span>
+        </td>
+        <td className="py-2 px-4 text-right font-semibold">{a.allocated_vus}</td>
+        <td className="py-2 px-4 text-right">{a.traffic_share_pct.toFixed(1)}%</td>
+        <td className="py-2 px-4 text-right">{a.pacing_sec.toFixed(1)}</td>
+        <td className="py-2 px-4 text-right">{a.iteration_rate.toFixed(4)}</td>
+        <td className="py-2 px-4 text-right">{a.target_tps.toFixed(4)}</td>
+        <td
+          className="py-2 px-4 text-right text-muted-foreground"
+          title="Average think time from traffic traces"
+        >
+          {a.think_time_mean_ms.toFixed(0)}
+        </td>
+        <td
+          className="py-2 px-4 text-right text-muted-foreground"
+          title="How much think time varied in traces"
+        >
+          ┬▒{a.think_time_std_ms.toFixed(0)}
+        </td>
+        <td
+          className="py-2 px-4 text-right font-semibold text-violet-700"
+          title="Think time scripted into the load test (Gaussian mean + ╧â offset if set)"
+        >
+          {a.gaussian_think_ms.toFixed(0)}
+        </td>
+        <td className="py-2 px-4 text-right">{a.step_count}</td>
+      </tr>
+      {expanded && content && (
+        <tr className="bg-muted/10 border-t">
+          <td colSpan={10} className="px-8 py-3">
+            {content}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
-// ─── Ramp Chart (custom SVG) ─────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Ramp Chart (custom SVG) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function RampChart({
   schedule,
@@ -699,7 +773,7 @@ function RampChart({
   );
 }
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Sub-components ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function ModeCard({
   active,

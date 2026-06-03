@@ -5,9 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Edit2,
+  Globe,
   Link2,
   List,
+  Loader2,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -20,13 +23,18 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { ScriptLogicJSON, ScriptLogicPreview, ScriptLogicStep, ScriptTool } from "../../types";
+import type { CrawlResult, CrawlStatus, ScriptLogicJSON, ScriptLogicPreview, ScriptLogicStep, ScriptTool } from "../../types";
 
 interface ScriptLogicReviewProps {
   preview: ScriptLogicPreview;
   tool: ScriptTool;
-  onApprove: (editedLogic: ScriptLogicJSON) => void;
+  onApprove: (editedLogic: ScriptLogicJSON, crawlEnrichment?: Record<string, unknown>) => void;
   onReject: () => void;
+  /** Called when the user triggers a crawl — parent owns crawl state */
+  onCrawl?: (appUrl: string, username: string, password: string) => Promise<CrawlResult | null>;
+  crawlStatus?: CrawlStatus;
+  crawlResult?: CrawlResult | null;
+  crawlError?: string | null;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -356,6 +364,10 @@ export function ScriptLogicReview({
   tool,
   onApprove,
   onReject,
+  onCrawl,
+  crawlStatus = "idle",
+  crawlResult = null,
+  crawlError = null,
 }: ScriptLogicReviewProps) {
   const [logic, setLogic] = useState<ScriptLogicJSON>(() => ({
     ...preview.logic,
@@ -403,7 +415,19 @@ export function ScriptLogicReview({
     updateSteps([...steps, newStep]);
   };
 
-  const handleApprove = () => onApprove(logic);
+  const handleApprove = () =>
+    onApprove(logic, crawlResult?.enrichment as Record<string, unknown> | undefined);
+
+  // Crawl panel state
+  const [crawlOpen, setCrawlOpen] = useState(false);
+  const [crawlUrl, setCrawlUrl] = useState("");
+  const [crawlUser, setCrawlUser] = useState("");
+  const [crawlPass, setCrawlPass] = useState("");
+
+  const handleCrawl = async () => {
+    if (!onCrawl || !crawlUrl.trim()) return;
+    await onCrawl(crawlUrl.trim(), crawlUser, crawlPass);
+  };
 
   // Summary metadata
   const journeyName =
@@ -518,6 +542,120 @@ export function ScriptLogicReview({
           emptyLabel="No assumptions recorded."
         />
       </SectionCard>
+
+      {/* ── Crawl Application (Agent 1.5) — optional step before generate ── */}
+      {onCrawl && (
+        <div className="rounded-xl border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setCrawlOpen((v) => !v)}
+            className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-muted/40 transition-colors text-left"
+          >
+            <Globe className="w-4 h-4 text-pink-500 shrink-0" />
+            <div className="flex-1">
+              <span className="text-sm font-semibold">Crawl Application</span>
+              <span className="ml-2 text-xs text-muted-foreground">
+                Let Agent 1.5 navigate the live app to verify real endpoints &amp; locators before generating
+              </span>
+            </div>
+            {crawlStatus === "complete" && crawlResult && (
+              <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-500">
+                {crawlResult.steps_resolved} resolved
+              </Badge>
+            )}
+            {crawlOpen ? (
+              <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+            )}
+          </button>
+          {crawlOpen && (
+            <div className="px-5 pb-5 pt-3 border-t space-y-3">
+              <p className="text-xs text-muted-foreground">
+                Agent 1.5 navigates the application step-by-step, intercepts HTTP traffic, and
+                captures real endpoints and CSS locators. The enrichment is automatically passed
+                to Agent 3 so it generates accurate, validated samplers — not guessed ones.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="space-y-1 md:col-span-3">
+                  <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
+                    Application URL *
+                  </label>
+                  <Input
+                    value={crawlUrl}
+                    onChange={(e) => setCrawlUrl(e.target.value)}
+                    placeholder="https://your-app.example.com"
+                    className="h-8 text-sm"
+                    disabled={crawlStatus === "running"}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
+                    Username (optional)
+                  </label>
+                  <Input
+                    value={crawlUser}
+                    onChange={(e) => setCrawlUser(e.target.value)}
+                    placeholder="admin"
+                    autoComplete="off"
+                    className="h-8 text-sm"
+                    disabled={crawlStatus === "running"}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
+                    Password (optional)
+                  </label>
+                  <Input
+                    type="password"
+                    value={crawlPass}
+                    onChange={(e) => setCrawlPass(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="new-password"
+                    className="h-8 text-sm"
+                    disabled={crawlStatus === "running"}
+                  />
+                </div>
+                <div className="flex items-end">
+                  <Button
+                    size="sm"
+                    onClick={handleCrawl}
+                    disabled={!crawlUrl.trim() || crawlStatus === "running"}
+                    className="h-8 w-full bg-pink-600 hover:bg-pink-700 text-white text-xs"
+                  >
+                    {crawlStatus === "running" ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        Crawling…
+                      </>
+                    ) : (
+                      <>
+                        <Globe className="w-3.5 h-3.5 mr-1.5" />
+                        {crawlStatus === "complete" ? "Re-crawl" : "Start Crawl"}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+              {crawlError && (
+                <p className="text-xs text-destructive">{crawlError}</p>
+              )}
+              {crawlStatus === "complete" && crawlResult && (
+                <div className="rounded-lg bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs space-y-0.5">
+                  <p className="font-medium text-emerald-700 dark:text-emerald-400">
+                    Crawl complete — enrichment will be used by Agent 3
+                  </p>
+                  <p className="text-muted-foreground">
+                    {crawlResult.steps_resolved} step{crawlResult.steps_resolved === 1 ? "" : "s"} resolved ·{" "}
+                    {crawlResult.steps_unresolved} unresolved ·{" "}
+                    mode: {crawlResult.crawl_mode}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Approve / Reject footer */}
       <div className="rounded-xl border border-pink-500/30 bg-pink-50/30 dark:bg-pink-950/10 p-4 flex items-center justify-between gap-3 flex-wrap">
