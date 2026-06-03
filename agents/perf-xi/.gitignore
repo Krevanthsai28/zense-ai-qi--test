@@ -147,6 +147,7 @@ Thumbs.db
 .idea/
 
 workspace/
+script_automation/input/
 
 # ChromaDB vector store cache (runtime-generated, not source code)
 greenfield_workload/models/chromadb/

@@ -238,7 +238,7 @@ async function probeNuclei(): Promise<Pick<SecurityToolProbeStatus, "status" | "
     try {
       const { stdout } = await execFileAsync(cmd, ["-version"], { timeout: 4000 });
       const m = stdout.match(/Nuclei Engine Version:\s*v?([\d.]+)/i);
-      const version = m ? m[1] : stdout.split("\n")[0].trim() || "installed";
+      const version = m?.[1] ?? stdout.split("\n")[0]?.trim() ?? "installed";
       return { status: "running", version };
     } catch { /* try next candidate */ }
   }
@@ -251,7 +251,7 @@ async function detectPodman(): Promise<{ available: boolean; version: string | n
   try {
     const { stdout } = await execFileAsync("podman", ["--version"], { timeout: 4000 });
     const m = stdout.match(/podman version\s+([\d.]+)/i);
-    return { available: true, version: m ? m[1] : stdout.trim() };
+    return { available: true, version: m?.[1] ?? stdout.trim() };
   } catch {
     return { available: false, version: null };
   }
@@ -271,7 +271,7 @@ async function detectPython(): Promise<{ available: boolean; version: string | n
     try {
       const { stdout } = await execFileAsync(cmd, ["--version"], { timeout: 4000 });
       const m = (stdout + "").match(/Python\s+([\d.]+)/i);
-      if (m) return { available: true, version: m[1] };
+      if (m?.[1]) return { available: true, version: m[1] };
     } catch { /* try next */ }
   }
   return { available: false, version: null };
@@ -281,7 +281,7 @@ async function detectNodeJs(): Promise<{ available: boolean; version: string | n
   try {
     const { stdout } = await execFileAsync("node", ["--version"], { timeout: 4000 });
     const m = stdout.trim().match(/^v?([\d.]+)/);
-    return { available: true, version: m ? m[1] : stdout.trim() };
+    return { available: true, version: m?.[1] ?? stdout.trim() };
   } catch {
     return { available: false, version: null };
   }
@@ -309,7 +309,7 @@ async function detectTesseract(): Promise<{ available: boolean; version: string 
       const raw = (result.stdout ?? "") + (result.stderr ?? "");
       const m = raw.match(/tesseract\s+([\d.]+)/i);
       if (m || raw.toLowerCase().includes("tesseract")) {
-        return { available: true, version: m ? m[1] : "installed" };
+        return { available: true, version: m?.[1] ?? "installed" };
       }
     } catch { /* try next */ }
   }
@@ -520,10 +520,14 @@ export function installTool(toolId: SecurityToolId): EventEmitter {
 // ── Shared spawn helper ───────────────────────────────────────────────────────
 
 function runCommand(cmdArr: readonly string[], emitter: EventEmitter): void {
-  const [cmd, ...args] = cmdArr as string[];
+  const [cmd, ...args] = cmdArr;
+  if (!cmd) {
+    emitter.emit("exit", { code: 1, success: false, error: "Empty command" });
+    return;
+  }
   emitter.emit("data", `Running: ${cmd} ${args.join(" ")}`);
 
-  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] as const });
 
   child.stdout.on("data", (buf: Buffer) => {
     String(buf).split("\n").filter(Boolean).forEach((line) => emitter.emit("data", line));

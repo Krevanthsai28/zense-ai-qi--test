@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from "react";
 import {
+  crawlApplication,
+  fixAndRegenerateScript,
   generateScriptBundle,
   generateScriptLogic,
   runBrownfield,
@@ -10,12 +12,18 @@ import {
 import type {
   BrownfieldConfig,
   BrownfieldResult,
+  CrawlConfig,
+  CrawlResult,
+  CrawlStatus,
   GreenfieldConfig,
   GreenfieldResult,
   PerfXiProgress,
   PerfXiStatus,
   ScriptAutomationConfig,
   ScriptAutomationResult,
+  ScriptFixRequest,
+  ScriptFixResult,
+  ScriptFixStatus,
   ScriptLogicPreview,
   ScriptTool,
 } from "../types";
@@ -30,10 +38,23 @@ export interface UsePerfXiReturn {
   scriptLogic: ScriptLogicPreview | null;
   scriptResult: ScriptAutomationResult | null;
 
+  /** Agent 1.5 crawl enrichment state — independent of main status */
+  crawlResult: CrawlResult | null;
+  crawlStatus: CrawlStatus;
+  crawlError: string | null;
+
+  /** Fix loop — independent of the main `status` state */
+  scriptFixResult: ScriptFixResult | null;
+  fixStatus: ScriptFixStatus;
+  fixError: string | null;
+
   runGreenfieldFlow: (config: GreenfieldConfig) => Promise<void>;
   runBrownfieldFlow: (config: BrownfieldConfig) => Promise<void>;
   runScriptLogic: (config: ScriptAutomationConfig) => Promise<void>;
-  runScriptBundle: (journeyId: string, tool: ScriptTool, approvedLogic: Record<string, unknown>, options?: { model?: string; temperature?: number }) => Promise<void>;
+  runCrawl: (config: CrawlConfig) => Promise<CrawlResult | null>;
+  runScriptBundle: (journeyId: string, tool: ScriptTool, approvedLogic: Record<string, unknown>, options?: { model?: string; temperature?: number }, crawlEnrichment?: Record<string, unknown>) => Promise<void>;
+  runScriptFix: (req: ScriptFixRequest) => Promise<void>;
+  cancelScriptFix: () => void;
 
   reset: () => void;
 }
@@ -97,6 +118,18 @@ export function usePerfXi(): UsePerfXiReturn {
   const [scriptLogic, setScriptLogic] = useState<ScriptLogicPreview | null>(null);
   const [scriptResult, setScriptResult] = useState<ScriptAutomationResult | null>(null);
 
+  // Crawl enrichment state — independent of main status
+  const [crawlResult, setCrawlResult] = useState<CrawlResult | null>(null);
+  const [crawlStatus, setCrawlStatus] = useState<CrawlStatus>("idle");
+  const [crawlError, setCrawlError] = useState<string | null>(null);
+
+  // Fix loop state — independent of the main `status`
+  const [scriptFixResult, setScriptFixResult] = useState<ScriptFixResult | null>(null);
+  const [fixStatus, setFixStatus] = useState<ScriptFixStatus>("idle");
+  const [fixError, setFixError] = useState<string | null>(null);
+  // Soft-cancel flag: set to true to discard in-flight fix results
+  const fixCancelledRef = useRef(false);
+
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const clearInt = () => {
@@ -146,6 +179,9 @@ export function usePerfXi(): UsePerfXiReturn {
     setError(null);
     setScriptLogic(null);
     setScriptResult(null);
+    setCrawlResult(null);
+    setCrawlStatus("idle");
+    setCrawlError(null);
     setStatus("running");
     intervalRef.current = makeStageRunner(SCRIPT_LOGIC_STAGES, setProgress);
     try {
@@ -161,18 +197,35 @@ export function usePerfXi(): UsePerfXiReturn {
     }
   }, []);
 
+  const runCrawl = useCallback(async (config: CrawlConfig): Promise<CrawlResult | null> => {
+    setCrawlError(null);
+    setCrawlResult(null);
+    setCrawlStatus("running");
+    try {
+      const result = await crawlApplication(config);
+      setCrawlResult(result);
+      setCrawlStatus("complete");
+      return result;
+    } catch (err) {
+      setCrawlError(err instanceof Error ? err.message : "Crawl failed");
+      setCrawlStatus("error");
+      return null;
+    }
+  }, []);
+
   const runScriptBundle = useCallback(async (
     journeyId: string,
     tool: ScriptTool,
     approvedLogic: Record<string, unknown>,
     options?: { model?: string; temperature?: number },
+    crawlEnrichment?: Record<string, unknown>,
   ) => {
     setError(null);
     setScriptResult(null);
     setStatus("running");
     intervalRef.current = makeStageRunner(SCRIPT_BUNDLE_STAGES, setProgress);
     try {
-      const result = await generateScriptBundle(journeyId, tool, approvedLogic, options);
+      const result = await generateScriptBundle(journeyId, tool, approvedLogic, options, crawlEnrichment);
       clearInt();
       setProgress({ stage: "Complete", percent: 100, log: [...SCRIPT_BUNDLE_STAGES, "Complete"] });
       setScriptResult(result);
@@ -186,6 +239,7 @@ export function usePerfXi(): UsePerfXiReturn {
 
   const reset = useCallback(() => {
     clearInt();
+    fixCancelledRef.current = true;
     setStatus("idle");
     setProgress({ stage: "", percent: 0, log: [] });
     setError(null);
@@ -193,6 +247,51 @@ export function usePerfXi(): UsePerfXiReturn {
     setBrownfieldResult(null);
     setScriptLogic(null);
     setScriptResult(null);
+    setCrawlResult(null);
+    setCrawlStatus("idle");
+    setCrawlError(null);
+    setScriptFixResult(null);
+    setFixStatus("idle");
+    setFixError(null);
+  }, []);
+
+  const cancelScriptFix = useCallback(() => {
+    fixCancelledRef.current = true;
+    setFixStatus("idle");
+    setFixError(null);
+    setScriptFixResult(null);
+  }, []);
+
+  const runScriptFix = useCallback(async (req: ScriptFixRequest) => {
+    fixCancelledRef.current = false;
+    setFixError(null);
+    setScriptFixResult(null);
+    setFixStatus("running");
+    try {
+      const result = await fixAndRegenerateScript(req);
+      // Discard result if the user cancelled while the request was in-flight
+      if (fixCancelledRef.current) return;
+      setScriptFixResult(result);
+      setFixStatus("complete");
+      // Replace the main script result with the fixed version so the top
+      // panel immediately shows the corrected files and ZIP download.
+      setScriptResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              round: result.round,
+              files: result.files,
+              zip_url: result.zipUrl,
+              logic_json_url: result.logicJsonUrl,
+              generated_at: result.generatedAt,
+            }
+          : prev,
+      );
+    } catch (err) {
+      if (fixCancelledRef.current) return;
+      setFixError(err instanceof Error ? err.message : "Script fix failed");
+      setFixStatus("error");
+    }
   }, []);
 
   return {
@@ -203,10 +302,20 @@ export function usePerfXi(): UsePerfXiReturn {
     brownfieldResult,
     scriptLogic,
     scriptResult,
+    crawlResult,
+    crawlStatus,
+    crawlError,
+    scriptFixResult,
+    fixStatus,
+    fixError,
     runGreenfieldFlow,
     runBrownfieldFlow,
     runScriptLogic,
+    runCrawl,
     runScriptBundle,
+    runScriptFix,
+    cancelScriptFix,
     reset,
   };
 }
+

@@ -149,13 +149,13 @@ export function CaseGeniWorkspace() {
   // Apply template KB pre-selection
   useEffect(() => {
     if (kbPreSelectedIds.length > 0 && config.kb_project_ids?.length === 0) {
-      setConfig(prev => ({
-        ...prev,
+      setConfig({
+        ...config,
         kb_project_ids: kbPreSelectedIds,
         kb_connector_ids: resolvedConnectorIds,
         required_kb_connector: requiredKBConnectorName,
         kb_enabled: true,
-      }));
+      });
     } else if (requiredKBConnectorName && !config.required_kb_connector) {
       // Template requires a connector but the user already had KB selected;
       // still mirror the name + resolved IDs so the backend prompt hint fires.
