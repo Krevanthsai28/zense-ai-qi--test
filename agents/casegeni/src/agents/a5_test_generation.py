@@ -1,9 +1,137 @@
 from __future__ import annotations
 import json
+import os
+import threading
 import time
+import concurrent.futures
 from src.agents.base import AgentBase
 from src.llm.client import LLMClient, ContentFilterError
 from src.rag.retriever import RAGRetriever
+
+
+# ── Guidewire metadata helpers ────────────────────────────────────────────────────────────────────
+# Region → default 'state' value, used when no explicit jurisdiction is found
+# in the KB / AC. Values mirror what Guidewire customers typically use as their
+# top-level jurisdiction key.
+_GW_REGION_DEFAULT_STATE = {
+    "US":    "Multi-State",
+    "UK":    "United Kingdom",
+    "EU":    "Multi-Country (EU)",
+    "CA":    "Multi-Province",
+    "APAC":  "Multi-Country (APAC)",
+    "MULTI": "Multi-Region",
+}
+
+# Guidewire products inferred from the AC / blueprint module text.
+_GW_PRODUCT_HINTS = {
+    "policycenter":   "PolicyCenter",
+    "policy":         "PolicyCenter",
+    "submission":     "PolicyCenter",
+    "underwriting":   "PolicyCenter",
+    "quote":          "PolicyCenter",
+    "billingcenter":  "BillingCenter",
+    "billing":        "BillingCenter",
+    "invoice":        "BillingCenter",
+    "claimcenter":    "ClaimCenter",
+    "claim":          "ClaimCenter",
+    "fnol":           "ClaimCenter",
+    "loss":           "ClaimCenter",
+    "contactmanager": "ContactManager",
+    "contact":        "ContactManager",
+}
+
+_GW_LEVEL_BY_PRODUCT = {
+    "PolicyCenter":   "Submission",
+    "BillingCenter":  "Invoice",
+    "ClaimCenter":    "Claim",
+    "ContactManager": "Contact",
+}
+
+_GW_TXN_TYPES = [
+    "New Submission", "Renewal", "Rewrite", "Cancellation", "Endorsement",
+    "Reinstatement", "Audit", "FNOL", "Loss Details", "Payment", "Adjustment",
+]
+
+
+def _gw_region_default_state(kb_region: str | None, required_kb_connector: str | None) -> str:
+    """Resolve the default 'state' value from the optional kb_region or by
+    sniffing the connector name (e.g. 'Guidewire-UK', 'Guidewire-Europe')."""
+    if kb_region:
+        key = kb_region.strip().upper()
+        if key in _GW_REGION_DEFAULT_STATE:
+            return _GW_REGION_DEFAULT_STATE[key]
+    conn = (required_kb_connector or "").lower()
+    if "uk" in conn or "britain" in conn:
+        return _GW_REGION_DEFAULT_STATE["UK"]
+    if "eu" in conn or "europe" in conn:
+        return _GW_REGION_DEFAULT_STATE["EU"]
+    if "-ca" in conn or "canada" in conn:
+        return _GW_REGION_DEFAULT_STATE["CA"]
+    if "apac" in conn or "asia" in conn or "australia" in conn:
+        return _GW_REGION_DEFAULT_STATE["APAC"]
+    return _GW_REGION_DEFAULT_STATE["US"]
+
+
+def _gw_infer_product(bp: dict) -> str:
+    blob = " ".join([
+        (bp.get("module") or ""),
+        (bp.get("submodule") or ""),
+        (bp.get("domain") or ""),
+        (bp.get("story_title") or ""),
+        (bp.get("ac_text") or ""),
+    ]).lower()
+    for needle, product in _GW_PRODUCT_HINTS.items():
+        if needle in blob:
+            return product
+    return "PolicyCenter"  # vanilla Guidewire training data is PC-heavy
+
+
+def _gw_default_metadata(bp: dict, scenario_type: str | None, kb_region: str | None,
+                         required_kb_connector: str | None) -> dict:
+    """Sensible defaults used as a backstop when the LLM omits metadata or when
+    the offline fallback path runs. Values are intentionally conservative — the
+    LLM-supplied values (when valid) always win in _normalize_guidewire_metadata."""
+    product = _gw_infer_product(bp)
+    return {
+        "product":          product,
+        "functional_area":  (bp.get("submodule") or bp.get("module") or "Policy Info").title(),
+        "level":            _GW_LEVEL_BY_PRODUCT.get(product, "Submission"),
+        "transaction_type": "New Submission" if product == "PolicyCenter" else (
+                             "FNOL" if product == "ClaimCenter" else (
+                             "Payment" if product == "BillingCenter" else "New Contact")),
+        "state":            _gw_region_default_state(kb_region, required_kb_connector),
+        "test_type":        scenario_type or "Positive",
+    }
+
+
+def _normalize_guidewire_metadata(merged: dict, bp: dict, kb_region: str | None,
+                                    required_kb_connector: str | None) -> None:
+    """Ensure every Guidewire test case carries a complete guidewire_metadata
+    block. LLM-provided values are preserved; missing keys are backfilled from
+    the defaults derived from the blueprint, AC text, and kb_region.
+    Mutates 'merged' in place."""
+    defaults = _gw_default_metadata(
+        bp,
+        scenario_type=merged.get("scenario_type"),
+        kb_region=kb_region,
+        required_kb_connector=required_kb_connector,
+    )
+    incoming = merged.get("guidewire_metadata")
+    if not isinstance(incoming, dict):
+        incoming = {}
+    out = {}
+    for key, default_value in defaults.items():
+        val = incoming.get(key)
+        if isinstance(val, str) and val.strip():
+            out[key] = val.strip()
+        else:
+            out[key] = default_value
+    # Keep test_type in sync with scenario_type when scenario_type is one of the
+    # 4 functional types (Positive / Negative / Edge Case / Exception Handling).
+    _scen = merged.get("scenario_type")
+    if _scen in {"Positive", "Negative", "Edge Case", "Exception Handling"}:
+        out["test_type"] = _scen
+    merged["guidewire_metadata"] = out
 
 
 class A5TestGeneration(AgentBase):
@@ -257,7 +385,7 @@ class A5TestGeneration(AgentBase):
 
         merged["execution_tags"] = sorted(tags)
 
-    def _online_generate_from_groups(self, blueprints: list[dict], document_text: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None) -> tuple[list[dict], dict]:
+    def _online_generate_from_groups(self, blueprints: list[dict], document_text: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None, kb_context: str = "", required_kb_connector: str | None = None, kb_connector_ids: list[str] | None = None, kb_region: str | None = None) -> tuple[list[dict], dict]:
         # Use user-configured max_tokens (default 8192). Each rich test case costs ~550 tokens;
         # 4-8 test cases per AC requires ~2200-4400 tokens — 8192 gives safe headroom.
         # A5 generates full test cases (preconditions, test_data, steps, expected_result)
@@ -295,7 +423,53 @@ class A5TestGeneration(AgentBase):
                 }
             ac_groups[key]["blueprints"].append(bp)
 
-        doc_excerpt = document_text[:600].strip()
+        # Widen the document excerpt — 600 chars used to silently drop appended
+        # KB context. KB context now travels in its own prompt field below, so
+        # this excerpt only needs to convey the requirement itself.
+        doc_excerpt = document_text[:4000].strip()
+
+        # Domain-pack hint: when a pipeline template requires a specific
+        # connector (e.g. Guidewire), nudge the model to use real product
+        # navigation paths and to enumerate dropdown values verbatim from KB.
+        domain_pack_hint = ""
+        is_guidewire = False
+        if required_kb_connector:
+            connector_lc = required_kb_connector.lower()
+            if "guidewire" in connector_lc:
+                is_guidewire = True
+                _default_state = _gw_region_default_state(kb_region, required_kb_connector)
+                domain_pack_hint = (
+                    "DOMAIN PACK — Guidewire (PolicyCenter / ClaimCenter / BillingCenter / ContactManager):\n"
+                    "  - Use real PCF navigation paths in steps (e.g. 'Navigate to Desktop > Actions > New Submission', "
+                    "'Open Claim > FNOL > Loss Details', 'Account File > Policies > New Renewal').\n"
+                    "  - When a step interacts with a dropdown / typelist / picker that the KNOWLEDGE BASE CONTEXT "
+                    "enumerates, list the EXACT option values verbatim from the KB — do not paraphrase or invent values.\n"
+                    "  - Add an explicit verification step that asserts the dropdown shows the exact set of expected "
+                    "values (count and labels) before selecting one.\n"
+                    "  - Prefer Guidewire-native field names (PCF widget IDs / labels) in test_data over generic ones.\n"
+                    "\n"
+                    "GUIDEWIRE METADATA (MANDATORY — every test case MUST include a 'guidewire_metadata' object):\n"
+                    "  guidewire_metadata = {\n"
+                    "    'product':          one of ['PolicyCenter', 'BillingCenter', 'ClaimCenter', 'ContactManager'] — derive from the AC / KB module,\n"
+                    "    'functional_area':  the screen or section under test (e.g. 'Policy Info', 'Coverages', 'Producer', 'Underwriting', 'Forms', 'Billing', 'Claim Info'). Use the EXACT label from KB / AC if present.,\n"
+                    "    'level':            the record-level scope. For PolicyCenter use one of ['Submission', 'Policy', 'Quote', 'Account']. For ClaimCenter use one of ['Claim', 'Exposure']. For BillingCenter use one of ['Invoice', 'Account', 'Policy']. For ContactManager use 'Contact'.,\n"
+                    f"    'transaction_type': one of {_GW_TXN_TYPES}. Pick the closest match; default to 'New Submission' for PC, 'FNOL' for CC, 'Payment' for BC.,\n"
+                    "    'state':            jurisdiction — see STATE DERIVATION RULES below.,\n"
+                    "    'test_type':        mirror scenario_type EXACTLY (Positive / Negative / Edge Case / Exception Handling / or the NF subtype).\n"
+                    "  }\n"
+                    "\n"
+                    "STATE DERIVATION RULES (apply in this priority order):\n"
+                    "  1. If knowledge_base_context explicitly lists jurisdiction codes / names, pick ONE exact value from that list.\n"
+                    "  2. Else if ac_text or document_excerpt names a jurisdiction (US state, Canadian province, UK country, EU country), use that exact name in FULL form (e.g. 'California' not 'CA', 'United Kingdom' not 'GB').\n"
+                    f"  3. Else default to '{_default_state}' (derived from kb_region='{kb_region or 'auto'}' / connector='{required_kb_connector}').\n"
+                    "  4. Never invent a jurisdiction that isn't in the KB or AC. For Negative tests targeting invalid-jurisdiction validation, use a clearly synthetic value like 'Test-Jurisdiction-01'.\n"
+                    "  Use FULL names (e.g. 'California', 'Ontario', 'United Kingdom', 'Germany'), never 2-letter codes.\n\n"
+                )
+            else:
+                domain_pack_hint = (
+                    f"DOMAIN PACK — {required_kb_connector}: when KNOWLEDGE BASE CONTEXT enumerates option lists, "
+                    "reference the EXACT values verbatim and add a verification step asserting that set.\n\n"
+                )
 
         # Pre-compute selection-aware values used in prompts
         _NF_NAMES = {"Security", "Performance", "Accessibility", "Compatibility"}
@@ -350,16 +524,38 @@ class A5TestGeneration(AgentBase):
             "  - NEVER: 'valid name', 'existing customer', 'any phone number'.\n"
             "  - For email fields use the format: testuser[at]example[dot]com — NEVER use real email syntax with @ symbol.\n"
             "  - For address fields use abstract references such as '123 Test Street, Sample City, TC 00001' — avoid real-world city names, postal codes, or street names.\n"
-            "STEPS — one action per step, verb-first, no assertions:\n"
-            "  - BAD: 'Verify salary is calculated'. GOOD: 'Click the Save button.'\n"
-            "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Step 2 is 'Enter valid credentials (username and password) and click the Login button.' Never skip login — even if the user being logged in is stated in preconditions, the steps must be executable end-to-end from a fresh browser session.\n"
+            "STEPS — granular, navigation-aware, fully reproducible:\n"
+            "  - Each step is ONE concrete user action, verb-first. No conjunctions ('and then'), no batching multiple clicks into one step.\n"
+            "  - MENU/NAVIGATION PATHS are MANDATORY when the application has them. Write them as a single click chain per step using the exact labels from knowledge_base_context, document_excerpt, or the AC.\n"
+            "    GOOD: 'Navigate to Desktop > Actions > New Submission.'\n"
+            "    GOOD: 'On the Policy Info screen, locate the Underwriting Company dropdown.'\n"
+            "    BAD: 'Open the new submission flow.' (too vague — no menu path)\n"
+            "    BAD: 'Go to the policy.' (missing how)\n"
+            "  - For DROPDOWNS, LISTS, and PICKERS — always break into micro-steps: open → observe → select. Example:\n"
+            "      Step N: 'Click the Underwriting Company dropdown to expand the options list.'\n"
+            "      Step N+1: 'Verify the dropdown displays exactly three values: ABC Insurance, AllProtect, CoverYES.' (observation IS allowed mid-flow when verifying option-set contents)\n"
+            "      Step N+2: 'Select ABC Insurance from the dropdown.'\n"
+            "      Step N+3: 'Re-open the dropdown and select AllProtect.' (when AC requires verifying multiple selections)\n"
+            "  - For FORMS, enter each significant field as its own step with the exact value: 'Enter Applicant Name: John Doe.' / 'Enter Date of Birth: 01/15/1980.' / 'Click the Next button.'\n"
+            "  - LOGIN: UI test cases MUST start with the entry point even if preconditions say the user is logged in. Use the application-specific phrasing when known:\n"
+            "      GOOD when KB/AC names the app: 'Log in to PolicyCenter with valid credentials.'\n"
+            "      GOOD generic: 'Navigate to the application URL in the browser.' then 'Enter valid credentials and click the Login button.'\n"
+            "  - 'Verify' steps are allowed ONLY for mid-flow observation of UI state that gates the next action (e.g. confirming a dropdown's option set before selecting from it, confirming a wizard advanced to the expected screen). The FINAL outcome assertion still belongs in expected_result, not in steps.\n"
+            "  - Aim for 8–15 steps per UI test case when the AC involves navigation, form entry, or list/dropdown interactions. Terseness is a defect — under-specified steps that a manual tester cannot reproduce will be rejected.\n"
+            "  - BAD (terse): 'Open the Liability Only Product policy with Policy Number POL-TEST-0001.' (no menu path, no preceding navigation)\n"
+            "  - GOOD (granular): 'Navigate to Desktop > Policies > Search.' → 'Enter Policy Number: POL-TEST-0001 in the search field.' → 'Click Search.' → 'Click the POL-TEST-0001 row in the results to open the policy.'\n"
             "EXPECTED RESULTS — assertive, measurable, present-tense:\n"
             "  - BAD: 'System works as expected'.\n"
             "  - GOOD (UI layer): 'An inline validation error appears beneath the Name field: Name is required. The Save button remains disabled.'\n"
             "  - GOOD (API layer): 'HTTP 400 is returned. Response body contains field-level error: {\"field\": \"name\", \"message\": \"Name is required\"}.'\n"
             "  - GOOD (Database layer): 'The name column in the users table is updated to the submitted value. A corresponding audit row is inserted with old_value and new_value populated.'\n"
             "test_case_layer must be exactly one of the layers in allowed_layers.\n"
-            "Use each layer only when it adds unique verification value. All array fields must be JSON arrays."
+            "Use each layer only when it adds unique verification value. All array fields must be JSON arrays.\n\n"
+            "KNOWLEDGE BASE CONTEXT USAGE (MANDATORY when knowledge_base_context is non-empty):\n"
+            "  - Treat knowledge_base_context as authoritative product/domain reference material.\n"
+            "  - When it enumerates option lists, screen names, navigation paths, or field IDs, use those EXACT values verbatim in steps, test_data, and expected_result. Never paraphrase, never invent substitutes.\n"
+            "  - When domain_pack_hint is non-empty, follow it strictly \u2014 it encodes product-specific conventions.\n"
+            "  - If knowledge_base_context contradicts the document_excerpt on a product-specific detail (screen name, field name, option list), prefer the KB.\n"
         )
 
         out: list[dict] = []
@@ -368,20 +564,84 @@ class A5TestGeneration(AgentBase):
         any_llm_success = False
         started = time.time()
 
-        for (story_id, ac_id), ac_data in ac_groups.items():
+        # ── KB DIAGNOSTICS ──────────────────────────────────────────────────
+        # One-shot dump so it's easy to verify whether the model is actually
+        # receiving Guidewire / product-specific context vs generic text.
+        if kb_context:
+            _kb_preview = kb_context[:800].replace("\n", " \\n ")
+            print(
+                f"[CaseGeni A5] KB context: {len(kb_context)} chars, "
+                f"connector='{required_kb_connector or '-'}', "
+                f"connector_ids={kb_connector_ids or []}\n"
+                f"[CaseGeni A5] KB preview (first 800 chars): {_kb_preview}"
+            )
+        else:
+            print(
+                f"[CaseGeni A5] No KB context available "
+                f"(connector='{required_kb_connector or '-'}', "
+                f"connector_ids={kb_connector_ids or []}) — model will rely on AC text only."
+            )
+
+        # Per-AC connector search lookup (lazy import to avoid circulars).
+        # When kb_connector_ids are configured we issue ONE additional connector
+        # search per AC using the AC's own text — this surfaces the specific
+        # screen / field / dropdown content for that AC instead of relying on
+        # the single generic upstream query. Results are appended to that AC's
+        # knowledge_base_context only.
+        _per_ac_kb_enabled = bool(kb_connector_ids)
+        _kb_client = None
+        if _per_ac_kb_enabled:
+            try:
+                from src.rag.knowledge_client import get_knowledge_client
+                _kb_client = get_knowledge_client()
+            except Exception as _kb_exc:
+                print(f"[CaseGeni A5] Per-AC KB lookup disabled — client init failed: {_kb_exc}")
+                _per_ac_kb_enabled = False
+
+        def _fetch_per_ac_kb(ac_text: str, ac_id: str) -> str:
+            """Run a per-AC connector search using the AC's own text. Returns
+            an appendable string (empty on failure / no hits)."""
+            if not _per_ac_kb_enabled or not _kb_client or not ac_text:
+                return ""
+            try:
+                payload = {
+                    "query": ac_text[:500],
+                    "limit": 4,
+                    "search_mode": "hybrid",
+                    "filters": {"data_source_ids": kb_connector_ids, "min_score": 0.15},
+                }
+                resp = _kb_client._get_client().post(f"{_kb_client.base_url}/api/search", json=payload)
+                if resp.status_code != 200:
+                    return ""
+                items = resp.json().get("items") or []
+                if not items:
+                    return ""
+                parts = [f"\n\n=== PER-AC CONNECTOR CONTEXT ({ac_id}) ==="]
+                for it in items:
+                    parts.append(f"\n🔗 {it.get('title', 'Untitled')}")
+                    c = (it.get('content') or '')[:2000]
+                    if c:
+                        parts.append(c)
+                return "\n".join(parts)
+            except Exception as _exc:
+                print(f"[CaseGeni A5] Per-AC KB lookup failed for {ac_id}: {_exc}")
+                return ""
+
+        # Shared-state lock for meta/progress updates from worker threads.
+        _state_lock = threading.Lock()
+
+        def _process_ac(item):
+            """Run the per-AC LLM call + fallbacks. Returns (test_cases, failed_ac_or_None, used_llm)."""
+            (story_id, ac_id), ac_data = item
             grp_bps = ac_data["blueprints"]
             allowed_layers = sorted({bp["layer_candidates"][0] for bp in grp_bps})
 
-            # Wire retry notifications into the progress bar for this AC.
-            if progress_callback:
-                _label = ac_id
-                _done_ref = [completed]
-                _total_ref = total_acs
-                def _make_retry_cb(label: str, done_ref: list, tot: int):
-                    def _cb(attempt: int, err: str) -> None:
-                        progress_callback(done_ref[0], tot, f"⚠️ Retrying {label} (attempt {attempt}): {err[:80]}")
-                    return _cb
-                client.on_retry = _make_retry_cb(_label, _done_ref, _total_ref)
+            # Augment the shared KB context with an AC-targeted connector
+            # search so the model gets product specifics for THIS AC.
+            _ac_kb = _fetch_per_ac_kb(ac_data["ac_text"], ac_id)
+            _effective_kb = (kb_context or "") + _ac_kb
+            if _ac_kb:
+                print(f"[CaseGeni A5] {ac_id}: +{len(_ac_kb)} chars of per-AC KB context appended.")
 
             user = json.dumps({
                 "story_id": story_id,
@@ -389,6 +649,9 @@ class A5TestGeneration(AgentBase):
                 "ac_id": ac_id,
                 "ac_text": ac_data["ac_text"],
                 "document_excerpt": doc_excerpt,
+                "knowledge_base_context": _effective_kb or "",
+                "domain_pack_hint": domain_pack_hint or "",
+                "required_kb_connector": required_kb_connector or "",
                 "allowed_layers": allowed_layers,
                 "seed_blueprints": grp_bps,
                 "generation_rules": [
@@ -404,16 +667,23 @@ class A5TestGeneration(AgentBase):
                     "Titles must be concrete and outcome-specific. BAD: 'Validate AC-01'. GOOD: 'Blank name field returns inline validation error on Save'.",
                     "PRECONDITIONS: system state and user role only. Never actions, never vague.",
                     "TEST DATA: concrete values and identifiers. Never placeholders. For email fields, write them as 'testuser[at]example[dot]com' — never use the @ symbol in email addresses. For address fields use fictional values such as '123 Test Street, Sample City, TC 00001' — never use real city names, postal codes, or street names.",
-                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.' and Step 2 must always be 'Enter valid credentials and click the Login button.' — even if the logged-in state is listed in preconditions. Steps must be fully executable from a fresh browser session.",
+                    "STEPS: granular and navigation-aware. ONE concrete action per step (verb-first, no 'and then', no batched clicks). For UI test cases, include the full menu path using the exact labels from knowledge_base_context / document_excerpt — e.g. 'Navigate to Desktop > Actions > New Submission.' For dropdowns/lists/pickers, ALWAYS break into open → observe → select micro-steps (e.g. 'Click the Underwriting Company dropdown.' / 'Verify the dropdown displays exactly three values: ABC Insurance, AllProtect, CoverYES.' / 'Select ABC Insurance from the dropdown.'). For forms, enter each significant field on its own step with the exact value. UI test cases must start with a login step (use the app name when known — 'Log in to PolicyCenter with valid credentials.' — otherwise 'Navigate to the application URL.' then 'Enter valid credentials and click Login.'). Aim for 8–15 steps when the AC involves navigation, form entry, or list interactions — terse 4-step UI tests are a defect. 'Verify' is allowed in steps ONLY for mid-flow observations that gate the next action; the final outcome belongs in expected_result.",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
-                ],
+                ] + ([
+                    "GUIDEWIRE METADATA (REQUIRED): every test case must include a 'guidewire_metadata' object with keys 'product', 'functional_area', 'level', 'transaction_type', 'state', 'test_type'. Follow the GUIDEWIRE METADATA + STATE DERIVATION RULES in domain_pack_hint exactly. Use values from knowledge_base_context verbatim when available; otherwise apply the documented defaults. Never omit this object for any Guidewire test case.",
+                ] if is_guidewire else []),
             }, indent=2)
+
+            local_out: list[dict] = []
+            failed_ac = None
+            used_llm = False
 
             try:
                 payload = client.generate_json(system, user)
-                meta["batch_count"] += 1
-                if not meta["raw_preview"]:
-                    meta["raw_preview"] = json.dumps(payload, ensure_ascii=False)[:1200]
+                with _state_lock:
+                    meta["batch_count"] += 1
+                    if not meta["raw_preview"]:
+                        meta["raw_preview"] = json.dumps(payload, ensure_ascii=False)[:1200]
 
                 # LLM may return a bare list instead of {"test_cases": [...]}
                 if isinstance(payload, list):
@@ -428,7 +698,6 @@ class A5TestGeneration(AgentBase):
                     raise ValueError(f"LLM returned no valid test case objects for {story_id}/{ac_id}")
 
                 base_bp = grp_bps[0]
-                improved_out: list[dict] = []
                 for tc in improved:
                     merged = self._merge_with_blueprint(base_bp, tc)
                     chosen_layer = merged.get("test_case_layer") or merged.get("layer") or base_bp["layer_candidates"][0]
@@ -448,18 +717,15 @@ class A5TestGeneration(AgentBase):
                     if merged.get("test_case_layer") == "UI":
                         import re as _re
                         _er = merged.get("expected_result") or ""
-                        # Remove leading "HTTP NNN ..." or "NNN status code..." patterns
                         _er = _re.sub(r'\bHTTP\s+[1-5]\d{2}\b[^.;]*[.;]?\s*', '', _er, flags=_re.IGNORECASE)
                         _er = _re.sub(r'\b[1-5]\d{2}\s+(?:status\s+code|response)[^.;]*[.;]?\s*', '', _er, flags=_re.IGNORECASE)
                         merged["expected_result"] = _er.strip() or _er
-                    improved_out.append(merged)
-                out.extend(improved_out)
-                any_llm_success = True
+                    local_out.append(merged)
+                used_llm = True
 
             except ContentFilterError as exc:
-                # Azure PII content filter blocked this AC.
-                # Retry ONCE with a hard-override system prompt that strips all
-                # address/PII context before falling back to offline rules.
+                # Azure PII content filter blocked this AC. Retry ONCE with a hard-override
+                # system prompt that strips all address/PII context before falling back.
                 print(f"[CaseGeni] A5 content filter on {story_id}/{ac_id} — retrying with PII-free override prompt...")
                 _PII_OVERRIDE = (
                     "URGENT: Your previous response was BLOCKED by an automated PII safety filter. "
@@ -502,10 +768,9 @@ class A5TestGeneration(AgentBase):
                             merged["submodule"] = base_bp.get("submodule", "")
                             merged["source"] = "online_llm_pii_retry"
                             self._infer_execution_tags(merged, allowed_tags=selected_exec_tags)
-                            out.append(merged)
-                        any_llm_success = True
+                            local_out.append(merged)
+                        used_llm = True
                     else:
-                        # Retry returned empty — fall back to offline
                         for bp in grp_bps:
                             offline_tc = self._offline_generate_one(bp)
                             offline_tc["story_id"] = story_id
@@ -513,9 +778,8 @@ class A5TestGeneration(AgentBase):
                             offline_tc["story_title"] = grp_bps[0]["story_title"]
                             offline_tc["ac_text"] = grp_bps[0]["ac_text"]
                             offline_tc["source"] = "offline_rules"
-                            out.append(offline_tc)
+                            local_out.append(offline_tc)
                 else:
-                    # Retry failed — fall back to offline
                     for bp in grp_bps:
                         offline_tc = self._offline_generate_one(bp)
                         offline_tc["story_id"] = story_id
@@ -523,13 +787,11 @@ class A5TestGeneration(AgentBase):
                         offline_tc["story_title"] = grp_bps[0]["story_title"]
                         offline_tc["ac_text"] = grp_bps[0]["ac_text"]
                         offline_tc["source"] = "offline_rules"
-                        out.append(offline_tc)
+                        local_out.append(offline_tc)
             except Exception as exc:
-                # Per-AC resilience: if one AC fails, fall back to offline for
-                # that AC and continue processing the rest. This prevents a
-                # single transient LLM error from killing the entire pipeline.
+                # Per-AC resilience: if one AC fails, fall back to offline for that AC.
                 print(f"[CaseGeni] A5 LLM error on {story_id}/{ac_id}: {exc} — using offline fallback for this AC.")
-                meta.setdefault("failed_acs", []).append({"story_id": story_id, "ac_id": ac_id, "error": str(exc)[:200]})
+                failed_ac = {"story_id": story_id, "ac_id": ac_id, "error": str(exc)[:200]}
                 for bp in grp_bps:
                     offline_tc = self._offline_generate_one(bp)
                     offline_tc["story_id"] = story_id
@@ -537,34 +799,81 @@ class A5TestGeneration(AgentBase):
                     offline_tc["story_title"] = grp_bps[0]["story_title"]
                     offline_tc["ac_text"] = grp_bps[0]["ac_text"]
                     offline_tc["source"] = "offline_rules"
-                    out.append(offline_tc)
+                    local_out.append(offline_tc)
 
-            completed += 1
-            if progress_callback:
-                progress_callback(completed, total_acs, f"A5 {completed}/{total_acs}: {ac_id}")
-            # Brief pause between AC calls to avoid burst-triggering 503 on shared capacity
-            if completed < total_acs:
-                time.sleep(0.8)
+            # ── Guidewire metadata: backstop normalization so every returned
+            # test case carries a complete guidewire_metadata block, regardless
+            # of whether it came from the LLM, the PII retry, or the offline
+            # fallback. LLM-supplied values win; missing keys are filled from
+            # blueprint-derived defaults.
+            if is_guidewire:
+                for _tc in local_out:
+                    _normalize_guidewire_metadata(_tc, grp_bps[0], kb_region, required_kb_connector)
+
+            return ac_id, local_out, failed_ac, used_llm
+
+        # Parallelism cap. 4 workers is a safe default for Azure Foundry shared
+        # capacity — high enough for ~4× speedup, low enough to avoid 503 bursts.
+        # Tune via env var CASEGENI_A5_PARALLELISM (set to 1 to restore old serial
+        # behaviour for debugging).
+        max_workers = max(1, int(os.getenv("CASEGENI_A5_PARALLELISM", "4")))
+        max_workers = min(max_workers, total_acs)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="a5-ac") as ex:
+            futs = [ex.submit(_process_ac, item) for item in ac_groups.items()]
+            for fut in concurrent.futures.as_completed(futs):
+                ac_id, local_out, failed_ac, used_llm = fut.result()
+                with _state_lock:
+                    out.extend(local_out)
+                    if used_llm:
+                        any_llm_success = True
+                    if failed_ac:
+                        meta.setdefault("failed_acs", []).append(failed_ac)
+                    completed += 1
+                    if progress_callback:
+                        progress_callback(completed, total_acs, f"A5 {completed}/{total_acs}: {ac_id}")
 
         meta["response_time_sec"] = round(time.time() - started, 2)
         meta["used"] = True
         meta["generator_source"] = "online_llm"
         return out, meta
 
-    def execute(self, scenario_blueprints: list[dict], document_text: str, execution_mode: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None, kb_context: str = "") -> dict:
+    def execute(self, scenario_blueprints: list[dict], document_text: str, execution_mode: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None, kb_context: str = "", required_kb_connector: str | None = None, kb_connector_ids: list[str] | None = None, kb_region: str | None = None) -> dict:
         llm_meta = {"requested": execution_mode == "online", "used": False, "fallback_reason": "", "generator_source": "offline_rules"}
-        
-        # Append KB context to document text if available
-        enriched_document = document_text
+
+        # NOTE: do NOT concatenate kb_context onto document_text — a downstream
+        # excerpt would truncate it away. Both pieces are forwarded separately
+        # into _online_generate_from_groups and placed in the user prompt as
+        # dedicated, non-truncated fields.
         if kb_context:
-            enriched_document = f"{document_text}\n\n---\nKNOWLEDGE BASE CONTEXT (use for test patterns and standards):\n{kb_context}"
             llm_meta["kb_context_used"] = True
             llm_meta["kb_context_length"] = len(kb_context)
-        
+        if required_kb_connector:
+            llm_meta["required_kb_connector"] = required_kb_connector
+        if kb_connector_ids:
+            llm_meta["kb_connector_ids"] = kb_connector_ids
+        if kb_region:
+            llm_meta["kb_region"] = kb_region
+
+        # Resolve Guidewire flag once for offline-mode metadata stamping below.
+        _is_guidewire_run = bool(required_kb_connector and "guidewire" in required_kb_connector.lower())
+
         if execution_mode == "online":
-            tests, llm_meta = self._online_generate_from_groups(scenario_blueprints, enriched_document, llm_config, selected_exec_tags=selected_exec_tags, selected_test_types=selected_test_types, progress_callback=progress_callback)
+            tests, llm_meta = self._online_generate_from_groups(
+                scenario_blueprints, document_text, llm_config,
+                selected_exec_tags=selected_exec_tags,
+                selected_test_types=selected_test_types,
+                progress_callback=progress_callback,
+                kb_context=kb_context,
+                required_kb_connector=required_kb_connector,
+                kb_connector_ids=kb_connector_ids,
+                kb_region=kb_region,
+            )
         else:
             tests = [self._offline_generate_one(bp) for bp in scenario_blueprints]
+            if _is_guidewire_run:
+                for tc, bp in zip(tests, scenario_blueprints):
+                    _normalize_guidewire_metadata(tc, bp, kb_region, required_kb_connector)
         for idx, tc in enumerate(tests, start=1):
             tc["test_case_id"] = f"TC{idx:05d}"
             if not tc.get("automated"):

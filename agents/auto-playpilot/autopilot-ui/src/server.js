@@ -378,6 +378,10 @@ app.post('/api/save-config', upload.fields([
       llmApiVersion: req.body.llmApiVersion || null,
       kb_enabled: req.body.kb_enabled === 'true' || req.body.kb_enabled === true,
       kb_project_ids: req.body.kb_project_ids ? String(req.body.kb_project_ids).split(',').filter(Boolean) : [],
+      // Vendor connector locked by template (e.g. "Guidewire"). Used by the
+      // domain-pack loader to inject vendor-specific selector conventions
+      // into the LLM prompt alongside RAG context.
+      requiredKBConnector: req.body.requiredKBConnector || req.body.required_kb_connector || null,
       reports: reports ? (Array.isArray(reports) ? reports : [reports]) : [],
       testCaseFiles: testCaseFiles,
       testDataFiles: testDataFiles,

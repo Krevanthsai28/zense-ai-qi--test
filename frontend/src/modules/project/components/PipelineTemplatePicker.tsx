@@ -54,7 +54,14 @@ export function PipelineTemplatePicker({
   const [complexityFilter, setComplexityFilter] = useState<TemplateComplexity | "all">("all");
 
   const templates = useMemo(() => {
-    const base = sector ? getTemplatesForSector(sector) : PIPELINE_TEMPLATES;
+    // Guidewire templates are BFSI-only. Hide them when no sector is active or
+    // when the active sector is not BFSI. `getTemplatesForSector` already
+    // enforces sector scoping; this extra filter handles the "no sector" case.
+    const base = sector
+      ? getTemplatesForSector(sector)
+      : PIPELINE_TEMPLATES.filter(
+          (t) => !t.useCase.toLowerCase().startsWith("guidewire"),
+        );
     if (complexityFilter === "all") return base;
     return base.filter((t) => t.complexity === complexityFilter);
   }, [sector, complexityFilter]);

@@ -12,6 +12,7 @@ const llm = require('./llm');
 const dslManager = require('./dsl-manager');
 const mcpClient = require('./mcp-client');
 const { retrieveKnowledgeContext } = require('./knowledge_client');
+const { getDomainContext } = require('./domain-packs');
 const { analyseRepository, extractAutomatedTestTitles, normalizeTitle, enhanceProfileWithLlm, safeRead } = require('./framework-analyzer');
 
 /**
@@ -499,7 +500,17 @@ async function generateProject(opts) {
       console.warn('[generateProject] KB context fetch failed:', err.message);
     }
   }
-  
+
+  // Append vendor domain pack (e.g. Guidewire) when the template locked a
+  // connector. RAG provides domain prose; the pack provides deterministic
+  // selector conventions, screen ids, and wait strategies the model can
+  // ground on directly when emitting Playwright code.
+  const domainContext = getDomainContext(opts.requiredKBConnector);
+  if (domainContext) {
+    console.log(`[generateProject] Domain pack loaded for "${opts.requiredKBConnector}" (${domainContext.length} chars)`);
+    kbContext = kbContext ? `${kbContext}\n${domainContext}` : domainContext;
+  }
+
   // Add testCases and kbContext to opts for scaffold functions
   const optsWithTestCases = { ...opts, testCases, kbContext };
 
