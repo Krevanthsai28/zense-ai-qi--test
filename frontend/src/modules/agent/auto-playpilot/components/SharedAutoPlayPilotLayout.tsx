@@ -400,10 +400,10 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
           {/* Breadcrumb */}
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
             <button
-              onClick={() => router.push("/agents/auto-playpilot")}
+              onClick={() => router.push(pipelineContext ? backUrl : "/agents/auto-playpilot")}
               className="hover:text-foreground transition-colors"
             >
-              Auto-PlayPilot
+              {pipelineContext ? pipelineContext.pipelineName ?? "Pipeline" : "Auto-PlayPilot"}
             </button>
             <ChevronRight className="w-3.5 h-3.5" />
             <span className="text-foreground font-medium">{MODE_LABELS[mode]}</span>
