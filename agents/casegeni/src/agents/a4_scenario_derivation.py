@@ -54,6 +54,8 @@ class A4ScenarioDerivation(AgentBase):
             "layer_candidates": [layer],
             "functional_test_type": functional_type,
             "non_functional_type": non_functional_type,
+            "user_roles": domain_context.get("user_roles", []),
+            "access_control_signals": domain_context.get("access_control_signals", []),
             "risk_tags": [domain_context["project_state"].lower(), focus],
         }
 

@@ -541,6 +541,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                     project_ids=merged_project_ids,
                     query=req.text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
+                    llm_config=llm_config,
                 )
                 if kb_context:
                     print(
