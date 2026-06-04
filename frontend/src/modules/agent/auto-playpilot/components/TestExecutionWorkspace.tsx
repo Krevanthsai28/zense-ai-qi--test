@@ -1376,58 +1376,99 @@ export function TestExecutionWorkspace() {
                     Validate this execution and continue to {nextName}.
                   </p>
                 </div>
-                <Button
-                  onClick={() => {
-                    // Ensure the execution output is persisted and validated.
-                    // Use updateOutput if already saved (by the auto-save effect)
-                    // to avoid creating duplicate run entries.
-                    if (exec.summary && exec.executionId && configId) {
-                      const reportUrl = getExecutionArtifactUrl(configId, exec.executionId, "report");
-                      const logUrl = getExecutionArtifactUrl(configId, exec.executionId, "log");
-                      const summaryUrl = getExecutionArtifactUrl(configId, exec.executionId, "summary");
-                      const outputData = {
-                        configId,
-                        executionId: exec.executionId,
-                        framework: exec.summary.framework,
-                        browser: exec.summary.browser,
-                        status: exec.summary.status,
-                        totals: exec.summary.totals,
-                        startedAt: exec.summary.startedAt,
-                        finishedAt: exec.summary.finishedAt,
-                        durationMs: exec.summary.durationMs,
-                        reportUrl,
-                        logUrl,
-                        summaryUrl,
-                        tests: exec.summary.tests,
-                      };
-                      try {
-                        const existing = getOwnOutput("auto-playpilot:execution");
-                        if (existing) {
-                          // Already saved by auto-save effect — just update in place
-                          updateOutput("auto-playpilot:execution", outputData);
-                        } else {
-                          // No prior save — create fresh
-                          saveOutput("auto-playpilot:execution", outputData, true);
-                        }
-                      } catch { /* ignore */ }
-                    }
-                    validateOutput("auto-playpilot:execution");
-                    sessionStorage.setItem("pipelineContext", JSON.stringify({
-                      projectId: pipelineContext.projectId,
-                      projectName: pipelineContext.projectName,
-                      pipelineId: pipelineContext.pipelineId,
-                      pipelineName: pipelineContext.pipelineName,
-                      humanInLoop: pipelineContext.humanInLoop,
-                      pipelineRunId: pipelineContext.pipelineRunId,
-                      pipelineAgentIds: pipelineContext.pipelineAgentIds,
-                    }));
-                    router.push(resolveAgentRoute(nextId));
-                  }}
-                  className="gap-2 shrink-0"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  Validate &amp; Continue to {nextName}
-                </Button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (exec.summary && exec.executionId && configId) {
+                        const reportUrl = getExecutionArtifactUrl(configId, exec.executionId, "report");
+                        const logUrl = getExecutionArtifactUrl(configId, exec.executionId, "log");
+                        const summaryUrl = getExecutionArtifactUrl(configId, exec.executionId, "summary");
+                        const outputData = {
+                          configId,
+                          executionId: exec.executionId,
+                          framework: exec.summary.framework,
+                          browser: exec.summary.browser,
+                          status: exec.summary.status,
+                          totals: exec.summary.totals,
+                          startedAt: exec.summary.startedAt,
+                          finishedAt: exec.summary.finishedAt,
+                          durationMs: exec.summary.durationMs,
+                          reportUrl,
+                          logUrl,
+                          summaryUrl,
+                          tests: exec.summary.tests,
+                        };
+                        try {
+                          const existing = getOwnOutput("auto-playpilot:execution");
+                          if (existing) {
+                            updateOutput("auto-playpilot:execution", outputData);
+                          } else {
+                            saveOutput("auto-playpilot:execution", outputData, true);
+                          }
+                        } catch { /* ignore */ }
+                      }
+                      validateOutput("auto-playpilot:execution");
+                      router.push(backUrl);
+                    }}
+                    className="gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Save &amp; Return
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      // Ensure the execution output is persisted and validated.
+                      // Use updateOutput if already saved (by the auto-save effect)
+                      // to avoid creating duplicate run entries.
+                      if (exec.summary && exec.executionId && configId) {
+                        const reportUrl = getExecutionArtifactUrl(configId, exec.executionId, "report");
+                        const logUrl = getExecutionArtifactUrl(configId, exec.executionId, "log");
+                        const summaryUrl = getExecutionArtifactUrl(configId, exec.executionId, "summary");
+                        const outputData = {
+                          configId,
+                          executionId: exec.executionId,
+                          framework: exec.summary.framework,
+                          browser: exec.summary.browser,
+                          status: exec.summary.status,
+                          totals: exec.summary.totals,
+                          startedAt: exec.summary.startedAt,
+                          finishedAt: exec.summary.finishedAt,
+                          durationMs: exec.summary.durationMs,
+                          reportUrl,
+                          logUrl,
+                          summaryUrl,
+                          tests: exec.summary.tests,
+                        };
+                        try {
+                          const existing = getOwnOutput("auto-playpilot:execution");
+                          if (existing) {
+                            // Already saved by auto-save effect — just update in place
+                            updateOutput("auto-playpilot:execution", outputData);
+                          } else {
+                            // No prior save — create fresh
+                            saveOutput("auto-playpilot:execution", outputData, true);
+                          }
+                        } catch { /* ignore */ }
+                      }
+                      validateOutput("auto-playpilot:execution");
+                      sessionStorage.setItem("pipelineContext", JSON.stringify({
+                        projectId: pipelineContext.projectId,
+                        projectName: pipelineContext.projectName,
+                        pipelineId: pipelineContext.pipelineId,
+                        pipelineName: pipelineContext.pipelineName,
+                        humanInLoop: pipelineContext.humanInLoop,
+                        pipelineRunId: pipelineContext.pipelineRunId,
+                        pipelineAgentIds: pipelineContext.pipelineAgentIds,
+                      }));
+                      router.push(resolveAgentRoute(nextId));
+                    }}
+                    className="gap-2"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                    Validate &amp; Continue to {nextName}
+                  </Button>
+                </div>
               </div>
             </div>
           );
