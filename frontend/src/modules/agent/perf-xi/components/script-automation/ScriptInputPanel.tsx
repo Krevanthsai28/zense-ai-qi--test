@@ -68,6 +68,12 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
   const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Optional fields
+  const [testDataFile, setTestDataFile] = useState<File | undefined>();
+  const [testDataError, setTestDataError] = useState<string>("");
+  const testDataInputRef = useRef<HTMLInputElement>(null);
+  const [baseUrl, setBaseUrl] = useState<string>("");
+
   const currentKindDef = INPUT_KINDS.find((k) => k.id === inputKind)!;
 
   // Clear selected file and error when input_kind changes
@@ -107,13 +113,38 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
 
   const canRun = (filePathMode ? (!!filePath && !fileError) : (!!file && !fileError)) && journeyId.trim().length > 0;
 
+  const handleTestDataChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    const ext = selected.name.split(".").pop()?.toLowerCase();
+    if (ext !== "csv") {
+      setTestDataError("Only .csv files are accepted.");
+      setTestDataFile(undefined);
+      e.target.value = "";
+      return;
+    }
+    setTestDataError("");
+    setTestDataFile(selected);
+  };
+
+  const handleRemoveTestData = () => {
+    setTestDataFile(undefined);
+    setTestDataError("");
+    if (testDataInputRef.current) testDataInputRef.current.value = "";
+  };
+
   const handleRun = () => {
+    const optional = {
+      testDataFile: testDataFile,
+      baseUrl: baseUrl.trim() || undefined,
+    };
     if (filePathMode && filePath) {
       onRun({
         journeyId: journeyId.trim(),
         inputKind,
         inputFilePath: filePath,
         tool,
+        ...optional,
       });
     } else if (file) {
       onRun({
@@ -121,6 +152,7 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
         inputKind,
         inputFile: file,
         tool,
+        ...optional,
       });
     }
   };
@@ -272,6 +304,75 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
           )}
           {fileError && (
             <p className="text-xs text-destructive">{fileError}</p>
+          )}
+        </div>
+
+        {/* Base URL (optional) */}
+        <div className="space-y-1.5">
+          <Label htmlFor="base-url">
+            Base URL
+            <span className="ml-1.5 text-xs text-muted-foreground font-normal">(optional)</span>
+          </Label>
+          <Input
+            id="base-url"
+            placeholder="e.g. https://app.example.com"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Base URL of the application under test. Used to parameterise host in the generated script.
+          </p>
+        </div>
+
+        {/* Test Data Upload (optional, CSV only) */}
+        <div className="space-y-2">
+          <Label>
+            Test Data
+            <span className="ml-1.5 text-xs text-muted-foreground font-normal">(optional · .csv only)</span>
+          </Label>
+          {testDataFile ? (
+            <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm truncate">{testDataFile.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {(testDataFile.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRemoveTestData}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => testDataInputRef.current?.click()}
+              className={`w-full rounded-lg border-2 border-dashed transition-colors py-6 flex flex-col items-center gap-2 ${
+                testDataError
+                  ? "border-destructive/50 bg-destructive/5"
+                  : "border-border hover:border-pink-500/50 hover:bg-muted/30"
+              }`}
+            >
+              <FileUp className="w-5 h-5 text-muted-foreground" />
+              <span className="text-sm font-medium">Click to upload test data</span>
+              <span className="text-xs text-muted-foreground font-mono">.csv</span>
+            </button>
+          )}
+          <input
+            ref={testDataInputRef}
+            type="file"
+            className="hidden"
+            accept=".csv,text/csv"
+            onChange={handleTestDataChange}
+          />
+          {testDataError && (
+            <p className="text-xs text-destructive">{testDataError}</p>
           )}
         </div>
 

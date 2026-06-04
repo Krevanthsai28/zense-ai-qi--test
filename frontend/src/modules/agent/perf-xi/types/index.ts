@@ -8,6 +8,16 @@ export type WorkloadFlow = "greenfield" | "brownfield";
 export interface GreenfieldConfig {
   brdFile?: File;
   brdFilePath?: string;
+  frdFile?: File;
+  apiSpecsFile?: File;
+  architectureFile?: File;
+  userStoriesFile?: File;
+  screenFlowsFile?: File;
+  nfrStrategyFile?: File;
+  additionalContext?: string;
+  geography?: string;
+  projectName?: string;
+  specifyApplication?: string;
   resetVectorStore: boolean;
   llmProviderId?: string;
   llmModel?: string;
@@ -22,6 +32,23 @@ export interface GreenfieldGapEntry {
   minimum_expected: number;
   avg_relevance: number;
   action: string;
+}
+
+// ─── CPM Confidence Score (7-parameter ROC/AUC model from Layer 4) ───────────
+
+export interface CpmConfidenceScore {
+  score: number;
+  operating_zone: "HIGH" | "MODERATE" | "LOW";
+  roc_point: { tpr: number; fpr: number };
+  parameter_breakdown: Array<{
+    parameter: string;
+    source: "BRD" | "DERIVED" | "DEFAULT";
+    source_weight: number;
+    importance: number;
+    contribution: number;
+  }>;
+  validation_priority: string[];
+  interpretation?: string;
 }
 
 export interface GreenfieldWorkloadModel {
@@ -63,6 +90,89 @@ export interface GreenfieldWorkloadModel {
     >;
   };
   model_metadata?: { peak_window?: string };
+  // ── CPM dual-path fields (new — populated by Layer 4 WorkloadEngine) ──────
+  metadata?: {
+    domain?: string;
+    portal_type?: string;
+    geography?: string;
+    model_date?: string;
+  };
+  step0_domain_classification?: {
+    portal_type: string;
+    domain: string;
+    geography: string;
+    geography_tz?: string;
+    geography_display?: string;
+    peak_concentration: number;
+    operational_users?: Array<{ role: string; concurrent: number; provenance?: string }>;
+    india_api_ceiling: boolean;
+    routing_path: string;
+  };
+  step1_parameter_block?: Record<string, unknown> & {
+    confidence_score?: CpmConfidenceScore;
+  };
+  step2_steady_state?: {
+    total_system_cu: number;
+    total_applicant_cu?: number;
+    operational_cu?: number;
+    backend_tps: number;
+    journey_workload: Array<{
+      journey: string;
+      split_pct: number;
+      concurrent_users: number;
+      tps: number;
+      sla_tier: string;
+    }>;
+    algorithm?: string;
+  };
+  step3_burst_workload?: {
+    model?: string;
+    burst_multiplier: number;
+    burst_multiplier_source?: string;
+    mau?: number;
+    festive_loggedin?: number;
+    active_burst_cu?: number;
+    total_burst_system_cu?: number;
+    burst_applicant_cu?: number;
+    steady_cu: number;
+    burst_tps: number;
+    steady_tps: number;
+    burst_amplification_cu?: number;
+    burst_amplification_tps?: number;
+    journey_burst_breakdown?: Array<{
+      journey: string;
+      split_pct: number;
+      burst_cu: number;
+      steady_cu?: number;
+      burst_tps: number;
+      steady_tps?: number;
+      sla_tier?: string;
+      burst_flags?: string[];
+    }>;
+    burst_flags?: string[];
+    india_api_ceiling_check?: { triggered: boolean; message: string } | null;
+    formula?: string;
+    burst_trigger?: string;
+  };
+  step4_master_workload_table?: Array<{
+    journey: string;
+    steady_cu: number;
+    steady_tps: number;
+    burst_cu: number;
+    burst_tps: number;
+    sla_tier: string;
+    burst_flags: string[];
+  }>;
+  performance_test_targets?: Array<{
+    test_type: string;
+    concurrent_users: number;
+    tps_target: number;
+    duration_min: number;
+    acceptance_gate: string;
+    formula?: string;
+  }>;
+  confidence_score?: CpmConfidenceScore;
+  model_notes?: string;
 }
 
 export interface GreenfieldTestScenario {
@@ -118,6 +228,39 @@ export interface GreenfieldExplainability {
     generated_at?: string;
     llm_model_used?: string;
   };
+  journey_funnel?: Array<{
+    journey: string;
+    share_pct: number;
+    cu: number;
+    sess_min: number;
+    tps_peak: number;
+    sla: string;
+    source: string;
+  }>;
+  parameter_confidence?: {
+    score: number | null;
+    label: string;
+    operating_zone: string;
+    roc_point?: { tpr: number; fpr: number };
+    parameter_breakdown?: CpmConfidenceScore["parameter_breakdown"];
+    validation_priority?: string[];
+    source?: string;
+  };
+}
+
+export interface GreenfieldFlaggedAssumption {
+  assumption_id: string;
+  category: string;
+  name: string;
+  value: string;
+  original_value: string;
+  provenance: string;
+  source: string;
+  rationale: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+  requires_review: boolean;
+  override_value: string | null;
+  override_applied: boolean;
 }
 
 export interface GreenfieldResult {
@@ -149,6 +292,7 @@ export interface GreenfieldResult {
     total_assumptions: number;
     flagged_for_review: number;
   };
+  flagged_assumptions?: GreenfieldFlaggedAssumption[];
 }
 
 // ─── Brownfield (Real Traffic → Workload Model) ─────────────────────────────
@@ -330,9 +474,35 @@ export interface ScriptAutomationConfig {
   inputFile?: File;
   inputFilePath?: string;
   tool: ScriptTool;
+  /** Optional CSV test data file */
+  testDataFile?: File;
+  /** Optional base URL for the application under test */
+  baseUrl?: string;
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
+}
+
+// ── Agent 1.5 crawl types ─────────────────────────────────────────────────────
+
+export interface CrawlConfig {
+  journeyId: string;
+  appUrl: string;
+  username?: string;
+  password?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export type CrawlStatus = "idle" | "running" | "complete" | "error";
+
+export interface CrawlResult {
+  journey_id: string;
+  steps_resolved: number;
+  steps_unresolved: number;
+  crawl_mode: "live" | "inference";
+  enrichment: Record<string, unknown>;
+  enrichment_url?: string;
 }
 
 // ── Agent 2 output types ─────────────────────────────────────────────────────
@@ -352,6 +522,16 @@ export interface ScriptLogicStep {
   details?: string;
   think_time?: boolean;
   request?: ScriptLogicStepRequest;
+  /** Data-entry interactions for steps with method=NONE */
+  form_interactions?: Array<{
+    field_name: string;
+    locator: string;
+    action: string;
+    value_source: "csv" | "static" | "extracted";
+    csv_column?: string;
+    static_value?: string;
+    extracted_var?: string;
+  }>;
   extract?: Array<string | Record<string, unknown>>;
   validate?: string[];
   use?: string[];
@@ -435,3 +615,33 @@ export interface PerfXiProgress {
   percent: number;
   log: string[];
 }
+
+// ─── Script Fix (Agent 4: JMX Error Analysis & Regeneration) ───────────────────────────
+
+export interface ScriptFixRequest {
+  journeyId: string;
+  tool: ScriptTool;
+  errorLogs: string;
+  envConfig?: string;
+  approvedLogic?: Record<string, unknown>;
+  jmxContent?: string;
+  llmModel?: string;
+  llmTemperature?: number;
+}
+
+export type ScriptFixSeverity = "ERROR" | "WARNING" | "INFO";
+
+export interface ScriptFixResult {
+  rootCause: string;
+  rootCauseSeverity: ScriptFixSeverity;
+  fixApplied: string[];
+  journeyId: string;
+  tool: ScriptTool;
+  round: string;
+  files: GeneratedFile[];
+  zipUrl: string;
+  logicJsonUrl?: string;
+  generatedAt: string;
+}
+
+export type ScriptFixStatus = "idle" | "running" | "complete" | "error";

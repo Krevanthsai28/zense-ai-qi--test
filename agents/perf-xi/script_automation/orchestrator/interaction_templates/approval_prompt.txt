@@ -1,0 +1,3 @@
+APPROVAL CHECK
+Type APPROVE to proceed to Agent 3
+Type EDIT to paste corrections for script_logic.json
