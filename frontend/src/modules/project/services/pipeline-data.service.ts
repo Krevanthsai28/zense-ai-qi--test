@@ -522,8 +522,13 @@ export async function syncBackendOutputId(
   agentId: string,
   dataKey?: string,
 ): Promise<string | null> {
-  // Try full code first, then base code (for agents without sub-path).
-  const codesToTry = [agentId, baseAgentCode(agentId)];
+  // For agents with sub-paths (e.g. "auto-playpilot:execution"), do NOT fall
+  // back to the base code. The base code belongs to a different agent variant
+  // and its backend ID must never be assigned to this agent's cache entry —
+  // that would cause updateAgentOutputData to PATCH the wrong record and
+  // silently overwrite the upstream agent's stored output with this one's data.
+  const hasSubPath = agentId.includes(":");
+  const codesToTry = hasSubPath ? [agentId] : [agentId, baseAgentCode(agentId)];
   const uniqueCodes = [...new Set(codesToTry)];
   let outputs: BackendAgentOutputDTO[] = [];
   for (const code of uniqueCodes) {
@@ -1150,14 +1155,24 @@ async function _hydrateProjectImpl(
         const matchingRun = pipelineRuns.find((r) => r.pipelineRunId === localRun.pipelineRunId);
         if (matchingRun) {
           for (const [agentId, localRunIds] of Object.entries(localRun.agentRuns)) {
-            if (!matchingRun.agentRuns[agentId]) {
-              matchingRun.agentRuns[agentId] = localRunIds;
-            } else {
-              // Merge: add any local run IDs not already present
-              for (const rid of localRunIds) {
-                if (!matchingRun.agentRuns[agentId].includes(rid)) {
-                  matchingRun.agentRuns[agentId].push(rid);
-                }
+            for (const rid of localRunIds) {
+              // Guard: only add a local run ID if it resolves in the final
+              // merged runHistory. This prevents phantom "Run N · Run details
+              // unavailable" entries caused by a race condition where hydration
+              // fires after saveAgentOutput (which writes a FE-local ID like
+              // "run_xxx") but before syncBackendOutputId can patch that ID to
+              // the backend UUID. The local ID survives the merge but has no
+              // corresponding runHistory entry → un-renderable slot.
+              //
+              // For local-only agents (e.g. "auto-playpilot:execution" which
+              // never creates a backend AgentOutput), pipelineRunHistory is
+              // seeded from existingPipelineData.runHistory above, so their
+              // run IDs pass this check and are correctly preserved.
+              const knownRuns = pipelineRunHistory[agentId]?.runs ?? [];
+              if (!knownRuns.some((r) => r.runId === rid)) continue;
+              if (!matchingRun.agentRuns[agentId]) matchingRun.agentRuns[agentId] = [];
+              if (!matchingRun.agentRuns[agentId].includes(rid)) {
+                matchingRun.agentRuns[agentId].push(rid);
               }
             }
           }

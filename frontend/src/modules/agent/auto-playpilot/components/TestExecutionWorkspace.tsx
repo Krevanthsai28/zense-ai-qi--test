@@ -235,6 +235,10 @@ export function TestExecutionWorkspace() {
       | undefined;
     if (!data?.configId || !data?.executionId) return;
     restoredOnceRef.current = true;
+    // Pre-mark this executionId as already saved so the auto-save effect
+    // (which fires when restoreFromSaved sets status→complete) does not
+    // create a duplicate run entry in runHistory.
+    savedExecutionIdRef.current = data.executionId;
     setConfigId(data.configId);
     setSource("generated");
     setTab("result");

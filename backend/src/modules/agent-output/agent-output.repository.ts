@@ -51,10 +51,15 @@ export const agentOutputRepository = {
    * Latest output per agent for a project (Postgres DISTINCT ON via Prisma `distinct`).
    */
   findLatestPerAgentForProject(projectId: string, tenantId: string) {
+    // Use agentCode (the full denormalized code, e.g. "auto-playpilot" or
+    // "auto-playpilot:execution") as the distinct key so that agent variants
+    // sharing the same Agent FK (agentId) are returned as separate entries.
+    // Using distinct:["agentId"] would collapse them into one row, hiding the
+    // sub-path variant's output behind the more-recent sibling's record.
     return prisma.agentOutput.findMany({
       where: { projectId, tenantId },
-      orderBy: [{ agentId: "asc" }, { createdAt: "desc" }],
-      distinct: ["agentId"],
+      orderBy: [{ agentCode: "asc" }, { createdAt: "desc" }],
+      distinct: ["agentCode"],
     });
   },
 
