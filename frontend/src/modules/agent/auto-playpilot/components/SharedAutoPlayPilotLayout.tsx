@@ -139,6 +139,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     context: pipelineContext,
     backUrl,
     getInputFromPreviousAgent,
+    saveOutput,
     getOwnOutput,
     getRunHistory,
     selectRun,
@@ -333,6 +334,25 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   useEffect(() => {
     if (status === "complete") incrementModeCount(mode);
   }, [status, mode]);
+
+  // ── Persist result to pipeline output store on completion ───────────────
+  // Must run after every fresh generation (not when replaying a previous run).
+  const savedRunIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      status === "complete" &&
+      result &&
+      !isViewingPreviousResults.current &&
+      pipelineContext?.projectId
+    ) {
+      // Only save once per result object — guard against double-effect fires.
+      const resultKey = result.projectPath ?? JSON.stringify(result).slice(0, 80);
+      if (savedRunIdRef.current === resultKey) return;
+      savedRunIdRef.current = resultKey;
+      const runId = saveOutput(pipelineAgentId, result);
+      if (runId) setSelectedRunId(runId);
+    }
+  }, [status, result, pipelineAgentId, saveOutput, pipelineContext?.projectId]);
 
   // ── Handlers ────────────────────────────────────────────────────────────
   const handleBackToProject = () => {
