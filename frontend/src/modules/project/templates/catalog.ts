@@ -909,6 +909,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       {
+        agentId: "auto-playpilot:execution",
+        config: { framework: "playwright", language: "typescript" },
+      },
+      {
         agentId: "defect-intelligence",
         config: { rootCauseDepth: "standard", clusterFailures: true },
       },
