@@ -355,6 +355,179 @@ class A5TestGeneration(AgentBase):
         return []
 
     @staticmethod
+    def _build_scenario_aware_preconditions(merged: dict, baseline: dict) -> list[str]:
+        """Build scenario-specific preconditions establishing appropriate test context."""
+        import re
+        scenario = merged.get("scenario_type", "Positive")
+        layer = merged.get("test_case_layer", "UI")
+        module = merged.get("module", "Record")
+        title = merged.get("title", "")
+        field_name = title.split("|")[-1].strip() if "|" in title else module
+        test_data_str = " ".join(str(d) for d in merged.get("test_data", []))
+        
+        base_pre = merged.get("preconditions", [])
+        if isinstance(base_pre, str):
+            base_pre = [base_pre]
+        scenario_pre = list(base_pre) if base_pre else [
+            f"Application is deployed and accessible in Test environment.",
+            f"{module} module is available and enabled.",
+        ]
+        
+        # Role-based setup
+        role_hint = ""
+        for td in merged.get("test_data", []):
+            if isinstance(td, str) and ("Role" in td or "role" in td):
+                role_hint = td
+                break
+        if not any("role" in p.lower() for p in scenario_pre):
+            if role_hint:
+                scenario_pre.append(role_hint.replace("User Role:", "User with role:").strip())
+            else:
+                scenario_pre.append(f"User has appropriate role for {module} operations.")
+        
+        # Scenario-specific preconditions
+        if scenario == "Positive":
+            if layer == "UI":
+                if not any("user is logged in" in p.lower() for p in scenario_pre):
+                    scenario_pre.append(f"User is logged into the application.")
+                if not any("record" in p.lower() or "data" in p.lower() for p in scenario_pre):
+                    scenario_pre.append(f"A valid {module} record exists in the test environment.")
+            elif layer == "API":
+                if not any("auth" in p.lower() or "token" in p.lower() for p in scenario_pre):
+                    scenario_pre.append(f"Valid authentication token with appropriate scope is available.")
+        elif scenario == "Negative":
+            if layer == "UI":
+                scenario_pre.append(f"User is logged into the application.")
+                scenario_pre.append(f"A valid {module} record exists and is ready to be modified.")
+                scenario_pre.append(f"The {field_name} field is visible and interactive.")
+            elif layer == "API":
+                scenario_pre.append(f"Valid authentication token exists.")
+                scenario_pre.append(f"Target {module} record exists with valid data.")
+        elif scenario == "Edge Case":
+            if layer == "UI":
+                scenario_pre.append(f"User is logged into the application.")
+                scenario_pre.append(f"A {module} record exists ready for boundary testing.")
+                if "boundary" in test_data_str.lower() or "min" in test_data_str.lower() or "max" in test_data_str.lower():
+                    scenario_pre.append(f"Test environment has sufficient data to test boundary conditions.")
+            elif layer == "API":
+                scenario_pre.append(f"Valid authentication token and endpoint URL are available.")
+                scenario_pre.append(f"Target {module} record exists for boundary value testing.")
+        elif scenario == "Exception Handling":
+            if layer == "UI":
+                scenario_pre.append(f"User is logged into the application.")
+                scenario_pre.append(f"A {module} record exists that will trigger an exception condition.")
+                scenario_pre.append(f"Environment is set up to simulate the exception scenario.")
+            elif layer == "API":
+                scenario_pre.append(f"Authentication token is configured (may be expired or invalid based on test scenario).")
+                scenario_pre.append(f"Target {module} record or endpoint is in a state that triggers an exception.")
+        
+        seen = set()
+        unique_pre = []
+        for p in scenario_pre:
+            p_lower = p.lower()
+            if p_lower not in seen:
+                seen.add(p_lower)
+                unique_pre.append(p)
+        return unique_pre if unique_pre else scenario_pre
+
+    @staticmethod
+    def _build_scenario_aware_steps(merged: dict, baseline: dict) -> list[str]:
+        """Build scenario-specific test steps independent and execution-ready."""
+        import re
+        scenario = merged.get("scenario_type", "Positive")
+        layer = merged.get("test_case_layer", "UI")
+        module = merged.get("module", "Record")
+        ac_text = merged.get("ac_text", "")
+        title = merged.get("title", "")
+        
+        field_match = re.search(r'[\u2014|]\s*([A-Za-z ]+?)\s*[\u2014|]', title)
+        field_name = field_match.group(1).strip() if field_match else module
+        
+        action_patterns = {"create": ["create", "add", "new"], "update": ["update", "edit", "modify", "change"], "delete": ["delete", "remove"], "validate": ["validate", "verify", "check", "ensure"], "search": ["search", "find", "filter", "query"]}
+        action_type = "validate"
+        for action, keywords in action_patterns.items():
+            if any(kw in ac_text.lower() or kw in title.lower() for kw in keywords):
+                action_type = action
+                break
+        
+        steps = []
+        if layer == "UI":
+            steps.append("Navigate to the application URL in the browser.")
+            if scenario == "Positive":
+                steps.append(f"Log in with valid credentials.")
+                if action_type in ["create", "add"]:
+                    steps.extend([f"Click 'Add {module}' or equivalent button.", f"Fill in the {field_name} field with a valid value.", f"Fill in all other required fields with valid data.", f"Click the Save button."])
+                elif action_type in ["update", "edit"]:
+                    steps.extend([f"Locate and open an existing {module} record.", f"Click the Edit button or modify the {field_name} field directly.", f"Enter a valid value for {field_name}.", f"Click the Save button."])
+                elif action_type == "delete":
+                    steps.extend([f"Locate an existing {module} record.", f"Click the Delete button or menu option.", f"Confirm the deletion in the dialog box."])
+                else:
+                    steps.extend([f"Navigate to the {module} list or search screen.", f"Locate a record with the {field_name} field populated.", f"Verify the field displays the expected value or format."])
+            elif scenario == "Negative":
+                steps.append(f"Log in with valid credentials.")
+                if action_type in ["create"]:
+                    steps.extend([f"Click 'Add {module}' or equivalent button.", f"Leave the {field_name} field empty (or enter invalid data per test data specification).", f"Fill in all other required fields with valid data.", f"Click the Save button."])
+                elif action_type in ["update"]:
+                    steps.extend([f"Locate and open an existing {module} record.", f"Click the Edit button.", f"Enter invalid or empty value for {field_name} as specified in test data.", f"Click the Save button."])
+                else:
+                    steps.extend([f"Navigate to the {module} record screen.", f"Attempt to perform the action with invalid {field_name} value.", f"Observe the system response."])
+            elif scenario == "Edge Case":
+                steps.append(f"Log in with valid credentials.")
+                if "length" in title.lower() or "character" in ac_text.lower():
+                    steps.extend([f"Navigate to the {module} entry screen.", f"Focus on the {field_name} field.", f"Enter the boundary value specified in test data (min/max length or value).", f"Click the Save button or submit the form."])
+                else:
+                    steps.extend([f"Locate a {module} record.", f"Attempt to set the {field_name} field to the boundary value from test data.", f"Click the Save button."])
+            elif scenario == "Exception Handling":
+                steps.extend([f"Log in with valid credentials.", f"Navigate to a {module} record in the exception state per preconditions.", f"Attempt the action that triggers the exception.", f"Observe the exception message and system behavior."])
+        elif layer == "API":
+            endpoint_map = {"create": "POST", "update": "PUT", "delete": "DELETE", "validate": "GET", "search": "GET"}
+            method = endpoint_map.get(action_type, "POST")
+            endpoint = f"/api/v1/{module.lower().replace(' ', '-')}"
+            if action_type != "create":
+                endpoint += "/{id}"
+            if scenario == "Positive":
+                steps.extend([f"Prepare authentication token with appropriate privileges.", f"Call {method} {endpoint} with valid JSON payload.", f"Verify HTTP response status is 200/201/204 as appropriate.", f"Parse response and verify {field_name} field value."])
+            elif scenario == "Negative":
+                steps.extend([f"Prepare valid authentication token.", f"Prepare request payload with invalid {field_name} value (empty, wrong type, etc.).", f"Call {method} {endpoint} with invalid payload.", f"Verify HTTP error response (400, 422, etc.) is returned.", f"Verify error details mention the {field_name} field."])
+            elif scenario == "Edge Case":
+                steps.extend([f"Prepare valid authentication token.", f"Prepare request payload with boundary value for {field_name} (max/min length, range).", f"Call {method} {endpoint}.", f"Verify response: either success (201/200) or expected boundary error."])
+            elif scenario == "Exception Handling":
+                steps.extend([f"Prepare authentication (may be expired/invalid per scenario).", f"Call {method} {endpoint} in exception scenario.", f"Verify appropriate error response (401, 403, 500, etc.)."])
+        elif layer == "Database":
+            table = f"{module.lower().replace(' ', '_')}_master"
+            if scenario == "Positive":
+                steps.extend([f"Connect to test database.", f"Query the {table} table for the target record.", f"Verify the {field_name} column contains the expected value.", f"Check audit/history table for corresponding entry if applicable."])
+            elif scenario == "Negative":
+                steps.extend([f"Connect to test database.", f"Query for the target record pre-update.", f"Note the current {field_name} value.", f"Trigger invalid update via UI/API.", f"Query again to verify {field_name} was NOT changed."])
+            elif scenario == "Edge Case":
+                steps.extend([f"Connect to test database.", f"Execute boundary test from UI/API layer.", f"Query {table} to verify field stores the boundary value correctly.", f"Check field data type and storage constraints."])
+            elif scenario == "Exception Handling":
+                steps.extend([f"Connect to test database.", f"Verify the exception was logged in error tables or audit logs.", f"Confirm transaction rollback for {field_name} changes if applicable."])
+        elif layer in ["ETL", "ETL Integration"]:
+            if scenario == "Positive":
+                steps.extend([f"Prepare source {module} record with valid {field_name} value.", f"Trigger ETL/sync job manually or wait for scheduled run.", f"Monitor job logs for successful completion.", f"Verify {field_name} was mapped correctly to downstream system."])
+            elif scenario == "Negative":
+                steps.extend([f"Prepare source {module} record with invalid {field_name} value.", f"Trigger ETL job.", f"Check job logs for validation errors or rejection.", f"Verify record was not propagated to downstream system."])
+            elif scenario == "Edge Case":
+                steps.extend([f"Prepare source record with boundary value for {field_name}.", f"Trigger ETL sync.", f"Verify downstream value matches or is correctly transformed."])
+            elif scenario == "Exception Handling":
+                steps.extend([f"Simulate downstream system unavailability or transformation error.", f"Trigger ETL job.", f"Verify job fails gracefully and records are queued for retry."])
+        elif layer in ["E2E", "EndToEnd"]:
+            if scenario == "Positive":
+                steps.extend([f"Start with source system UI or API entry point.", f"Create/update {module} with valid {field_name}.", f"Wait for background sync/ETL to complete.", f"Verify changes are reflected in downstream system.", f"Verify audit trail across all systems for consistency."])
+            elif scenario == "Negative":
+                steps.extend([f"Attempt to create {module} with invalid {field_name} in source.", f"Verify rejection at source before reaching downstream.", f"Confirm downstream system does not receive the invalid record."])
+            elif scenario == "Exception Handling":
+                steps.extend([f"Introduce a failure in downstream system or network.", f"Update {module} in source system.", f"Verify source system logs the sync failure.", f"Verify automatic retry or manual recovery option is triggered."])
+        
+        if not steps or len(steps) < 2:
+            original_steps = merged.get("steps", [])
+            if original_steps and isinstance(original_steps, list):
+                return [s for s in original_steps if isinstance(s, str) and s.strip()]
+            steps = ["Follow the test data and expected result guidance for scenario-specific execution."]
+        return steps
+
+    @staticmethod
     def _is_login_step_applicable(merged: dict, baseline: dict) -> bool:
         """Return True only when AC/context implies authentication is part of execution."""
         import re
@@ -388,7 +561,8 @@ class A5TestGeneration(AgentBase):
         return any(re.search(p, corpus, flags=re.IGNORECASE) for p in auth_patterns)
 
     def _sanitize_online_test_case(self, merged: dict, baseline: dict) -> dict:
-        """Enforce minimum output quality post-merge without extra LLM/tokens."""
+        """Enforce minimum output quality post-merge without extra LLM/tokens.
+        Focus on making each test case independent with scenario-aware steps and preconditions."""
         # Normalize arrays
         merged["preconditions"] = self._normalize_list_of_strings(merged.get("preconditions"))
         merged["test_data"] = self._normalize_list_of_strings(merged.get("test_data"))
@@ -399,34 +573,14 @@ class A5TestGeneration(AgentBase):
         base_steps = self._normalize_list_of_strings(baseline.get("steps"))
         base_exp = str(baseline.get("expected_result") or "").strip()
 
-        # Replace placeholder-heavy arrays with deterministic baseline values
-        if not merged["preconditions"] or all(self._looks_placeholder(x) for x in merged["preconditions"]):
-            merged["preconditions"] = base_pre
+        # Replace placeholder-heavy test data with deterministic baseline values
         if not merged["test_data"] or all(self._looks_placeholder(x) for x in merged["test_data"]):
             merged["test_data"] = base_td
+
+        # LLM already generated context-aware steps based on AC and KB
+        # Just validate they're not placeholders; use baseline only if truly empty
         if not merged["steps"] or all(self._looks_placeholder(x) for x in merged["steps"]):
             merged["steps"] = base_steps
-
-        # Ensure UI execution-ready first step; login step only when auth is applicable
-        if merged.get("test_case_layer") == "UI":
-            nav = "Navigate to the application URL in the browser."
-            login = "Enter valid credentials and click the Login button."
-            steps = merged.get("steps", [])
-            requires_login = self._is_login_step_applicable(merged, baseline)
-
-            if not steps:
-                steps = [nav]
-            elif nav.lower() not in (steps[0].lower() if steps else ""):
-                steps = [nav] + steps
-
-            if requires_login:
-                if len(steps) < 2 or login.lower() not in steps[1].lower():
-                    steps = [steps[0], login] + steps[1:]
-            else:
-                steps = [s for s in steps if s.strip().lower() != login.lower()]
-                if not steps:
-                    steps = [nav]
-            merged["steps"] = steps
 
         # Expected result should not be blank/vague
         expected = str(merged.get("expected_result") or "").strip()
@@ -485,7 +639,7 @@ class A5TestGeneration(AgentBase):
 
         merged["execution_tags"] = sorted(tags)
 
-    def _online_generate_from_groups(self, blueprints: list[dict], document_text: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None) -> tuple[list[dict], dict]:
+    def _online_generate_from_groups(self, blueprints: list[dict], document_text: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None, kb_context: str = "") -> tuple[list[dict], dict]:
         # Use user-configured max_tokens (default 8192). Each rich test case costs ~550 tokens;
         # 4-8 test cases per AC requires ~2200-4400 tokens — 8192 gives safe headroom.
         # A5 generates full test cases (preconditions, test_data, steps, expected_result)
@@ -524,6 +678,12 @@ class A5TestGeneration(AgentBase):
             ac_groups[key]["blueprints"].append(bp)
 
         doc_excerpt = document_text[:600].strip()
+        # KB context is injected separately so it is never truncated by the 600-char doc excerpt limit
+        kb_context_block = (
+            f"\n\nKNOWLEDGE BASE CONTEXT — apply these standards and patterns when generating test cases:\n{kb_context.strip()}"
+            if kb_context and kb_context.strip()
+            else ""
+        )
 
         # Pre-compute selection-aware values used in prompts
         _NF_NAMES = {"Security", "Performance", "Accessibility", "Compatibility"}
@@ -581,14 +741,21 @@ class A5TestGeneration(AgentBase):
             "STEPS — one action per step, verb-first, no assertions:\n"
             "  - BAD: 'Verify salary is calculated'. GOOD: 'Click the Save button.'\n"
             "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Include a login step only when authentication is actually part of the AC/context (e.g., mentions login, credentials, authentication, session, 401/403). For non-auth flows, do not add login.\n"
-            "EXPECTED RESULTS — assertive, measurable, present-tense:\n"
+            "  - STEPS MUST BE CONTEXT-AWARE AND INDEPENDENT:\n"
+            "    * Reference the KNOWLEDGE BASE CONTEXT below for actual application workflows, UI paths, and API patterns — do NOT use generic placeholder steps.\n"
+            "    * Understand AC DEPENDENCIES: if this AC depends on previous ACs (see seed_blueprints), reference their outcomes instead of repeating their setup.\n"
+            "    * Example Good Context-Aware Step: 'Navigate to Dashboard → Sales Pipeline → Click New Deal (per KB workflow)' instead of 'Click a button.'\n"
+            "    * Example Dependency-Aware Step: 'Use Customer ID from AC-01 (Customer Creation) to link this Order' instead of 'Enter a customer ID.'\n"
+            "    * For NEGATIVE scenarios: steps should show the invalid action/value EXACTLY, not be vague — 'Enter \"invalid@\" (invalid email format)' not 'Enter invalid value.'\n"
+            "    * For EDGE CASE scenarios: steps should reference the boundary value from test_data —'Enter 256 characters (exceeding max 255)' not 'Test boundary.'\n"
+            "EXPECTED RESULTS — assertive, measurable, present-tense:"
             "  - BAD: 'System works as expected'.\n"
             "  - GOOD (UI layer): 'An inline validation error appears beneath the Name field: Name is required. The Save button remains disabled.'\n"
             "  - GOOD (API layer): 'HTTP 400 is returned. Response body contains field-level error: {\"field\": \"name\", \"message\": \"Name is required\"}.'\n"
             "  - GOOD (Database layer): 'The name column in the users table is updated to the submitted value. A corresponding audit row is inserted with old_value and new_value populated.'\n"
             "test_case_layer must be exactly one of the layers in allowed_layers.\n"
             "Use each layer only when it adds unique verification value. All array fields must be JSON arrays."
-        )
+        ) + kb_context_block
 
         out: list[dict] = []
         total_acs = len(ac_groups)
@@ -611,6 +778,25 @@ class A5TestGeneration(AgentBase):
                     return _cb
                 client.on_retry = _make_retry_cb(_label, _done_ref, _total_ref)
 
+            # Extract AC dependencies to make steps context-aware and avoid duplication
+            base_bp = grp_bps[0] if grp_bps else {}
+            ac_module = base_bp.get("module", "").lower()
+            ac_action = base_bp.get("ac_text", "").lower()
+            
+            # Find upstream ACs (that should complete before this one)
+            upstream_summary = []
+            action_keywords = {"create": 0, "add": 0, "update": 1, "delete": 2}
+            current_action_level = max([level for act, level in action_keywords.items() if act in ac_action], default=1)
+            for bp in blueprints:
+                if bp.get("ac_id") != ac_id and bp.get("module", "").lower() == ac_module:
+                    bp_action = bp.get("ac_text", "").lower()
+                    bp_action_level = max([level for act, level in action_keywords.items() if act in bp_action], default=1)
+                    if bp_action_level < current_action_level:
+                        upstream_summary.append(f"AC {bp.get('ac_id')}: {bp.get('ac_text', '')[:80]}")
+            
+            # Build KB workflow summary for this module/action
+            kb_workflow_summary = kb_context[:400] if kb_context else "No KB workflow patterns available."
+            
             user = json.dumps({
                 "story_id": story_id,
                 "story_title": ac_data["story_title"],
@@ -619,6 +805,13 @@ class A5TestGeneration(AgentBase):
                 "document_excerpt": doc_excerpt,
                 "allowed_layers": allowed_layers,
                 "seed_blueprints": grp_bps,
+                "kb_context_applied": bool(kb_context_block),
+                "ac_dependencies": {
+                    "upstream_acs": upstream_summary,
+                    "note": "If upstream_acs are listed, your preconditions should reference their outcomes and steps should NOT repeat their setup. This makes each test independent."
+                },
+                "kb_workflow_for_this_module": kb_workflow_summary,
+                "context_aware_step_guidance": "Generate steps that reference actual KB workflow patterns (not generic placeholders). If upstream ACs exist, reference their outcomes instead of repeating setup. For Negative tests, specify the invalid value exactly. For Edge Cases, reference the boundary value from test_data.",
                 "generation_rules": [
                     "CRITICAL — ALL test data must be 100% fictional and PII-free. Never use real addresses, real city names, real postal codes, real email addresses (use 'user[at]example[dot]com'), or real phone numbers. Use clearly synthetic values only.",
                     "Return JSON with a single key 'test_cases' containing an array.",
@@ -630,9 +823,9 @@ class A5TestGeneration(AgentBase):
                     f"execution_tags: array of zero or more tags — ONLY use values from this allowed list: {selected_exec_tags or ['Smoke', 'E2E', 'Integration', 'Regression', 'UAT', 'Parity', 'Migration']}.",
                     "Each test case must include: ac_id, title, test_case_layer (from allowed_layers), test_type, scenario_type, execution_tags (array), non_functional_type, preconditions (array), test_data (array), steps (array), expected_result (string).",
                     "Titles must be concrete and outcome-specific. BAD: 'Validate AC-01'. GOOD: 'Blank name field returns inline validation error on Save'.",
-                    "PRECONDITIONS: system state and user role only. Never actions, never vague.",
+                    "PRECONDITIONS: system state and user role only. Never actions, never vague. If ac_dependencies.upstream_acs lists prior ACs, preconditions MUST reference their outcomes (e.g., 'AC-01 Customer Creation has completed, leaving valid Customer record with ID CUST-10045'). This makes tests independent.",
                     "TEST DATA: concrete values and identifiers. Never placeholders. For email fields, write them as 'testuser[at]example[dot]com' — never use the @ symbol in email addresses. For address fields use fictional values such as '123 Test Street, Sample City, TC 00001' — never use real city names, postal codes, or street names.",
-                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.'. Add a login step only if the AC/context indicates authentication (login/credentials/auth/session/401/403). Do not add login for non-auth flows.",
+                    "STEPS: CONTEXT-AWARE AND INDEPENDENT (CRITICAL). Reference kb_workflow_for_this_module — use ACTUAL UI paths/API endpoints from KB, never generic 'click button.' If upstream_acs exist, reference their outcomes instead of repeating setup: 'Use Customer ID from AC-01' not 'Enter a customer ID.' Verb-first, one action per step, no assertions. For UI: Step 1 is 'Navigate to the application URL in the browser.' Add login ONLY if AC mentions auth (login/credentials/session/401/403). For Negative tests, specify the invalid value exactly: 'Enter invalid@' not 'enter invalid value.' For Edge Case tests, reference the boundary: 'Enter 256 characters (exceeding max 255).'",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
                 ],
             }, indent=2)
@@ -761,15 +954,14 @@ class A5TestGeneration(AgentBase):
     def execute(self, scenario_blueprints: list[dict], document_text: str, execution_mode: str, llm_config: dict, selected_exec_tags: list[str] | None = None, selected_test_types: list[str] | None = None, progress_callback=None, kb_context: str = "") -> dict:
         llm_meta = {"requested": execution_mode == "online", "used": False, "fallback_reason": "", "generator_source": "offline_rules"}
         
-        # Append KB context to document text if available
-        enriched_document = document_text
+        # KB context is passed directly to _online_generate_from_groups (not appended to document_text)
+        # to prevent it from being silently truncated by the 600-char doc_excerpt slice.
         if kb_context:
-            enriched_document = f"{document_text}\n\n---\nKNOWLEDGE BASE CONTEXT (use for test patterns and standards):\n{kb_context}"
             llm_meta["kb_context_used"] = True
             llm_meta["kb_context_length"] = len(kb_context)
         
         if execution_mode == "online":
-            tests, llm_meta = self._online_generate_from_groups(scenario_blueprints, enriched_document, llm_config, selected_exec_tags=selected_exec_tags, selected_test_types=selected_test_types, progress_callback=progress_callback)
+            tests, llm_meta = self._online_generate_from_groups(scenario_blueprints, document_text, llm_config, selected_exec_tags=selected_exec_tags, selected_test_types=selected_test_types, progress_callback=progress_callback, kb_context=kb_context)
         else:
             tests = [self._offline_generate_one(bp) for bp in scenario_blueprints]
         for idx, tc in enumerate(tests, start=1):
