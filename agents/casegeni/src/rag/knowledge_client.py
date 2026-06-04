@@ -16,10 +16,47 @@ KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
 class KnowledgeBaseClient:
     """Client for querying the ZenseAI Knowledge Base service."""
 
-    def __init__(self, base_url: str = None, timeout: float = 30.0):
+    def __init__(self, base_url: str = None, timeout: float = 30.0, llm_config: dict = None):
         self.base_url = base_url or KB_BASE_URL
         self.timeout = timeout
         self._client = None
+        self._llm_config = llm_config or {}
+
+    # Keys that are known .env placeholders — never pass these to KB
+    _PLACEHOLDER_KEYS = frozenset({
+        "enterkeyhere", "enterapikeyhere", "your-api-key", "your_api_key",
+        "api-key-here", "apikey", "changeme", "placeholder",
+    })
+
+    def _build_integration(self) -> dict | None:
+        """Build KB embedding integration block from the request's llm_config.
+
+        This passes the FE-configured API key to the KB agent so it uses the
+        same provider/key for embeddings instead of falling back to agents/.env.
+        Only passes through when a real (non-placeholder) key is present.
+        """
+        cfg = self._llm_config
+        provider = cfg.get("provider", "")
+        api_key = cfg.get("api_key", "").strip()
+        if not api_key or api_key.lower() in self._PLACEHOLDER_KEYS:
+            return None
+        if provider == "google":
+            return {
+                "embedding_provider": "google",
+                "google_api_key": api_key,
+                "google_model": cfg.get("embedding_model") or "models/gemini-embedding-001",
+            }
+        if provider in ("azure", "azure-foundry", "azure_foundry"):
+            embedding_model = cfg.get("embedding_model", "")
+            if not embedding_model:
+                return None  # Azure requires explicit deployment name
+            return {
+                "embedding_provider": "azure",
+                "azure_api_key": api_key,
+                "azure_endpoint": cfg.get("embedding_endpoint") or cfg.get("endpoint", ""),
+                "azure_model": embedding_model,
+            }
+        return None
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
@@ -66,6 +103,9 @@ class KnowledgeBaseClient:
             }
             if content_types:
                 payload["content_types"] = content_types
+            integration = self._build_integration()
+            if integration:
+                payload["integration"] = integration
 
             response = self._get_client().post(
                 f"{self.base_url}/api/search",
@@ -98,6 +138,9 @@ class KnowledgeBaseClient:
                 "rag_mode": rag_mode,
                 "include_global": True,
             }
+            integration = self._build_integration()
+            if integration:
+                payload["integration"] = integration
             response = self._get_client().post(
                 f"{self.base_url}/api/smart-retrieve",
                 json=payload,
@@ -207,6 +250,7 @@ def retrieve_knowledge_context(
     project_ids: List[str] = None,
     query: Optional[str] = None,
     enabled: bool = True,
+    llm_config: Optional[dict] = None,
 ) -> str:
     """
     Retrieve knowledge context for CaseGeni test case generation.
@@ -240,7 +284,13 @@ def retrieve_knowledge_context(
     if not test_types:
         test_types = ["functional"]
     
-    client = get_knowledge_client()
+    # Build a per-request client that carries the FE-configured LLM key so the
+    # KB agent uses the same embedding provider/key for vector search instead of
+    # falling back to its own agents/.env placeholder.
+    if llm_config:
+        client = KnowledgeBaseClient(llm_config=llm_config)
+    else:
+        client = get_knowledge_client()
     
     # Check if KB is available
     if not client.health_check():
@@ -301,6 +351,9 @@ def retrieve_knowledge_context(
             "search_mode": "hybrid",
             "filters": {"data_source_ids": connector_ids, "min_score": 0.15},
         }
+        _conn_integration = client._build_integration()
+        if _conn_integration:
+            payload["integration"] = _conn_integration
         try:
             response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
             if response.status_code == 200:
@@ -328,9 +381,12 @@ def retrieve_knowledge_context(
                         context_parts.append(content)
         # Also search connectors with specific query
         if connector_ids:
-            payload = {"query": query, "limit": 3, "search_mode": "hybrid", "filters": {"data_source_ids": connector_ids, "min_score": 0.15}}
+            _qconn_payload: dict = {"query": query, "limit": 3, "search_mode": "hybrid", "filters": {"data_source_ids": connector_ids, "min_score": 0.15}}
+            _qconn_integration = client._build_integration()
+            if _qconn_integration:
+                _qconn_payload["integration"] = _qconn_integration
             try:
-                response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
+                response = client._get_client().post(f"{client.base_url}/api/search", json=_qconn_payload)
                 if response.status_code == 200:
                     items = response.json().get("items") or []
                     if items:

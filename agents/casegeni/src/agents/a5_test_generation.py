@@ -37,6 +37,26 @@ class A5TestGeneration(AgentBase):
                     field_name = candidate.title()
                     break
 
+        # ── Field type inference ───────────────────────────────────────────────
+        tl = text.lower()
+        field_type = "string"
+        if any(k in tl for k in ["email", "e-mail"]):
+            field_type = "email"
+        elif any(k in tl for k in ["phone", "mobile", "contact number", "telephone"]):
+            field_type = "phone"
+        elif any(k in tl for k in ["date", "dob", "timestamp"]):
+            field_type = "date"
+        elif any(k in tl for k in ["amount", "price", "cost", "currency"]):
+            field_type = "currency"
+        elif any(k in tl for k in ["percentage", "percent", "%"]):
+            field_type = "percentage"
+        elif any(k in tl for k in ["id", "identifier", "reference number"]):
+            field_type = "id"
+        elif any(k in tl for k in ["password", "passcode"]):
+            field_type = "password"
+        elif any(k in tl for k in ["address", "location"]):
+            field_type = "address"
+
         # ── Boundary / numeric constraint ──────────────────────────────────
         boundary_value = ""
         bm = re.search(
@@ -45,6 +65,18 @@ class A5TestGeneration(AgentBase):
         )
         if bm:
             boundary_value = bm.group(1).strip()
+
+        min_value = ""
+        max_value = ""
+        mm = re.search(r'(?i)\bmin(?:imum)?\s*(?:of|=|:)?\s*(\d+)\b', text)
+        mx = re.search(r'(?i)\bmax(?:imum)?\s*(?:of|=|:)?\s*(\d+)\b', text)
+        if mm:
+            min_value = mm.group(1)
+        if mx:
+            max_value = mx.group(1)
+        rng = re.search(r'(?i)\b(\d+)\s*(?:to|-)\s*(\d+)\b', text)
+        if rng and not (min_value or max_value):
+            min_value, max_value = rng.group(1), rng.group(2)
 
         # ── Format hint ────────────────────────────────────────────────
         format_hint = ""
@@ -58,12 +90,20 @@ class A5TestGeneration(AgentBase):
         if rm:
             role_hint = f"{rm.group(1).title()} role with access to {module}"
 
+        # Pull richer role hints if propagated from A2
+        upstream_roles = bp.get("user_roles") or []
+        if isinstance(upstream_roles, list) and upstream_roles:
+            role_hint = " or ".join(str(r) for r in upstream_roles[:2]) + f" with access to {module}"
+
         # ── Expected HTTP status by scenario type ─────────────────────────────
         http_status = "200 or 201" if seed_type == "Positive" else ("401 or 403" if "auth" in (bp.get("focus", "") + text).lower() else "400 or 422")
 
         return {
             "field_name": field_name,
+            "field_type": field_type,
             "boundary_value": boundary_value,
+            "min_value": min_value,
+            "max_value": max_value,
             "format_hint": format_hint,
             "role_hint": role_hint,
             "module": module,
@@ -71,6 +111,56 @@ class A5TestGeneration(AgentBase):
             "http_status": http_status,
             "ac_summary": (text[:150].rstrip() + "...") if len(text) > 150 else text,
         }
+
+    @staticmethod
+    def _score_ac_richness(ac_text: str) -> dict:
+        """Score how much structured information AC carries for deterministic generation."""
+        import re
+        txt = (ac_text or "").lower()
+        signals = {
+            "has_role": bool(re.search(r'\b(as\s+a|admin|manager|approver|reviewer|viewer|editor)\b', txt)),
+            "has_bounds": bool(re.search(r'\b(min|max|minimum|maximum|\d+\s*(to|- )\s*\d+)\b', txt)),
+            "has_format": bool(re.search(r'\b(format|pattern|regex|must be|valid format)\b', txt)),
+            "has_action": bool(re.search(r'\b(create|update|delete|submit|approve|reject|view|edit)\b', txt)),
+            "has_condition": bool(re.search(r'\b(if|when|unless|only if|in case)\b', txt)),
+        }
+        score = sum(1 for v in signals.values() if v)
+        return {"score": score, "needs_defaults": score < 2, "signals": signals}
+
+    @staticmethod
+    def _synth_values(field_type: str, field_name: str, min_value: str, max_value: str, seed_type: str) -> list[str]:
+        """Return deterministic synthetic values without LLM/token overhead."""
+        fname = (field_name or "Field").strip()
+        ftype = (field_type or "string").lower()
+        vals: list[str] = []
+
+        if ftype == "email":
+            vals = [f"{fname} Valid: testuser[at]example[dot]com", f"{fname} Invalid: testuser.example.com"]
+        elif ftype == "phone":
+            vals = [f"{fname} Valid: +1-555-000-0001", f"{fname} Invalid: 12345"]
+        elif ftype == "date":
+            vals = [f"{fname} Valid: 2026-06-03", f"{fname} Invalid: 2026-13-40"]
+        elif ftype == "currency":
+            vals = [f"{fname} Valid: 1250.75", f"{fname} Invalid: -1.00"]
+        elif ftype == "percentage":
+            vals = [f"{fname} Valid: 75%", f"{fname} Invalid: 120%"]
+        elif ftype == "id":
+            vals = [f"{fname} Valid: ID-10045", f"{fname} Invalid: ID-@@@"]
+        elif ftype == "password":
+            vals = [f"{fname} Valid: T3st@Pass2026", f"{fname} Invalid: pass"]
+        elif ftype == "address":
+            vals = [f"{fname} Valid: 1 Test Lane, Sampleville, TS 00001", f"{fname} Invalid: ???"]
+        else:
+            vals = [f"{fname} Valid: TestValueAlpha", f"{fname} Invalid: <empty>"]
+
+        if min_value.isdigit() and max_value.isdigit():
+            mn, mx = int(min_value), int(max_value)
+            vals.append(f"{fname} At Min Length: {'A' * max(1, mn)}")
+            vals.append(f"{fname} At Max Length: {'B' * max(1, min(mx, 64))}")
+            if seed_type in {"Negative", "Edge Case", "Exception Handling"}:
+                vals.append(f"{fname} Above Max Length: {'C' * max(1, min(mx + 1, 64))}")
+
+        return vals[:5]
 
     def _offline_generate_one(self, bp: dict) -> dict:
         candidates = bp.get("layer_candidates") or ["UI"]
@@ -120,6 +210,7 @@ class A5TestGeneration(AgentBase):
 
         # ── Derive context from the AC text for all test data entries ────────────
         ctx = self._extract_ac_context(bp)
+        richness = self._score_ac_richness(bp.get("ac_text", ""))
         is_baseline = scenario_key not in library  # True for A4-generated baseline blueprints
 
         # For baseline blueprints: sharpen the title and expected result with AC context
@@ -134,24 +225,34 @@ class A5TestGeneration(AgentBase):
         # ── Context-aware test data (no more [specify ...] placeholders) ────────
         boundary_note = f" (boundary: {ctx['boundary_value']})" if ctx["boundary_value"] and seed_type in {"Edge Case", "Negative", "Exception Handling"} else ""
         format_note = f" (format: {ctx['format_hint']})" if ctx["format_hint"] else ""
+        deterministic_values = self._synth_values(
+            ctx.get("field_type", "string"),
+            ctx.get("field_name", module),
+            ctx.get("min_value", ""),
+            ctx.get("max_value", ""),
+            seed_type,
+        )
+
         if layer == "UI":
             test_data.append(f"User Role: {ctx['role_hint']}")
             test_data.append(f"Target Record ID: Existing {ctx['module']} record in test environment")
             test_data.append(f"Field Under Test: {ctx['field_name']}{boundary_note}{format_note}")
+            test_data.extend(deterministic_values[:3])
             _env = self.config.get("target_environment", "Test")
             test_data.append(f"Environment: {_env}")
         elif layer == "API":
             test_data.append(f"Endpoint: PUT or POST /api/v1/{ctx['module'].lower().replace(' ', '-')}/{{id}}")
             test_data.append(f"Auth Token: Bearer token with {ctx['module'].replace(' ', '')}_UPDATE scope")
-            payload_note = f"\"{ctx['field_name']}\": \"<{seed_type.lower()} value{boundary_note}>\""
+            payload_seed = deterministic_values[0].split(": ", 1)[-1] if deterministic_values else f"<{seed_type.lower()} value{boundary_note}>"
+            payload_note = f"\"{ctx['field_name']}\": \"{payload_seed}\""
             test_data.append(f"Request Payload: JSON body with {payload_note}")
             test_data.append(f"Expected HTTP Status: {ctx['http_status']}")
         elif layer == "Database":
             table_name = ctx['module'].lower().replace(' ', '_') + "_master"
             test_data.append(f"Target Table: {table_name} (or related audit/history table)")
             test_data.append(f"Record Identifier: Primary key of {ctx['module']} record under test")
-            test_data.append(f"Pre-Update {ctx['field_name']} Value: [value before operation is triggered]")
-            test_data.append(f"Post-Update {ctx['field_name']} Expected: [value per AC \u2014 {ctx['ac_summary'][:80]}]")
+            test_data.append(f"Pre-Update {ctx['field_name']} Value: {deterministic_values[1].split(': ',1)[-1] if len(deterministic_values) > 1 else 'InitialValue'}")
+            test_data.append(f"Post-Update {ctx['field_name']} Expected: {deterministic_values[0].split(': ',1)[-1] if deterministic_values else 'UpdatedValue'}")
         elif layer in {"ETL", "ETL Integration"}:
             test_data.append(f"Source Record ID: {ctx['module']} identifier in source system")
             test_data.append(f"Field Under Test: {ctx['field_name']}{boundary_note} in source payload")
@@ -161,6 +262,11 @@ class A5TestGeneration(AgentBase):
             test_data.append(f"Business Record ID: {ctx['module']} identifier traceable across source and downstream systems")
             test_data.append(f"Source Entry Point: UI screen or API endpoint that triggers the {ctx['field_name'].lower()} change")
             test_data.append(f"Downstream System and Field: [system name] — {ctx['field_name']}{boundary_note}")
+            test_data.extend(deterministic_values[:2])
+
+        # AC quality fallback marker for traceability and tuning
+        if richness.get("needs_defaults"):
+            test_data.append("AC Quality: Low-detail AC detected; deterministic defaults applied")
 
         return {
             "story_id": bp["story_id"],
@@ -209,6 +315,128 @@ class A5TestGeneration(AgentBase):
             merged["non_functional_type"] = ""
             if merged.get("test_type") not in {"Functional", "Non-Functional"}:
                 merged["test_type"] = "Functional"
+        return merged
+
+    @staticmethod
+    def _looks_placeholder(text: str) -> bool:
+        t = (text or "").strip().lower()
+        if not t:
+            return True
+        placeholder_patterns = [
+            r"\[specify",
+            r"<specify",
+            r"\bany\s+value\b",
+            r"\bvalid\s+value\b",
+            r"\bexisting\s+customer\b",
+            r"\btbd\b",
+            r"\bto\s+be\s+provided\b",
+            r"\[value",
+            r"\[system\s+name\]",
+        ]
+        import re
+        return any(re.search(p, t, flags=re.IGNORECASE) for p in placeholder_patterns)
+
+    @staticmethod
+    def _normalize_list_of_strings(value) -> list[str]:
+        if isinstance(value, list):
+            out = []
+            for item in value:
+                if isinstance(item, str):
+                    s = item.strip()
+                elif isinstance(item, dict):
+                    s = str(item.get("step") or item.get("description") or "").strip()
+                else:
+                    s = str(item).strip()
+                if s:
+                    out.append(s)
+            return out
+        if isinstance(value, str) and value.strip():
+            return [value.strip()]
+        return []
+
+    @staticmethod
+    def _is_login_step_applicable(merged: dict, baseline: dict) -> bool:
+        """Return True only when AC/context implies authentication is part of execution."""
+        import re
+
+        def _to_text(v) -> str:
+            if isinstance(v, list):
+                return " ".join(str(x) for x in v)
+            if isinstance(v, dict):
+                return " ".join(f"{k}:{val}" for k, val in v.items())
+            return str(v or "")
+
+        corpus = " ".join([
+            _to_text(merged.get("title")),
+            _to_text(merged.get("preconditions")),
+            _to_text(merged.get("test_data")),
+            _to_text(merged.get("steps")),
+            _to_text(merged.get("expected_result")),
+            _to_text(baseline.get("title")),
+            _to_text(baseline.get("preconditions")),
+            _to_text(baseline.get("test_data")),
+            _to_text(baseline.get("steps")),
+            _to_text(baseline.get("expected_result")),
+        ]).lower()
+
+        auth_patterns = [
+            r"\blog\s*in\b", r"\blogin\b", r"\bsign\s*in\b", r"\bauth(?:enticate|entication)?\b",
+            r"\bcredential(?:s)?\b", r"\busername\b", r"\bpassword\b", r"\bsession\b",
+            r"\baccess token\b", r"\bbearer token\b", r"\brole[-\s]?based access\b",
+            r"\bunauthori[sz]ed\b", r"\bforbidden\b", r"\b401\b", r"\b403\b",
+        ]
+        return any(re.search(p, corpus, flags=re.IGNORECASE) for p in auth_patterns)
+
+    def _sanitize_online_test_case(self, merged: dict, baseline: dict) -> dict:
+        """Enforce minimum output quality post-merge without extra LLM/tokens."""
+        # Normalize arrays
+        merged["preconditions"] = self._normalize_list_of_strings(merged.get("preconditions"))
+        merged["test_data"] = self._normalize_list_of_strings(merged.get("test_data"))
+        merged["steps"] = self._normalize_list_of_strings(merged.get("steps"))
+
+        base_pre = self._normalize_list_of_strings(baseline.get("preconditions"))
+        base_td = self._normalize_list_of_strings(baseline.get("test_data"))
+        base_steps = self._normalize_list_of_strings(baseline.get("steps"))
+        base_exp = str(baseline.get("expected_result") or "").strip()
+
+        # Replace placeholder-heavy arrays with deterministic baseline values
+        if not merged["preconditions"] or all(self._looks_placeholder(x) for x in merged["preconditions"]):
+            merged["preconditions"] = base_pre
+        if not merged["test_data"] or all(self._looks_placeholder(x) for x in merged["test_data"]):
+            merged["test_data"] = base_td
+        if not merged["steps"] or all(self._looks_placeholder(x) for x in merged["steps"]):
+            merged["steps"] = base_steps
+
+        # Ensure UI execution-ready first step; login step only when auth is applicable
+        if merged.get("test_case_layer") == "UI":
+            nav = "Navigate to the application URL in the browser."
+            login = "Enter valid credentials and click the Login button."
+            steps = merged.get("steps", [])
+            requires_login = self._is_login_step_applicable(merged, baseline)
+
+            if not steps:
+                steps = [nav]
+            elif nav.lower() not in (steps[0].lower() if steps else ""):
+                steps = [nav] + steps
+
+            if requires_login:
+                if len(steps) < 2 or login.lower() not in steps[1].lower():
+                    steps = [steps[0], login] + steps[1:]
+            else:
+                steps = [s for s in steps if s.strip().lower() != login.lower()]
+                if not steps:
+                    steps = [nav]
+            merged["steps"] = steps
+
+        # Expected result should not be blank/vague
+        expected = str(merged.get("expected_result") or "").strip()
+        if not expected or self._looks_placeholder(expected) or expected.lower() in {
+            "system works as expected",
+            "works as expected",
+            "success",
+        }:
+            merged["expected_result"] = base_exp or expected
+
         return merged
 
     @staticmethod
@@ -352,7 +580,7 @@ class A5TestGeneration(AgentBase):
             "  - For address fields use abstract references such as '123 Test Street, Sample City, TC 00001' — avoid real-world city names, postal codes, or street names.\n"
             "STEPS — one action per step, verb-first, no assertions:\n"
             "  - BAD: 'Verify salary is calculated'. GOOD: 'Click the Save button.'\n"
-            "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Step 2 is 'Enter valid credentials (username and password) and click the Login button.' Never skip login — even if the user being logged in is stated in preconditions, the steps must be executable end-to-end from a fresh browser session.\n"
+            "  - UI test cases MUST always start from the entry point: Step 1 is 'Navigate to the application URL in the browser.' Include a login step only when authentication is actually part of the AC/context (e.g., mentions login, credentials, authentication, session, 401/403). For non-auth flows, do not add login.\n"
             "EXPECTED RESULTS — assertive, measurable, present-tense:\n"
             "  - BAD: 'System works as expected'.\n"
             "  - GOOD (UI layer): 'An inline validation error appears beneath the Name field: Name is required. The Save button remains disabled.'\n"
@@ -404,7 +632,7 @@ class A5TestGeneration(AgentBase):
                     "Titles must be concrete and outcome-specific. BAD: 'Validate AC-01'. GOOD: 'Blank name field returns inline validation error on Save'.",
                     "PRECONDITIONS: system state and user role only. Never actions, never vague.",
                     "TEST DATA: concrete values and identifiers. Never placeholders. For email fields, write them as 'testuser[at]example[dot]com' — never use the @ symbol in email addresses. For address fields use fictional values such as '123 Test Street, Sample City, TC 00001' — never use real city names, postal codes, or street names.",
-                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.' and Step 2 must always be 'Enter valid credentials and click the Login button.' — even if the logged-in state is listed in preconditions. Steps must be fully executable from a fresh browser session.",
+                    "STEPS: one verb-first action per step. No assertions in steps. For UI test cases, Step 1 must always be 'Navigate to the application URL in the browser.'. Add a login step only if the AC/context indicates authentication (login/credentials/auth/session/401/403). Do not add login for non-auth flows.",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
                 ],
             }, indent=2)
@@ -428,6 +656,7 @@ class A5TestGeneration(AgentBase):
                     raise ValueError(f"LLM returned no valid test case objects for {story_id}/{ac_id}")
 
                 base_bp = grp_bps[0]
+                baseline_tc = self._offline_generate_one(base_bp)
                 improved_out: list[dict] = []
                 for tc in improved:
                     merged = self._merge_with_blueprint(base_bp, tc)
@@ -452,6 +681,7 @@ class A5TestGeneration(AgentBase):
                         _er = _re.sub(r'\bHTTP\s+[1-5]\d{2}\b[^.;]*[.;]?\s*', '', _er, flags=_re.IGNORECASE)
                         _er = _re.sub(r'\b[1-5]\d{2}\s+(?:status\s+code|response)[^.;]*[.;]?\s*', '', _er, flags=_re.IGNORECASE)
                         merged["expected_result"] = _er.strip() or _er
+                    merged = self._sanitize_online_test_case(merged, baseline_tc)
                     improved_out.append(merged)
                 out.extend(improved_out)
                 any_llm_success = True
@@ -487,6 +717,7 @@ class A5TestGeneration(AgentBase):
                     retry_tcs = [item for item in retry_tcs if isinstance(item, dict)]
                     if retry_tcs:
                         base_bp = grp_bps[0]
+                        baseline_tc = self._offline_generate_one(base_bp)
                         for tc in retry_tcs:
                             merged = self._merge_with_blueprint(base_bp, tc)
                             chosen_layer = merged.get("test_case_layer") or merged.get("layer") or base_bp["layer_candidates"][0]
@@ -502,42 +733,18 @@ class A5TestGeneration(AgentBase):
                             merged["submodule"] = base_bp.get("submodule", "")
                             merged["source"] = "online_llm_pii_retry"
                             self._infer_execution_tags(merged, allowed_tags=selected_exec_tags)
+                            merged = self._sanitize_online_test_case(merged, baseline_tc)
                             out.append(merged)
                         any_llm_success = True
                     else:
-                        # Retry returned empty — fall back to offline
-                        for bp in grp_bps:
-                            offline_tc = self._offline_generate_one(bp)
-                            offline_tc["story_id"] = story_id
-                            offline_tc["ac_id"] = ac_id
-                            offline_tc["story_title"] = grp_bps[0]["story_title"]
-                            offline_tc["ac_text"] = grp_bps[0]["ac_text"]
-                            offline_tc["source"] = "offline_rules"
-                            out.append(offline_tc)
+                        raise ValueError(f"LLM retry returned no valid test case objects for {story_id}/{ac_id}")
                 else:
-                    # Retry failed — fall back to offline
-                    for bp in grp_bps:
-                        offline_tc = self._offline_generate_one(bp)
-                        offline_tc["story_id"] = story_id
-                        offline_tc["ac_id"] = ac_id
-                        offline_tc["story_title"] = grp_bps[0]["story_title"]
-                        offline_tc["ac_text"] = grp_bps[0]["ac_text"]
-                        offline_tc["source"] = "offline_rules"
-                        out.append(offline_tc)
+                    raise RuntimeError(f"PII-safe retry failed for {story_id}/{ac_id}")
             except Exception as exc:
-                # Per-AC resilience: if one AC fails, fall back to offline for
-                # that AC and continue processing the rest. This prevents a
-                # single transient LLM error from killing the entire pipeline.
-                print(f"[CaseGeni] A5 LLM error on {story_id}/{ac_id}: {exc} — using offline fallback for this AC.")
+                # Online mode only: no offline fallback allowed.
+                print(f"[CaseGeni] A5 LLM error on {story_id}/{ac_id}: {exc}")
                 meta.setdefault("failed_acs", []).append({"story_id": story_id, "ac_id": ac_id, "error": str(exc)[:200]})
-                for bp in grp_bps:
-                    offline_tc = self._offline_generate_one(bp)
-                    offline_tc["story_id"] = story_id
-                    offline_tc["ac_id"] = ac_id
-                    offline_tc["story_title"] = grp_bps[0]["story_title"]
-                    offline_tc["ac_text"] = grp_bps[0]["ac_text"]
-                    offline_tc["source"] = "offline_rules"
-                    out.append(offline_tc)
+                raise
 
             completed += 1
             if progress_callback:

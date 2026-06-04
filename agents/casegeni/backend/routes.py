@@ -495,6 +495,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                     project_ids=req.kb_project_ids,
                     query=req.text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
+                    llm_config=llm_config,
                 )
                 if kb_context:
                     print(f"[CaseGeni] KB context retrieved: {len(kb_context)} chars from {len(req.kb_project_ids)} projects")

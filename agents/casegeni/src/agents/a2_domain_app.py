@@ -135,6 +135,41 @@ _SECTOR_FALLBACK_DOMAIN = {
 }
 
 
+def _extract_roles_and_access_signals(text: str) -> tuple[list[str], list[str]]:
+    """Extract explicit/implicit user roles and permission-related phrases.
+
+    Returns:
+      (roles, access_control_signals)
+    """
+    role_patterns = [
+        r"\b(admin(?:istrator)?|manager|approver|reviewer|editor|owner|viewer|tester|auditor|operator)\b",
+        r"\bas\s+a[n]?\s+([^,\.\n]+)",
+        r"\b(role(?:\s+of)?\s+[^,\.\n]+)",
+    ]
+    access_patterns = [
+        r"\b(permission|authorized|unauthorized|access control|forbidden|rbac|least privilege)\b",
+        r"\b(can|cannot|must not|only)\s+[^,\.\n]{0,80}\b(create|update|delete|approve|view|edit)\b",
+    ]
+
+    roles: set[str] = set()
+    for pattern in role_patterns:
+        for match in re.findall(pattern, text, flags=re.I):
+            role = (match if isinstance(match, str) else " ".join(match)).strip()
+            role = re.sub(r"\s+", " ", role)
+            if role and len(role) <= 60:
+                roles.add(role.title())
+
+    access_signals: set[str] = set()
+    for pattern in access_patterns:
+        for match in re.findall(pattern, text, flags=re.I):
+            signal = (match if isinstance(match, str) else " ".join(match)).strip()
+            signal = re.sub(r"\s+", " ", signal)
+            if signal:
+                access_signals.add(signal)
+
+    return sorted(roles)[:8], sorted(access_signals)[:10]
+
+
 def _resolve_domain_with_llm(
     detected_domain: str,
     keyword_confidence: float,
@@ -258,7 +293,7 @@ class A2DomainApp(AgentBase):
         if not module_candidates:
             nouns = re.findall(r"\b(order|profile|checkout|payment|shipment|inventory|claims|patient|account|reporting|notification|sync|audit)\b", text)
             module_candidates = [w.replace("_", " ").title() for w, _ in Counter(nouns).most_common(4)] or ["General"]
-        roles = sorted(set(re.findall(r"As a[n]? ([^,\.\n]+)", document_text, flags=re.I)))[:6]
+        roles, access_signals = _extract_roles_and_access_signals(document_text)
         process_flows = [s.strip() for s in re.findall(r"so that ([^\.\n]+)", document_text, flags=re.I)][:5]
 
         # Build domain signals from whichever keywords matched
@@ -279,6 +314,12 @@ class A2DomainApp(AgentBase):
             "domain_signals": domain_signals,
             "business_entities": module_candidates[:],
             "user_roles": roles,
+            "access_control_signals": access_signals,
+            "role_detection_meta": {
+                "source": "regex_signals",
+                "role_count": len(roles),
+                "access_signal_count": len(access_signals),
+            },
             "likely_process_flows": process_flows,
             "applicable_regulations": self.config.get("regulations_by_domain", {}).get(primary, [])[:6],
             "domain_test_focus": self.config.get("testing_focus_by_domain", {}).get(primary, []) if "testing_focus_by_domain" in self.config else [],
