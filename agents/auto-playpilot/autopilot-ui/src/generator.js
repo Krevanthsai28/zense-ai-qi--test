@@ -7,7 +7,7 @@
 const fs   = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
-const { execSync, spawnSync } = require('child_process');
+const { execSync, spawnSync, spawn } = require('child_process');
 const llm = require('./llm');
 const dslManager = require('./dsl-manager');
 const mcpClient = require('./mcp-client');
@@ -429,7 +429,12 @@ function generateConfigId() {
  *  1. npm install (installs @playwright/test, @cucumber/cucumber, ts-node, etc.)
  *  2. playwright install chromium  (downloads the browser binary once, locally)
  */
-function preInstallExecutionDeps(projectPath, isBdd) {
+/**
+ * Fire-and-forget: runs `npm install` then `playwright install chromium` in
+ * the background so the HTTP response is NOT blocked. The process is detached
+ * and unreffed — it outlives the parent request but is fully non-blocking.
+ */
+function preInstallExecutionDeps(projectPath) {
   try {
     const pkgJson = path.join(projectPath, 'package.json');
     if (!fs.existsSync(pkgJson)) {
@@ -437,39 +442,24 @@ function preInstallExecutionDeps(projectPath, isBdd) {
       return;
     }
 
-    console.log('[preInstall] Running npm install in generated project…');
-    const npmResult = spawnSync('npm', ['install'], {
-      cwd: projectPath,
-      stdio: 'inherit',
-      timeout: 300_000, // 5 min cap
-    });
-    if (npmResult.status !== 0) {
-      console.warn('[preInstall] npm install exited with code', npmResult.status);
-      return;
-    }
-    console.log('[preInstall] npm install complete.');
+    // Use a small shell script so we can chain npm install → playwright install
+    // in a single detached process without blocking the event loop.
+    const script = [
+      `cd '${projectPath}'`,
+      'npm install',
+      `node_modules/.bin/playwright install chromium 2>/dev/null || npx playwright install chromium`,
+    ].join(' && ');
 
-    // Resolve the playwright binary that was just installed locally
-    const localPlaywright = path.join(projectPath, 'node_modules', '.bin', 'playwright');
-    const pwCmd  = fs.existsSync(localPlaywright) ? localPlaywright : 'npx';
-    const pwArgs = fs.existsSync(localPlaywright)
-      ? ['install', 'chromium']
-      : ['playwright', 'install', 'chromium'];
-
-    console.log('[preInstall] Installing Playwright Chromium browser…');
-    const pwResult = spawnSync(pwCmd, pwArgs, {
+    console.log('[preInstall] Launching background dependency install for', projectPath);
+    const child = spawn('sh', ['-c', script], {
       cwd: projectPath,
-      stdio: 'inherit',
-      timeout: 600_000, // 10 min cap for ~260 MB download
+      stdio: 'ignore',
+      detached: true,
     });
-    if (pwResult.status !== 0) {
-      console.warn('[preInstall] playwright install chromium exited with code', pwResult.status);
-    } else {
-      console.log('[preInstall] Playwright Chromium browser ready.');
-    }
+    child.unref(); // allow parent process to exit/continue without waiting
   } catch (err) {
     // Non-fatal — test execution will still queue the installs as a fallback.
-    console.warn('[preInstall] Pre-install failed (non-fatal):', err.message);
+    console.warn('[preInstall] Pre-install launch failed (non-fatal):', err.message);
   }
 }
 
@@ -668,8 +658,9 @@ async function generateProject(opts) {
     repoPushResult = await pushToRepository(projectPath, opts);
   }
 
-  // Pre-install all test-execution prerequisites so "Run Test" needs no downloads.
-  preInstallExecutionDeps(projectPath, !!opts.bddEnabled);
+  // Pre-install all test-execution prerequisites in the background so "Run Test"
+  // needs no downloads — and so this HTTP response is not blocked.
+  preInstallExecutionDeps(projectPath);
 
   return { projectPath, filesCreated, config, repoPushResult, validation };
 }
