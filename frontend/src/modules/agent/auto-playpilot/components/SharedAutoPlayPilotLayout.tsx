@@ -308,8 +308,8 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       setRunHistory(history);
       const targetRunId = pipelineContext.selectedRunId;
       const target = targetRunId
-        ? history.find((r) => r.runId === targetRunId) ?? null
-        : getOwnOutput(pipelineAgentId);
+        ? history.find((r) => r.runId === targetRunId) ?? getOwnOutput(pipelineAgentId) ?? history[0] ?? null
+        : getOwnOutput(pipelineAgentId) ?? history[0] ?? null;
       if (target?.data) {
         setResult(target.data as GenerationResultType);
         setSelectedRunId(target.runId || null);
