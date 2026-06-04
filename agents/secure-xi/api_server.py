@@ -15,6 +15,7 @@ from security_framework.internal_logging import configure_app_logging, get_logge
 from security_framework.jira import JiraConfig, JiraConnector
 from security_framework.llm import LlmClient, LlmConfig
 from security_framework.local_docs import load_payload_from_local_path
+from security_framework.sources import load_openapi_spec, openapi_to_payload
 from security_framework.observability.metrics import MetricsRegistry
 from security_framework.prompts import AGENT_PROMPTS, GLOBAL_SYSTEM_PROMPT
 from security_framework.response import ApiError, ApiResponse
@@ -149,6 +150,24 @@ class JiraRunRequest(_LlmFieldsMixin):
 class LocalFileRunRequest(_LlmFieldsMixin):
     tenant_id: str = "TENANT_DEFAULT"
     file_path: str
+
+
+class OpenApiRunRequest(_LlmFieldsMixin):
+    """Edge API mode — assess an OpenAPI 3.x contract directly.
+
+    Provide *one* of ``openapi_url`` (fetched over HTTP), ``openapi_path``
+    (local file under SECURE_XI_INPUT_DIR), or ``openapi_spec`` (inline JSON
+    object). The spec is converted to the orchestrator payload shape and the
+    standard security agents run unchanged.
+    """
+
+    tenant_id: str = "TENANT_DEFAULT"
+    openapi_url: Optional[str] = None
+    openapi_path: Optional[str] = None
+    openapi_spec: Optional[Dict[str, Any]] = None
+    application_name: Optional[str] = None
+    deployment_env: str = "production"
+    selected_agents: Optional[List[str]] = None
 
 
 configure_app_logging()
@@ -355,6 +374,75 @@ def run_from_jira(body: JiraRunRequest, caller: str = Depends(_verify_auth)) -> 
         failed_agents=result.get("failed_agents", []),
         tenant_id=body.tenant_id,
         issue_key=body.issue_key,
+    )
+    envelope = ApiResponse.from_pipeline_report(
+        result,
+        trace_id=result.get("run_id"),
+        failed_agents=result.get("failed_agents", []),
+    )
+    return envelope.model_dump(mode="json")
+
+
+@app.post("/run/source/openapi")
+def run_from_openapi(body: OpenApiRunRequest, caller: str = Depends(_verify_auth)) -> Dict[str, Any]:
+    """Edge API mode — drive the security pipeline from an OpenAPI 3.x spec.
+
+    The spec is fetched/parsed into a normalized payload (api_inventory +
+    per-operation detail) so the existing agents (auth, injection, schema,
+    etc.) get deterministic coverage of every documented operation.
+    """
+    if not (body.openapi_url or body.openapi_path or body.openapi_spec):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide one of: openapi_url, openapi_path, openapi_spec",
+        )
+
+    if body.openapi_spec is not None:
+        spec = body.openapi_spec
+        source_ref = "inline"
+    else:
+        source = body.openapi_url or body.openapi_path or ""
+        if body.openapi_path:
+            # Reuse the trusted-input dir guard from local-file mode.
+            source = str(_validate_file_path(body.openapi_path))
+        try:
+            spec = load_openapi_spec(source)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to load OpenAPI spec: {exc}") from exc
+        source_ref = source
+
+    log_event(
+        LOGGER, "api_run_start",
+        source_type="openapi", tenant_id=body.tenant_id,
+        application_name=body.application_name, source_ref=source_ref,
+    )
+
+    try:
+        payload = openapi_to_payload(
+            spec,
+            application_name=body.application_name,
+            deployment_env=body.deployment_env,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid OpenAPI spec: {exc}") from exc
+
+    orchestrator = _build_orchestrator(body)
+    report = orchestrator.run(payload, tenant_id=body.tenant_id, selected_agents=body.selected_agents)
+    result = report.model_dump(mode="json")
+    result["input_source"] = {
+        "type":             "openapi",
+        "source_ref":       source_ref,
+        "application_name": payload.get("application_name"),
+        "operation_count":  len(payload.get("openapi_operations", [])),
+    }
+    log_event(
+        LOGGER,
+        "api_run_complete",
+        run_id=result.get("run_id", ""),
+        run_status=result.get("run_status", "unknown"),
+        failed_agents=result.get("failed_agents", []),
+        tenant_id=body.tenant_id,
+        operation_count=result["input_source"]["operation_count"],
     )
     envelope = ApiResponse.from_pipeline_report(
         result,

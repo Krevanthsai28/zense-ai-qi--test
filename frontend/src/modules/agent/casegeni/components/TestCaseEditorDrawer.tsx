@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type {
   AutomationHint,
+  GuidewireMetadata,
   Layer,
   Priority,
   ScenarioType,
@@ -52,6 +53,35 @@ const SCENARIOS: ScenarioType[] = [
 ];
 const TEST_TYPES: TestType[] = ["Functional", "Non-Functional"];
 const AUTO_HINTS: AutomationHint[] = ["Yes", "No", "Maybe"];
+
+// ── Guidewire metadata enums (mirror the backend domain pack) ────────────────────────────────────────────────────────────────────────
+const GW_PRODUCTS = ["PolicyCenter", "BillingCenter", "ClaimCenter", "ContactManager"] as const;
+const GW_LEVELS_BY_PRODUCT: Record<typeof GW_PRODUCTS[number], string[]> = {
+  PolicyCenter:   ["Submission", "Policy", "Quote", "Account"],
+  BillingCenter:  ["Invoice", "Account", "Policy"],
+  ClaimCenter:    ["Claim", "Exposure"],
+  ContactManager: ["Contact"],
+};
+const GW_TXN_TYPES = [
+  "New Submission", "Renewal", "Rewrite", "Cancellation", "Endorsement",
+  "Reinstatement", "Audit", "FNOL", "Loss Details", "Payment", "Adjustment",
+] as const;
+// Common state/jurisdiction options for the autocomplete datalist. Free text is
+// still allowed so users can enter any value (e.g. EU country names).
+const GW_STATE_SUGGESTIONS = [
+  "Multi-State", "Multi-Country (EU)", "Multi-Province", "Multi-Country (APAC)", "Multi-Region",
+  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
+  "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
+  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan",
+  "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
+  "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio",
+  "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
+  "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia",
+  "Wisconsin", "Wyoming",
+  "United Kingdom", "England", "Scotland", "Wales", "Northern Ireland",
+  "Ontario", "Quebec", "British Columbia", "Alberta",
+  "Germany", "France", "Spain", "Italy", "Netherlands",
+];
 
 type DataMode = "list" | "kv";
 
@@ -130,6 +160,7 @@ export function TestCaseEditorDrawer({
   const [kvRows, setKvRows] = useState<Array<{ key: string; value: string }>>(initialParsed.rows);
   const [open_, setOpen_] = useState({
     basics: true,
+    guidewire: true,
     preconditions: false,
     steps: true,
     data: false,
@@ -275,8 +306,8 @@ export function TestCaseEditorDrawer({
       {/* Modal */}
       <div className="relative w-full max-w-5xl max-h-[92vh] bg-background shadow-2xl border border-border rounded-xl flex flex-col">
         {/* Header */}
-        <div className="flex items-start justify-between px-5 py-4 border-b border-border shrink-0">
-          <div className="min-w-0">
+        <div className="flex items-start justify-between px-5 py-4 border-b border-border shrink-0 gap-3">
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
               {draft.test_case_id}
               {draft.edited && (
@@ -300,11 +331,12 @@ export function TestCaseEditorDrawer({
                 </span>
               )}
             </div>
-            <input
-              type="text"
+            <textarea
+              ref={autoSize}
               value={draft.title}
-              onChange={(e) => update("title", e.target.value)}
-              className="mt-1 w-full text-lg font-semibold bg-transparent focus:outline-none focus:bg-muted/40 rounded px-1 -mx-1"
+              onChange={(e) => { update("title", e.target.value); autoSize(e.currentTarget); }}
+              rows={1}
+              className="mt-1 w-full text-lg font-semibold bg-transparent focus:outline-none focus:bg-muted/40 rounded px-1 -mx-1 resize-none overflow-hidden leading-snug"
               placeholder="Test case title"
             />
           </div>
@@ -382,6 +414,20 @@ export function TestCaseEditorDrawer({
               </div>
             </div>
           </Section>
+
+          {/* Guidewire Metadata — only rendered when the test case carries the block (Guidewire-connector runs) */}
+          {draft.guidewire_metadata && (
+            <Section
+              title="Guidewire Metadata"
+              open={open_.guidewire}
+              onToggle={() => toggle("guidewire")}
+            >
+              <GuidewireMetadataEditor
+                value={draft.guidewire_metadata}
+                onChange={(next) => update("guidewire_metadata", next)}
+              />
+            </Section>
+          )}
 
           {/* Preconditions */}
           <Section
@@ -759,6 +805,92 @@ function ReadOnly({
     <div className="flex gap-2 text-xs">
       <span className="text-muted-foreground font-medium w-24 shrink-0">{label}:</span>
       <span className={cn("text-foreground", multiline ? "" : "truncate")}>{value || "—"}</span>
+    </div>
+  );
+}
+
+// ─── Guidewire metadata editor ───────────────────────────────────────────────
+// Edits the 5 user-facing fields. `test_type` is intentionally NOT edited here
+// because it mirrors the test case's scenario_type (handled by the backend
+// schema guardrail / normalizer).
+function GuidewireMetadataEditor({
+  value,
+  onChange,
+}: {
+  value: GuidewireMetadata;
+  onChange: (next: GuidewireMetadata) => void;
+}) {
+  const product = (GW_PRODUCTS as readonly string[]).includes(value.product)
+    ? (value.product as typeof GW_PRODUCTS[number])
+    : "PolicyCenter";
+  const levelOptions = GW_LEVELS_BY_PRODUCT[product];
+  const set = <K extends keyof GuidewireMetadata>(key: K, v: GuidewireMetadata[K]) =>
+    onChange({ ...value, [key]: v });
+
+  const selectClass =
+    "w-full px-2 py-1.5 rounded-md border border-border bg-card text-sm focus:outline-none focus:ring-1 focus:ring-ring";
+  const inputClass = selectClass;
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <Field label="Product">
+        <select
+          value={product}
+          onChange={(e) => {
+            const next = e.target.value as typeof GW_PRODUCTS[number];
+            const allowedLevels = GW_LEVELS_BY_PRODUCT[next];
+            onChange({
+              ...value,
+              product: next,
+              // Reset level if current value doesn't belong to the new product.
+              level: allowedLevels.includes(value.level) ? value.level : allowedLevels[0],
+            });
+          }}
+          className={selectClass}
+        >
+          {GW_PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </Field>
+      <Field label="Level">
+        <select
+          value={levelOptions.includes(value.level) ? value.level : levelOptions[0]}
+          onChange={(e) => set("level", e.target.value)}
+          className={selectClass}
+        >
+          {levelOptions.map((l) => <option key={l} value={l}>{l}</option>)}
+        </select>
+      </Field>
+      <Field label="Functional Area">
+        <input
+          type="text"
+          value={value.functional_area ?? ""}
+          onChange={(e) => set("functional_area", e.target.value)}
+          placeholder="e.g. Policy Info, Coverages, Producer, Underwriting"
+          className={inputClass}
+        />
+      </Field>
+      <Field label="Transaction Type">
+        <select
+          value={(GW_TXN_TYPES as readonly string[]).includes(value.transaction_type) ? value.transaction_type : GW_TXN_TYPES[0]}
+          onChange={(e) => set("transaction_type", e.target.value)}
+          className={selectClass}
+        >
+          {GW_TXN_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+      </Field>
+      <Field label="State / Jurisdiction">
+        <input
+          type="text"
+          list="gw-state-suggestions"
+          value={value.state ?? ""}
+          onChange={(e) => set("state", e.target.value)}
+          placeholder="e.g. California, United Kingdom, Multi-State"
+          className={inputClass}
+        />
+        <datalist id="gw-state-suggestions">
+          {GW_STATE_SUGGESTIONS.map((s) => <option key={s} value={s} />)}
+        </datalist>
+      </Field>
     </div>
   );
 }

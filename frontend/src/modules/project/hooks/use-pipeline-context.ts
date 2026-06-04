@@ -161,8 +161,9 @@ export function usePipelineContext() {
         description: `${agentId} executed`,
       });
       // Sync the backend-generated output ID into the cache so subsequent
-      // validate calls use the correct UUID.
-      syncBackendOutputId(projectIdRef.current, agentId).catch(() => {});
+      // validate calls use the correct UUID. Pass dataKey so pipeline-keyed
+      // entries (where key = pipelineId ≠ projectId) are also patched.
+      syncBackendOutputId(projectIdRef.current, agentId, dataKeyRef.current ?? undefined).catch(() => {});
     }
     return runId;
   }, []);

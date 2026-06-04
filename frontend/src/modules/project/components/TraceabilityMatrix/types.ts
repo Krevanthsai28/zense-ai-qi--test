@@ -142,6 +142,16 @@ export interface TraceabilityNode {
     storyId?: string;
     acId?: string;
     testCaseId?: string;
+    // Domain-specific metadata (currently Guidewire — emitted by CaseGeni when
+    // the run uses a Guidewire KB connector). Absent for other domains.
+    guidewireMetadata?: {
+      product?: string;
+      functional_area?: string;
+      level?: string;
+      transaction_type?: string;
+      state?: string;
+      test_type?: string;
+    };
     // Overlays from configured quality agents
     overlays?: NodeOverlays;
   };

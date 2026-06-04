@@ -483,7 +483,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       <div className="flex items-center gap-1">
                         <span
                           className={cn(
-                            "px-2 py-0.5 rounded-full text-xs font-medium",
+                            "px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
                             APPROVAL_PILL[getApprovalKey(tc)].className,
                           )}
                         >
@@ -500,7 +500,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       </div>
                     </td>
                   )}
-                  <td className="px-3 py-2.5 max-w-xs truncate">{tc.title}</td>
+                  <td className="px-3 py-2.5 min-w-0">{tc.title}</td>
                   {editable && (
                     <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-0.5">
@@ -553,6 +553,29 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                   <tr className="bg-muted/20">
                     <td colSpan={editable ? 10 : 7} className="px-4 py-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                        {/* Guidewire metadata — shown above the AC line for Guidewire-connector runs */}
+                        {tc.guidewire_metadata && (
+                          <div className="md:col-span-2 pb-2 border-b border-border">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                              <span className="font-medium text-muted-foreground">Guidewire:</span>
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-700">
+                                {tc.guidewire_metadata.product}
+                              </span>
+                              {tc.guidewire_metadata.functional_area && (
+                                <span><span className="text-muted-foreground">Functional Area: </span><span className="font-medium">{tc.guidewire_metadata.functional_area}</span></span>
+                              )}
+                              {tc.guidewire_metadata.level && (
+                                <span><span className="text-muted-foreground">Level: </span><span className="font-medium">{tc.guidewire_metadata.level}</span></span>
+                              )}
+                              {tc.guidewire_metadata.transaction_type && (
+                                <span><span className="text-muted-foreground">Transaction Type: </span><span className="font-medium">{tc.guidewire_metadata.transaction_type}</span></span>
+                              )}
+                              {tc.guidewire_metadata.state && (
+                                <span><span className="text-muted-foreground">State: </span><span className="font-medium">{tc.guidewire_metadata.state}</span></span>
+                              )}
+                            </div>
+                          </div>
+                        )}
                         {/* Meta info row */}
                         <div className="md:col-span-2 flex flex-wrap gap-4 text-xs pb-2 border-b border-border">
                           {tc.ac_text && (
@@ -714,7 +737,7 @@ function PillCount({
   className?: string;
 }) {
   return (
-    <span className={cn("px-2 py-0.5 rounded-full font-medium", className)}>
+    <span className={cn("px-2 py-0.5 rounded-full font-medium whitespace-nowrap", className)}>
       {label}: {count}
     </span>
   );

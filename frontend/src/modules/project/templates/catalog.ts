@@ -909,6 +909,10 @@ Enable customers to apply for an unsecured personal loan (₹50,000 – ₹15,00
         config: { framework: "playwright", language: "typescript", mode: "test-script" },
       },
       {
+        agentId: "auto-playpilot:execution",
+        config: { framework: "playwright", language: "typescript" },
+      },
+      {
         agentId: "defect-intelligence",
         config: { rootCauseDepth: "standard", clusterFailures: true },
       },
@@ -1292,6 +1296,140 @@ Process premium payments through Guidewire BillingCenter supporting multiple pay
         config: { mode: "greenfield", kb_enabled: true, kb_project_ids: [], requiredKBConnector: "Guidewire" },
       },
     ],
+  },
+  {
+    id: "tpl-guidewire-contactmanager",
+    slug: "guidewire-contactmanager-qa",
+    name: "Guidewire — ContactManager QA",
+    description:
+      "Stories-to-test-cases pipeline for Guidewire ContactManager. Covers contact creation, deduplication, role assignment, address validation, and cross-product linking to PC/CC/BC.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "intermediate",
+    estimatedRuntime: "~7 min",
+    tagline: "Guidewire ContactManager coverage with dedup and role rules",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Refined stories for ContactManager workflows",
+      "Test cases for dedup, role assignment, and address standardisation",
+      "Cross-product linkage validation (CC/PC/BC)",
+      "Negative paths for duplicate detection and invalid contact data",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 80,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["UI", "API", "Integration"],
+          testTypes: ["Functional", "Negative", "Regression"],
+          maxTestCount: 40,
+          executionMode: "online",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire ContactManager — Contact Lifecycle
+
+## Business Goal
+Maintain a single source of truth for all parties (insureds, claimants, vendors, providers) referenced across ClaimCenter, PolicyCenter, and BillingCenter, with strong deduplication and role governance.
+
+## In-Scope User Journeys
+1. CSR creates a new Person contact from a quote flow in PolicyCenter.
+2. ContactManager runs dedup match against existing records (name + DOB + address).
+3. User merges a duplicate Company contact pair and reassigns child roles.
+4. System auto-syncs an address change from a Person contact to all linked PC policies and CC claims.
+5. Vendor (e.g., body shop) is onboarded with W-9 and 1099 tax classification.
+
+## Functional Requirements
+- FR-1: Dedup match must score on name (Soundex), DOB, and primary address; threshold configurable.
+- FR-2: Merge operation must preserve audit history of both source contacts for 7 years.
+- FR-3: Address changes must propagate to linked PC accounts within 5 minutes via messaging.
+- FR-4: Role-based access — only Underwriting Lead can edit a Producer contact's commission structure.
+- FR-5: Vendor 1099 classification must be validated against IRS TIN matching service.
+
+## Non-Functional Requirements
+- NFR-1: Dedup search latency < 500ms for indexes up to 50M contacts.
+- NFR-2: Merge throughput ≥ 100 contacts/minute on enterprise hardware.
+- NFR-3: All PII fields encrypted at rest; access logged for SOX audit trail.
+`,
+  },
+  {
+    id: "tpl-guidewire-reinsurance",
+    slug: "guidewire-reinsurance-qa",
+    name: "Guidewire — Reinsurance Management QA",
+    description:
+      "Stories-to-test-cases pipeline for Guidewire Reinsurance Management. Covers treaty and facultative reinsurance, ceded premium calculation, and recoverables tracking against ClaimCenter losses.",
+    sectorIds: ["bfsi"],
+    useCase: "Guidewire Insurance",
+    complexity: "advanced",
+    estimatedRuntime: "~9 min",
+    tagline: "Treaty + facultative reinsurance coverage with ceded premium validation",
+    requiredKBConnector: "Guidewire",
+    outcomes: [
+      "Refined stories for treaty and facultative workflows",
+      "Test cases for cession calculation, recoverables, and reporting",
+      "Boundary tests for layered/quota-share treaty maths",
+      "Integration coverage with PolicyCenter (cession) and ClaimCenter (recoverable)",
+    ],
+    agents: [
+      {
+        agentId: "deepspeci",
+        config: {
+          gateComplianceThreshold: 85,
+          maxRefinementAttempts: 2,
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+      {
+        agentId: "casegeni",
+        config: {
+          layers: ["API", "Database", "Integration"],
+          testTypes: ["Functional", "Boundary", "Regression"],
+          maxTestCount: 45,
+          executionMode: "online",
+          kb_enabled: true,
+          kb_project_ids: [],
+          requiredKBConnector: "Guidewire",
+        },
+      },
+    ],
+    sampleRequirements: `# Guidewire Reinsurance Management — Treaty Cession & Recoverable
+
+## Business Goal
+Automate treaty and facultative reinsurance cession at policy bind, then auto-calculate and track recoverables against ClaimCenter losses for accurate ceded balance reporting.
+
+## In-Scope User Journeys
+1. Underwriter binds a commercial property policy in PolicyCenter; system auto-cedes to applicable quota-share and excess-of-loss treaties.
+2. Reinsurance analyst manually places a facultative cession for a high-value risk above treaty capacity.
+3. ClaimCenter posts a loss reserve change; system computes and updates recoverable per treaty layer.
+4. Quarterly cession statement is generated for each reinsurer with premiums, losses, and commissions.
+5. Analyst settles a recoverable with the reinsurer and posts cash receipt against the treaty.
+
+## Functional Requirements
+- FR-1: Treaty engine must support quota-share, surplus, excess-of-loss, and stop-loss structures with layered limits.
+- FR-2: Ceded premium calculation must net of ceding commission, brokerage, and override commission.
+- FR-3: Recoverable calculation must apply per-event retentions and aggregate limits across multiple claims.
+- FR-4: Multi-currency cession with FX rate snapshot at cession date; revaluation per reporting period.
+- FR-5: Cession statement generation must reconcile to GL ceded premium and ceded loss accounts to the cent.
+
+## Non-Functional Requirements
+- NFR-1: Treaty bind-time cession latency < 2 seconds at the 95th percentile.
+- NFR-2: Quarterly batch must process 500K policies and 100K claims within a 4-hour window.
+- NFR-3: All cession calculations must be deterministic and reproducible for SOX/Solvency II audit.
+`,
   },
 ];
 

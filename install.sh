@@ -282,11 +282,15 @@ install_python "payments-rail" "$AGENTS/payments-rail"
 install_python "visual-detector" "$AGENTS/visual-detector/backend"
 
 # ── Playwright browser binaries ──────────────────────────────────────────────
+# Running `playwright install chromium` here downloads the browser once into
+# the OS-level cache (~/.cache/ms-playwright on Mac/Linux).  All generated
+# test projects use the same @playwright/test version as autopilot-ui, so
+# they will find the binary already cached — no download at run time.
 echo ""
 echo "▶ Installing Playwright browser binaries (chromium)..."
 cd "$AGENTS/auto-playpilot/autopilot-ui"
-npx playwright install chromium 2>&1 | tail -1
-echo "  ✓ Playwright browsers installed (auto-playpilot)"
+npx playwright install chromium
+echo "  ✓ Playwright browsers installed (auto-playpilot + generated projects cache)"
 cd "$AGENTS/Accessibility"
 npx playwright install chromium 2>&1 | tail -1
 echo "  ✓ Playwright browsers installed (accessibility)"

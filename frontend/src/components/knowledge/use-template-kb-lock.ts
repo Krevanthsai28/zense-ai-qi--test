@@ -15,6 +15,10 @@ interface TemplateLockResult {
   kbLockedIds: string[];
   /** IDs that should be pre-selected (locked connector) */
   kbPreSelectedIds: string[];
+  /** The required connector display name, when the template specifies one. */
+  requiredKBConnectorName: string | null;
+  /** Resolved connector IDs (bare, no "connector::" prefix) for the required connector. */
+  resolvedConnectorIds: string[];
 }
 
 /**
@@ -29,6 +33,8 @@ export function useTemplateKBLock(
   const [kbLockedByTemplate, setKbLockedByTemplate] = useState(false);
   const [kbLockedIds, setKbLockedIds] = useState<string[]>([]);
   const [kbPreSelectedIds, setKbPreSelectedIds] = useState<string[]>([]);
+  const [requiredKBConnectorName, setRequiredKBConnectorName] = useState<string | null>(null);
+  const [resolvedConnectorIds, setResolvedConnectorIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!pipelineContext?.projectId) return;
@@ -45,6 +51,7 @@ export function useTemplateKBLock(
 
       if (agentConfig?.kb_enabled && agentConfig.requiredKBConnector) {
         const requiredConnectorName = agentConfig.requiredKBConnector as string;
+        setRequiredKBConnectorName(requiredConnectorName);
 
         const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
         const token = typeof window !== "undefined" ? window.localStorage.getItem("zenseai_api_token") : null;
@@ -64,6 +71,7 @@ export function useTemplateKBLock(
             const connId = `connector::${match.id}`;
             setKbPreSelectedIds([connId]);
             setKbLockedIds([connId]);
+            setResolvedConnectorIds([match.id]);
             setKbLockedByTemplate(true);
           } else {
             setKbLockedByTemplate(true);
@@ -77,5 +85,5 @@ export function useTemplateKBLock(
     resolve();
   }, [pipelineContext?.projectId, pipelineContext?.pipelineId, agentId]);
 
-  return { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds };
+  return { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds };
 }

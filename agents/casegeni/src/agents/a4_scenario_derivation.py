@@ -1,5 +1,8 @@
 from __future__ import annotations
+import concurrent.futures
 import json
+import os
+import threading
 import time
 from src.agents.base import AgentBase
 from src.llm.client import LLMClient
@@ -225,17 +228,22 @@ class A4ScenarioDerivation(AgentBase):
         # identity fields stripped from each blueprint), 15 blueprints per AC
         # cost ~100-150 tokens each = 1500-2500 tokens. 3000 gives safe headroom.
         _A4_MAX_TOKENS = 3000
-        client = LLMClient(
-            model=llm_config.get("model", ""),
-            api_key=llm_config.get("api_key", ""),
-            base_url=llm_config.get("base_url", ""),
-            temperature=llm_config.get("temperature", 0.2),
-            max_tokens=min(llm_config.get("max_tokens", _A4_MAX_TOKENS), _A4_MAX_TOKENS),
-            use_json_format=llm_config.get("use_json_format", True),
-            ssl_verify=llm_config.get("ssl_verify", True),
-            provider=llm_config.get("provider", "google"),
-        )
-        if not client.is_configured():
+
+        def _make_client() -> LLMClient:
+            """Each worker thread gets its own LLMClient (thread-safe — stateless HTTP)."""
+            return LLMClient(
+                model=llm_config.get("model", ""),
+                api_key=llm_config.get("api_key", ""),
+                base_url=llm_config.get("base_url", ""),
+                temperature=llm_config.get("temperature", 0.2),
+                max_tokens=min(llm_config.get("max_tokens", _A4_MAX_TOKENS), _A4_MAX_TOKENS),
+                use_json_format=llm_config.get("use_json_format", True),
+                ssl_verify=llm_config.get("ssl_verify", True),
+                provider=llm_config.get("provider", "google"),
+            )
+
+        # Validate config once before spinning up workers.
+        if not _make_client().is_configured():
             raise ValueError("LLM configuration incomplete for A4 online mode")
 
         module, submodule = self._resolve_module(domain_context)
@@ -262,22 +270,16 @@ class A4ScenarioDerivation(AgentBase):
             "inside each blueprint — they are already known from the input context.\n"
         )
 
-        all_blueprints: list[dict] = []
         total = len(requirements)
-        completed = 0
+        _progress_lock = threading.Lock()
+        _completed = [0]
 
-        for req in requirements:
+        def _process_req(idx_req: tuple) -> tuple:
+            """Process a single AC in its own thread. Returns (original_index, blueprints)."""
+            idx, req = idx_req
             story_id = req["story_id"]
-            # Wire retry notifications into the progress bar for this AC.
-            if progress_callback:
-                _ac_label = req["ac_id"]
-                _total = total
-                _done_ref = [completed]
-                def _make_retry_cb(label: str, done_ref: list, tot: int):
-                    def _cb(attempt: int, err: str) -> None:
-                        progress_callback(done_ref[0], tot, f"⚠️ Retrying {label} (attempt {attempt}): {err[:80]}")
-                    return _cb
-                client.on_retry = _make_retry_cb(_ac_label, _done_ref, _total)
+            client = _make_client()
+
             user_msg = json.dumps({
                 "story_id": story_id,
                 "story_title": req["story_title"],
@@ -302,7 +304,6 @@ class A4ScenarioDerivation(AgentBase):
                 if isinstance(payload, list):
                     raw = payload
                 elif isinstance(payload, dict):
-                    # Try common key variants the LLM might use
                     raw = (
                         payload.get("scenario_blueprints")
                         or payload.get("scenarios")
@@ -310,7 +311,6 @@ class A4ScenarioDerivation(AgentBase):
                         or payload.get("results")
                         or []
                     )
-                    # If dict has exactly one key whose value is a list, use that
                     if not raw and len(payload) == 1:
                         only_val = next(iter(payload.values()))
                         if isinstance(only_val, list):
@@ -329,7 +329,6 @@ class A4ScenarioDerivation(AgentBase):
                     if isinstance(item, dict):
                         parsed_raw.append(item)
                     elif isinstance(item, str):
-                        # LLM sometimes returns JSON objects as strings within the array
                         try:
                             parsed = json.loads(item)
                             if isinstance(parsed, dict):
@@ -340,12 +339,10 @@ class A4ScenarioDerivation(AgentBase):
                             pass
                 raw = parsed_raw
                 if not raw and raw_before_filter > 0:
-                    # Log the actual types of the original items for debugging
                     sample_info = [(type(x).__name__, str(x)[:80]) for x in (payload.get("scenario_blueprints") or payload if isinstance(payload, list) else [])[:2]]
                     print(f"[CaseGeni] A4 DEBUG all {raw_before_filter} items filtered out for {story_id}/{req['ac_id']} samples={sample_info}")
             except Exception as exc:
-                # Per-AC resilience: if one AC fails, fall back to offline derivation
-                # for that AC and continue processing the rest.
+                # Per-AC resilience: fall back to offline derivation for this AC.
                 print(f"[CaseGeni] A4 LLM error on {story_id}/{req['ac_id']}: {exc} — using offline fallback for this AC.")
                 offline_bps = self._derive_for_requirement(req, domain_context, selected_layers, selected_test_types)
                 for bp in offline_bps:
@@ -356,13 +353,12 @@ class A4ScenarioDerivation(AgentBase):
                     bp.setdefault("domain", domain_context["primary_domain"])
                     bp.setdefault("module", module)
                     bp.setdefault("submodule", submodule)
-                all_blueprints.extend(offline_bps)
-                completed += 1
+                with _progress_lock:
+                    _completed[0] += 1
+                    done = _completed[0]
                 if progress_callback:
-                    progress_callback(completed, total, f"A4 {completed}/{total}: {req['ac_id']} (offline)")
-                if completed < total:
-                    time.sleep(0.8)
-                continue
+                    progress_callback(done, total, f"A4 {done}/{total}: {req['ac_id']} (offline)")
+                return idx, offline_bps
 
             # If LLM returned 0 usable blueprints, fall back to offline for this AC
             if not raw:
@@ -376,14 +372,14 @@ class A4ScenarioDerivation(AgentBase):
                     bp.setdefault("domain", domain_context["primary_domain"])
                     bp.setdefault("module", module)
                     bp.setdefault("submodule", submodule)
-                all_blueprints.extend(offline_bps)
-                completed += 1
+                with _progress_lock:
+                    _completed[0] += 1
+                    done = _completed[0]
                 if progress_callback:
-                    progress_callback(completed, total, f"A4 {completed}/{total}: {req['ac_id']} (offline)")
-                if completed < total:
-                    time.sleep(0.8)
-                continue
+                    progress_callback(done, total, f"A4 {done}/{total}: {req['ac_id']} (offline)")
+                return idx, offline_bps
 
+            bps: list[dict] = []
             for bp in raw:
                 bp.setdefault("story_id", story_id)
                 bp.setdefault("story_title", req["story_title"])
@@ -405,15 +401,33 @@ class A4ScenarioDerivation(AgentBase):
                     candidates = [selected_layers[0]] if selected_layers else ["API"]
                 candidates = [c for c in candidates if c in selected_layers] or ([selected_layers[0]] if selected_layers else ["API"])
                 bp["layer_candidates"] = candidates[:1]
-                all_blueprints.append(bp)
+                bps.append(bp)
 
-            completed += 1
+            with _progress_lock:
+                _completed[0] += 1
+                done = _completed[0]
             if progress_callback:
-                progress_callback(completed, total, f"A4 {completed}/{total}: {req['ac_id']}")
-            # Brief pause between AC calls to avoid burst-triggering 503 on shared capacity
-            if completed < total:
-                time.sleep(0.8)
+                progress_callback(done, total, f"A4 {done}/{total}: {req['ac_id']}")
+            return idx, bps
 
+        # Parallelism cap — same reasoning as A5: 4 workers gives ~4× speedup
+        # without overwhelming shared-capacity Azure Foundry endpoints.
+        # Override via CASEGENI_A4_PARALLELISM env var (set to 1 for serial/debug).
+        max_workers = max(1, int(os.getenv("CASEGENI_A4_PARALLELISM", "4")))
+        max_workers = min(max_workers, total)
+
+        # Collect (original_index, blueprints) pairs, then sort to restore
+        # AC order regardless of which thread finished first.
+        indexed_results: list[tuple] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="a4-ac") as ex:
+            futs = [ex.submit(_process_req, item) for item in enumerate(requirements)]
+            for fut in concurrent.futures.as_completed(futs):
+                indexed_results.append(fut.result())
+
+        indexed_results.sort(key=lambda x: x[0])
+        all_blueprints: list[dict] = []
+        for _, bps in indexed_results:
+            all_blueprints.extend(bps)
         return all_blueprints
 
     def execute(self, requirements: list[dict], domain_context: dict, selected_layers: list[str], selected_test_types: list[str], execution_mode: str = "offline", llm_config: dict | None = None, progress_callback=None) -> dict:

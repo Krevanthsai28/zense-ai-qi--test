@@ -48,8 +48,9 @@ function parseDocuments(ragContext: string): { source: string; docs: KBDocument[
       const trimmed = line.trim();
       if (!trimmed) continue;
 
-      const isDocStart = /^[\u{1F517}\u{1F4C1}\u{1F4DD}\u{2705}\u{1F4C4}]/u.test(trimmed) ||
-                         /^\u{1F517}/u.test(trimmed);
+      // Match all emoji prefixes used by DeepSpeci and CaseGeni knowledge clients:
+      // 🔗📁📝✅📄 (original) + 📋🧪🔍 (added — used in standards, test patterns, connector results)
+      const isDocStart = /^[\u{1F517}\u{1F4C1}\u{1F4DD}\u{2705}\u{1F4C4}\u{1F4CB}\u{1F9EA}\u{1F50D}]/u.test(trimmed);
 
       if (isDocStart) {
         if (currentDoc) docs.push(currentDoc);

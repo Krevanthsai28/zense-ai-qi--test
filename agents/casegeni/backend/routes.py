@@ -63,6 +63,19 @@ class GenerateRequest(BaseModel):
     # Knowledge Base settings
     kb_enabled: bool = True
     kb_project_ids: List[str] = ["global"]
+    # External connector data-source IDs (e.g. Azure AI Search). Passed
+    # separately so the frontend doesn't have to use the legacy
+    # "connector::<uuid>" prefix convention inside kb_project_ids.
+    kb_connector_ids: List[str] = []
+    # Optional hint from a pipeline template (e.g. "Guidewire") so the
+    # generator can inject domain-aware UI conventions into the prompt.
+    required_kb_connector: Optional[str] = None
+    # Optional region/jurisdiction hint for Guidewire (and any other region-aware
+    # connectors). Values: 'US' | 'UK' | 'EU' | 'CA' | 'APAC' | 'MULTI'.
+    # When set, drives the default 'state' value on emitted Guidewire metadata
+    # (e.g. UK → 'United Kingdom', EU → 'Multi-Country (EU)', US → 'Multi-State').
+    # When omitted, the agent infers a default from required_kb_connector and AC text.
+    kb_region: Optional[str] = None
 
 
 def _normalize_layers(layers: List[str]) -> List[str]:
@@ -422,6 +435,21 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         if check_cancel(): return
 
         # A4 — now supports online LLM mode; pass execution_mode and llm_config
+        _a4_last_pct = [42]
+
+        def _a4_progress(current: int, total: int, detail: str = "") -> None:
+            if cancel_event.is_set() or total == 0:
+                return
+            new_pct = 42 + round(15 * current / total)
+            if new_pct > _a4_last_pct[0] or current == total:
+                _a4_last_pct[0] = new_pct
+                q.put(_sse({
+                    "event": "progress",
+                    "stage": "Deriving test scenarios…",
+                    "percent": min(new_pct, 57),
+                    "detail": detail or f"Deriving scenarios {current} of {total}",
+                }))
+
         a4 = A4ScenarioDerivation(base_dir)
         try:
             scn = a4.execute(
@@ -431,12 +459,14 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 effective_test_types,
                 execution_mode=execution_mode,
                 llm_config=llm_config,
+                progress_callback=_a4_progress,
             )
         except (RuntimeError, ValueError) as a4_exc:
             # Primary model failed — try fallback model before raising.
             fallback_llm = _build_fallback_llm_config(llm_config)
             if fallback_llm:
                 print(f"[CaseGeni] A4 primary LLM failed, retrying with fallback model {fallback_llm['model']}...")
+                _a4_last_pct[0] = 42  # reset for fallback run
                 try:
                     scn = a4.execute(
                         req_result["requirements"],
@@ -445,6 +475,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                         effective_test_types,
                         execution_mode=execution_mode,
                         llm_config=fallback_llm,
+                        progress_callback=_a4_progress,
                     )
                 except (RuntimeError, ValueError) as fallback_exc:
                     raise RuntimeError(
@@ -484,7 +515,22 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # ─── KB Context Retrieval (before A5) ────────────────────────────────
         kb_context = ""
-        if req.kb_enabled and req.kb_project_ids:
+        # Merge connector IDs from the explicit field and from any legacy
+        # "connector::<uuid>" entries inside kb_project_ids. Pass them through
+        # the same prefix convention the client already understands so Step 3
+        # of retrieve_knowledge_context (Azure AI Search) actually runs.
+        merged_project_ids = list(req.kb_project_ids or [])
+        for cid in (req.kb_connector_ids or []):
+            tagged = cid if cid.startswith("connector::") else f"connector::{cid}"
+            if tagged not in merged_project_ids:
+                merged_project_ids.append(tagged)
+
+        print(
+            f"[CaseGeni] KB config: enabled={req.kb_enabled}, project_ids={merged_project_ids}, "
+            f"connector_ids={req.kb_connector_ids or []}, required_kb_connector={req.required_kb_connector}"
+        )
+
+        if req.kb_enabled and merged_project_ids:
             try:
                 from src.rag.knowledge_client import retrieve_knowledge_context
                 domain = state.get("domain_analysis", {}).get("primary_domain", "")
@@ -492,16 +538,27 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 kb_context = retrieve_knowledge_context(
                     domain=domain,
                     test_types=test_types,
-                    project_ids=req.kb_project_ids,
+                    project_ids=merged_project_ids,
                     query=req.text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
                     llm_config=llm_config,
                 )
                 if kb_context:
-                    print(f"[CaseGeni] KB context retrieved: {len(kb_context)} chars from {len(req.kb_project_ids)} projects")
+                    print(
+                        f"[CaseGeni] KB context retrieved: {len(kb_context)} chars "
+                        f"from {len(merged_project_ids)} sources "
+                        f"(connectors={len(req.kb_connector_ids or [])})"
+                    )
+                else:
+                    print(f"[CaseGeni] KB retrieval returned empty context from {len(merged_project_ids)} sources")
             except Exception as kb_err:
                 print(f"[CaseGeni] KB context retrieval failed: {kb_err}")
                 kb_context = ""
+        else:
+            print(
+                f"[CaseGeni] KB context retrieval skipped: enabled={req.kb_enabled}, "
+                f"has_ids={bool(merged_project_ids)}"
+            )
 
         a5 = A5TestGeneration(base_dir)
         try:
@@ -511,6 +568,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 selected_test_types=effective_test_types,
                 progress_callback=_a5_progress if total_blueprints > 0 else None,
                 kb_context=kb_context,
+                required_kb_connector=req.required_kb_connector,
+                kb_connector_ids=list(req.kb_connector_ids or []),
+                kb_region=req.kb_region,
             )
         except (RuntimeError, ValueError) as a5_exc:
             # Primary model failed — try fallback model before raising.
@@ -524,6 +584,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                         selected_test_types=effective_test_types,
                         progress_callback=_a5_progress if total_blueprints > 0 else None,
                         kb_context=kb_context,
+                        required_kb_connector=req.required_kb_connector,
+                        kb_connector_ids=list(req.kb_connector_ids or []),
+                        kb_region=req.kb_region,
                     )
                 except (RuntimeError, ValueError) as fallback_exc:
                     raise RuntimeError(
@@ -685,12 +748,25 @@ def generate_stream(req: GenerateRequest):
 
     def stream():
         yield _sse({"event": "started", "task_id": task_id})
+        # Heartbeat keeps the byte stream alive during long quiet phases
+        # (A4/A5 LLM calls can take minutes). Without these comments, undici
+        # / proxies kill the SSE connection on body-idle timeouts.
+        HEARTBEAT_INTERVAL_S = 15
+        MAX_IDLE_S = 30 * 60  # 30 min total inactivity → fail
+        idle_s = 0
         while True:
             try:
-                msg = q.get(timeout=600)
+                msg = q.get(timeout=HEARTBEAT_INTERVAL_S)
             except queue.Empty:
-                yield _sse({"event": "error", "detail": "Pipeline timed out"})
-                break
+                idle_s += HEARTBEAT_INTERVAL_S
+                if idle_s >= MAX_IDLE_S:
+                    yield _sse({"event": "error", "detail": "Pipeline timed out"})
+                    break
+                # SSE comment line — browsers ignore it, but it keeps the
+                # TCP stream alive so intermediaries don't time out.
+                yield f": heartbeat {idle_s}s\n\n"
+                continue
+            idle_s = 0
             if msg is None:
                 break
             yield msg

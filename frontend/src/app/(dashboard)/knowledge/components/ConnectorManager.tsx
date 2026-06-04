@@ -6,7 +6,7 @@
  * Manage data source connectors (Jira, Confluence, GitHub, etc.)
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -43,10 +43,14 @@ import {
   AlertCircle,
   Upload,
   Globe,
+  FileText,
+  Database,
+  Pencil,
 } from 'lucide-react';
 import {
   listConnectors,
   createConnector,
+  updateConnector,
   syncConnector,
   deleteConnector,
   testConnection,
@@ -162,6 +166,8 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
                 <ConnectorCard
                   key={connector.id}
                   connector={connector}
+                  projectId={projectId}
+                  onChanged={loadConnectors}
                   onSync={() => {
                     toast.info('Syncing connector...', { description: connector.name });
                     syncConnector(connector.id)
@@ -193,15 +199,47 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
 
 function ConnectorCard({
   connector,
+  projectId,
   onSync,
   onDelete,
+  onChanged,
 }: {
   connector: Connector;
+  projectId: string;
   onSync: () => void;
   onDelete: () => void;
+  onChanged: () => void;
 }) {
+  const [editOpen, setEditOpen] = useState(false);
   const config = connectorConfig[connector.connectorType];
   const status = connector.syncStatus ? statusConfig[connector.syncStatus] : null;
+  const itemsCount = connector.itemsCount ?? 0;
+  const isAzure = connector.connectorType === 'azure_search';
+  const itemLabel = isAzure ? 'Indexed docs' : 'Documents';
+  // Azure Search indexes are already chunked at index time — each indexed
+  // document is itself a retrieval unit. For other connectors, estimate
+  // ~4 chunks per document.
+  const chunkLabel = isAzure ? 'Retrieval units' : 'Context chunks';
+  const chunkValue = (() => {
+    if (itemsCount <= 0) return '—';
+    if (isAzure) return itemsCount.toLocaleString();
+    return `~${(itemsCount * 4).toLocaleString()}`;
+  })();
+
+  // Human-friendly relative time for last sync
+  const lastSyncRelative = (() => {
+    if (!connector.lastSync) return null;
+    const then = new Date(connector.lastSync).getTime();
+    const diffMs = Date.now() - then;
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins} min ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} hr ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days} d ago`;
+    return new Date(connector.lastSync).toLocaleDateString();
+  })();
 
   return (
     <Card>
@@ -221,22 +259,64 @@ function ConnectorCard({
       </CardHeader>
       <CardContent>
         <div className="space-y-3">
+          {/* Stats strip */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 p-2.5">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <FileText className="h-3 w-3 text-violet-400" />
+                {itemLabel}
+              </div>
+              <div className="mt-0.5 text-lg font-semibold text-foreground">
+                {itemsCount.toLocaleString()}
+              </div>
+            </div>
+            <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-2.5">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <Database className="h-3 w-3 text-sky-400" />
+                {chunkLabel}
+              </div>
+              <div className="mt-0.5 text-lg font-semibold text-foreground">
+                {chunkValue}
+              </div>
+            </div>
+          </div>
+
           {status && (
             <div className={`flex items-center gap-2 text-sm ${status.color}`}>
               {status.icon}
               <span>{status.label}</span>
+              {lastSyncRelative && (
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {lastSyncRelative}
+                </span>
+              )}
             </div>
           )}
-          {connector.lastSync && (
-            <p className="text-xs text-muted-foreground">
-              Last sync: {new Date(connector.lastSync).toLocaleString()}
-            </p>
+          {!status && lastSyncRelative && (
+            <p className="text-xs text-muted-foreground">Last sync: {lastSyncRelative}</p>
           )}
-          <div className="flex items-center gap-2 pt-2">
+
+          <div className="flex items-center gap-2 pt-1">
             <Button variant="outline" size="sm" onClick={onSync} className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all">
               <Play className="h-3 w-3 mr-1" />
               Sync
             </Button>
+            <Dialog open={editOpen} onOpenChange={setEditOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm" className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all">
+                  <Pencil className="h-3 w-3 mr-1" />
+                  Edit
+                </Button>
+              </DialogTrigger>
+              <ConnectorFormDialog
+                projectId={projectId}
+                existing={connector}
+                onSaved={() => {
+                  setEditOpen(false);
+                  onChanged();
+                }}
+              />
+            </Dialog>
             <Button variant="ghost" size="sm" onClick={onDelete} className="text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-all">
               <Trash2 className="h-3 w-3" />
             </Button>
@@ -254,12 +334,44 @@ function AddConnectorDialog({
   projectId: string;
   onCreated: () => void;
 }) {
-  const [connectorType, setConnectorType] = useState<ConnectorType>('jira');
-  const [name, setName] = useState('');
-  const [credentials, setCredentials] = useState<Record<string, string>>({});
+  return (
+    <ConnectorFormDialog
+      projectId={projectId}
+      existing={null}
+      onSaved={onCreated}
+    />
+  );
+}
+
+function ConnectorFormDialog({
+  projectId,
+  existing,
+  onSaved,
+}: {
+  projectId: string;
+  existing: Connector | null;
+  onSaved: () => void;
+}) {
+  const isEdit = existing !== null;
+  const [connectorType, setConnectorType] = useState<ConnectorType>(
+    existing?.connectorType ?? 'jira',
+  );
+  const [name, setName] = useState(existing?.name ?? '');
+  // Pre-fill credentials from existing connector. Secret fields come back
+  // masked (e.g. "••••abcd") so the user sees the placeholder and can choose
+  // to either rotate it or leave the masked value untouched.
+  const initialCredentials = useMemo<Record<string, string>>(() => {
+    if (!existing?.credentials) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(existing.credentials)) {
+      if (typeof v === 'string') out[k] = v;
+    }
+    return out;
+  }, [existing]);
+  const [credentials, setCredentials] = useState<Record<string, string>>(initialCredentials);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const credentialFields: Record<ConnectorType, string[]> = {
     jira: ['server', 'email', 'apiToken'],
@@ -294,31 +406,53 @@ function AddConnectorDialog({
     }
   }
 
-  async function handleCreate() {
+  async function handleSave() {
     try {
-      setCreating(true);
-      await createConnector({
-        projectId,
-        connectorType,
-        name,
-        credentials,
-      });
-      toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
-      onCreated();
+      setSaving(true);
+      if (isEdit && existing) {
+        // Only send credentials the user changed. Skip masked values (they
+        // contain "•" placeholders from the backend) and skip values that
+        // match what we initially loaded — those weren't edited.
+        const changedCreds: Record<string, string> = {};
+        for (const [k, v] of Object.entries(credentials)) {
+          if (!v) continue;
+          if (v.includes('\u2022')) continue; // masked, unchanged
+          if (v === initialCredentials[k]) continue;
+          changedCreds[k] = v;
+        }
+        await updateConnector(existing.id, {
+          name,
+          credentials: Object.keys(changedCreds).length > 0 ? changedCreds : undefined,
+        });
+        toast.success('Connector updated', { description: name });
+      } else {
+        await createConnector({
+          projectId,
+          connectorType,
+          name,
+          credentials,
+        });
+        toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
+      }
+      onSaved();
     } catch (error) {
-      console.error('Failed to create connector:', error);
-      toast.error('Failed to create connector', { description: error instanceof Error ? error.message : 'Please try again.' });
+      console.error('Failed to save connector:', error);
+      toast.error(isEdit ? 'Failed to update connector' : 'Failed to create connector', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      });
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   }
 
   return (
     <DialogContent className="max-w-md">
       <DialogHeader>
-        <DialogTitle>Add Connector</DialogTitle>
+        <DialogTitle>{isEdit ? 'Edit Connector' : 'Add Connector'}</DialogTitle>
         <DialogDescription>
-          Connect an external data source to sync into the knowledge base.
+          {isEdit
+            ? 'Update the connector name or rotate credentials. Leave credential fields blank to keep existing values.'
+            : 'Connect an external data source to sync into the knowledge base.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -332,6 +466,7 @@ function AddConnectorDialog({
               setCredentials({});
               setTestResult(null);
             }}
+            disabled={isEdit}
           >
             <SelectTrigger>
               <SelectValue />
@@ -363,7 +498,7 @@ function AddConnectorDialog({
             <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
             <Input
               type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
-              placeholder={`Enter ${field}`}
+              placeholder={isEdit ? 'Leave blank to keep existing' : `Enter ${field}`}
               value={credentials[field] || ''}
               onChange={(e) =>
                 setCredentials({ ...credentials, [field]: e.target.value })
@@ -391,11 +526,16 @@ function AddConnectorDialog({
       </div>
 
       <DialogFooter>
-        <Button variant="outline" onClick={handleTest} disabled={testing} className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all">
+        <Button
+          variant="outline"
+          onClick={handleTest}
+          disabled={testing || Object.keys(credentials).length === 0}
+          className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
+        >
           {testing ? 'Testing...' : 'Test Connection'}
         </Button>
-        <Button onClick={handleCreate} disabled={creating || !name} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
-          {creating ? 'Creating...' : 'Create'}
+        <Button onClick={handleSave} disabled={saving || !name} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
+          {saving ? (isEdit ? 'Saving...' : 'Creating...') : (isEdit ? 'Save' : 'Create')}
         </Button>
       </DialogFooter>
     </DialogContent>

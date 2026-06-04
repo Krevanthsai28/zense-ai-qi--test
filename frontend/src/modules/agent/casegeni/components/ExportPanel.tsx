@@ -208,26 +208,36 @@ export function ExportPanel({ result }: ExportPanelProps) {
   );
 
   const toExportRows = (cases: TestCase[]) =>
-    cases.map((tc) => ({
-      test_case_id: tc.test_case_id,
-      story_id: tc.story_id,
-      ac_id: tc.ac_id,
-      title: tc.title,
-      layer: tc.test_case_layer,
-      test_type: tc.test_type,
-      scenario_type: tc.scenario_type,
-      non_functional_type: tc.non_functional_type ?? "",
-      priority: tc.priority,
-      priority_reason: tc.priority_reason ?? "",
-      automation_hint: tc.automation_hint,
-      execution_tags: tc.execution_tags ?? [],
-      reviewer_grade: tc.reviewer_grade ?? "",
-      reviewer_score: tc.reviewer_score ?? "",
-      preconditions: tc.preconditions,
-      test_data: tc.test_data ?? [],
-      steps: tc.steps,
-      expected_result: tc.expected_result,
-    }));
+    cases.map((tc) => {
+      const gw = tc.guidewire_metadata;
+      return {
+        test_case_id: tc.test_case_id,
+        story_id: tc.story_id,
+        ac_id: tc.ac_id,
+        title: tc.title,
+        layer: tc.test_case_layer,
+        test_type: tc.test_type,
+        scenario_type: tc.scenario_type,
+        non_functional_type: tc.non_functional_type ?? "",
+        priority: tc.priority,
+        priority_reason: tc.priority_reason ?? "",
+        automation_hint: tc.automation_hint,
+        execution_tags: tc.execution_tags ?? [],
+        reviewer_grade: tc.reviewer_grade ?? "",
+        reviewer_score: tc.reviewer_score ?? "",
+        preconditions: tc.preconditions,
+        test_data: tc.test_data ?? [],
+        steps: tc.steps,
+        expected_result: tc.expected_result,
+        // Guidewire metadata — emitted as discrete columns so the same export
+        // template works for non-Guidewire runs (values fall back to "").
+        gw_product: gw?.product ?? "",
+        gw_functional_area: gw?.functional_area ?? "",
+        gw_level: gw?.level ?? "",
+        gw_transaction_type: gw?.transaction_type ?? "",
+        gw_state: gw?.state ?? "",
+      };
+    });
 
   // Standard exports (unfiltered)
   const exportTestCasesJson = () => downloadJson(result.test_cases, `${slug}_test_cases.json`);

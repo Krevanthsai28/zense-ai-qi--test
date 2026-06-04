@@ -344,9 +344,13 @@ def retrieve_knowledge_context(
 
     # ── Step 3: Get Connector-Specific Knowledge (e.g., Azure AI Search) ──
     if connector_ids:
-        print(f"[Knowledge Base] Querying connector data sources: {connector_ids}")
+        # Use the AC-derived `query` when provided (more specific than the
+        # generic domain phrase) so connector ranking actually surfaces
+        # product screen / field / dropdown content for this run.
+        connector_query = query or f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}"
+        print(f"[Knowledge Base] Querying connector data sources: {connector_ids} with query='{connector_query[:120]}'")
         payload = {
-            "query": f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}",
+            "query": connector_query,
             "limit": 8,
             "search_mode": "hybrid",
             "filters": {"data_source_ids": connector_ids, "min_score": 0.15},
@@ -362,7 +366,10 @@ def retrieve_knowledge_context(
                     context_parts.append("\n\n=== CONNECTOR KNOWLEDGE (EXTERNAL DATA SOURCE) ===")
                     for item in items:
                         context_parts.append(f"\n🔗 {item.get('title', 'Untitled')}")
-                        content = item.get('content', '')[:500]
+                        # Bumped 500 → 2000 chars: short snippets often truncate
+                        # navigation paths and dropdown option lists mid-sentence,
+                        # leaving the model unable to use exact values.
+                        content = item.get('content', '')[:2000]
                         if content:
                             context_parts.append(content)
         except Exception as e:
