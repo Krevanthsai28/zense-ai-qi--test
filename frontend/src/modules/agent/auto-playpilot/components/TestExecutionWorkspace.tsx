@@ -512,17 +512,19 @@ export function TestExecutionWorkspace() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
-            <button
-              onClick={() => router.push(pipelineContext ? backUrl : "/agents/auto-playpilot")}
-              className="hover:text-foreground transition-colors"
-            >
-              {pipelineContext ? pipelineContext.pipelineName ?? "Pipeline" : "Auto-PlayPilot"}
-            </button>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-foreground font-medium">Test Execution</span>
-          </div>
+          {/* Breadcrumb — only shown outside pipeline context */}
+          {!pipelineContext && (
+            <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
+              <button
+                onClick={() => router.push("/agents/auto-playpilot")}
+                className="hover:text-foreground transition-colors"
+              >
+                Auto-PlayPilot
+              </button>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="text-foreground font-medium">Test Execution</span>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 mb-1">
             <div className={cn("w-10 h-10 rounded-xl bg-gradient-to-br flex items-center justify-center", gradient)}>
