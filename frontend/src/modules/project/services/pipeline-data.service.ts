@@ -520,6 +520,7 @@ export async function validateAgentOutputAsync(
 export async function syncBackendOutputId(
   projectId: string,
   agentId: string,
+  dataKey?: string,
 ): Promise<string | null> {
   // Try full code first, then base code (for agents without sub-path).
   const codesToTry = [agentId, baseAgentCode(agentId)];
@@ -539,10 +540,13 @@ export async function syncBackendOutputId(
     const backendId = outputs[0].id;
 
     const allData = getAllPipelineData();
-    // Patch all cache keys that might hold this project's data
+    // Patch all cache keys that might hold this project's data.
+    // `dataKey` is the explicit key used when storing (e.g. pipelineId) which
+    // may differ from `projectId` — include it so pipeline-keyed entries are
+    // patched even when their `d.projectId` field was set to the pipelineId.
     for (const key of Object.keys(allData)) {
       const d = allData[key];
-      if (d.projectId !== projectId && key !== projectId) continue;
+      if (d.projectId !== projectId && key !== projectId && key !== dataKey) continue;
       const oldRunId = d.outputs[agentId]?.runId;
       if (d.outputs[agentId]) {
         d.outputs[agentId].runId = backendId;

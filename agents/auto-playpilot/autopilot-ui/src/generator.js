@@ -422,6 +422,58 @@ function generateConfigId() {
 }
 
 /**
+ * Pre-install all execution prerequisites inside the generated project directory
+ * so that "Run Test" never needs to download anything at runtime.
+ *
+ * Steps:
+ *  1. npm install (installs @playwright/test, @cucumber/cucumber, ts-node, etc.)
+ *  2. playwright install chromium  (downloads the browser binary once, locally)
+ */
+function preInstallExecutionDeps(projectPath, isBdd) {
+  try {
+    const pkgJson = path.join(projectPath, 'package.json');
+    if (!fs.existsSync(pkgJson)) {
+      console.log('[preInstall] No package.json found, skipping pre-install.');
+      return;
+    }
+
+    console.log('[preInstall] Running npm install in generated project…');
+    const npmResult = spawnSync('npm', ['install'], {
+      cwd: projectPath,
+      stdio: 'inherit',
+      timeout: 300_000, // 5 min cap
+    });
+    if (npmResult.status !== 0) {
+      console.warn('[preInstall] npm install exited with code', npmResult.status);
+      return;
+    }
+    console.log('[preInstall] npm install complete.');
+
+    // Resolve the playwright binary that was just installed locally
+    const localPlaywright = path.join(projectPath, 'node_modules', '.bin', 'playwright');
+    const pwCmd  = fs.existsSync(localPlaywright) ? localPlaywright : 'npx';
+    const pwArgs = fs.existsSync(localPlaywright)
+      ? ['install', 'chromium']
+      : ['playwright', 'install', 'chromium'];
+
+    console.log('[preInstall] Installing Playwright Chromium browser…');
+    const pwResult = spawnSync(pwCmd, pwArgs, {
+      cwd: projectPath,
+      stdio: 'inherit',
+      timeout: 600_000, // 10 min cap for ~260 MB download
+    });
+    if (pwResult.status !== 0) {
+      console.warn('[preInstall] playwright install chromium exited with code', pwResult.status);
+    } else {
+      console.log('[preInstall] Playwright Chromium browser ready.');
+    }
+  } catch (err) {
+    // Non-fatal — test execution will still queue the installs as a fallback.
+    console.warn('[preInstall] Pre-install failed (non-fatal):', err.message);
+  }
+}
+
+/**
  * Main entry point — called by the API route.
  * @param {object} opts
  * @returns {{ projectPath, filesCreated, config }}
@@ -615,6 +667,9 @@ async function generateProject(opts) {
   if (opts.repoUrl && opts.repoToken) {
     repoPushResult = await pushToRepository(projectPath, opts);
   }
+
+  // Pre-install all test-execution prerequisites so "Run Test" needs no downloads.
+  preInstallExecutionDeps(projectPath, !!opts.bddEnabled);
 
   return { projectPath, filesCreated, config, repoPushResult, validation };
 }
@@ -4441,10 +4496,9 @@ export class CustomWorld extends CucumberWorld implements World {
 setWorldConstructor(CustomWorld);
 
 // Launch Chromium once per test run — not once per scenario.
+// Browser binaries are pre-installed by the test executor before cucumber starts.
 BeforeAll(async function () {
-  sharedBrowser = await chromium.launch({
-    headless: process.env.HEADED ? false : true,
-  });
+  sharedBrowser = await chromium.launch({ headless: !process.env.HEADED });
 });
 
 AfterAll(async function () {
@@ -4495,8 +4549,9 @@ class CustomWorld extends World {
 
 setWorldConstructor(CustomWorld);
 
+// Browser binaries are pre-installed by the test executor before cucumber starts.
 BeforeAll(async function () {
-  sharedBrowser = await chromium.launch({ headless: process.env.HEADED ? false : true });
+  sharedBrowser = await chromium.launch({ headless: !process.env.HEADED });
 });
 
 AfterAll(async function () {
@@ -4683,7 +4738,7 @@ function buildPlaywrightReporters(reports = []) {
 
 function playwrightPackageJson({ projectName, language, reports, bddEnabled }) {
   const isTs = language.toLowerCase() === 'typescript';
-  const devDeps = { '@playwright/test': '^1.40.0' };
+  const devDeps = { '@playwright/test': '^1.59.1' };
   if (isTs) { devDeps['typescript'] = '^5.3.2'; devDeps['@types/node'] = '^20.10.0'; }
   if (reports.some(r => r.toLowerCase() === 'allure')) devDeps['allure-playwright'] = '^2.9.2';
   if (reports.some(r => r.toLowerCase() === 'cucumber')) {
@@ -8017,7 +8072,7 @@ function jenkinsfile(framework, opts) {
  */
 function gitlabCIPipeline(framework, opts) {
   if (framework === 'playwright') {
-    return `image: mcr.microsoft.com/playwright:v1.40.0-jammy
+    return `image: mcr.microsoft.com/playwright:v1.59.1-jammy
 
 stages:
   - test

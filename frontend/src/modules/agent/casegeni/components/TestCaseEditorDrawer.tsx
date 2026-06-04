@@ -306,8 +306,8 @@ export function TestCaseEditorDrawer({
       {/* Modal */}
       <div className="relative w-full max-w-5xl max-h-[92vh] bg-background shadow-2xl border border-border rounded-xl flex flex-col">
         {/* Header */}
-        <div className="flex items-start justify-between px-5 py-4 border-b border-border shrink-0">
-          <div className="min-w-0">
+        <div className="flex items-start justify-between px-5 py-4 border-b border-border shrink-0 gap-3">
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
               {draft.test_case_id}
               {draft.edited && (
@@ -331,11 +331,12 @@ export function TestCaseEditorDrawer({
                 </span>
               )}
             </div>
-            <input
-              type="text"
+            <textarea
+              ref={autoSize}
               value={draft.title}
-              onChange={(e) => update("title", e.target.value)}
-              className="mt-1 w-full text-lg font-semibold bg-transparent focus:outline-none focus:bg-muted/40 rounded px-1 -mx-1"
+              onChange={(e) => { update("title", e.target.value); autoSize(e.currentTarget); }}
+              rows={1}
+              className="mt-1 w-full text-lg font-semibold bg-transparent focus:outline-none focus:bg-muted/40 rounded px-1 -mx-1 resize-none overflow-hidden leading-snug"
               placeholder="Test case title"
             />
           </div>

@@ -463,6 +463,11 @@ function startExecution({ baseDir, configId, req, projectDir, selectedFiles, opt
   // Playwright command (only if we have spec selections OR no selection at all and no features-only intent)
   const shouldRunPlaywright = specFiles.length > 0 || (allSelected.length === 0);
   if (shouldRunPlaywright) {
+    // Ensure the correct browser revision is present before running.
+    const pwBin = path.join(projectDir, 'node_modules', '.bin', 'playwright');
+    if (fs.existsSync(pwBin)) {
+      commandQueue.push({ label: 'Install Playwright browsers (one-time)', cmd: pwBin, args: ['install', 'chromium'] });
+    }
     const pwArgs = ['playwright', 'test', '--reporter=line,html,json'];
     if (browser && browser !== 'default') pwArgs.push(`--project=${browser}`);
     if (headed) pwArgs.push('--headed');
@@ -505,6 +510,26 @@ function startExecution({ baseDir, configId, req, projectDir, selectedFiles, opt
           ],
         });
       }
+      // Ensure Playwright browser binaries are present BEFORE cucumber starts.
+      // We must do this as a separate command-queue step (not inside BeforeAll)
+      // because cucumber's BeforeAll has a 30-second timeout — too short to
+      // download 260 MB of browser binaries. This step is a fast no-op when
+      // the exact revision already exists.
+      // The cmd/args are resolved lazily at spawn time (via a thunk) so that
+      // if the npm install step above just ran and created node_modules/.bin/playwright,
+      // we pick up the project-local binary rather than falling back to npx.
+      const playwrightBinPath = path.join(projectDir, 'node_modules', '.bin', 'playwright');
+      commandQueue.push({
+        label: 'Install Playwright browsers (pre-flight)',
+        // thunk: resolved at spawn time so the npm install step above has already run
+        cmdThunk: () => {
+          const binExists = fs.existsSync(playwrightBinPath);
+          return {
+            cmd: binExists ? playwrightBinPath : 'npx',
+            args: binExists ? ['install', 'chromium'] : ['playwright', 'install', 'chromium'],
+          };
+        },
+      });
       // Run cucumber-js once with all selected features as positional args.
       // Spawning per-feature would multiply totals (cucumber.js default
       // `paths` glob is additive with CLI positionals, so each spawn re-runs
@@ -751,6 +776,13 @@ function startExecution({ baseDir, configId, req, projectDir, selectedFiles, opt
       return;
     }
     const step = commandQueue[queueIndex++];
+    // Resolve lazy thunks (e.g. playwright install where the binary path is
+    // only known after a prior npm install step has completed).
+    if (step.cmdThunk) {
+      const resolved = step.cmdThunk();
+      step.cmd = resolved.cmd;
+      step.args = resolved.args;
+    }
     logStream.write(`\n[${new Date().toISOString()}] Starting ${step.label}: ${step.cmd} ${step.args.join(' ')}\n`);
 
     const proc = spawn(step.cmd, step.args, {

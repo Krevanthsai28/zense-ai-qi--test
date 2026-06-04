@@ -483,7 +483,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       <div className="flex items-center gap-1">
                         <span
                           className={cn(
-                            "px-2 py-0.5 rounded-full text-xs font-medium",
+                            "px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap",
                             APPROVAL_PILL[getApprovalKey(tc)].className,
                           )}
                         >
@@ -500,7 +500,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       </div>
                     </td>
                   )}
-                  <td className="px-3 py-2.5 max-w-xs truncate">{tc.title}</td>
+                  <td className="px-3 py-2.5 min-w-0">{tc.title}</td>
                   {editable && (
                     <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-0.5">
@@ -737,7 +737,7 @@ function PillCount({
   className?: string;
 }) {
   return (
-    <span className={cn("px-2 py-0.5 rounded-full font-medium", className)}>
+    <span className={cn("px-2 py-0.5 rounded-full font-medium whitespace-nowrap", className)}>
       {label}: {count}
     </span>
   );
