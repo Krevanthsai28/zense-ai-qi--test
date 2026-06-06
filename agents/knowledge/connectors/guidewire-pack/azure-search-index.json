@@ -1,0 +1,42 @@
+{
+  "$comment": "Azure AI Search index schema for the Guidewire content pack. Drop this body into PUT https://<service>.search.windows.net/indexes/guidewire?api-version=2023-11-01. The AzureSearchConnector in agents/knowledge/connectors/azure_search.py reads documents with the field names below; do not rename `id`, `title`, `content`, `url` without also updating the connector filter mapping.",
+  "name": "guidewire",
+  "fields": [
+    { "name": "id",           "type": "Edm.String",  "key": true,  "filterable": true,  "retrievable": true, "$comment": "Stable doc id, e.g. cc-fnol-wizard-v10-2-section-3-2" },
+    { "name": "title",        "type": "Edm.String",  "searchable": true,  "retrievable": true, "analyzer": "standard.lucene" },
+    { "name": "content",      "type": "Edm.String",  "searchable": true,  "retrievable": true, "analyzer": "standard.lucene", "$comment": "Chunked plain text (target 800-1200 tokens per chunk, with 100-token overlap)" },
+    { "name": "url",          "type": "Edm.String",  "retrievable": true, "$comment": "Source URL (Guidewire docs portal, internal wiki, etc.)" },
+    { "name": "product",      "type": "Edm.String",  "filterable": true,  "facetable": true,  "retrievable": true, "$comment": "Enum: ClaimCenter | PolicyCenter | BillingCenter | ContactManager | InsuranceSuite | EdgeAPI | Studio | Gosu" },
+    { "name": "release",      "type": "Edm.String",  "filterable": true,  "facetable": true,  "retrievable": true, "$comment": "e.g. 10.2.x, Aspen, Banff, Cloud-2024.04" },
+    { "name": "artifactType", "type": "Edm.String",  "filterable": true,  "facetable": true,  "retrievable": true, "$comment": "Enum: docs | pcf | gosu | rule | api-spec | studio-guide | runbook | release-notes" },
+    { "name": "domain",       "type": "Edm.String",  "filterable": true,  "facetable": true,  "retrievable": true, "$comment": "Enum: fnol | claim-lifecycle | underwriting | rating | billing | dedup | reinsurance | contact | integration" },
+    { "name": "tags",         "type": "Collection(Edm.String)", "filterable": true, "facetable": true, "retrievable": true },
+    { "name": "updatedAt",    "type": "Edm.DateTimeOffset",     "filterable": true, "sortable": true,   "retrievable": true },
+    { "name": "checksum",     "type": "Edm.String",  "retrievable": true, "$comment": "SHA-256 of the source chunk — used by the indexer to skip unchanged docs" }
+  ],
+  "scoringProfiles": [
+    {
+      "name": "recencyAndProduct",
+      "$comment": "Boost recent docs and exact product matches",
+      "text": { "weights": { "title": 3.0, "content": 1.0 } },
+      "functions": [
+        { "type": "freshness", "fieldName": "updatedAt", "boost": 2.0, "interpolation": "linear", "freshness": { "boostingDuration": "P365D" } }
+      ],
+      "functionAggregation": "sum"
+    }
+  ],
+  "defaultScoringProfile": "recencyAndProduct",
+  "corsOptions": { "allowedOrigins": ["*"], "maxAgeInSeconds": 60 },
+  "semantic": {
+    "configurations": [
+      {
+        "name": "guidewire-semantic",
+        "prioritizedFields": {
+          "titleField":              { "fieldName": "title" },
+          "prioritizedContentFields":[{ "fieldName": "content" }],
+          "prioritizedKeywordsFields":[{ "fieldName": "tags" }, { "fieldName": "product" }, { "fieldName": "domain" }]
+        }
+      }
+    ]
+  }
+}

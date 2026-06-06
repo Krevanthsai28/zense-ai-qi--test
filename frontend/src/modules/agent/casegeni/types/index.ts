@@ -38,6 +38,9 @@ export interface GuidewireMetadata {
   transaction_type: string;   // New Submission | Renewal | Rewrite | Cancellation | ...
   state: string;              // Full jurisdiction name (e.g. "California", "United Kingdom")
   test_type: string;          // Mirrors scenario_type (Positive / Negative / Edge Case / Exception Handling / NF subtype)
+  lob?: string;               // Line of business (e.g. "Commercial Auto", "Homeowners")
+  scenario_prefix?: string;   // Scenario ID in docx format: "PC-SUB-001"
+  requirement_ids?: string[]; // All AC IDs covered when one test case consolidates multiple ACs
 }
 
 export interface TestCase {

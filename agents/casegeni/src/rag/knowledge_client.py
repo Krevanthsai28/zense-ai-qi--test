@@ -3,6 +3,12 @@ Knowledge Base Client for CaseGeni
 
 Integrates with the ZenseAI Knowledge Base service to retrieve
 relevant test case patterns, scenarios, and testing standards.
+
+SECURITY POLICY: This client is READ-ONLY. It must never write, index,
+update, or delete documents in Azure AI Search or any connected data source.
+Only GET and search (POST /api/search, POST /api/smart-retrieve) calls are
+permitted. Any write-like HTTP method (PUT, DELETE, PATCH) against an Azure
+Search endpoint will raise a RuntimeError before the request is sent.
 """
 
 import os
@@ -11,6 +17,21 @@ from typing import Optional, List, Dict, Any
 
 # Default Knowledge Base URL (can be overridden via environment)
 KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
+
+# ── Read-only guard ──────────────────────────────────────────────────────────
+_AZURE_SEARCH_WRITE_METHODS = frozenset({"PUT", "DELETE", "PATCH"})
+_AZURE_SEARCH_URL_PATTERNS = ("search.windows.net", "azure.search", "azure-cognitive-search")
+
+
+def _assert_read_only(method: str, url: str) -> None:
+    """Raise RuntimeError if a write HTTP method targets an Azure AI Search endpoint."""
+    if method.upper() in _AZURE_SEARCH_WRITE_METHODS:
+        if any(p in url.lower() for p in _AZURE_SEARCH_URL_PATTERNS):
+            raise RuntimeError(
+                f"[SECURITY] Blocked {method.upper()} to Azure AI Search: '{url}'. "
+                "This client is READ-ONLY. Indexing is managed by the dedicated "
+                "offline ingestion pipeline only."
+            )
 
 
 class KnowledgeBaseClient:
@@ -28,7 +49,7 @@ class KnowledgeBaseClient:
         "api-key-here", "apikey", "changeme", "placeholder",
     })
 
-    def _build_integration(self) -> dict | None:
+    def _build_integration(self) -> Optional[dict]:
         """Build KB embedding integration block from the request's llm_config.
 
         This passes the FE-configured API key to the KB agent so it uses the
@@ -60,7 +81,17 @@ class KnowledgeBaseClient:
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout)
+            # Wrap the client's request method to enforce the read-only policy
+            # before any byte is sent over the wire.
+            base_client = httpx.Client(timeout=self.timeout)
+            _original_request = base_client.request
+
+            def _guarded_request(method: str, url, **kwargs):
+                _assert_read_only(method, str(url))
+                return _original_request(method, url, **kwargs)
+
+            base_client.request = _guarded_request  # type: ignore[method-assign]
+            self._client = base_client
         return self._client
 
     def health_check(self) -> bool:
@@ -277,10 +308,13 @@ def retrieve_knowledge_context(
     if isinstance(project_ids, str):
         project_ids = [project_ids]
 
-    # Separate connector IDs (e.g. "connector::uuid") from project IDs
+    # Separate connector IDs (e.g. "connector::uuid") from project IDs.
+    # Each source type is independent — selecting a connector queries ONLY that
+    # connector (e.g. Guidewire via Azure AI Search). "global" and project KBs
+    # are only queried when the user explicitly selects them. No auto-merging.
     connector_ids = [pid.replace("connector::", "") for pid in project_ids if pid.startswith("connector::")]
     project_ids = [pid for pid in project_ids if not pid.startswith("connector::")]
-        
+
     if not test_types:
         test_types = ["functional"]
     

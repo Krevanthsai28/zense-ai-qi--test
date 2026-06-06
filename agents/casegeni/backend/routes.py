@@ -78,6 +78,108 @@ class GenerateRequest(BaseModel):
     kb_region: Optional[str] = None
 
 
+class ExcelAnalyzeRequest(BaseModel):
+    headers: List[str]
+    sample_rows: List[dict]
+    all_rows: Optional[List[dict]] = None   # full data for LLM-formatted text output
+    sheet_name: Optional[str] = None
+    # LLM config forwarded from frontend
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_provider: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+
+
+@router.post("/excel/analyze")
+async def analyze_excel_structure(req: ExcelAnalyzeRequest):
+    """Use LLM to identify Excel columns AND optionally format all rows into structured test input text."""
+    from src.llm.client import LLMClient
+
+    # Build LLM client
+    provider = (req.llm_provider or os.getenv("LLM_PROVIDER", "google")).lower().replace("-", "_")
+    api_key = (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", "") or os.getenv("AZURE_OPENAI_API_KEY", "")
+    model = (req.llm_model or "").strip() or os.getenv("LLM_MODEL", "gemini-2.0-flash")
+    endpoint = (req.llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "")
+    if provider == "azure_foundry":
+        base_url = endpoint
+    elif provider == "google":
+        base_url = "https://generativelanguage.googleapis.com/v1beta"
+    else:
+        base_url = endpoint or "https://generativelanguage.googleapis.com/v1beta"
+
+    # --- If full rows are provided, ask LLM to format them directly ---
+    if req.all_rows:
+        system_prompt = (
+            "You are a senior QA analyst. Read the Excel data provided and produce clear, well-structured "
+            "requirements with acceptance criteria, exactly as you would write them for a QA engineer who needs "
+            "to generate test cases. Use your judgment about the best way to present the information — "
+            "you do not need to follow any template. "
+            "Return JSON only — no markdown fences, no explanation outside the JSON."
+        )
+        user_prompt = (
+            f"Here is the data from an Excel sheet called '{req.sheet_name or 'Sheet'}'.\n\n"
+            f"Columns: {req.headers}\n\n"
+            f"Data:\n{json.dumps(req.all_rows, indent=2)}\n\n"
+            "Understand this data and write it out as structured requirements with acceptance criteria, "
+            "ready to be fed into a test case generation tool. "
+            "Group related rows under their requirement. Preserve all original text — do not paraphrase or omit anything. "
+            "Return JSON: {\"formatted_text\": \"<your output>\", \"story_count\": <N>, \"ac_count\": <N>}"
+        )
+        try:
+            llm = LLMClient(model=model, api_key=api_key, base_url=base_url, temperature=0.0, max_tokens=8192)
+            result = llm.generate_json(system_prompt, user_prompt)
+            formatted = result.get("formatted_text", "").strip()
+            if formatted:
+                return {
+                    "formatted_text": formatted,
+                    "story_count": result.get("story_count"),
+                    "ac_count": result.get("ac_count"),
+                    "use_sheet": True,
+                    "group_col": None, "title_col": None, "ac_col": None, "ac_cols": [],
+                    "reasoning": "LLM-formatted full text",
+                }
+        except Exception:
+            pass  # fall through to column-detection mode
+
+    # --- Column detection mode (sample rows only) ---
+    system_prompt = (
+        "You are a data analyst. Given Excel column headers and sample rows, "
+        "identify the role of each column for test case generation. "
+        "Return JSON only — no explanation."
+    )
+    user_prompt = (
+        f"Column headers: {req.headers}\n\n"
+        f"Sample rows (up to 5):\n{json.dumps(req.sample_rows[:5], indent=2)}\n\n"
+        "Identify:\n"
+        "- use_sheet: true if this sheet contains test-relevant data (requirements, user stories, acceptance criteria, validation rules, scenarios). false if it is a summary, config, index, or metadata sheet.\n"
+        "- group_col: the column whose values REPEAT across rows, grouping related rows under one requirement (e.g. Screen, Module, Feature, Requirement ID). null if no such column.\n"
+        "- title_col: the column that best describes each row (field name, element, scenario title, validation name). null if unclear.\n"
+        "- ac_col: the primary column containing acceptance criteria / expected behavior / validation rules. null if no such column.\n"
+        "- ac_cols: list of columns that together form the full acceptance criterion (e.g. [\"Given\", \"When\", \"Then\"] for GWT format, or just [\"ac_col\"] for single-column). Always a list, never null.\n\n"
+        "If a column doesn't exist or is unclear, return null for that field.\n"
+        "Return: {\"use_sheet\": true, \"group_col\": \"...\", \"title_col\": \"...\", \"ac_col\": \"...\", \"ac_cols\": [\"...\"], \"reasoning\": \"...\"}"
+    )
+
+    try:
+        llm = LLMClient(model=model, api_key=api_key, base_url=base_url, temperature=0.0, max_tokens=512)
+        result = llm.generate_json(system_prompt, user_prompt)
+        ac_col = result.get("ac_col")
+        ac_cols = result.get("ac_cols")
+        if not ac_cols:
+            ac_cols = [ac_col] if ac_col else []
+        return {
+            "use_sheet": result.get("use_sheet", True),
+            "group_col": result.get("group_col"),
+            "title_col": result.get("title_col"),
+            "ac_col": ac_col,
+            "ac_cols": ac_cols,
+            "formatted_text": None,
+            "reasoning": result.get("reasoning", ""),
+        }
+    except Exception as exc:
+        return {"use_sheet": True, "group_col": None, "title_col": None, "ac_col": None, "ac_cols": [], "formatted_text": None, "reasoning": str(exc)}
+
+
 def _normalize_layers(layers: List[str]) -> List[str]:
     """Normalize legacy layer names to new names.
     Handles frontend sending 'ETL Integration' or 'E2E' during transition."""

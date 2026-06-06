@@ -574,6 +574,12 @@ export function CaseGeniWorkspace() {
               onGenerate={generate}
               pipelineAvailable={!!pipelineInput && pipelineInput.user_stories?.length > 0}
               onUsePipelineInput={() => setUsePipelineInput(true)}
+              llmConfig={{
+                llm_provider: config.llm_provider,
+                llm_api_key: config.llm_api_key,
+                llm_model: config.llm_model,
+                llm_endpoint: config.llm_endpoint,
+              }}
             />
           )}
         </>

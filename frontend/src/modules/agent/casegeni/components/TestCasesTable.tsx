@@ -12,6 +12,7 @@ import {
   Plus,
   Copy,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { TestCase, Priority, Layer, ScenarioType, ApprovalStatus } from "../types";
@@ -103,8 +104,17 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
   const PAGE_SIZE = 25;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [groupByProduct, setGroupByProduct] = useState(false);
+  const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const editable = !!onChange;
+
+  // Whether any test cases have Guidewire metadata (enables the group-by-product toggle)
+  const hasGwMetadata = useMemo(
+    () => testCases.some((tc) => !!tc.guidewire_metadata),
+    [testCases],
+  );
 
   const layers = useMemo(() => {
     const s = new Set(testCases.map((tc) => tc.test_case_layer));
@@ -188,17 +198,35 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
   };
 
   const removeTestCase = (id: string) => {
-    if (!window.confirm("Delete this test case? This cannot be undone.")) return;
-    commit(testCases.filter((tc) => tc.test_case_id !== id));
-    setSelectedIds((s) => {
-      const next = new Set(s);
-      next.delete(id);
-      return next;
+    const deleted = testCases.find((tc) => tc.test_case_id === id);
+    const remaining = testCases.filter((tc) => tc.test_case_id !== id);
+    commit(remaining);
+    setSelectedIds((s) => { const next = new Set(s); next.delete(id); return next; });
+    setConfirmDeleteId(null);
+    toast.error(`${id} deleted`, {
+      description: deleted?.title ?? "",
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          // Re-insert at original position
+          if (deleted) commit([...remaining.slice(0, testCases.indexOf(deleted)), deleted, ...remaining.slice(testCases.indexOf(deleted))]);
+        },
+      },
     });
   };
 
   const duplicateTestCase = (tc: TestCase) => {
-    const newId = `${tc.test_case_id}-copy-${Date.now().toString(36).slice(-4)}`;
+    // Derive next sequential ID from the highest numeric ID in the list
+    const nextNum = testCases.reduce((max, t) => {
+      const m = t.test_case_id.match(/(\d+)$/);
+      return m ? Math.max(max, parseInt(m[1], 10)) : max;
+    }, 0) + 1;
+    // Match the padding width of the source ID (e.g. "TC00001" → 5 digits), default 5
+    const srcMatch = tc.test_case_id.match(/^([A-Za-z-]*)(\d+)$/);
+    const prefix = srcMatch ? srcMatch[1] : "TC";
+    const padLen = srcMatch ? srcMatch[2].length : 5;
+    const newId = `${prefix}${String(nextNum).padStart(padLen, "0")}`;
     const copy: TestCase = {
       ...tc,
       test_case_id: newId,
@@ -208,10 +236,17 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
       approved_at: undefined,
       edited: true,
     };
-    const idx = testCases.findIndex((t) => t.test_case_id === tc.test_case_id);
-    const next = [...testCases];
-    next.splice(idx + 1, 0, copy);
-    commit(next);
+    // Append at the end
+    commit([...testCases, copy]);
+    // Jump to last page so user sees the new row
+    setPage(Math.ceil((testCases.length + 1) / PAGE_SIZE));
+    // Highlight the new row briefly
+    setNewlyAddedId(newId);
+    setTimeout(() => setNewlyAddedId(null), 2500);
+    toast.success(`Duplicated as ${newId}`, {
+      description: "Copy added at the bottom of the list.",
+      duration: 3000,
+    });
   };
 
   const addNewTestCase = () => {
@@ -380,9 +415,115 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
         <span className="text-sm text-muted-foreground ml-auto">
           {filtered.length} of {testCases.length} test cases
         </span>
+        {hasGwMetadata && (
+          <button
+            type="button"
+            onClick={() => { setGroupByProduct((v) => !v); setPage(1); }}
+            className={cn(
+              "px-3 py-2 rounded-lg border text-xs font-medium transition-colors",
+              groupByProduct
+                ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
+                : "border-border bg-card text-muted-foreground hover:bg-muted/40",
+            )}
+          >
+            Group by Product
+          </button>
+        )}
       </div>
 
-      {/* Table */}
+      {/* Grouped-by-product view (Guidewire only) */}
+      {groupByProduct && hasGwMetadata ? (
+        <div className="space-y-4">
+          {(() => {
+            // Build product → functional_area → testcase[] structure from filtered list
+            const groups: Record<string, Record<string, TestCase[]>> = {};
+            for (const tc of filtered) {
+              const product = tc.guidewire_metadata?.product || "Other";
+              const area = tc.guidewire_metadata?.functional_area || "General";
+              if (!groups[product]) groups[product] = {};
+              if (!groups[product][area]) groups[product][area] = [];
+              groups[product][area].push(tc);
+            }
+            const PROD_BADGE: Record<string, string> = {
+              PolicyCenter:   "bg-indigo-100 text-indigo-700",
+              BillingCenter:  "bg-emerald-100 text-emerald-700",
+              ClaimCenter:    "bg-amber-100 text-amber-700",
+              ContactManager: "bg-sky-100 text-sky-700",
+              Other:          "bg-gray-100 text-gray-700",
+            };
+            return Object.entries(groups).map(([product, areas]) => (
+              <div key={product} className="rounded-xl border border-border overflow-hidden">
+                {/* Product header */}
+                <div className="flex items-center gap-3 px-4 py-2.5 bg-muted/40 border-b border-border">
+                  <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-bold", PROD_BADGE[product] ?? "bg-gray-100 text-gray-700")}>
+                    {product}
+                  </span>
+                  <span className="text-sm font-medium text-muted-foreground">
+                    {Object.values(areas).flat().length} test cases
+                  </span>
+                </div>
+                {/* Functional area sub-groups */}
+                {Object.entries(areas).map(([area, tcs]) => (
+                  <div key={area}>
+                    <div className="px-4 py-1.5 bg-muted/20 border-b border-border text-xs font-medium text-muted-foreground">
+                      {area} ({tcs.length})
+                    </div>
+                    <table className="w-full text-sm">
+                      <tbody className="divide-y divide-border">
+                        {tcs.map((tc) => (
+                          <React.Fragment key={tc.test_case_id}>
+                            <tr
+                              className={cn(
+                                "hover:bg-muted/30 cursor-pointer transition-colors",
+                                tc.approval_status === "rejected" && "opacity-60",
+                              )}
+                              onClick={() => setExpandedId(expandedId === tc.test_case_id ? null : tc.test_case_id)}
+                            >
+                              <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground w-28">{tc.test_case_id}</td>
+                              <td className="px-3 py-2.5 w-20">
+                                <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", PRIORITY_COLORS[tc.priority] ?? "bg-gray-100 text-gray-600")}>
+                                  {tc.priority}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 w-36">
+                                <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", SCENARIO_COLORS[tc.scenario_type] ?? "bg-gray-100 text-gray-600")}>
+                                  {tc.scenario_type}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                {tc.guidewire_metadata?.transaction_type && (
+                                  <span className="text-xs text-muted-foreground">{tc.guidewire_metadata.transaction_type}</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 min-w-0">{tc.title}</td>
+                            </tr>
+                            {expandedId === tc.test_case_id && (
+                              <tr className="bg-muted/20">
+                                <td colSpan={5} className="px-4 py-4">
+                                  <div className="text-sm space-y-2">
+                                    {tc.steps?.length > 0 && (
+                                      <ol className="space-y-1 list-decimal list-inside">
+                                        {tc.steps.map((s, i) => <li key={i} className="text-muted-foreground">{s}</li>)}
+                                      </ol>
+                                    )}
+                                    {tc.expected_result && (
+                                      <p className="text-muted-foreground"><span className="font-medium text-foreground">Expected: </span>{tc.expected_result}</p>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            ));
+          })()}
+        </div>
+      ) : (
       <div className="rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
           <thead>
@@ -435,6 +576,7 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                   className={cn(
                     "hover:bg-muted/30 cursor-pointer transition-colors",
                     tc.approval_status === "rejected" && "opacity-60",
+                    newlyAddedId === tc.test_case_id && "animate-pulse bg-indigo-50 dark:bg-indigo-950/30",
                   )}
                   onClick={() => setExpandedId(expandedId === tc.test_case_id ? null : tc.test_case_id)}
                 >
@@ -462,8 +604,8 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                       {tc.test_case_layer}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
-                    <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", SCENARIO_COLORS[tc.scenario_type as ScenarioType] ?? "bg-gray-100 text-gray-600")}>
+                  <td className="px-3 py-2.5 w-36">
+                    <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap", SCENARIO_COLORS[tc.scenario_type as ScenarioType] ?? "bg-gray-100 text-gray-600")}>
                       {tc.scenario_type}
                     </span>
                   </td>
@@ -538,13 +680,27 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          onClick={() => removeTestCase(tc.test_case_id)}
-                          className="p-1.5 rounded hover:bg-destructive/10 hover:text-destructive"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteId === tc.test_case_id ? (
+                          <div className="flex items-center gap-1 pl-1" onClick={(e) => e.stopPropagation()}>
+                            <span className="text-xs text-destructive font-medium whitespace-nowrap">Delete?</span>
+                            <button
+                              onClick={() => removeTestCase(tc.test_case_id)}
+                              className="px-1.5 py-0.5 rounded text-xs font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            >Yes</button>
+                            <button
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-1.5 py-0.5 rounded text-xs font-medium border border-border hover:bg-muted"
+                            >No</button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(tc.test_case_id); }}
+                            className="p-1.5 rounded hover:bg-destructive/10 hover:text-destructive"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   )}
@@ -576,15 +732,21 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
                             </div>
                           </div>
                         )}
-                        {/* Meta info row */}
-                        <div className="md:col-span-2 flex flex-wrap gap-4 text-xs pb-2 border-b border-border">
-                          {tc.ac_text && (
-                            <div className="flex-1 min-w-[200px]">
-                              <span className="text-muted-foreground font-medium">AC: </span>
-                              <span className="text-foreground">{tc.ac_text}</span>
+                        {/* Meta info row — AC on left, Module/Domain/Grade on right */}
+                        <div className="md:col-span-2 flex flex-wrap items-baseline gap-4 text-xs pb-2 border-b border-border">
+                          {(tc.ac_id || tc.ac_text) && (
+                            <div className="flex items-baseline gap-1.5 flex-1 min-w-0">
+                              {tc.ac_id && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-100 text-violet-700 shrink-0 whitespace-nowrap">
+                                  {tc.ac_id}
+                                </span>
+                              )}
+                              {tc.ac_text && (
+                                <span className="text-foreground">{tc.ac_text}</span>
+                              )}
                             </div>
                           )}
-                          <div className="flex gap-4 shrink-0">
+                          <div className="flex gap-4 shrink-0 ml-auto">
                             {tc.module && (
                               <span><span className="text-muted-foreground">Module: </span><span className="font-medium">{tc.module}</span></span>
                             )}
@@ -687,8 +849,10 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
         </table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
+      )} {/* end groupByProduct ternary */}
+
+      {/* Pagination — hidden when grouped view is active */}
+      {!groupByProduct && totalPages > 1 && (
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">
             Page {page} of {totalPages}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Download, FileJson, FileSpreadsheet, ChevronDown, ChevronRight, Filter, FileDown } from "lucide-react";
+import { Download, FileJson, FileSpreadsheet, ChevronDown, ChevronRight, Filter, FileDown, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import * as XLSX from "xlsx";
@@ -60,6 +60,94 @@ function downloadExcel(rows: Record<string, unknown>[], filename: string) {
   );
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Test Cases");
+  XLSX.writeFile(wb, filename);
+}
+
+function downloadGuidewireExcel(testCases: TestCase[], filename: string) {
+  const wb = XLSX.utils.book_new();
+
+  // Helper to get requirement IDs for a test case
+  const getReqIds = (tc: TestCase): string => {
+    const gw = tc.guidewire_metadata;
+    if (gw?.requirement_ids?.length) return gw.requirement_ids.join(", ");
+    return tc.ac_id ?? "";
+  };
+
+  // Helper to get scenario ID
+  const getScenarioId = (tc: TestCase): string => {
+    const gw = tc.guidewire_metadata;
+    if (gw?.scenario_prefix) return gw.scenario_prefix;
+    const prefix = gw?.product === "BillingCenter" ? "BC" : gw?.product === "ClaimCenter" ? "CC" : gw?.product === "ContactManager" ? "CM" : "PC";
+    return `${prefix}-${tc.test_case_id}`;
+  };
+
+  // ── Tab 1: Scenarios ────────────────────────────────────────────────────────
+  const scenarioRows = testCases.map((tc) => {
+    const gw = tc.guidewire_metadata;
+    return {
+      "Scenario ID":          getScenarioId(tc),
+      "Scenario Description": tc.title,
+      "Product":              gw?.product ?? "",
+      "Functional Area":      gw?.functional_area ?? "",
+      "Level":                gw?.level ?? "",
+      "Transaction Type":     gw?.transaction_type ?? "",
+      "Requirement ID(s)":    getReqIds(tc),
+    };
+  });
+  const wsScenarios = XLSX.utils.json_to_sheet(scenarioRows);
+  // Style header row bold by setting cell styles where supported
+  XLSX.utils.book_append_sheet(wb, wsScenarios, "Scenarios");
+
+  // ── Tab 2: Test Cases (step-per-row, grouped by Product → Functional Area) ──
+  const tcRows: Record<string, string>[] = [];
+  // Sort: group by Product then Functional Area
+  const sorted = [...testCases].sort((a, b) => {
+    const pa = a.guidewire_metadata?.product ?? "";
+    const pb = b.guidewire_metadata?.product ?? "";
+    if (pa !== pb) return pa.localeCompare(pb);
+    const fa = a.guidewire_metadata?.functional_area ?? "";
+    const fb = b.guidewire_metadata?.functional_area ?? "";
+    return fa.localeCompare(fb);
+  });
+
+  for (const tc of sorted) {
+    const steps = tc.steps ?? [];
+    const precond = (tc.preconditions ?? []).join(" | ");
+    steps.forEach((step, idx) => {
+      tcRows.push({
+        "Test Case ID":       idx === 0 ? tc.test_case_id : "",
+        "Requirement ID(s)":  idx === 0 ? getReqIds(tc) : "",
+        "Test Case Name":     idx === 0 ? tc.title : "",
+        "Precondition":       idx === 0 ? precond : "",
+        "Test Step No":       String(idx + 1),
+        "Action / Test Step": step,
+        "Expected Result":    idx === steps.length - 1 ? (tc.expected_result ?? "") : "",
+      });
+    });
+    // Empty separator row between test cases
+    tcRows.push({ "Test Case ID": "", "Requirement ID(s)": "", "Test Case Name": "", "Precondition": "", "Test Step No": "", "Action / Test Step": "", "Expected Result": "" });
+  }
+  const wsTC = XLSX.utils.json_to_sheet(tcRows);
+  XLSX.utils.book_append_sheet(wb, wsTC, "Test Cases");
+
+  // ── Tab 3: Summary ──────────────────────────────────────────────────────────
+  const summaryRows = testCases.map((tc) => {
+    const gw = tc.guidewire_metadata;
+    const posNeg = (gw?.test_type || tc.scenario_type || "").includes("Negative") ? "Negative" : "Positive";
+    return {
+      "Scenario ID":          getScenarioId(tc),
+      "Scenario Description": tc.title,
+      "Transaction Type":     gw?.transaction_type ?? "",
+      "State":                gw?.state ?? "",
+      "Positive / Negative":  posNeg,
+      "Requirement ID(s)":    getReqIds(tc),
+      "Execution Status":     "",
+      "Defect ID":            "",
+    };
+  });
+  const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+  XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+
   XLSX.writeFile(wb, filename);
 }
 
@@ -177,6 +265,12 @@ export function ExportPanel({ result }: ExportPanelProps) {
   const slug = `casegeni_${new Date().toISOString().slice(0, 10)}`;
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  // Detect whether this result has Guidewire metadata (show GW export button if so)
+  const hasGwMetadata = useMemo(
+    () => result.test_cases.some((tc) => !!tc.guidewire_metadata),
+    [result.test_cases],
+  );
+
   // Derive filter options from actual test case data
   const allOptions = useMemo<Record<FilterKey, string[]>>(() => ({
     layer: extractOptions(result.test_cases, "layer"),
@@ -263,6 +357,11 @@ export function ExportPanel({ result }: ExportPanelProps) {
     downloadExcel(rows, `${slug}_test_cases${suffix}.xlsx`);
   };
 
+  // Guidewire 3-tab Excel export
+  const exportGuidewireExcel = () => {
+    downloadGuidewireExcel(result.test_cases, `${slug}_guidewire.xlsx`);
+  };
+
   const exports = [
     {
       label: "Test Cases (JSON)",
@@ -288,6 +387,13 @@ export function ExportPanel({ result }: ExportPanelProps) {
       icon: <FileJson className="w-5 h-5" />,
       action: exportFullJson,
     },
+    ...(hasGwMetadata ? [{
+      label: "Guidewire Excel (3-tab)",
+      description: "Scenarios · Test Cases · Summary tabs",
+      icon: <LayoutGrid className="w-5 h-5" />,
+      action: exportGuidewireExcel,
+      highlight: true,
+    }] : []),
   ];
 
   return (
@@ -296,20 +402,33 @@ export function ExportPanel({ result }: ExportPanelProps) {
         Download your test suite in various formats for use in Zephyr, Xray, TestRail or mapping with your test management solution templates.
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {exports.map(({ label, description, icon, action }) => (
+        {exports.map(({ label, description, icon, action, highlight }) => (
           <button
             key={label}
             onClick={action}
-            className="flex items-center gap-4 rounded-xl border border-border bg-card p-4 text-left hover:bg-muted/40 transition-colors group"
+            className={cn(
+              "flex items-center gap-4 rounded-xl border p-4 text-left transition-colors group",
+              highlight
+                ? "border-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/40"
+                : "border-border bg-card hover:bg-muted/40",
+            )}
           >
-            <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+            <div className={cn(
+              "w-10 h-10 rounded-lg flex items-center justify-center transition-colors",
+              highlight
+                ? "bg-indigo-100 text-indigo-600 group-hover:bg-indigo-200 dark:bg-indigo-900 dark:text-indigo-300"
+                : "bg-muted text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary",
+            )}>
               {icon}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium">{label}</p>
               <p className="text-xs text-muted-foreground">{description}</p>
             </div>
-            <Download className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+            <Download className={cn(
+              "w-4 h-4 transition-colors",
+              highlight ? "text-indigo-400 group-hover:text-indigo-600" : "text-muted-foreground group-hover:text-primary",
+            )} />
           </button>
         ))}
       </div>

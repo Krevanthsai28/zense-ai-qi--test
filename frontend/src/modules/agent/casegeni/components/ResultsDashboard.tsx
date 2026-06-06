@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Send, ArrowRight, CheckCircle, CheckCircle2, Database } from "lucide-react";
+import { Send, ArrowRight, CheckCircle, CheckCircle2, Database, Brain } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { KnowledgeContextPanel } from "@/components/ui/knowledge-context-panel";
@@ -11,6 +11,7 @@ import { TestCasesTable } from "./TestCasesTable";
 import { TraceabilityPanel } from "./TraceabilityPanel";
 import { DashboardPanel } from "./DashboardPanel";
 import { ExportPanel } from "./ExportPanel";
+import { GuidewireSummaryPanel } from "./GuidewireSummaryPanel";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
@@ -32,14 +33,7 @@ interface ResultsDashboardProps {
   bulkSave?: (...args: any[]) => Promise<any>;
 }
 
-type Tab = "dashboard" | "tests" | "traceability" | "export";
-
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "tests", label: "Test Cases" },
-  { id: "traceability", label: "Traceability" },
-  { id: "export", label: "Export" },
-];
+type Tab = "dashboard" | "tests" | "traceability" | "guidewire" | "export";
 
 export function ResultsDashboard({ result, selectedRunId, onResultChange, providerId, filterDomains, fetchProjects, createProject, bulkSave }: ResultsDashboardProps) {
   const router = useRouter();
@@ -47,6 +41,14 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
   const [showSaveToKB, setShowSaveToKB] = useState(false);
   const [showApprovalWarning, setShowApprovalWarning] = useState(false);
   const { context: pipelineContext, validateOutput, completePipeline, backUrl } = usePipelineContext();
+  const hasGwTestCases = result.test_cases.some((tc) => !!tc.guidewire_metadata);
+  const TABS: Array<{ id: Tab; label: string }> = [
+    { id: "dashboard", label: "Dashboard" },
+    { id: "tests", label: "Test Cases" },
+    { id: "traceability", label: "Traceability" },
+    ...(hasGwTestCases ? [{ id: "guidewire" as Tab, label: "Guidewire Scenarios" }] : []),
+    { id: "export", label: "Export" },
+  ];
   const { manifest } = result;
 
   const approvalCounts = (() => {
@@ -184,20 +186,29 @@ export function ResultsDashboard({ result, selectedRunId, onResultChange, provid
         />
       )}
 
+      {/* Knowledge Base context used — shown above all tabs when present */}
+      {result.rag_context ? (
+        <KnowledgeContextPanel ragContext={result.rag_context} contextLabel="test case generation" />
+      ) : result.rag_context === null && result.manifest ? (
+        // rag_context is explicitly null (backend ran KB retrieval but returned nothing)
+        // Show a subtle notice so the user knows whether to check their KB connector
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+          <Brain className="w-3.5 h-3.5 shrink-0" />
+          <span>No Knowledge Base context was retrieved for this run. Select a KB connector in the settings panel and regenerate to include domain knowledge.</span>
+        </div>
+      ) : null}
+
       {/* Tab content */}
       <div>
         {activeTab === "dashboard" && <DashboardPanel dashboard={result.dashboard} />}
         {activeTab === "tests" && (
-          <div className="space-y-2">
-            {/* Knowledge Base context used (if any) */}
-            {result.rag_context && <KnowledgeContextPanel ragContext={result.rag_context} contextLabel="test case generation" />}
-            <TestCasesTable
-              testCases={result.test_cases}
-              onChange={onResultChange ? handleTestCasesChange : undefined}
-            />
-          </div>
+          <TestCasesTable
+            testCases={result.test_cases}
+            onChange={onResultChange ? handleTestCasesChange : undefined}
+          />
         )}
         {activeTab === "traceability" && <TraceabilityPanel traceability={result.traceability} testCases={result.test_cases} />}
+        {activeTab === "guidewire" && <GuidewireSummaryPanel testCases={result.test_cases} />}
         {activeTab === "export" && <ExportPanel result={result} />}
       </div>
 

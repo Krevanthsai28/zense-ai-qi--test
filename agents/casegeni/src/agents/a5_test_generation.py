@@ -4,6 +4,7 @@ import os
 import threading
 import time
 import concurrent.futures
+from pathlib import Path
 from src.agents.base import AgentBase
 from src.llm.client import LLMClient, ContentFilterError
 from src.rag.retriever import RAGRetriever
@@ -138,6 +139,149 @@ class A5TestGeneration(AgentBase):
     def __init__(self, base_dir):
         super().__init__(base_dir, "A5 Test Cases Generation - Offline.updated.json")
         self.rag = RAGRetriever()
+        # Load Guidewire domain config — used by _build_gw_domain_pack_hint.
+        # Falls back to empty dict if file is missing so non-GW runs are unaffected.
+        _gw_cfg_path = (
+            Path(base_dir) / "config" / "agents" / "A5 Test Cases Generation - Guidewire.json"
+        )
+        try:
+            with open(_gw_cfg_path, "r", encoding="utf-8") as _f:
+                self._gw_config: dict = json.load(_f)
+        except Exception as _e:
+            print(f"[CaseGeni A5] Guidewire config not loaded ({_e}) — using built-in defaults.")
+            self._gw_config = {}
+
+    def _build_gw_domain_pack_hint(self, kb_region: str | None, required_kb_connector: str | None) -> str:
+        """Build the Guidewire DOMAIN PACK hint from the loaded JSON config.
+        Falls back to sensible defaults when the config is absent."""
+        cfg = self._gw_config
+        _default_state = _gw_region_default_state(kb_region, required_kb_connector)
+
+        # ── Transaction types per product ────────────────────────────────────
+        txn_by_product = cfg.get("transaction_types", {})
+        pc_txn = txn_by_product.get("PolicyCenter", _GW_TXN_TYPES)
+        bc_txn = txn_by_product.get("BillingCenter", ["Payment", "Charge", "Adjustment", "Disbursement"])
+        cc_txn = txn_by_product.get("ClaimCenter", ["FNOL", "Loss Details", "Reserve Update", "Payment Issue"])
+        cm_txn = txn_by_product.get("ContactManager", ["New Contact", "Contact Update", "Merge", "Move"])
+
+        # ── Screen flows ─────────────────────────────────────────────────────
+        screen_flows = cfg.get("screen_flows", {})
+        flows_text = ""
+        if screen_flows:
+            flows_text = "\nPOLICYCENTER SCREEN FLOWS PER LINE OF BUSINESS (use exact screen names in navigation steps):\n"
+            for lob, screens in screen_flows.items():
+                flows_text += f"  {lob}: {' → '.join(screens)}\n"
+
+        # ── Terminology ──────────────────────────────────────────────────────
+        terminology = cfg.get("terminology", {})
+        term_bc = ", ".join(terminology.get("BillingCenter", []))
+        term_pc = ", ".join(terminology.get("PolicyCenter", []))
+        term_cc = ", ".join(terminology.get("ClaimCenter", []))
+        term_text = ""
+        if term_bc or term_pc or term_cc:
+            term_text = (
+                "\nGUIDEWIRE TERMINOLOGY (use these exact terms in steps and expected results):\n"
+                f"  BillingCenter (BC): {term_bc}\n"
+                f"  PolicyCenter (PC): {term_pc}\n"
+                f"  ClaimCenter (CC): {term_cc}\n"
+            )
+
+        # ── Test consolidation rules ──────────────────────────────────────────
+        consolidation_rules = cfg.get("test_consolidation_rules", [])
+        consol_text = ""
+        if consolidation_rules:
+            consol_text = "\nTEST CONSOLIDATION RULES (CRITICAL — follow these strictly):\n"
+            for rule in consolidation_rules:
+                consol_text += f"  - {rule}\n"
+
+        # ── Output conventions ───────────────────────────────────────────────
+        conventions = cfg.get("output_conventions", {})
+        prefix_examples = ", ".join(conventions.get("examples", ["PC-SUB-001", "BC-PMT-007", "CC-RES-012"]))
+        product_tags = ", ".join(conventions.get("product_tags", ["[BC]", "[PC]", "[CC]", "[CM]"]))
+
+        # ── Integration threads ───────────────────────────────────────────────
+        integration = cfg.get("integration_threads", [])
+        integ_text = ""
+        if integration:
+            integ_text = "\nINTEGRATION THREADS (cover when relevant):\n"
+            for thread in integration:
+                integ_text += f"  - {thread}\n"
+
+        # ── Coverage baselines ────────────────────────────────────────────────
+        baselines = cfg.get("coverage_baselines", {})
+        baselines_text = ""
+        if baselines:
+            baselines_text = "\nCOVERAGE BASELINES — apply only those relevant to the requirement:\n"
+            for product, items in baselines.items():
+                baselines_text += f"  {product}:\n"
+                for item in items:
+                    baselines_text += f"    - {item}\n"
+
+        # ── Quality / style rules ─────────────────────────────────────────────
+        quality_rules = cfg.get("quality_rules", [])
+        quality_text = ""
+        if quality_rules:
+            quality_text = "\nSTYLE & QUALITY RULES:\n"
+            for rule in quality_rules:
+                quality_text += f"  - {rule}\n"
+
+        # ── Transaction input rules ───────────────────────────────────────────
+        txn_rules = cfg.get("transaction_input_rules", [])
+        txn_rules_text = ""
+        if txn_rules:
+            txn_rules_text = "\nTRANSACTION INPUT RULES:\n"
+            for rule in txn_rules:
+                txn_rules_text += f"  - {rule}\n"
+
+        # ── Self-validation rules ─────────────────────────────────────────────
+        self_val_rules = cfg.get("self_validation_rules", [])
+        self_val_text = ""
+        if self_val_rules:
+            self_val_text = "\nSELF-VALIDATION (before finalizing output):\n"
+            for rule in self_val_rules:
+                self_val_text += f"  - {rule}\n"
+
+        return (
+            "DOMAIN PACK — Guidewire InsuranceSuite (PolicyCenter / ClaimCenter / BillingCenter / ContactManager):\n"
+            "  - Use real PCF navigation paths in steps (e.g. 'Navigate to Desktop > Actions > New Submission', "
+            "'Open Claim > FNOL > Loss Details', 'Account File > Policies > New Renewal').\n"
+            "  - When a step interacts with a dropdown / typelist / picker that the KNOWLEDGE BASE CONTEXT "
+            "enumerates, list the EXACT option values verbatim from the KB — do not paraphrase or invent values.\n"
+            "  - Add an explicit verification step that asserts the dropdown shows the exact set of expected "
+            "values (count and labels) before selecting one.\n"
+            "  - Prefer Guidewire-native field names (PCF widget IDs / labels) in test_data over generic ones.\n"
+            f"{term_text}"
+            f"{flows_text}"
+            f"{integ_text}"
+            "\n"
+            "GUIDEWIRE METADATA (MANDATORY — every test case MUST include a 'guidewire_metadata' object):\n"
+            "  guidewire_metadata = {\n"
+            "    'product':          one of ['PolicyCenter', 'BillingCenter', 'ClaimCenter', 'ContactManager'] — derive from the AC / KB module,\n"
+            "    'functional_area':  the screen or section under test (e.g. 'Policy Info', 'Coverages', 'Producer', 'Underwriting', 'Forms', 'Billing', 'Claim Info'). Use the EXACT label from KB / AC if present.,\n"
+            "    'level':            the record-level scope. For PolicyCenter use one of ['Submission', 'Policy', 'Quote', 'Account']. For ClaimCenter use one of ['Claim', 'Exposure']. For BillingCenter use one of ['Invoice', 'Account', 'Policy']. For ContactManager use 'Contact'.,\n"
+            f"    'transaction_type': PolicyCenter: {pc_txn}; BillingCenter: {bc_txn}; ClaimCenter: {cc_txn}; ContactManager: {cm_txn}. Pick the closest match for the relevant product.,\n"
+            f"    'lob':              (optional) line of business when applicable — one of {list(screen_flows.keys()) if screen_flows else ['Commercial Auto', 'Workers Compensation', 'General Liability', 'Homeowners', 'Personal Auto']}.,\n"
+            f"    'scenario_prefix':  (optional) use format '{conventions.get('scenario_prefix_format', '{PRODUCT_CODE}-{AREA_CODE}-{NNN}')}' e.g. {prefix_examples}.,\n"
+            "    'requirement_ids':  (optional) array of ALL AC IDs covered by this test case when consolidating multiple ACs (e.g. ['US100_PC-1_AC1', 'US100_PC-1_AC2']).,\n"
+            "    'state':            jurisdiction — see STATE DERIVATION RULES below.,\n"
+            "    'test_type':        mirror scenario_type EXACTLY (Positive / Negative / Edge Case / Exception Handling / or the NF subtype).\n"
+            "  }\n"
+            f"{consol_text}"
+            "\n"
+            f"OUTPUT CONVENTIONS: Prefix each Scenario/Test Case with product tag ({product_tags}). "
+            f"Use realistic identifiers: {prefix_examples}.\n"
+            "\n"
+            "STATE DERIVATION RULES (apply in this priority order):\n"
+            "  1. If knowledge_base_context explicitly lists jurisdiction codes / names, pick ONE exact value from that list.\n"
+            "  2. Else if ac_text or document_excerpt names a jurisdiction (US state, Canadian province, UK country, EU country), use that exact name in FULL form (e.g. 'California' not 'CA', 'United Kingdom' not 'GB').\n"
+            f"  3. Else default to '{_default_state}' (derived from kb_region='{kb_region or 'auto'}' / connector='{required_kb_connector}').\n"
+            "  4. Never invent a jurisdiction that isn't in the KB or AC. For Negative tests targeting invalid-jurisdiction validation, use a clearly synthetic value like 'Test-Jurisdiction-01'.\n"
+            "  Use FULL names (e.g. 'California', 'Ontario', 'United Kingdom', 'Germany'), never 2-letter codes.\n\n"
+            f"{baselines_text}"
+            f"{txn_rules_text}"
+            f"{quality_text}"
+            f"{self_val_text}"
+        )
 
     @staticmethod
     def _extract_ac_context(bp: dict) -> dict:
@@ -819,34 +963,7 @@ class A5TestGeneration(AgentBase):
             connector_lc = required_kb_connector.lower()
             if "guidewire" in connector_lc:
                 is_guidewire = True
-                _default_state = _gw_region_default_state(kb_region, required_kb_connector)
-                domain_pack_hint = (
-                    "DOMAIN PACK — Guidewire (PolicyCenter / ClaimCenter / BillingCenter / ContactManager):\n"
-                    "  - Use real PCF navigation paths in steps (e.g. 'Navigate to Desktop > Actions > New Submission', "
-                    "'Open Claim > FNOL > Loss Details', 'Account File > Policies > New Renewal').\n"
-                    "  - When a step interacts with a dropdown / typelist / picker that the KNOWLEDGE BASE CONTEXT "
-                    "enumerates, list the EXACT option values verbatim from the KB — do not paraphrase or invent values.\n"
-                    "  - Add an explicit verification step that asserts the dropdown shows the exact set of expected "
-                    "values (count and labels) before selecting one.\n"
-                    "  - Prefer Guidewire-native field names (PCF widget IDs / labels) in test_data over generic ones.\n"
-                    "\n"
-                    "GUIDEWIRE METADATA (MANDATORY — every test case MUST include a 'guidewire_metadata' object):\n"
-                    "  guidewire_metadata = {\n"
-                    "    'product':          one of ['PolicyCenter', 'BillingCenter', 'ClaimCenter', 'ContactManager'] — derive from the AC / KB module,\n"
-                    "    'functional_area':  the screen or section under test (e.g. 'Policy Info', 'Coverages', 'Producer', 'Underwriting', 'Forms', 'Billing', 'Claim Info'). Use the EXACT label from KB / AC if present.,\n"
-                    "    'level':            the record-level scope. For PolicyCenter use one of ['Submission', 'Policy', 'Quote', 'Account']. For ClaimCenter use one of ['Claim', 'Exposure']. For BillingCenter use one of ['Invoice', 'Account', 'Policy']. For ContactManager use 'Contact'.,\n"
-                    f"    'transaction_type': one of {_GW_TXN_TYPES}. Pick the closest match; default to 'New Submission' for PC, 'FNOL' for CC, 'Payment' for BC.,\n"
-                    "    'state':            jurisdiction — see STATE DERIVATION RULES below.,\n"
-                    "    'test_type':        mirror scenario_type EXACTLY (Positive / Negative / Edge Case / Exception Handling / or the NF subtype).\n"
-                    "  }\n"
-                    "\n"
-                    "STATE DERIVATION RULES (apply in this priority order):\n"
-                    "  1. If knowledge_base_context explicitly lists jurisdiction codes / names, pick ONE exact value from that list.\n"
-                    "  2. Else if ac_text or document_excerpt names a jurisdiction (US state, Canadian province, UK country, EU country), use that exact name in FULL form (e.g. 'California' not 'CA', 'United Kingdom' not 'GB').\n"
-                    f"  3. Else default to '{_default_state}' (derived from kb_region='{kb_region or 'auto'}' / connector='{required_kb_connector}').\n"
-                    "  4. Never invent a jurisdiction that isn't in the KB or AC. For Negative tests targeting invalid-jurisdiction validation, use a clearly synthetic value like 'Test-Jurisdiction-01'.\n"
-                    "  Use FULL names (e.g. 'California', 'Ontario', 'United Kingdom', 'Germany'), never 2-letter codes.\n\n"
-                )
+                domain_pack_hint = self._build_gw_domain_pack_hint(kb_region, required_kb_connector)
             else:
                 domain_pack_hint = (
                     f"DOMAIN PACK — {required_kb_connector}: when KNOWLEDGE BASE CONTEXT enumerates option lists, "
@@ -1078,7 +1195,7 @@ class A5TestGeneration(AgentBase):
                     "STEPS: granular and navigation-aware. ONE concrete action per step (verb-first, no 'and then', no batched clicks). For UI test cases, include the full menu path using the exact labels from knowledge_base_context / document_excerpt — e.g. 'Navigate to Desktop > Actions > New Submission.' For dropdowns/lists/pickers, ALWAYS break into open → observe → select micro-steps (e.g. 'Click the Underwriting Company dropdown.' / 'Verify the dropdown displays exactly three values: ABC Insurance, AllProtect, CoverYES.' / 'Select ABC Insurance from the dropdown.'). For forms, enter each significant field on its own step with the exact value. UI test cases must start with a login step (use the app name when known — 'Log in to PolicyCenter with valid credentials.' — otherwise 'Navigate to the application URL.' then 'Enter valid credentials and click Login.'). Aim for 8–15 steps when the AC involves navigation, form entry, or list interactions — terse 4-step UI tests are a defect. 'Verify' is allowed in steps ONLY for mid-flow observations that gate the next action; the final outcome belongs in expected_result.",
                     "EXPECTED RESULTS: assertive, present-tense, measurable. No vague language.",
                 ] + ([
-                    "GUIDEWIRE METADATA (REQUIRED): every test case must include a 'guidewire_metadata' object with keys 'product', 'functional_area', 'level', 'transaction_type', 'state', 'test_type'. Follow the GUIDEWIRE METADATA + STATE DERIVATION RULES in domain_pack_hint exactly. Use values from knowledge_base_context verbatim when available; otherwise apply the documented defaults. Never omit this object for any Guidewire test case.",
+                    "GUIDEWIRE METADATA (REQUIRED): every test case must include a 'guidewire_metadata' object with keys 'product', 'functional_area', 'level', 'transaction_type', 'state', 'test_type'. Also include optional keys: 'lob' (line of business when applicable), 'scenario_prefix' (e.g. PC-SUB-001 format), 'requirement_ids' (array of ALL AC IDs covered when consolidating multiple ACs). Follow the GUIDEWIRE METADATA + STATE DERIVATION RULES + TEST CONSOLIDATION RULES in domain_pack_hint exactly. Use values from knowledge_base_context verbatim when available; otherwise apply the documented defaults. Never omit this object for any Guidewire test case.",
                 ] if is_guidewire else []),
             }, indent=2)
 

@@ -87,6 +87,32 @@ router.get("/:agentCode/health", async (req, res) => {
   }
 });
 
+// POST /agents/:agentCode/excel/analyze — proxy JSON request to agent sub-path (no SSE)
+router.post("/:agentCode/excel/analyze", async (req, res) => {
+  try {
+    const agentCode = req.params.agentCode!;
+    const routing = getRouting(agentCode);
+    if (!routing) {
+      res.status(404).json({ message: `Unknown agent '${agentCode}'` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
+    const upstream = await fetch(`${baseUrl}/excel/analyze`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await upstream.text();
+    let data: unknown = null;
+    try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    logger.warn("[agent-excel-analyze] proxy failed", { error: err instanceof Error ? err.message : String(err) });
+    res.status(502).json({ group_col: null, title_col: null, ac_col: null, reasoning: "proxy error" });
+  }
+});
+
 // GET /agents/visual-detector/artifacts/:runId/* — proxy binary artifacts (images, HTML reports)
 // This allows the frontend to load Visual Detector assets without calling the agent directly.
 router.get("/visual-detector/artifacts/:runId/*path", async (req, res) => {
