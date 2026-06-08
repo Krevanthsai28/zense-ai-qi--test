@@ -134,4 +134,11 @@ export const agents: Agent[] = [
       "Compares Figma designs against live websites with AI-powered visual analysis, design compliance scoring, and CSS fix suggestions",
     personas: ["test-analyst", "automation-engineer", "business-analyst"],
   },
+  {
+    id: "pdf-validator",
+    name: "DocuProof",
+    description:
+      "Validates and compares PDF documents with AI-powered content diff, smart exclusion rules for dynamic data, table structure analysis, and side-by-side visual reports",
+    personas: ["test-analyst", "business-analyst", "automation-engineer"],
+  },
 ];

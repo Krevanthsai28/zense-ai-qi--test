@@ -373,7 +373,14 @@ export function getAgentOutput(projectId: string, agentId: string): AgentOutput 
 export function getAgentRunHistory(projectId: string, agentId: string): AgentOutput[] {
   const d = getPipelineData(projectId);
   if (!d?.runHistory?.[agentId]) return [];
-  return d.runHistory[agentId].runs || [];
+  const runs = d.runHistory[agentId].runs || [];
+  const seen = new Set<string>();
+  return runs.filter((r) => {
+    if (!r.runId) return true;
+    if (seen.has(r.runId)) return false;
+    seen.add(r.runId);
+    return true;
+  });
 }
 
 export function getAgentRunById(projectId: string, agentId: string, runId: string): AgentOutput | null {
@@ -1023,10 +1030,10 @@ async function _hydrateProjectImpl(
   for (const [agentCode, dto] of Object.entries(latestOutputs)) {
     const incoming = toFEAgentOutput(dto);
     const local = outputs[agentCode];
-    // Race-condition guard: validateOutput() fires the backend PATCH async
-    // and the user often navigates away before it completes. If the local
-    // cache already has `validated: true` for the same backend row
-    // (matching runId), don't let stale hydration downgrade it back to false.
+    // Guard 1: validateOutput() fires the backend PATCH async and the user
+    // often navigates away before it completes. If the local cache already has
+    // `validated: true` for the same backend row (matching runId), don't let
+    // stale hydration downgrade it back to false.
     if (
       local?.validated === true &&
       incoming.validated === false &&
@@ -1034,6 +1041,19 @@ async function _hydrateProjectImpl(
       local.runId === incoming.runId
     ) {
       outputs[agentCode] = { ...incoming, validated: true };
+    // Guard 2: if the local cache has a NEWER run (different runId, newer
+    // timestamp) than what the backend returned, keep the local entry.
+    // This prevents hydration from overwriting a fresh re-run (validated:false)
+    // with the previous validated run from the backend, which would make the
+    // capability card show "✓ Completed" even though the new run is unvalidated.
+    } else if (
+      local?.runId !== undefined &&
+      local.runId !== incoming.runId &&
+      local.timestamp &&
+      incoming.timestamp &&
+      new Date(local.timestamp) > new Date(incoming.timestamp)
+    ) {
+      // local run is newer — keep it untouched
     } else {
       outputs[agentCode] = incoming;
     }
