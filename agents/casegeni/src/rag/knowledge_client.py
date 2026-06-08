@@ -3,6 +3,12 @@ Knowledge Base Client for CaseGeni
 
 Integrates with the ZenseAI Knowledge Base service to retrieve
 relevant test case patterns, scenarios, and testing standards.
+
+SECURITY POLICY: This client is READ-ONLY. It must never write, index,
+update, or delete documents in Azure AI Search or any connected data source.
+Only GET and search (POST /api/search, POST /api/smart-retrieve) calls are
+permitted. Any write-like HTTP method (PUT, DELETE, PATCH) against an Azure
+Search endpoint will raise a RuntimeError before the request is sent.
 """
 
 import os
@@ -12,18 +18,80 @@ from typing import Optional, List, Dict, Any
 # Default Knowledge Base URL (can be overridden via environment)
 KB_BASE_URL = os.getenv("KB_BASE_URL", "http://localhost:8009")
 
+# ── Read-only guard ──────────────────────────────────────────────────────────
+_AZURE_SEARCH_WRITE_METHODS = frozenset({"PUT", "DELETE", "PATCH"})
+_AZURE_SEARCH_URL_PATTERNS = ("search.windows.net", "azure.search", "azure-cognitive-search")
+
+
+def _assert_read_only(method: str, url: str) -> None:
+    """Raise RuntimeError if a write HTTP method targets an Azure AI Search endpoint."""
+    if method.upper() in _AZURE_SEARCH_WRITE_METHODS:
+        if any(p in url.lower() for p in _AZURE_SEARCH_URL_PATTERNS):
+            raise RuntimeError(
+                f"[SECURITY] Blocked {method.upper()} to Azure AI Search: '{url}'. "
+                "This client is READ-ONLY. Indexing is managed by the dedicated "
+                "offline ingestion pipeline only."
+            )
+
 
 class KnowledgeBaseClient:
     """Client for querying the ZenseAI Knowledge Base service."""
 
-    def __init__(self, base_url: str = None, timeout: float = 30.0):
+    def __init__(self, base_url: str = None, timeout: float = 30.0, llm_config: dict = None):
         self.base_url = base_url or KB_BASE_URL
         self.timeout = timeout
         self._client = None
+        self._llm_config = llm_config or {}
+
+    # Keys that are known .env placeholders — never pass these to KB
+    _PLACEHOLDER_KEYS = frozenset({
+        "enterkeyhere", "enterapikeyhere", "your-api-key", "your_api_key",
+        "api-key-here", "apikey", "changeme", "placeholder",
+    })
+
+    def _build_integration(self) -> Optional[dict]:
+        """Build KB embedding integration block from the request's llm_config.
+
+        This passes the FE-configured API key to the KB agent so it uses the
+        same provider/key for embeddings instead of falling back to agents/.env.
+        Only passes through when a real (non-placeholder) key is present.
+        """
+        cfg = self._llm_config
+        provider = cfg.get("provider", "")
+        api_key = cfg.get("api_key", "").strip()
+        if not api_key or api_key.lower() in self._PLACEHOLDER_KEYS:
+            return None
+        if provider == "google":
+            return {
+                "embedding_provider": "google",
+                "google_api_key": api_key,
+                "google_model": cfg.get("embedding_model") or "models/gemini-embedding-001",
+            }
+        if provider in ("azure", "azure-foundry", "azure_foundry"):
+            embedding_model = cfg.get("embedding_model", "")
+            if not embedding_model:
+                return None  # Azure requires explicit deployment name
+            return {
+                "embedding_provider": "azure",
+                "azure_api_key": api_key,
+                "azure_endpoint": cfg.get("embedding_endpoint") or cfg.get("endpoint", ""),
+                "azure_model": embedding_model,
+            }
+        return None
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout)
+            # Wrap the client's request method to enforce the read-only policy
+            # before any byte is sent over the wire.
+            base_client = httpx.Client(timeout=self.timeout)
+            _original_request = base_client.request
+
+            def _guarded_request(method: str, url, **kwargs):
+                _assert_read_only(method, str(url))
+                return _original_request(method, url, **kwargs)
+
+            base_client.request = _guarded_request  # type: ignore[method-assign]
+            self._client = base_client
         return self._client
 
     def health_check(self) -> bool:
@@ -66,6 +134,9 @@ class KnowledgeBaseClient:
             }
             if content_types:
                 payload["content_types"] = content_types
+            integration = self._build_integration()
+            if integration:
+                payload["integration"] = integration
 
             response = self._get_client().post(
                 f"{self.base_url}/api/search",
@@ -98,6 +169,9 @@ class KnowledgeBaseClient:
                 "rag_mode": rag_mode,
                 "include_global": True,
             }
+            integration = self._build_integration()
+            if integration:
+                payload["integration"] = integration
             response = self._get_client().post(
                 f"{self.base_url}/api/smart-retrieve",
                 json=payload,
@@ -207,6 +281,7 @@ def retrieve_knowledge_context(
     project_ids: List[str] = None,
     query: Optional[str] = None,
     enabled: bool = True,
+    llm_config: Optional[dict] = None,
 ) -> str:
     """
     Retrieve knowledge context for CaseGeni test case generation.
@@ -233,14 +308,23 @@ def retrieve_knowledge_context(
     if isinstance(project_ids, str):
         project_ids = [project_ids]
 
-    # Separate connector IDs (e.g. "connector::uuid") from project IDs
+    # Separate connector IDs (e.g. "connector::uuid") from project IDs.
+    # Each source type is independent — selecting a connector queries ONLY that
+    # connector (e.g. Guidewire via Azure AI Search). "global" and project KBs
+    # are only queried when the user explicitly selects them. No auto-merging.
     connector_ids = [pid.replace("connector::", "") for pid in project_ids if pid.startswith("connector::")]
     project_ids = [pid for pid in project_ids if not pid.startswith("connector::")]
-        
+
     if not test_types:
         test_types = ["functional"]
     
-    client = get_knowledge_client()
+    # Build a per-request client that carries the FE-configured LLM key so the
+    # KB agent uses the same embedding provider/key for vector search instead of
+    # falling back to its own agents/.env placeholder.
+    if llm_config:
+        client = KnowledgeBaseClient(llm_config=llm_config)
+    else:
+        client = get_knowledge_client()
     
     # Check if KB is available
     if not client.health_check():
@@ -294,13 +378,20 @@ def retrieve_knowledge_context(
 
     # ── Step 3: Get Connector-Specific Knowledge (e.g., Azure AI Search) ──
     if connector_ids:
-        print(f"[Knowledge Base] Querying connector data sources: {connector_ids}")
+        # Use the AC-derived `query` when provided (more specific than the
+        # generic domain phrase) so connector ranking actually surfaces
+        # product screen / field / dropdown content for this run.
+        connector_query = query or f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}"
+        print(f"[Knowledge Base] Querying connector data sources: {connector_ids} with query='{connector_query[:120]}'")
         payload = {
-            "query": f"{domain} test cases scenarios acceptance criteria {' '.join(test_types)}",
+            "query": connector_query,
             "limit": 8,
             "search_mode": "hybrid",
             "filters": {"data_source_ids": connector_ids, "min_score": 0.15},
         }
+        _conn_integration = client._build_integration()
+        if _conn_integration:
+            payload["integration"] = _conn_integration
         try:
             response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
             if response.status_code == 200:
@@ -309,7 +400,10 @@ def retrieve_knowledge_context(
                     context_parts.append("\n\n=== CONNECTOR KNOWLEDGE (EXTERNAL DATA SOURCE) ===")
                     for item in items:
                         context_parts.append(f"\n🔗 {item.get('title', 'Untitled')}")
-                        content = item.get('content', '')[:500]
+                        # Bumped 500 → 2000 chars: short snippets often truncate
+                        # navigation paths and dropdown option lists mid-sentence,
+                        # leaving the model unable to use exact values.
+                        content = item.get('content', '')[:2000]
                         if content:
                             context_parts.append(content)
         except Exception as e:
@@ -328,9 +422,12 @@ def retrieve_knowledge_context(
                         context_parts.append(content)
         # Also search connectors with specific query
         if connector_ids:
-            payload = {"query": query, "limit": 3, "search_mode": "hybrid", "filters": {"data_source_ids": connector_ids, "min_score": 0.15}}
+            _qconn_payload: dict = {"query": query, "limit": 3, "search_mode": "hybrid", "filters": {"data_source_ids": connector_ids, "min_score": 0.15}}
+            _qconn_integration = client._build_integration()
+            if _qconn_integration:
+                _qconn_payload["integration"] = _qconn_integration
             try:
-                response = client._get_client().post(f"{client.base_url}/api/search", json=payload)
+                response = client._get_client().post(f"{client.base_url}/api/search", json=_qconn_payload)
                 if response.status_code == 200:
                     items = response.json().get("items") or []
                     if items:

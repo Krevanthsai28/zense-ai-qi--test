@@ -402,6 +402,11 @@ export interface GenerationConfig {
   kb_project_id: string;              // primary KB ID (for backward compat)
   kb_project_ids: string[];           // array of selected KB IDs (can include "global")
   kb_include_global: boolean;         // include global knowledge (standards, guidelines)
+  /** External connector data-source IDs (e.g. Azure AI Search). */
+  kb_connector_ids?: string[];
+  /** Template-required connector name (e.g. "Guidewire") — enables the
+   *  domain-pack prompt hint on the backend. */
+  required_kb_connector?: string | null;
   // Sector hint for domain detection
   sector_hint?: string;               // e.g. "bfsi", "mcs", "hls", "tmt"
 }
@@ -430,4 +435,6 @@ export const DEFAULT_GENERATION_CONFIG: GenerationConfig = {
   kb_project_id: "",
   kb_project_ids: [],
   kb_include_global: false,
+  kb_connector_ids: [],
+  required_kb_connector: null,
 };

@@ -36,15 +36,18 @@ export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanel
   // Ref to the popup for outside-click detection
   const popupRef = useRef<HTMLDivElement>(null);
 
-  // Resolve test case IDs to full test case objects
-  const getTestCasesForRow = (mappedIds: string[]): TestCase[] => {
-    if (!mappedIds?.length || !testCases?.length) return [];
-    const idSet = new Set(mappedIds);
-    return testCases.filter((tc) => idSet.has(tc.test_case_id));
+  // Resolve test case IDs to full test case objects.
+  // Also includes any live testCases that share the row's ac_id (e.g. manually copied TCs).
+  const getTestCasesForRow = (mappedIds: string[], acId?: string): TestCase[] => {
+    if (!testCases?.length) return [];
+    const idSet = new Set(mappedIds ?? []);
+    return testCases.filter(
+      (tc) => idSet.has(tc.test_case_id) || (acId && tc.ac_id === acId),
+    );
   };
 
   const activeRow = openRow !== null ? matrix[openRow] : null;
-  const activeTests = activeRow ? getTestCasesForRow(activeRow.mapped_test_cases ?? []) : [];
+  const activeTests = activeRow ? getTestCasesForRow(activeRow.mapped_test_cases ?? [], activeRow.ac_id) : [];
   const removedTests = activeRow?.removed_test_cases ?? [];
 
   const handleOpen = (rowIndex: number) => {
@@ -126,7 +129,9 @@ export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanel
           <tbody className="divide-y divide-border">
             {matrix.map((row, i) => {
               const isCovered = row.coverage === "Covered";
-              const testCount = Array.isArray(row.mapped_test_cases) ? row.mapped_test_cases.length : 0;
+              // Count live TCs for this AC (includes copies/manually added TCs with same ac_id)
+              const liveTests = getTestCasesForRow(row.mapped_test_cases ?? [], row.ac_id);
+              const testCount = liveTests.length;
               const removedCount = Array.isArray(row.removed_test_cases) ? row.removed_test_cases.length : 0;
 
               return (
@@ -137,7 +142,7 @@ export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanel
                   <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground whitespace-nowrap">
                     {row.ac_id}
                   </td>
-                  <td className="px-3 py-2.5 max-w-xs text-muted-foreground truncate">
+                  <td className="px-3 py-2.5 text-muted-foreground">
                     {row.ac_text}
                   </td>
                   <td className="px-3 py-2.5 text-center">

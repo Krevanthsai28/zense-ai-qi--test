@@ -7,11 +7,12 @@
 const fs   = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
-const { execSync, spawnSync } = require('child_process');
+const { execSync, spawnSync, spawn } = require('child_process');
 const llm = require('./llm');
 const dslManager = require('./dsl-manager');
 const mcpClient = require('./mcp-client');
 const { retrieveKnowledgeContext } = require('./knowledge_client');
+const { getDomainContext } = require('./domain-packs');
 const { analyseRepository, extractAutomatedTestTitles, normalizeTitle, enhanceProfileWithLlm, safeRead } = require('./framework-analyzer');
 
 /**
@@ -421,6 +422,48 @@ function generateConfigId() {
 }
 
 /**
+ * Pre-install all execution prerequisites inside the generated project directory
+ * so that "Run Test" never needs to download anything at runtime.
+ *
+ * Steps:
+ *  1. npm install (installs @playwright/test, @cucumber/cucumber, ts-node, etc.)
+ *  2. playwright install chromium  (downloads the browser binary once, locally)
+ */
+/**
+ * Fire-and-forget: runs `npm install` then `playwright install chromium` in
+ * the background so the HTTP response is NOT blocked. The process is detached
+ * and unreffed — it outlives the parent request but is fully non-blocking.
+ */
+function preInstallExecutionDeps(projectPath) {
+  try {
+    const pkgJson = path.join(projectPath, 'package.json');
+    if (!fs.existsSync(pkgJson)) {
+      console.log('[preInstall] No package.json found, skipping pre-install.');
+      return;
+    }
+
+    // Use a small shell script so we can chain npm install → playwright install
+    // in a single detached process without blocking the event loop.
+    const script = [
+      `cd '${projectPath}'`,
+      'npm install',
+      `node_modules/.bin/playwright install chromium 2>/dev/null || npx playwright install chromium`,
+    ].join(' && ');
+
+    console.log('[preInstall] Launching background dependency install for', projectPath);
+    const child = spawn('sh', ['-c', script], {
+      cwd: projectPath,
+      stdio: 'ignore',
+      detached: true,
+    });
+    child.unref(); // allow parent process to exit/continue without waiting
+  } catch (err) {
+    // Non-fatal — test execution will still queue the installs as a fallback.
+    console.warn('[preInstall] Pre-install launch failed (non-fatal):', err.message);
+  }
+}
+
+/**
  * Main entry point — called by the API route.
  * @param {object} opts
  * @returns {{ projectPath, filesCreated, config }}
@@ -499,7 +542,17 @@ async function generateProject(opts) {
       console.warn('[generateProject] KB context fetch failed:', err.message);
     }
   }
-  
+
+  // Append vendor domain pack (e.g. Guidewire) when the template locked a
+  // connector. RAG provides domain prose; the pack provides deterministic
+  // selector conventions, screen ids, and wait strategies the model can
+  // ground on directly when emitting Playwright code.
+  const domainContext = getDomainContext(opts.requiredKBConnector);
+  if (domainContext) {
+    console.log(`[generateProject] Domain pack loaded for "${opts.requiredKBConnector}" (${domainContext.length} chars)`);
+    kbContext = kbContext ? `${kbContext}\n${domainContext}` : domainContext;
+  }
+
   // Add testCases and kbContext to opts for scaffold functions
   const optsWithTestCases = { ...opts, testCases, kbContext };
 
@@ -604,6 +657,10 @@ async function generateProject(opts) {
   if (opts.repoUrl && opts.repoToken) {
     repoPushResult = await pushToRepository(projectPath, opts);
   }
+
+  // Pre-install all test-execution prerequisites in the background so "Run Test"
+  // needs no downloads — and so this HTTP response is not blocked.
+  preInstallExecutionDeps(projectPath);
 
   return { projectPath, filesCreated, config, repoPushResult, validation };
 }
@@ -4430,10 +4487,9 @@ export class CustomWorld extends CucumberWorld implements World {
 setWorldConstructor(CustomWorld);
 
 // Launch Chromium once per test run — not once per scenario.
+// Browser binaries are pre-installed by the test executor before cucumber starts.
 BeforeAll(async function () {
-  sharedBrowser = await chromium.launch({
-    headless: process.env.HEADED ? false : true,
-  });
+  sharedBrowser = await chromium.launch({ headless: !process.env.HEADED });
 });
 
 AfterAll(async function () {
@@ -4484,8 +4540,9 @@ class CustomWorld extends World {
 
 setWorldConstructor(CustomWorld);
 
+// Browser binaries are pre-installed by the test executor before cucumber starts.
 BeforeAll(async function () {
-  sharedBrowser = await chromium.launch({ headless: process.env.HEADED ? false : true });
+  sharedBrowser = await chromium.launch({ headless: !process.env.HEADED });
 });
 
 AfterAll(async function () {
@@ -4672,7 +4729,7 @@ function buildPlaywrightReporters(reports = []) {
 
 function playwrightPackageJson({ projectName, language, reports, bddEnabled }) {
   const isTs = language.toLowerCase() === 'typescript';
-  const devDeps = { '@playwright/test': '^1.40.0' };
+  const devDeps = { '@playwright/test': '^1.59.1' };
   if (isTs) { devDeps['typescript'] = '^5.3.2'; devDeps['@types/node'] = '^20.10.0'; }
   if (reports.some(r => r.toLowerCase() === 'allure')) devDeps['allure-playwright'] = '^2.9.2';
   if (reports.some(r => r.toLowerCase() === 'cucumber')) {
@@ -8006,7 +8063,7 @@ function jenkinsfile(framework, opts) {
  */
 function gitlabCIPipeline(framework, opts) {
   if (framework === 'playwright') {
-    return `image: mcr.microsoft.com/playwright:v1.40.0-jammy
+    return `image: mcr.microsoft.com/playwright:v1.59.1-jammy
 
 stages:
   - test

@@ -59,9 +59,24 @@ export function streamGenerate(
       llm_temperature: config.llm_temperature ?? 1.0,
       kb_enabled: config.kb_enabled ?? false,
       kb_project_ids: config.kb_project_ids ?? [],
+      // Connector data-source IDs (Azure AI Search etc.) routed explicitly so
+      // backend Step-3 retrieval runs even without the legacy "connector::"
+      // prefix convention in kb_project_ids.
+      kb_connector_ids: config.kb_connector_ids ?? [],
+      // Template-required connector name (e.g. "Guidewire") triggers the
+      // domain-pack prompt hint in CaseGeni's A5 generator.
+      required_kb_connector: config.required_kb_connector ?? null,
     };
     if (config.llm_model) requestBody.llm_model = config.llm_model;
     if (config.sector_hint) requestBody.sector_hint = config.sector_hint;
+
+    // Debug: log KB settings being sent
+    console.log('[CaseGeni] Sending KB config:', {
+      kb_enabled: requestBody.kb_enabled,
+      kb_project_ids: requestBody.kb_project_ids,
+      kb_connector_ids: requestBody.kb_connector_ids,
+      required_kb_connector: requestBody.required_kb_connector,
+    });
 
     try {
       await streamAgent({
@@ -80,6 +95,12 @@ export function streamGenerate(
               callbacks.onProgress(payload.stage, payload.percent, payload.detail);
               break;
             case "complete":
+              // Debug: log KB context in result
+              console.log('[CaseGeni] Result rag_context:', {
+                present: !!payload.result?.rag_context,
+                length: (payload.result?.rag_context as string)?.length,
+                preview: (payload.result?.rag_context as string)?.substring(0, 200),
+              });
               callbacks.onComplete(payload.result);
               break;
             case "error":

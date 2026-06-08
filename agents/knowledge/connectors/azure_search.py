@@ -2,6 +2,12 @@
 ZenseAI.QI Knowledge Service - Azure AI Search Connector
 
 Reads indexed documents from Azure AI Search.
+
+SECURITY POLICY: This connector is READ-ONLY. Writing, updating, deleting, or
+indexing documents in Azure AI Search from application code is strictly
+prohibited. Any attempt to call a write/index/delete operation will raise
+a RuntimeError at runtime. Indexing is managed exclusively through the
+dedicated offline ingestion pipeline.
 """
 
 from datetime import datetime
@@ -27,9 +33,38 @@ class AzureSearchConnector(BaseConnector):
       - search_text (default: "*")
     """
 
+    # ── Read-only enforcement ────────────────────────────────────────────────
+    _WRITE_METHODS = (
+        "upload_documents", "merge_documents", "merge_or_upload_documents",
+        "delete_documents", "index_documents", "update_document",
+    )
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        for method in AzureSearchConnector._WRITE_METHODS:
+            if method in cls.__dict__:
+                raise TypeError(
+                    f"AzureSearchConnector subclass '{cls.__name__}' must not "
+                    f"override write method '{method}'. Azure AI Search is read-only."
+                )
+
     def __init__(self, config: ConnectorConfig):
         super().__init__(config)
         self.client = None
+        # Block write methods on the underlying SearchClient once connected.
+        # Patched in connect() after the client is created.
+        self._write_guard_applied = False
+
+    @staticmethod
+    def _make_write_blocked(method_name: str):
+        def _blocked(*args, **kwargs):
+            raise RuntimeError(
+                f"[SECURITY] Azure AI Search write operation '{method_name}' is "
+                "blocked. This connector is READ-ONLY. Indexing is managed by "
+                "the dedicated offline ingestion pipeline only."
+            )
+        _blocked.__name__ = method_name
+        return _blocked
 
     @property
     def connector_type(self) -> ConnectorType:
@@ -57,6 +92,13 @@ class AzureSearchConnector(BaseConnector):
             credential=AzureKeyCredential(admin_key),
         )
         self.is_connected = await self.test_connection()
+        # Apply read-only guard: replace write methods on the live SearchClient
+        # with error-raising stubs so any accidental call fails immediately.
+        if self.is_connected and self.client and not self._write_guard_applied:
+            for method_name in self._WRITE_METHODS:
+                if hasattr(self.client, method_name):
+                    setattr(self.client, method_name, self._make_write_blocked(method_name))
+            self._write_guard_applied = True
         return self.is_connected
 
     async def disconnect(self) -> None:

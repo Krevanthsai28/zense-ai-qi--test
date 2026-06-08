@@ -909,7 +909,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                         let summary = "";
                                         if (agent.agentId === "deepspeci") { const s = d?.user_stories as unknown[]; summary = s ? `${s.length} user stories` : ""; }
                                         else if (agent.agentId === "casegeni") { const s = d?.test_cases as unknown[]; summary = s ? `${s.length} test cases` : ""; }
-                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script" || agent.agentId === "auto-playpilot") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
                                         else if (agent.agentId === "auto-playpilot:execution") { const t = d?.totals as { total?: number; passed?: number; failed?: number } | undefined; summary = t ? `${t.total ?? 0} tests (${t.passed ?? 0} passed, ${t.failed ?? 0} failed)` : "Execution complete"; }
                                         else if (agent.agentId === "defect-intelligence") { const s = d?.summary as { failed?: number } | undefined; summary = s?.failed ? `${s.failed} defects analysed` : "Analysis complete"; }
                                         return (

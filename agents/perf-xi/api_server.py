@@ -1351,6 +1351,113 @@ def bulk_save_kb_items(request: _KBBulkSaveRequest):
         return {"error": str(e)}
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# EDGE API  —  POST /edge-api/run
+# Drives the greenfield pipeline from an OpenAPI 3.x contract by synthesising
+# a BRD-shaped .docx and feeding it through the existing Layer 1-5 flow.
+# ─────────────────────────────────────────────────────────────────────────────
+
+class EdgeApiRunRequest(BaseModel):
+    openapi_url: Optional[str] = None
+    openapi_path: Optional[str] = None
+    openapi_spec: Optional[Dict[str, Any]] = None
+    application_name: Optional[str] = None
+    reset_vector_store: bool = False
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_temperature: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+    kb_enabled: bool = True
+    kb_project_ids: str = "global"
+
+
+@app.post("/edge-api/run")
+async def edge_api_run(body: EdgeApiRunRequest):
+    """Edge API mode — synthesise a BRD from an OpenAPI spec and run greenfield."""
+    from edge_api_loader import load_openapi_spec, openapi_to_brd_docx
+
+    if not (body.openapi_url or body.openapi_path or body.openapi_spec):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide one of: openapi_url, openapi_path, openapi_spec",
+        )
+
+    _setup_greenfield_imports()
+
+    try:
+        if body.openapi_spec is not None:
+            spec = body.openapi_spec
+        else:
+            spec = load_openapi_spec(body.openapi_url or body.openapi_path or "")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to load OpenAPI spec: {e}")
+
+    # Override the spec title when an explicit application_name is supplied
+    # so the existing app-name detector in _run_greenfield_pipeline picks it up.
+    if body.application_name:
+        spec.setdefault("info", {})["title"] = body.application_name
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".docx")
+    os.close(fd)
+    try:
+        openapi_to_brd_docx(spec, tmp_path)
+
+        # ── KB Retrieval (same pattern as /greenfield/run) ──
+        kb_context = ""
+        kb_pids = [p.strip() for p in body.kb_project_ids.split(",") if p.strip()] if body.kb_project_ids else ["global"]
+        if body.kb_enabled and kb_pids:
+            try:
+                from knowledge_client import retrieve_knowledge_context
+                kb_context = retrieve_knowledge_context(
+                    domain="other",
+                    project_ids=kb_pids,
+                    query=spec.get("info", {}).get("title", "edge api performance"),
+                    enabled=True,
+                )
+            except Exception as e:
+                print(f"[Perf-Xi] KB retrieval failed (non-fatal): {e}")
+
+        llm_cfg = _build_llm_cfg(
+            body.llm_provider, body.llm_model, body.llm_api_key,
+            body.llm_temperature, body.llm_endpoint,
+        )
+        if llm_cfg:
+            _apply_llm_env(llm_cfg)
+
+        prev_cwd = os.getcwd()
+        os.chdir(str(GREENFIELD_DIR))
+        try:
+            result = _run_greenfield_pipeline(
+                tmp_path, body.reset_vector_store, llm_cfg, kb_context=kb_context,
+            )
+        finally:
+            os.chdir(prev_cwd)
+
+        result["input_source"] = {
+            "type":             "openapi",
+            "application_name": spec.get("info", {}).get("title", ""),
+            "operation_count":  sum(
+                1
+                for _path, item in (spec.get("paths") or {}).items()
+                if isinstance(item, dict)
+                for method in item
+                if method.lower() in {"get", "post", "put", "patch", "delete", "head", "options"}
+            ),
+        }
+        return JSONResponse(content=result)
+    except HTTPException:
+        raise
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
