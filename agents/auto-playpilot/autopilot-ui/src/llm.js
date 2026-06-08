@@ -617,6 +617,7 @@ async function generateTestScript(testCase, config) {
   const isTs = language.toLowerCase() === 'typescript';
   const fw = framework.toLowerCase();
   const lang = language.toLowerCase();
+  const requiresAsyncReusableFns = fw === 'playwright' || fw === 'webdriverio';
   
   const frameworkGuide = getFrameworkGuide(fw, language);
 
@@ -661,7 +662,7 @@ async function generateTestScript(testCase, config) {
     credentialsInfo = '\n\nAPPLICATION CREDENTIALS:\n' +
       '- Username: ' + credentials.username + '\n' +
       '- Password: ' + credentials.password + '\n' +
-      'Use these credentials when the test requires login or authentication. Store them in constants or environment variables in the generated code.';
+      'Use these exact credentials when the test requires login or authentication. Do not replace, mask, or invent credential values.';
   }
 
   // When generating against an existing framework, surface its conventions,
@@ -704,13 +705,18 @@ async function generateTestScript(testCase, config) {
     '- Include proper imports at the top\n' +
     '- Use descriptive test names\n' +
     '- Add proper assertions for each verification point\n' +
-    '- Use robust locator strategies (prefer data-testid, then id, then CSS selectors)\n' +
+    '- Use robust locator strategies in this order: id, name, css, relative xpath\n' +
     '- Add appropriate waits for elements when needed\n' +
     '- Handle potential errors gracefully with try-catch and logging\n' +
     '- Add helpful inline comments explaining the test logic\n' +
+    '- Do not duplicate test actions or assertions; each logical step should appear only once\n' +
     '- Make the code immediately executable without modifications\n' +
     '- Use the provided Application URL as the base URL for navigation\n' +
-    '- If credentials are provided, use them for login/authentication steps\n\n' +
+    '- If credentials are provided, use them for login/authentication steps\n' +
+    (requiresAsyncReusableFns
+      ? '- Build reusable async helper functions (for login/actions/validation) and call only those helper functions from test steps\n'
+      : '') +
+    '\n' +
     'OUTPUT FORMAT:\n' +
     'Return ONLY the complete test file code. No markdown fences, no explanations, just pure ' + outputLangLabel + ' code.';
 
@@ -740,7 +746,7 @@ async function generateTestScript(testCase, config) {
       cleanCode = cleanCode.replace(/\n?```\s*$/, '');
     }
     
-    return cleanCode;
+    return dedupeGeneratedCode(cleanCode);
   } catch (error) {
     console.error('[LLM] Failed to generate test script:', error.message);
     return generateFallbackTemplate(testCase, config);
@@ -810,7 +816,10 @@ async function generateTestScriptWithMCP(testCase, config) {
       'You MUST use these exact locators in your test code, do not make up or guess locators.\n\n' +
       locatorContext + '\n\n' +
       'REQUIREMENTS:\n' +
-      '- Use ONLY the locators provided above - they are verified to exist on the page\n' +
+      '- Use ONLY the locators provided above - they are verified on the live page\n' +
+      '- Locator priority order is fixed: id, name, css, relative xpath\n' +
+      '- Never use index-based locators such as nth(), :nth-child, or positional xpath indexes\n' +
+      '- Build reusable async helper functions and call only those helpers from test steps\n' +
       '- Include proper imports at the top\n' +
       '- Use descriptive test names\n' +
       '- Add proper assertions for each verification point\n' +
@@ -845,7 +854,7 @@ async function generateTestScriptWithMCP(testCase, config) {
     }
     
     console.log('[LLM] Successfully generated test with MCP locators');
-    return cleanCode;
+    return dedupeGeneratedCode(cleanCode);
     
   } catch (error) {
     console.error('[LLM] MCP-enhanced generation failed:', error.message);
@@ -861,13 +870,20 @@ function buildLocatorContext(pageData) {
   var context = 'PAGE INFORMATION:\n';
   context += '- URL: ' + pageData.url + '\n';
   context += '- Title: ' + pageData.title + '\n\n';
+
+  function addLocatorLine(item) {
+    context += '  Locator: ' + item.suggestedLocator + '\n';
+    if (item.locatorType) context += '  LocatorType: ' + item.locatorType + '\n';
+    if (item._isUnique === false) context += '  Unique: false\n';
+    else context += '  Unique: true\n';
+  }
   
   // Input fields (most important for forms)
   if (pageData.inputs && pageData.inputs.length > 0) {
     context += 'INPUT FIELDS:\n';
     pageData.inputs.slice(0, 15).forEach(function(input) {
       context += '- Purpose: ' + input.purpose + '\n';
-      context += '  Locator: ' + input.suggestedLocator + '\n';
+      addLocatorLine(input);
       if (input.placeholder) context += '  Placeholder: ' + input.placeholder + '\n';
       if (input.type) context += '  Type: ' + input.type + '\n';
     });
@@ -880,7 +896,7 @@ function buildLocatorContext(pageData) {
     pageData.buttons.slice(0, 10).forEach(function(btn) {
       context += '- Text: "' + (btn.text || 'N/A') + '"\n';
       context += '  Purpose: ' + btn.purpose + '\n';
-      context += '  Locator: ' + btn.suggestedLocator + '\n';
+      addLocatorLine(btn);
     });
     context += '\n';
   }
@@ -890,7 +906,7 @@ function buildLocatorContext(pageData) {
     context += 'NAVIGATION LINKS:\n';
     pageData.links.slice(0, 10).forEach(function(link) {
       context += '- Text: "' + (link.text || 'N/A') + '"\n';
-      context += '  Locator: ' + link.suggestedLocator + '\n';
+      addLocatorLine(link);
       if (link.href) context += '  Href: ' + link.href + '\n';
     });
     context += '\n';
@@ -901,7 +917,7 @@ function buildLocatorContext(pageData) {
     context += 'PAGE HEADINGS:\n';
     pageData.headings.slice(0, 5).forEach(function(h) {
       context += '- ' + h.tag.toUpperCase() + ': "' + h.text + '"\n';
-      context += '  Locator: ' + h.suggestedLocator + '\n';
+      addLocatorLine(h);
     });
   }
   
@@ -1869,9 +1885,13 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
   const systemPrompt =
     'You are an expert Playwright automation engineer. Generate a single Page Object class in ' + langLabel + '.\n\n' +
     'STRICT RULES:\n' +
-    '- Export a class named exactly as requested (default export).\n' +
+    '- Export a named class exactly as requested and also export it as default at the end for compatibility.\n' +
     '- Constructor accepts a Playwright `page` and stores it.\n' +
-    '- Provide a typed getter for every element using the EXACT suggestedLocator string AND the EXACT getter name from the canonical catalogue below.\n' +
+    '- Declare `readonly` locator fields for every element (e.g. `readonly usernameField: Locator;`) and initialize them inside constructor using the EXACT suggestedLocator string.\n' +
+    '- The suggestedLocator values come from MCP live extraction. Use ONLY those expressions; do NOT rewrite to broad or heuristic selectors.\n' +
+    '- Allowed locator families are ONLY: id, name, css, relative-xpath (as provided by suggestedLocator).\n' +
+    '- FORBIDDEN: chained fallback locators using `.or(...)`, `.first()`, `.nth(...)`, `:nth-child(...)`, wildcard text-only guesses, and generic selectors like `page.locator(\'button\')` unless that exact expression is provided in suggestedLocator.\n' +
+    '- Use the EXACT getter/field names from the canonical catalogue below.\n' +
     '- Provide ONE action method per element using the EXACT actionMethod name from the catalogue.\n' +
     '- Locator getter naming convention (MANDATORY when no catalogue is provided): camelCase purpose followed by an element-kind suffix.\n' +
     '    input  → <name>Input         e.g. usernameInput, passwordInput, searchInput\n' +
@@ -1887,6 +1907,7 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
     '    links    → open<Name>()              e.g. openCart()\n' +
     '    headings → expect<Name>Visible()     e.g. expectProductsVisible() — implementation should await visible state\n' +
     '- Provide a `goto()` method that navigates to the page URL.\n' +
+    '- For input methods, clear existing value before fill when safe (`clear()` then `fill()`).\n' +
     '- ' + (isTs ? 'Use proper TypeScript types from @playwright/test (Page, Locator).' : 'Use JSDoc annotations.') + '\n' +
     '- Output ONLY the source file. No markdown fences, no extra prose.';
 
@@ -1899,7 +1920,7 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
 
   try {
     const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: 0.2 });
-    return stripCodeFences(code);
+    return dedupeGeneratedCode(stripCodeFences(code));
   } catch (err) {
     console.warn('[LLM] generatePageObjectFromExtractedPage failed:', err.message);
     return null;
@@ -1948,7 +1969,7 @@ async function generateSpecFromDSL(dsl, ctx) {
     '6. Emit EXACTLY ONE statement per DSL step, in the same order. Do NOT repeat any step. Do NOT add waits, assertions, or actions beyond what the DSL specifies.\n' +
     '7. Test name MUST be the DSL `testCaseName`. Test ID MUST appear in a leading comment.\n' +
     '8. Wrap everything in `test.describe(testCaseName, () => { test(testCaseId, async ({ page }) => { ... }) })`.\n' +
-    '9. If a step lacks `_po` (e.g. unmatched assertion), and only then, you may use `await expect(page.locator(<DSL.locator>)).toBeVisible();` — but prefer the Page Object whenever possible.\n' +
+    '9. If a step lacks `_po`, DO NOT use raw `page.*` locators. Instead, map it to the closest available Page Object method by intent (enter/click/open/expect visible). If no close method exists, emit a TODO comment and continue without adding any raw DOM locator calls.\n' +
     '10. Output ONLY the source file. No markdown fences, no commentary.';
 
   const userPrompt =
@@ -2010,6 +2031,34 @@ function stripCodeFences(text) {
     s = s.replace(/\n?```\s*$/, '');
   }
   return s.trim();
+}
+
+function dedupeGeneratedCode(code) {
+  const src = String(code || '');
+  if (!src.trim()) return src;
+
+  const lines = src.split(/\r?\n/);
+  const out = [];
+  const seen = new Set();
+  let prevNorm = '';
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const norm = trimmed.replace(/\s+/g, ' ');
+
+    // Remove immediate duplicate non-empty lines.
+    if (norm && norm === prevNorm) continue;
+
+    // Drop repeated action/assert lines globally to avoid duplicate runtime steps.
+    const isActionLike = /^(await\s+|expect\(|cy\.|driver\.|browser\.|\$\(|this\.)/.test(trimmed);
+    if (norm && isActionLike && seen.has(norm)) continue;
+
+    if (norm && isActionLike) seen.add(norm);
+    out.push(line);
+    prevNorm = norm;
+  }
+
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
 /**
