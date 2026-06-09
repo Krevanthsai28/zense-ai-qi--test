@@ -318,6 +318,8 @@ Apache JMeter 5.6.3
 ```
 
 ### JMeter Transaction Controllers  
+**(NOTE: This section applies to API input_kind ONLY. For input_kind = webapp use the "JMETER — WEBAPP MODE" section below instead — webapp uses flat HTTPSamplerProxy without TransactionController.)**
+
 **(ALL MUST HAVE "Generate Parent Sampler = true")**
 
 #### T01_Load_Login_Page
@@ -356,8 +358,507 @@ Apache JMeter 5.6.3
 
 ---
 
+## ==================== JMETER — WEBAPP MODE ====================
+## (Use this section if Selected Tool = JMeter AND input_kind = webapp)
+
+This mode generates a JMeter script that replays recorded HTTP transactions for a **web application** (e.g. Guidewire, SAP, Oracle, Salesforce). The structure is derived from Agent 2's `script_logic.json` which contains real `request.headers` and `request.body_params` captured from the HAR / CURL source.
+
+---
+
+### WEBAPP JMX — Structural Rules (MANDATORY — override any conflicting rules above)
+
+#### RULE W1 — NO TransactionController per sampler
+Samplers for WebApp input_kind MUST be placed **directly inside the Thread Group `<hashTree>`** — NOT wrapped in a `TransactionController`. The flat structure is:
+```xml
+<ThreadGroup .../>
+<hashTree>
+  <HTTPSamplerProxy testname="TC01_Action_Name" .../>
+  <hashTree>
+    <HeaderManager .../>  <hashTree/>
+    <RegexExtractor .../>  <hashTree/>
+  </hashTree>
+  <HTTPSamplerProxy testname="TC02_Action_Name" .../>
+  <hashTree>
+    <HeaderManager .../>  <hashTree/>
+    <RegexExtractor .../>  <hashTree/>
+  </hashTree>
+  ...
+</hashTree>
+```
+There is **no `TransactionController` element**. Every `HTTPSamplerProxy` is a direct child of the Thread Group hashTree.
+
+#### RULE W2 — Sampler naming
+Name each `HTTPSamplerProxy` using the pattern `TC{NN}_{ActionName}` where `NN` is a zero-padded 2-digit sequence (TC01, TC02, TC03…). Derive the action name from the `step.action` field. Example: `TC01_PC_HomePage`, `TC02_PC_Login`.
+
+#### RULE W3 — Test Plan level components (NOT Thread Group level)
+Place the following elements **inside `<TestPlan><hashTree>`**, before the `<ThreadGroup>` element:
+- `CookieManager` — `clearEachIteration=false`
+- `CacheManager` — `clearEachIteration=false`, `useExpires=true`
+- `Arguments` (User Defined Variables) — containing `base_URL` (hostname only, no protocol)
+- `ResultCollector` (View Results Tree)
+
+```xml
+<CookieManager guiclass="CookiePanel" testclass="CookieManager" testname="HTTP CookieManager">
+  <collectionProp name="CookieManager.cookies"/>
+  <boolProp name="CookieManager.clearEachIteration">false</boolProp>
+  <boolProp name="CookieManager.controlledByThreadGroup">false</boolProp>
+</CookieManager>
+<hashTree/>
+<CacheManager guiclass="CacheManagerGui" testclass="CacheManager" testname="HTTP Cache Manager" enabled="true">
+  <boolProp name="clearEachIteration">false</boolProp>
+  <boolProp name="useExpires">true</boolProp>
+  <boolProp name="CacheManager.controlledByThread">false</boolProp>
+</CacheManager>
+<hashTree/>
+<Arguments guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+  <collectionProp name="Arguments.arguments">
+    <elementProp name="base_URL" elementType="Argument">
+      <stringProp name="Argument.name">base_URL</stringProp>
+      <stringProp name="Argument.value">${meta.application_url or base_url without protocol}</stringProp>
+      <stringProp name="Argument.metadata">=</stringProp>
+    </elementProp>
+  </collectionProp>
+</Arguments>
+<hashTree/>
+```
+
+#### RULE W4 — HTTPSamplerProxy domain and protocol
+- `HTTPSampler.domain` = `${base_URL}` (uppercase, from User Defined Variables)
+- `HTTPSampler.protocol` = hardcoded `https` (NOT a variable)
+- `HTTPSampler.port` = `0` (use default for protocol)
+
+```xml
+<stringProp name="HTTPSampler.domain">${base_URL}</stringProp>
+<stringProp name="HTTPSampler.port">0</stringProp>
+<stringProp name="HTTPSampler.protocol">https</stringProp>
+```
+
+#### RULE W5 — GET requests (no body)
+```xml
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="TC01_PC_HomePage">
+  <stringProp name="HTTPSampler.domain">${base_URL}</stringProp>
+  <stringProp name="HTTPSampler.port">0</stringProp>
+  <stringProp name="HTTPSampler.protocol">https</stringProp>
+  <stringProp name="HTTPSampler.path">/PolicyCenter.do</stringProp>
+  <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"
+      guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables">
+    <collectionProp name="Arguments.arguments"/>
+  </elementProp>
+</HTTPSamplerProxy>
+```
+
+#### RULE W6 — POST requests with form-encoded body params
+Use `postBodyRaw=false` and individual `HTTPArgument` elements for each param in `step.request.body_params`.  
+Add `<stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>` on ALL POST samplers.
+
+```xml
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="TC02_PC_Login">
+  <stringProp name="HTTPSampler.domain">${base_URL}</stringProp>
+  <stringProp name="HTTPSampler.port">0</stringProp>
+  <stringProp name="HTTPSampler.protocol">https</stringProp>
+  <stringProp name="HTTPSampler.path">/PolicyCenter.do</stringProp>
+  <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+  <stringProp name="HTTPSampler.method">POST</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"
+      guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables">
+    <collectionProp name="Arguments.arguments">
+      <!-- One elementProp per entry in step.request.body_params -->
+      <elementProp name="csrfToken" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${C01_csrfToken}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+        <boolProp name="HTTPArgument.use_equals">true</boolProp>
+        <stringProp name="Argument.name">csrfToken</stringProp>
+      </elementProp>
+      <elementProp name="username" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${username}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+        <boolProp name="HTTPArgument.use_equals">true</boolProp>
+        <stringProp name="Argument.name">Login-LoginScreen-LoginDV-username</stringProp>
+      </elementProp>
+      <!-- ... repeat for every body_param -->
+    </collectionProp>
+  </elementProp>
+  <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+</HTTPSamplerProxy>
+```
+
+**Body param value rules:**
+- `csrfToken` / any param whose `step.request.body_params[].value` starts with `${` → use as-is (already parameterized)
+- CSV-driven params (username, password, etc.) → use `${csv_column_name}`
+- Static params → use literal value
+- Empty params → use empty string `""`
+
+#### RULE W7 — Per-sampler HeaderManager (INSIDE each sampler's hashTree)
+For **every HTTPSamplerProxy** add a `HeaderManager` inside its `<hashTree>`, populated from `step.request.headers`. Do NOT create a global HeaderManager at Thread Group level.
+
+```xml
+<hashTree>
+  <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header manager" enabled="true">
+    <collectionProp name="HeaderManager.headers">
+      <!-- One elementProp per entry in step.request.headers -->
+      <elementProp name="accept" elementType="Header">
+        <stringProp name="Header.name">accept</stringProp>
+        <stringProp name="Header.value">*/*</stringProp>
+      </elementProp>
+      <elementProp name="content-type" elementType="Header">
+        <stringProp name="Header.name">content-type</stringProp>
+        <stringProp name="Header.value">application/x-www-form-urlencoded;charset=UTF-8</stringProp>
+      </elementProp>
+      <!-- ... all other headers from step.request.headers -->
+    </collectionProp>
+  </HeaderManager>
+  <hashTree/>
+  <!-- RegexExtractor (see RULE W8) -->
+</hashTree>
+```
+
+If `step.request.headers` is empty or absent for a GET request, still include an empty `HeaderManager`:
+```xml
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header manager" enabled="true">
+  <collectionProp name="HeaderManager.headers"/>
+</HeaderManager>
+<hashTree/>
+```
+
+#### RULE W8 — csrfToken RegexExtractor on EVERY sampler
+Guidewire (and similar stateful web apps) embeds a new `csrfToken` in every response. Add a `RegexExtractor` inside **every sampler's hashTree** with sequential naming `C{NN}_csrfToken` matching the sampler sequence number.
+
+```xml
+<RegexExtractor guiclass="RegexExtractorGui" testclass="RegexExtractor" testname="C01_csrfToken" enabled="true">
+  <stringProp name="RegexExtractor.useHeaders">false</stringProp>
+  <stringProp name="RegexExtractor.refname">C01_csrfToken</stringProp>
+  <stringProp name="RegexExtractor.regex">'csrfToken' value='(.+?)'</stringProp>
+  <stringProp name="RegexExtractor.template">$1$</stringProp>
+  <stringProp name="RegexExtractor.default">C01_csrfToken1_NotFound</stringProp>
+  <boolProp name="RegexExtractor.default_empty_value">false</boolProp>
+  <stringProp name="RegexExtractor.match_number">1</stringProp>
+</RegexExtractor>
+<hashTree/>
+```
+
+The extracted variable from step N (e.g. `C01_csrfToken`) is consumed by step N+1's `csrfToken` body param. Always chain in sequence: step 1 extracts `C01_csrfToken`, step 2 sends `${C01_csrfToken}` and extracts `C02_csrfToken`, step 3 sends `${C02_csrfToken}` and extracts `C03_csrfToken`, etc.
+
+#### RULE W9 — Thread Group structure for WebApp
+```xml
+<ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Thread Group">
+  <intProp name="ThreadGroup.num_threads">1</intProp>
+  <intProp name="ThreadGroup.ramp_time">1</intProp>
+  <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+  <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+  <elementProp name="ThreadGroup.main_controller" elementType="LoopController"
+      guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller">
+    <stringProp name="LoopController.loops">1</stringProp>
+    <boolProp name="LoopController.continue_forever">false</boolProp>
+  </elementProp>
+</ThreadGroup>
+<hashTree>
+  <!-- ALL HTTPSamplerProxy elements placed DIRECTLY here — NO TransactionController -->
+</hashTree>
+```
+
+#### RULE W10 — NONE-method steps in WebApp mode
+For steps with `method=NONE` (data entry steps), do NOT add any sampler. Skip the step entirely in the JMX. The body_params on the NEXT HTTP step already incorporate the entered values.
+
+#### RULE W11 — Output file for WebApp mode
+- `<ProjectName>_WebApp.jmx` — the JMX script  
+- `credentials.csv` — with columns matching `csv_columns_required` from Agent 2 JSON
+
+#### RULE W12 — Resolving `NEEDS_INSPECTION` endpoints
+Agent 2 outputs `NEEDS_INSPECTION` when it could not determine the real endpoint (e.g. no HAR was captured). **Never emit `NEEDS_INSPECTION` in the JMX.** Resolve it as follows:
+
+| Condition | Resolution |
+|-----------|------------|
+| `meta.application_url` is present | Extract the path component (everything after the hostname). Use that as `HTTPSampler.path` for ALL samplers. Example: `https://host.example.com/PolicyCenter.do` → path = `/PolicyCenter.do` |
+| Application URL contains `.do` (Guidewire pattern) | ALL GET and POST steps use the same `.do` path |
+| Application URL has no recognisable path | Use `/` for GET steps; for POST steps use the path of the first non-NEEDS_INSPECTION step in the same script, or `/` as fallback |
+
+#### RULE W13 — Guidewire application — mandatory body params
+When the application URL contains `.guidewire.net`, `PolicyCenter.do`, `ClaimCenter.do`, `BillingCenter.do`, or `InsuranceSuite`, and Agent 2's `step.request.body_params` is empty for a POST step, generate the following minimum set of Guidewire body params:
+
+```xml
+<elementProp name="csrfToken" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">${C{NN}_csrfToken}</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">csrfToken</stringProp>
+</elementProp>
+<elementProp name="eventSource" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">{derive_from_step_action}</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">eventSource</stringProp>
+</elementProp>
+<elementProp name="eventTarget" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">eventTarget</stringProp>
+</elementProp>
+<elementProp name="paging" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">paging</stringProp>
+</elementProp>
+<elementProp name="gw-util--headers" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">gw-util--headers</stringProp>
+</elementProp>
+<elementProp name="gw-util--treeview" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">gw-util--treeview</stringProp>
+</elementProp>
+<elementProp name="gw-util--preferences" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">gw-util--preferences</stringProp>
+</elementProp>
+<elementProp name="gw-language" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">en_US</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">gw-language</stringProp>
+</elementProp>
+<elementProp name="gw-locale" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">en_US</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">gw-locale</stringProp>
+</elementProp>
+```
+
+For the **login step** additionally include:
+```xml
+<elementProp name="Login-LoginScreen-LoginDV-username" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">${username}</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">Login-LoginScreen-LoginDV-username</stringProp>
+</elementProp>
+<elementProp name="Login-LoginScreen-LoginDV-password" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value">${password}</stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">Login-LoginScreen-LoginDV-password</stringProp>
+</elementProp>
+<elementProp name="QuickJump" elementType="HTTPArgument">
+  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+  <stringProp name="Argument.value"></stringProp>
+  <stringProp name="Argument.metadata">=</stringProp>
+  <boolProp name="HTTPArgument.use_equals">true</boolProp>
+  <stringProp name="Argument.name">QuickJump</stringProp>
+</elementProp>
+```
+
+**`eventSource` derivation table for Guidewire — use when Agent 2 body_params is empty:**
+
+| Step action keyword | `eventSource` value |
+|--------------------|---------------------|
+| Login / Submit login | `Login-LoginScreen-LoginDV-submit_act` |
+| New Account / Account tab | `TabBar-AccountTab-AccountTab_NewAccount_act` |
+| Search Account | `NewAccount-NewAccountScreen-NewAccountSearchDV-search_act` |
+| New Submission / New Policy | `AccountFile-AccountFileSummary-AccountFileSummaryScreen-NewSubmission_act` |
+| Select Product / Offering | `NewSubmission-NewSubmissionScreen-OfferingDV-submit_act` |
+| Policyholder / Policy Info | `Submission-PolicyInfoScreen-submit_act` |
+| Driver screen | `Submission-PADriversScreen-submit_act` |
+| Vehicle screen | `Submission-PAVehiclesScreen-submit_act` |
+| Coverage / Coverages screen | `Submission-PACoveragesScreen-submit_act` |
+| Quote / Quoting | `Submission-QuotingScreen-quote_act` |
+| Issue / Issuance | `Submission-IssuanceScreen-issuePolicy_act` |
+
+#### RULE W14 — Guidewire sequential csrfToken chaining
+For Guidewire apps, the csrfToken extractor on step N produces `C{N}_csrfToken`. The body param on step N+1 consumes `${C{N}_csrfToken}`. The sequence MUST be contiguous — do not reset or skip numbers:
+- Step 1 (GET) → extracts `C01_csrfToken` → default `C01_csrfToken1_NotFound`
+- Step 2 (POST login) → sends `csrfToken=${C01_csrfToken}` → extracts `C02_csrfToken`
+- Step 3 (POST dashboard) → sends `csrfToken=${C02_csrfToken}` → extracts `C03_csrfToken`
+- … and so on for every step
+
+---
+
+### WebApp Mode — Complete Structure Template
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Test Plan">
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments"
+          guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables">
+        <collectionProp name="Arguments.arguments"/>
+      </elementProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+    </TestPlan>
+    <hashTree>
+      <!-- Plan-level: CookieManager -->
+      <CookieManager guiclass="CookiePanel" testclass="CookieManager" testname="HTTP CookieManager">
+        <collectionProp name="CookieManager.cookies"/>
+        <boolProp name="CookieManager.clearEachIteration">false</boolProp>
+        <boolProp name="CookieManager.controlledByThreadGroup">false</boolProp>
+      </CookieManager>
+      <hashTree/>
+      <!-- Plan-level: CacheManager -->
+      <CacheManager guiclass="CacheManagerGui" testclass="CacheManager" testname="HTTP Cache Manager" enabled="true">
+        <boolProp name="clearEachIteration">false</boolProp>
+        <boolProp name="useExpires">true</boolProp>
+        <boolProp name="CacheManager.controlledByThread">false</boolProp>
+      </CacheManager>
+      <hashTree/>
+      <!-- Plan-level: User Defined Variables -->
+      <Arguments guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+        <collectionProp name="Arguments.arguments">
+          <elementProp name="base_URL" elementType="Argument">
+            <stringProp name="Argument.name">base_URL</stringProp>
+            <stringProp name="Argument.value">{hostname_from_meta_application_url}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+        </collectionProp>
+      </Arguments>
+      <hashTree/>
+      <!-- Plan-level: ResultCollector -->
+      <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="View Results Tree">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time><latency>true</latency><timestamp>true</timestamp>
+            <success>true</success><label>true</label><code>true</code>
+            <message>true</message><threadName>true</threadName><dataType>true</dataType>
+            <encoding>false</encoding><assertions>true</assertions><subresults>true</subresults>
+            <responseData>false</responseData><samplerData>false</samplerData><xml>false</xml>
+            <fieldNames>true</fieldNames><responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders><responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <bytes>true</bytes><sentBytes>true</sentBytes><url>true</url>
+            <threadCounts>true</threadCounts><idleTime>true</idleTime><connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename"></stringProp>
+      </ResultCollector>
+      <hashTree/>
+      <!-- ThreadGroup -->
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Thread Group">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController"
+            guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <!-- TC01 — GET sampler (no body) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="TC01_{ActionName}">
+          <stringProp name="HTTPSampler.domain">${base_URL}</stringProp>
+          <stringProp name="HTTPSampler.port">0</stringProp>
+          <stringProp name="HTTPSampler.protocol">https</stringProp>
+          <stringProp name="HTTPSampler.path">/path</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments"
+              guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header manager" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <!-- populate from step.request.headers -->
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <RegexExtractor guiclass="RegexExtractorGui" testclass="RegexExtractor" testname="C01_csrfToken" enabled="true">
+            <stringProp name="RegexExtractor.useHeaders">false</stringProp>
+            <stringProp name="RegexExtractor.refname">C01_csrfToken</stringProp>
+            <stringProp name="RegexExtractor.regex">'csrfToken' value='(.+?)'</stringProp>
+            <stringProp name="RegexExtractor.template">$1$</stringProp>
+            <stringProp name="RegexExtractor.default">C01_csrfToken1_NotFound</stringProp>
+            <boolProp name="RegexExtractor.default_empty_value">false</boolProp>
+            <stringProp name="RegexExtractor.match_number">1</stringProp>
+          </RegexExtractor>
+          <hashTree/>
+        </hashTree>
+        <!-- TC02 — POST sampler (form-encoded body) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="TC02_{ActionName}">
+          <stringProp name="HTTPSampler.domain">${base_URL}</stringProp>
+          <stringProp name="HTTPSampler.port">0</stringProp>
+          <stringProp name="HTTPSampler.protocol">https</stringProp>
+          <stringProp name="HTTPSampler.path">/path</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments"
+              guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables">
+            <collectionProp name="Arguments.arguments">
+              <!-- One elementProp per entry in step.request.body_params -->
+              <elementProp name="{param_name}" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                <stringProp name="Argument.value">{param_value}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+                <boolProp name="HTTPArgument.use_equals">true</boolProp>
+                <stringProp name="Argument.name">{param_name}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header manager" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <!-- populate from step.request.headers -->
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <RegexExtractor guiclass="RegexExtractorGui" testclass="RegexExtractor" testname="C02_csrfToken" enabled="true">
+            <stringProp name="RegexExtractor.useHeaders">false</stringProp>
+            <stringProp name="RegexExtractor.refname">C02_csrfToken</stringProp>
+            <stringProp name="RegexExtractor.regex">'csrfToken' value='(.+?)'</stringProp>
+            <stringProp name="RegexExtractor.template">$1$</stringProp>
+            <stringProp name="RegexExtractor.default">C02_csrfToken1_NotFound</stringProp>
+            <boolProp name="RegexExtractor.default_empty_value">false</boolProp>
+            <stringProp name="RegexExtractor.match_number">1</stringProp>
+          </RegexExtractor>
+          <hashTree/>
+        </hashTree>
+        <!-- ... repeat TC03, TC04, ... for all HTTP steps -->
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
+```
+
+---
+
 ## ==================== JMETER — API MODE ====================
-## (Use this section if Selected Tool = JMeter AND Script Type = API)
+## (Use this section if Selected Tool = JMeter AND input_kind = api)
 
 ### API Output Files
 1) `<TestName>_API.jmx`
@@ -536,12 +1037,14 @@ Before outputting the JMX, validate mentally that:
 - No element name appears as a closing tag for a different element's opening tag.
 - The final closing sequence is: `</hashTree></hashTree></hashTree></jmeterTestPlan>`
 
-**Rule 6 — Request Body for POST / PUT / PATCH.**  
-When `request.method` is `POST`, `PUT`, or `PATCH` AND `request.payload` is non-empty (not `{}`):
+**Rule 6 — Request Body for POST / PUT / PATCH (API input_kind — JSON body).**  
+When `input_kind = api` and `request.method` is `POST`, `PUT`, or `PATCH` AND `request.payload` is non-empty (not `{}`):
 
 - Set `<boolProp name="HTTPSampler.postBodyRaw">true</boolProp>` on the `HTTPSamplerProxy`.  
 - Serialize the `payload` object as a compact JSON string and place it in `Argument.value`.  
 - The `HTTPArgument` entry MUST have no `name` attribute (empty string).
+
+> **For `input_kind = webapp`** (form-encoded): Use `postBodyRaw=false` with individual named `HTTPArgument` elements per RULE W6 in the "JMETER — WEBAPP MODE" section. Do NOT use `postBodyRaw=true` for webapp.
 
 **Template for `application/json` body (POST/PUT/PATCH):**
 ```xml

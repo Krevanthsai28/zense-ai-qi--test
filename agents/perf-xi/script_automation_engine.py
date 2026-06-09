@@ -223,6 +223,130 @@ def _extract_api_endpoints(content_str: str) -> str:
     return ""
 
 
+# Pseudo-headers and noisy browser headers to strip from HAR output
+_HAR_SKIP_HEADERS = {
+    ":authority", ":method", ":path", ":scheme",
+    "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site",
+    "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
+    "priority",
+}
+
+
+def _parse_har_to_manifest(har_content: bytes) -> str:
+    """Parse a .har file and return a human-readable HAR REQUEST MANIFEST string.
+
+    The manifest is injected into Agent 2's user prompt so the LLM can
+    accurately populate request.headers and request.body_params for each step
+    without guessing.
+
+    Each entry in the manifest has the form:
+        --- Entry N ---
+        URL: https://app.example.com/path/to/endpoint
+        Method: POST
+        Headers:
+          content-type: application/x-www-form-urlencoded;charset=UTF-8
+          origin: https://app.example.com
+          ...
+        Body Params:
+          csrfToken = ${C01_csrfToken}   [DYNAMIC — correlate]
+          username = ${username}
+          password = ${password}
+          eventSource = Login-LoginScreen-LoginDV-submit_act
+    """
+    try:
+        har = json.loads(har_content.decode("utf-8", errors="replace"))
+    except Exception as exc:
+        logging.warning("[engine] HAR parse failed: %s — skipping HAR manifest", exc)
+        return ""
+
+    entries = []
+    try:
+        entries = har["log"]["entries"]
+    except (KeyError, TypeError):
+        logging.warning("[engine] HAR structure unexpected — no log.entries found")
+        return ""
+
+    if not entries:
+        return ""
+
+    # Patterns that indicate a value is dynamic/session-scoped
+    _DYNAMIC_NAME_RE = re.compile(
+        r"(token|csrf|session|nonce|auth|ticket|key|secret|sid)", re.IGNORECASE
+    )
+    _DYNAMIC_VALUE_RE = re.compile(r"^[A-Za-z0-9+/=_\-]{16,}$")
+
+    def _is_dynamic(name: str, value: str) -> bool:
+        return bool(_DYNAMIC_NAME_RE.search(name)) or bool(_DYNAMIC_VALUE_RE.match(value))
+
+    lines: List[str] = []
+    for idx, entry in enumerate(entries, start=1):
+        req = entry.get("request", {})
+        url: str = req.get("url", "")
+        method: str = req.get("method", "GET").upper()
+
+        # Skip non-HTTP or static asset requests
+        if not url.startswith("http"):
+            continue
+
+        lines.append(f"--- Entry {idx} ---")
+        lines.append(f"URL: {url}")
+        lines.append(f"Method: {method}")
+
+        # ── Headers ────────────────────────────────────────────────────────
+        raw_headers: List[Dict[str, str]] = req.get("headers", [])
+        kept_headers = [
+            h for h in raw_headers
+            if h.get("name", "").lower() not in _HAR_SKIP_HEADERS
+        ]
+        if kept_headers:
+            lines.append("Headers:")
+            for h in kept_headers:
+                lines.append(f"  {h.get('name', '')}: {h.get('value', '')}")
+        else:
+            lines.append("Headers: (none)")
+
+        # ── Body Params ────────────────────────────────────────────────────
+        post_data: Dict[str, Any] = req.get("postData", {}) or {}
+        params: List[Dict[str, str]] = post_data.get("params", [])
+        if not params:
+            # Try to parse raw text (form-encoded)
+            raw_text: str = post_data.get("text", "")
+            if raw_text:
+                from urllib.parse import parse_qsl, unquote_plus
+                try:
+                    params = [
+                        {"name": k, "value": v}
+                        for k, v in parse_qsl(raw_text, keep_blank_values=True)
+                    ]
+                except Exception:
+                    pass
+
+        if params:
+            lines.append("Body Params:")
+            for p in params:
+                name = p.get("name", "")
+                value = p.get("value", "")
+                if _is_dynamic(name, value):
+                    display_value = f"${{{name}}}   [DYNAMIC — correlate]"
+                else:
+                    display_value = value if value else "(empty)"
+                lines.append(f"  {name} = {display_value}")
+        elif method in ("POST", "PUT", "PATCH"):
+            lines.append("Body Params: (none found in HAR — verify source recording)")
+
+        lines.append("")  # blank line between entries
+
+    if not lines:
+        return ""
+
+    header = (
+        f"HAR SOURCE: {len(entries)} total entries recorded\n"
+        "Use the entries below to populate request.headers and request.body_params for matching steps.\n"
+        "Match by URL path (suffix) + HTTP method. For DYNAMIC params, use ${paramName} and add to extract[]/use[].\n\n"
+    )
+    return header + "\n".join(lines)
+
+
 def validate_file_extension(file_name: str, input_kind: str) -> None:
     """Raise ValueError if the file extension is not allowed for this input_kind."""
     suffix = Path(file_name).suffix.lower()
@@ -243,9 +367,15 @@ def generate_logic(
     file_content: bytes,
     file_name: str,
     llm_cfg: Dict[str, Any],
+    har_content: Optional[bytes] = None,
+    har_file_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Agent 2 — Parse the uploaded journey file and produce the full script logic JSON.
+
+    For input_kind='webapp', an optional HAR file can be supplied (har_content / har_file_name).
+    When present, a HAR REQUEST MANIFEST is pre-parsed and injected into the LLM user prompt so
+    Agent 2 can accurately populate request.headers and request.body_params without hallucinating.
 
     Returns a dict:
         journey_id     : str
@@ -256,6 +386,16 @@ def generate_logic(
     """
     logging.info("[engine] generate_logic START  journey_id=%s  input_kind=%s  file=%s", journey_id, input_kind, file_name)
     validate_file_extension(file_name, input_kind)
+
+    # ── Auto-load HAR captured via /capture-har endpoint (WebApp only) ─────
+    # If the caller did not supply har_content but a captured HAR already exists
+    # in the journey workspace (from a prior /capture-har call), load it silently.
+    if input_kind == "webapp" and not har_content:
+        auto_har = WORKSPACE_DIR / journey_id / f"{journey_id}_crawl.har"
+        if auto_har.exists():
+            har_content = auto_har.read_bytes()
+            har_file_name = auto_har.name
+            logging.info("[engine] auto-loaded workspace HAR: %s  (%d bytes)", auto_har, len(har_content))
 
     logging.info("[engine] converting file to text ...")
     content_str = _convert_file_to_text(file_content, file_name)
@@ -291,6 +431,27 @@ def generate_logic(
             "The total number of steps MUST equal the number of operations detected.\n\n"
         )
 
+    # ── HAR manifest (WebApp only) ─────────────────────────────────────────
+    har_manifest_block = ""
+    if input_kind == "webapp" and har_content:
+        logging.info("[engine] parsing HAR file: %s  (%d bytes)", har_file_name or "<upload>", len(har_content))
+        har_manifest = _parse_har_to_manifest(har_content)
+        if har_manifest:
+            har_manifest_block = (
+                "\n--- HAR REQUEST MANIFEST ---\n"
+                f"{har_manifest}\n"
+                "--- END HAR REQUEST MANIFEST ---\n\n"
+                "CRITICAL (WebApp): For EVERY journey step whose endpoint path and method match a HAR entry above, "
+                "you MUST populate request.headers and request.body_params exactly from that HAR entry. "
+                "Do NOT invent parameters that are not in the HAR. "
+                "Mark DYNAMIC params (token/csrf/session names or long opaque values) as ${paramName} and add them to extract[]/use[] and correlation_points[].\n\n"
+            )
+            logging.info("[engine] HAR manifest injected: %d chars", len(har_manifest_block))
+        else:
+            logging.warning("[engine] HAR parsing produced no entries — proceeding without HAR manifest")
+    elif input_kind == "webapp" and not har_content:
+        logging.info("[engine] no HAR file provided for webapp — Agent 2 will note this in assumptions[]")
+
     user_prompt = (
         f"Journey ID: {journey_id}\n"
         f"Input Kind: {input_kind}\n"
@@ -299,6 +460,7 @@ def generate_logic(
         f"{content_str[:60000]}\n"
         "--- INPUT CONTENT END ---\n\n"
         f"{manifest_block}"
+        f"{har_manifest_block}"
         "Process the above input exactly as specified in your instructions.\n"
         "Return ONLY the valid JSON object — no markdown fences, no commentary outside the JSON.\n"
     )
@@ -370,6 +532,199 @@ def generate_logic(
 
 
 # ── Step 1.5: Crawl Enrichment (Agent 1.5) ───────────────────────────────────
+
+# Common CSS locator candidates for login form fields
+_LOGIN_USERNAME_SELECTORS = [
+    "input[name='username']", "input[name='user']", "input[name='login']",
+    "input[name='email']", "input[type='email']",
+    "input[id='username']", "input[id='user']", "input[id='email']",
+    "#Login-LoginScreen-LoginDV-username",
+]
+_LOGIN_PASSWORD_SELECTORS = [
+    "input[name='password']", "input[name='pass']",
+    "input[type='password']",
+    "input[id='password']",
+    "#Login-LoginScreen-LoginDV-password",
+]
+_LOGIN_SUBMIT_SELECTORS = [
+    "button[type='submit']", "input[type='submit']",
+    "button:has-text('Sign In')", "button:has-text('Login')",
+    "button:has-text('Log In')", "button:has-text('Submit')",
+    "#Login-LoginScreen-LoginDV-submit_act",
+    "[value='Login']",
+]
+
+
+async def _capture_har_async(
+    journey_id: str,
+    app_url: str,
+    username: str,
+    password: str,
+    timeout_ms: int = 30000,
+) -> Dict[str, Any]:
+    """Async implementation: launch headless Chromium, navigate app, record HAR."""
+    from playwright.async_api import async_playwright  # type: ignore[import]
+
+    # Normalize URL — ensure it has a protocol
+    if app_url and not app_url.startswith(("http://", "https://")):
+        app_url = "https://" + app_url
+        logging.info("[engine] HAR capture: normalized URL to %s", app_url)
+
+    ws = WORKSPACE_DIR / journey_id
+    ws.mkdir(parents=True, exist_ok=True)
+    har_path = ws / f"{journey_id}_crawl.har"
+
+    logging.info("[engine] HAR capture START  journey_id=%s  app_url=%s", journey_id, app_url)
+
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        context = await browser.new_context(
+            record_har_path=str(har_path),
+            record_har_omit_content=True,   # omit response bodies — headers + params only
+            record_har_url_filter="**/*",    # capture all URLs
+            ignore_https_errors=True,
+        )
+        page = await context.new_page()
+
+        nav_ok = False
+        try:
+            # Use domcontentloaded — NOT networkidle.
+            # Heavy enterprise apps (Guidewire, SAP, Salesforce) constantly poll
+            # and never reach networkidle, causing a timeout before any traffic
+            # is captured.  domcontentloaded fires as soon as the HTML is parsed.
+            await page.goto(app_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            nav_ok = True
+            logging.info("[engine] HAR capture: domcontentloaded  title=%r", await page.title())
+            # Give the app time to fire initial XHR / fetch calls
+            await page.wait_for_timeout(3000)
+        except Exception as nav_exc:
+            logging.warning("[engine] HAR capture navigation error (non-fatal): %s", nav_exc)
+
+        # Attempt login if credentials supplied and page loaded
+        if nav_ok and username:
+            # Try username field
+            username_filled = False
+            for sel in _LOGIN_USERNAME_SELECTORS:
+                try:
+                    loc = page.locator(sel).first
+                    if await loc.is_visible(timeout=5000):
+                        await loc.fill(username)
+                        username_filled = True
+                        logging.info("[engine] HAR capture: filled username via %s", sel)
+                        break
+                except Exception:
+                    continue
+
+            # Try password field
+            if password:
+                for sel in _LOGIN_PASSWORD_SELECTORS:
+                    try:
+                        loc = page.locator(sel).first
+                        if await loc.is_visible(timeout=5000):
+                            await loc.fill(password)
+                            logging.info("[engine] HAR capture: filled password via %s", sel)
+                            break
+                    except Exception:
+                        continue
+
+            # Submit
+            if username_filled:
+                for sel in _LOGIN_SUBMIT_SELECTORS:
+                    try:
+                        loc = page.locator(sel).first
+                        if await loc.is_visible(timeout=5000):
+                            await loc.click()
+                            logging.info("[engine] HAR capture: submitted via %s", sel)
+                            break
+                    except Exception:
+                        continue
+                # Wait for post-login page to load (use load, not networkidle)
+                try:
+                    await page.wait_for_load_state("load", timeout=timeout_ms)
+                except Exception:
+                    pass
+                # Extra settle time so post-login XHR gets captured
+                await page.wait_for_timeout(4000)
+                logging.info("[engine] HAR capture: post-login title=%r", await page.title())
+
+        # Closing the context finalizes the HAR file on disk
+        await context.close()
+        await browser.close()
+
+    # Count entries
+    entry_count = 0
+    if har_path.exists():
+        file_size = har_path.stat().st_size
+        logging.info("[engine] HAR file written: %s  size=%d bytes", har_path, file_size)
+        try:
+            har_data = json.loads(har_path.read_text(encoding="utf-8"))
+            entries = har_data.get("log", {}).get("entries", [])
+            entry_count = len(entries)
+            # Log first few URLs for debugging
+            for e in entries[:5]:
+                url = e.get("request", {}).get("url", "")
+                method = e.get("request", {}).get("method", "")
+                logging.info("[engine] HAR entry: %s %s", method, url[:120])
+        except Exception as parse_exc:
+            logging.warning("[engine] HAR parse error: %s", parse_exc)
+        logging.info("[engine] HAR capture DONE  file=%s  entries=%d", har_path, entry_count)
+    else:
+        logging.warning("[engine] HAR capture completed but file not found at %s", har_path)
+
+    return {
+        "journey_id":  journey_id,
+        "app_url":     app_url,
+        "entry_count": entry_count,
+        "har_path":    str(har_path),
+        "har_url":     f"/script-automation/download/{journey_id}/har",
+    }
+
+
+def capture_har(
+    journey_id: str,
+    app_url: str,
+    username: str = "",
+    password: str = "",
+    timeout_ms: int = 30000,
+) -> Dict[str, Any]:
+    """
+    Launch headless Chromium, navigate to app_url, perform login if credentials
+    are supplied, and record a HAR file to the journey workspace.
+
+    The saved HAR is automatically picked up by generate_logic() on the next
+    /script-automation/logic call for this journey_id — no manual upload needed.
+
+    Returns:
+        journey_id   : str
+        app_url      : str
+        entry_count  : int  — number of captured HTTP entries
+        har_url      : str  — relative download path
+    """
+    import asyncio
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            # Running inside an async context (e.g. FastAPI event loop)
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(
+                    asyncio.run,
+                    _capture_har_async(journey_id, app_url, username, password, timeout_ms),
+                )
+                return future.result(timeout=(timeout_ms / 1000) + 15)
+        else:
+            return loop.run_until_complete(
+                _capture_har_async(journey_id, app_url, username, password, timeout_ms)
+            )
+    except ImportError as exc:
+        raise RuntimeError(
+            "playwright is not installed in the active Python environment. "
+            "Run: pip install playwright && python -m playwright install chromium"
+        ) from exc
+
 
 def run_crawl_enrichment(
     journey_id: str,
