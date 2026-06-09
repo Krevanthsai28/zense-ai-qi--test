@@ -3,6 +3,7 @@ import multer from "multer";
 import { agentController } from "./agent.controller.js";
 import { executionController } from "../execution/execution.controller.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
 import { getRouting } from "../../integrations/ai/agent-routing.js";
 import { getStreamProgress } from "../../integrations/ai/upstream-sse.client.js";
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
@@ -53,6 +54,7 @@ router.post("/:agentCode/cancel", async (req, res) => {
     const taskId = (req.query["task_id"] as string) ?? (req.body as Record<string, unknown>)?.task_id ?? "";
     const qs = taskId ? `?task_id=${encodeURIComponent(taskId)}` : "";
     const url = `${baseUrl}${routing.cancelPath}${qs}`;
+    assertAllowedUpstreamUrl(url);
     const upstream = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -78,7 +80,9 @@ router.get("/:agentCode/health", async (req, res) => {
       return;
     }
     const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
-    const upstream = await fetch(`${baseUrl}/health`, {
+    const healthUrl = `${baseUrl}/health`;
+    assertAllowedUpstreamUrl(healthUrl);
+    const upstream = await fetch(healthUrl, {
       signal: AbortSignal.timeout(5_000),
     });
     const text = await upstream.text();
@@ -100,7 +104,9 @@ router.post("/:agentCode/excel/analyze", async (req, res) => {
       return;
     }
     const baseUrl = resolveBaseUrl(routing.baseUrlEnv);
-    const upstream = await fetch(`${baseUrl}/excel/analyze`, {
+    const excelUrl = `${baseUrl}/excel/analyze`;
+    assertAllowedUpstreamUrl(excelUrl);
+    const upstream = await fetch(excelUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(req.body),
@@ -161,7 +167,9 @@ router.post(
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("X-Accel-Buffering", "no");
 
-      const upstream = await fetch(`${baseUrl}/compare/stream`, {
+      const compareUrl = `${baseUrl}/compare/stream`;
+      assertAllowedUpstreamUrl(compareUrl);
+      const upstream = await fetch(compareUrl, {
         method: "POST",
         body: form as unknown as BodyInit,
         signal: AbortSignal.timeout(5 * 60_000),
@@ -211,6 +219,7 @@ router.get("/visual-detector/artifacts/:runId/*path", async (req, res) => {
       return;
     }
     const upstreamUrl = `${baseUrl}/api/artifacts/${req.params.runId}/${artifactPath}`;
+    assertAllowedUpstreamUrl(upstreamUrl);
     const upstream = await fetch(upstreamUrl, { signal: AbortSignal.timeout(30_000) });
     if (!upstream.ok) {
       res.status(upstream.status).json({ message: "Artifact not found" });

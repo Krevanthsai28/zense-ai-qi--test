@@ -1,6 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { authRoutes } from "../modules/auth/auth.routes.js";
+import { originGuard } from "../middlewares/csrf.middleware.js";
 import { agentRoutes } from "../modules/agent/agent.routes.js";
 import { sectorRoutes } from "../modules/sector/sector.routes.js";
 import { executionRoutes } from "../modules/execution/execution.routes.js";
@@ -15,8 +16,13 @@ import { kbRoutes } from "../modules/kb/kb.routes.js";
 import { riaRoutes } from "../modules/ria/ria.routes.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 import { toolProbeRoutes } from "../modules/tool-probe/tool-probe.routes.js";
+import { userPreferencesRoutes } from "../modules/user-preferences/user-preferences.routes.js";
+import { customPromptRoutes } from "../modules/custom-prompt/custom-prompt.routes.js";
 
 const router = Router();
+
+// CSRF: reject cross-site mutating requests before they hit any route.
+router.use(originGuard);
 
 // Auth (public + protected; handled inside the router)
 router.use("/auth", authRoutes);
@@ -49,5 +55,7 @@ router.use("/llm", requireAuth, llmRoutes);
 router.use("/kb", requireAuth, kbRoutes);
 router.use("/ria", requireAuth, riaRoutes);
 router.use("/tools", requireAuth, toolProbeRoutes);
+router.use("/users", requireAuth, userPreferencesRoutes);
+router.use("/prompts", requireAuth, customPromptRoutes);
 
 export const apiRoutes = router;

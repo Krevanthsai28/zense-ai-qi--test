@@ -149,20 +149,21 @@ export default function SettingsPage() {
     const p = getConfiguredLLMProviders();
     setProviders(p);
 
-    const existing = getRiaConfig();
-    if (existing) {
-      setRiaProvider(existing.providerId);
-      setRiaModel(existing.model);
-      setRiaLightModel(existing.lightModel || "");
-      setRiaKBDomains(existing.kbDomains);
-    } else {
-      setRiaKBDomains(getDefaultKBDomains(sector as SectorId | null));
-      if (p.length > 0) {
-        setRiaProvider(p[0].providerId);
-        setRiaModel(p[0].defaultModel);
+    void getRiaConfig().then((existing) => {
+      if (existing) {
+        setRiaProvider(existing.providerId);
+        setRiaModel(existing.model);
+        setRiaLightModel(existing.lightModel || "");
+        setRiaKBDomains(existing.kbDomains);
+      } else {
+        setRiaKBDomains(getDefaultKBDomains(sector as SectorId | null));
+        if (p.length > 0) {
+          setRiaProvider(p[0].providerId);
+          setRiaModel(p[0].defaultModel);
+        }
       }
-    }
-    setRiaConfigured(isRiaConfigured());
+      setRiaConfigured(isRiaConfigured());
+    });
 
     setTheme(getTheme());
     setNotificationsEnabled(getNotifPref());
@@ -197,12 +198,17 @@ export default function SettingsPage() {
       kbDomains: riaKBDomains,
       updatedAt: new Date().toISOString(),
     };
-    saveRiaConfig(config);
-    setRiaConfigured(true);
-    toast.success("ZenRia configuration saved", {
-      description: `Model: ${riaModel} | KB: ${riaKBDomains.join(", ")}`,
-    });
-    setRiaSaving(false);
+    try {
+      await saveRiaConfig(config);
+      setRiaConfigured(true);
+      toast.success("ZenRia configuration saved", {
+        description: `Model: ${riaModel} | KB: ${riaKBDomains.join(", ")}`,
+      });
+    } catch {
+      toast.error("Failed to save ZenRia configuration");
+    } finally {
+      setRiaSaving(false);
+    }
   };
 
   const toggleKBDomain = (domain: string) => {

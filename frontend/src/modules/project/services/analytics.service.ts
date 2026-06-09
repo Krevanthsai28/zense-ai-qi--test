@@ -11,8 +11,7 @@ import {
   type PipelineRun,
   type AgentOutput,
 } from "./pipeline-data.service";
-
-const PROJECTS_KEY = "zenseai_projects";
+import { getProjectsCache } from "./projects-cache";
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -271,18 +270,12 @@ export function getPipelineRunSummaries(projectIds?: string[]): PipelineRunSumma
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getProjectsMap(): Record<string, any> {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(PROJECTS_KEY);
-    if (!raw) return {};
-    const list = JSON.parse(raw);
-    const map: Record<string, unknown> = {};
-    for (const p of list) {
-      map[p.id] = p;
-    }
-    return map;
-  } catch {
-    return {};
+  const list = getProjectsCache();
+  const map: Record<string, unknown> = {};
+  for (const p of list) {
+    map[p.id] = p;
   }
+  return map;
 }
 
 function findPipelineRunForAgent(

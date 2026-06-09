@@ -13,8 +13,7 @@ import {
   type AgentOutput,
   type PipelineRun,
 } from "./pipeline-data.service";
-
-const PROJECTS_KEY = "zenseai_projects";
+import { getProjectsCache } from "./projects-cache";
 
 // ── Common Types ──────────────────────────────────────────────────
 
@@ -699,16 +698,10 @@ export function computeAggregateStats(): AggregateStats {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getProjectsMap(): Record<string, any> {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(PROJECTS_KEY);
-    if (!raw) return {};
-    const list = JSON.parse(raw);
-    const map: Record<string, unknown> = {};
-    for (const p of list) map[p.id] = p;
-    return map;
-  } catch {
-    return {};
-  }
+  const list = getProjectsCache();
+  const map: Record<string, unknown> = {};
+  for (const p of list) map[p.id] = p;
+  return map;
 }
 
 function formatAgentName(agentId: string): string {

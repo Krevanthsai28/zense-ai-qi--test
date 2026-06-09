@@ -116,7 +116,7 @@ export function ToolDetectionPanel({ requiredTools, onConfigured }: ToolDetectio
       for (const toolId of requiredTools) {
         const info = result.tools[toolId];
         if (info?.status === "running" && info.url && !isSecurityToolConfigured(toolId)) {
-          autoConfigureSecurityTool(toolId, info.url);
+          await autoConfigureSecurityTool(toolId, info.url);
           setConfigured((prev) => new Set([...prev, toolId]));
           onConfigured?.(toolId, info.url);
         }
@@ -129,8 +129,8 @@ export function ToolDetectionPanel({ requiredTools, onConfigured }: ToolDetectio
   }, [requiredTools, onConfigured]);
 
   const handleAutoConfig = useCallback(
-    (toolId: SecurityToolId, url: string) => {
-      autoConfigureSecurityTool(toolId, url);
+    async (toolId: SecurityToolId, url: string) => {
+      await autoConfigureSecurityTool(toolId, url);
       setConfigured((prev) => new Set([...prev, toolId]));
       onConfigured?.(toolId, url);
     },

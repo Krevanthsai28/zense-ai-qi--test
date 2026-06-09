@@ -33,6 +33,7 @@ export type AgentMinAggregateOutputType = {
   baseUrlEnv: string | null
   transport: $Enums.AgentTransport | null
   isActive: boolean | null
+  isDummy: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -46,6 +47,7 @@ export type AgentMaxAggregateOutputType = {
   baseUrlEnv: string | null
   transport: $Enums.AgentTransport | null
   isActive: boolean | null
+  isDummy: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -59,6 +61,7 @@ export type AgentCountAggregateOutputType = {
   baseUrlEnv: number
   transport: number
   isActive: number
+  isDummy: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -74,6 +77,7 @@ export type AgentMinAggregateInputType = {
   baseUrlEnv?: true
   transport?: true
   isActive?: true
+  isDummy?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -87,6 +91,7 @@ export type AgentMaxAggregateInputType = {
   baseUrlEnv?: true
   transport?: true
   isActive?: true
+  isDummy?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -100,6 +105,7 @@ export type AgentCountAggregateInputType = {
   baseUrlEnv?: true
   transport?: true
   isActive?: true
+  isDummy?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -186,6 +192,7 @@ export type AgentGroupByOutputType = {
   baseUrlEnv: string | null
   transport: $Enums.AgentTransport
   isActive: boolean
+  isDummy: boolean
   createdAt: Date
   updatedAt: Date
   _count: AgentCountAggregateOutputType | null
@@ -220,6 +227,7 @@ export type AgentWhereInput = {
   baseUrlEnv?: Prisma.StringNullableFilter<"Agent"> | string | null
   transport?: Prisma.EnumAgentTransportFilter<"Agent"> | $Enums.AgentTransport
   isActive?: Prisma.BoolFilter<"Agent"> | boolean
+  isDummy?: Prisma.BoolFilter<"Agent"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
   tenants?: Prisma.TenantAgentListRelationFilter
@@ -237,6 +245,7 @@ export type AgentOrderByWithRelationInput = {
   baseUrlEnv?: Prisma.SortOrderInput | Prisma.SortOrder
   transport?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  isDummy?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   tenants?: Prisma.TenantAgentOrderByRelationAggregateInput
@@ -257,6 +266,7 @@ export type AgentWhereUniqueInput = Prisma.AtLeast<{
   baseUrlEnv?: Prisma.StringNullableFilter<"Agent"> | string | null
   transport?: Prisma.EnumAgentTransportFilter<"Agent"> | $Enums.AgentTransport
   isActive?: Prisma.BoolFilter<"Agent"> | boolean
+  isDummy?: Prisma.BoolFilter<"Agent"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
   tenants?: Prisma.TenantAgentListRelationFilter
@@ -274,6 +284,7 @@ export type AgentOrderByWithAggregationInput = {
   baseUrlEnv?: Prisma.SortOrderInput | Prisma.SortOrder
   transport?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  isDummy?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.AgentCountOrderByAggregateInput
@@ -293,6 +304,7 @@ export type AgentScalarWhereWithAggregatesInput = {
   baseUrlEnv?: Prisma.StringNullableWithAggregatesFilter<"Agent"> | string | null
   transport?: Prisma.EnumAgentTransportWithAggregatesFilter<"Agent"> | $Enums.AgentTransport
   isActive?: Prisma.BoolWithAggregatesFilter<"Agent"> | boolean
+  isDummy?: Prisma.BoolWithAggregatesFilter<"Agent"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Agent"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Agent"> | Date | string
 }
@@ -306,6 +318,7 @@ export type AgentCreateInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentCreateNestedManyWithoutAgentInput
@@ -323,6 +336,7 @@ export type AgentUncheckedCreateInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutAgentInput
@@ -340,6 +354,7 @@ export type AgentUpdateInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUpdateManyWithoutAgentNestedInput
@@ -357,6 +372,7 @@ export type AgentUncheckedUpdateInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUncheckedUpdateManyWithoutAgentNestedInput
@@ -374,6 +390,7 @@ export type AgentCreateManyInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -387,6 +404,7 @@ export type AgentUpdateManyMutationInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -400,6 +418,7 @@ export type AgentUncheckedUpdateManyInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -413,6 +432,7 @@ export type AgentCountOrderByAggregateInput = {
   baseUrlEnv?: Prisma.SortOrder
   transport?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  isDummy?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -426,6 +446,7 @@ export type AgentMaxOrderByAggregateInput = {
   baseUrlEnv?: Prisma.SortOrder
   transport?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  isDummy?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -439,6 +460,7 @@ export type AgentMinOrderByAggregateInput = {
   baseUrlEnv?: Prisma.SortOrder
   transport?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  isDummy?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -517,6 +539,7 @@ export type AgentCreateWithoutTenantsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   executions?: Prisma.ExecutionCreateNestedManyWithoutAgentInput
@@ -533,6 +556,7 @@ export type AgentUncheckedCreateWithoutTenantsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutAgentInput
@@ -565,6 +589,7 @@ export type AgentUpdateWithoutTenantsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   executions?: Prisma.ExecutionUpdateManyWithoutAgentNestedInput
@@ -581,6 +606,7 @@ export type AgentUncheckedUpdateWithoutTenantsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   executions?: Prisma.ExecutionUncheckedUpdateManyWithoutAgentNestedInput
@@ -597,6 +623,7 @@ export type AgentCreateWithoutExecutionsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentCreateNestedManyWithoutAgentInput
@@ -613,6 +640,7 @@ export type AgentUncheckedCreateWithoutExecutionsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutAgentInput
@@ -645,6 +673,7 @@ export type AgentUpdateWithoutExecutionsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUpdateManyWithoutAgentNestedInput
@@ -661,6 +690,7 @@ export type AgentUncheckedUpdateWithoutExecutionsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUncheckedUpdateManyWithoutAgentNestedInput
@@ -677,6 +707,7 @@ export type AgentCreateWithoutPipelineAgentsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentCreateNestedManyWithoutAgentInput
@@ -693,6 +724,7 @@ export type AgentUncheckedCreateWithoutPipelineAgentsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutAgentInput
@@ -725,6 +757,7 @@ export type AgentUpdateWithoutPipelineAgentsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUpdateManyWithoutAgentNestedInput
@@ -741,6 +774,7 @@ export type AgentUncheckedUpdateWithoutPipelineAgentsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUncheckedUpdateManyWithoutAgentNestedInput
@@ -757,6 +791,7 @@ export type AgentCreateWithoutAgentOutputsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentCreateNestedManyWithoutAgentInput
@@ -773,6 +808,7 @@ export type AgentUncheckedCreateWithoutAgentOutputsInput = {
   baseUrlEnv?: string | null
   transport?: $Enums.AgentTransport
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   tenants?: Prisma.TenantAgentUncheckedCreateNestedManyWithoutAgentInput
@@ -805,6 +841,7 @@ export type AgentUpdateWithoutAgentOutputsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUpdateManyWithoutAgentNestedInput
@@ -821,6 +858,7 @@ export type AgentUncheckedUpdateWithoutAgentOutputsInput = {
   baseUrlEnv?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   transport?: Prisma.EnumAgentTransportFieldUpdateOperationsInput | $Enums.AgentTransport
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isDummy?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   tenants?: Prisma.TenantAgentUncheckedUpdateManyWithoutAgentNestedInput
@@ -895,6 +933,7 @@ export type AgentSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   baseUrlEnv?: boolean
   transport?: boolean
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   tenants?: boolean | Prisma.Agent$tenantsArgs<ExtArgs>
@@ -913,6 +952,7 @@ export type AgentSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   baseUrlEnv?: boolean
   transport?: boolean
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["agent"]>
@@ -926,6 +966,7 @@ export type AgentSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   baseUrlEnv?: boolean
   transport?: boolean
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["agent"]>
@@ -939,11 +980,12 @@ export type AgentSelectScalar = {
   baseUrlEnv?: boolean
   transport?: boolean
   isActive?: boolean
+  isDummy?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type AgentOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "code" | "name" | "description" | "version" | "baseUrlEnv" | "transport" | "isActive" | "createdAt" | "updatedAt", ExtArgs["result"]["agent"]>
+export type AgentOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "code" | "name" | "description" | "version" | "baseUrlEnv" | "transport" | "isActive" | "isDummy" | "createdAt" | "updatedAt", ExtArgs["result"]["agent"]>
 export type AgentInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   tenants?: boolean | Prisma.Agent$tenantsArgs<ExtArgs>
   executions?: boolean | Prisma.Agent$executionsArgs<ExtArgs>
@@ -971,6 +1013,7 @@ export type $AgentPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     baseUrlEnv: string | null
     transport: $Enums.AgentTransport
     isActive: boolean
+    isDummy: boolean
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["agent"]>
@@ -1408,6 +1451,7 @@ export interface AgentFieldRefs {
   readonly baseUrlEnv: Prisma.FieldRef<"Agent", 'String'>
   readonly transport: Prisma.FieldRef<"Agent", 'AgentTransport'>
   readonly isActive: Prisma.FieldRef<"Agent", 'Boolean'>
+  readonly isDummy: Prisma.FieldRef<"Agent", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"Agent", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Agent", 'DateTime'>
 }

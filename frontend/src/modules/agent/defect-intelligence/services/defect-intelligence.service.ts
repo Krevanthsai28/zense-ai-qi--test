@@ -1,5 +1,4 @@
 import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent, TestCaseDetail } from "../types";
-import { getConnectedSources } from "@/modules/integrations/services/integration.service";
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
@@ -414,27 +413,8 @@ export function exportAllDefectsAsJSON(
 }
 
 // ─── Jira Integration ────────────────────────────────────────────────────────
-
-export function getJiraConfig(): { baseUrl: string; email: string; apiToken: string; projectKey: string } | null {
-  try {
-    const sources = getConnectedSources();
-    const jira = sources.find(s => s.id === "jira");
-    if (!jira || !jira.email || !jira.apiTokenMasked) return null;
-    // Read actual token from localStorage
-    const raw = localStorage.getItem("zenseai_source_api_tokens");
-    const tokens: Record<string, string> = raw ? JSON.parse(raw) : {};
-    const token = tokens["jira"];
-    if (!token) return null;
-    return {
-      baseUrl: (jira as unknown as Record<string, unknown>).baseUrl as string || "",
-      email: jira.email,
-      apiToken: token,
-      projectKey: (jira as unknown as Record<string, unknown>).projectKey as string || "",
-    };
-  } catch {
-    return null;
-  }
-}
+// Raw Jira credentials live in the backend's encrypted source-integration
+// store; the upstream agent reads them via server-side injection.
 
 export async function pushDefectToJira(
   cluster: Parameters<typeof buildDefectTicket>[0],

@@ -4,6 +4,7 @@ import type { Response as ExpressResponse } from "express";
 // the npm `undici` package throws "InvalidArgumentError: invalid onRequestStart method".
 import { Agent, fetch } from "undici";
 import { resolveBaseUrl } from "./upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "./ssrf-guard.js";
 import { logger } from "../../core/logger/index.js";
 import { AppError } from "../../core/errors/index.js";
 
@@ -87,6 +88,7 @@ export interface SSERelayOutcome {
 export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
   const baseUrl = resolveBaseUrl(args.baseUrlEnv);
   const url = `${baseUrl}${args.path.startsWith("/") ? args.path : `/${args.path}`}`;
+  assertAllowedUpstreamUrl(url);
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = args.label ?? "sse-upstream";
   const startedAt = Date.now();
