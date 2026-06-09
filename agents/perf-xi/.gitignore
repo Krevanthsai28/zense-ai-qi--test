@@ -148,6 +148,9 @@ Thumbs.db
 
 workspace/
 
+# Reference JMX/HAR files — local only, not committed
+script_automation/Reference/
+
 # ChromaDB vector store cache (runtime-generated, not source code)
 greenfield_workload/models/chromadb/
 greenfield_workload/models/

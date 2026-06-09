@@ -44,6 +44,49 @@ If no `crawl_enrichment.json` is present, operate in inference-only mode (existi
 
 ---
 
+### HAR / CURL Input (Optional — WebApp only)
+
+To eliminate hallucination and ensure every request body and header is grounded in real recorded traffic, an **optional HAR file or CURL command** may be supplied alongside the journey JSON.
+
+#### When provided in the user prompt as `--- HAR REQUEST MANIFEST ---`
+
+The Python engine pre-parses the `.har` file and injects a structured manifest block directly into your prompt. Each entry in the manifest lists:
+- `URL` — full URL of the recorded request
+- `Method` — HTTP method
+- `Headers` — request headers (pseudo-headers like `:authority`, `:method`, `:path`, `:scheme` are already stripped)
+- `Body Params` — parsed body parameters (from `postData.params[]` or URL-decoded `postData.text`)
+
+**Matching rules — apply these when the HAR manifest is present:**
+
+| Condition | Action |
+|-----------|--------|
+| Journey step endpoint path matches a HAR entry URL path (exact or suffix match) AND methods match | Populate `request.headers` and `request.body_params` from that HAR entry |
+| Multiple HAR entries match — pick the one whose URL path is the longest match | Use the most specific match |
+| HAR entry has `postData.params[]` | Each param becomes a `body_params` entry; `encoded: false`, `content_type: "text/plain"`, `include: true` |
+| HAR entry has `postData.text` (raw form-encoded string) | URL-decode and split on `&` then `=` to produce `body_params` entries |
+| A param value looks like a session/CSRF token (e.g. contains `token`, `csrf`, `session`, long hex/base64 string) | Replace value with `${paramName}` syntax, add `paramName` to the step's `extract[]` (if this is where it originates) or `use[]` (if consumed), and add a correlation note |
+| HAR entry has no body / method is GET or DELETE | `body_params: []`, populate `headers` only |
+| No HAR entry matches a journey step | `body_params: []`, `headers: {}`, add assumption: *"No matching HAR entry found for this step; body parameters could not be determined from recorded traffic."* |
+
+**Header filtering rules:**
+- Omit pseudo-headers: `:authority`, `:method`, `:path`, `:scheme`
+- Omit redundant browser-generated headers that add no value for scripting: `sec-fetch-dest`, `sec-fetch-mode`, `sec-fetch-site`, `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`, `priority`
+- **Keep:** `content-type`, `accept`, `accept-language`, `origin`, `referer`, `user-agent`, `authorization`, `x-*` (any custom headers), `cookie` (if present and session-scoped)
+
+#### When provided as a CURL command (text in the prompt)
+
+If a raw CURL command string is included, extract the following from it:
+- `-H "name: value"` → add to `request.headers`
+- `--data` / `-d` / `--data-urlencode` value → parse as form-encoded body, split on `&` then `=`, produce `body_params`
+- `--url` or positional URL arg → use as the endpoint for this step
+
+#### When neither HAR nor CURL is provided
+
+- Set `body_params: []` and `headers: {}` on all steps
+- Add an entry to `assumptions[]`: *"No HAR file or CURL command was provided. Body parameters and headers could not be determined from recorded traffic. Provide a .har recording or CURL command for accurate parameterization."*
+
+---
+
 ### Journey JSON
 
 You will receive the following information:
@@ -207,6 +250,107 @@ You will receive the following information:
 ```
 
 ---
+## Application-Specific Pattern Recognition
+
+Before processing, examine `meta.application_url` (or the input journey JSON) to identify the application framework. Apply the matching rules below **in addition to** any HAR/CURL data.
+
+### Guidewire PolicyCenter / ClaimCenter / BillingCenter / InsuranceSuite
+
+Detection: URL contains `.guidewire.net`, `PolicyCenter.do`, `ClaimCenter.do`, `BillingCenter.do`, `ContactManager.do`, or `ProducerEngage`.
+
+**When detected, apply these rules regardless of whether a HAR file is provided:**
+
+| Rule | Value |
+|------|-------|
+| Endpoint for ALL GET and POST steps | The `.do` path extracted from `meta.application_url` (e.g. `/PolicyCenter.do`). NEVER output `NEEDS_INSPECTION` for Guidewire. |
+| HTTP method for page navigation | `GET` |
+| HTTP method for any user action (button click, form submit, menu selection) | `POST` |
+| `content-type` header for POST | `application/x-www-form-urlencoded;charset=UTF-8` |
+| CSRF token extraction regex | `'csrfToken' value='(.+?)'` applied to every response |
+| Correlation variable naming | Sequential: `C01_csrfToken`, `C02_csrfToken`, … (increment per step) |
+
+**Guidewire standard POST body params** — every POST step MUST include all of these (use empty string `""` for unknown values, parameterize dynamic ones):
+
+```json
+[
+  { "name": "csrfToken",             "value": "${C{NN}_csrfToken}",   "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "eventSource",           "value": "{GW_ACTION_ID}",       "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "eventTarget",           "value": "",                     "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "paging",                "value": "",                     "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "gw-util--headers",      "value": "",                     "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "gw-util--treeview",     "value": "",                     "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "gw-util--preferences",  "value": "",                     "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "gw-language",           "value": "en_US",                "encoded": false, "content_type": "text/plain", "include": true },
+  { "name": "gw-locale",             "value": "en_US",                "encoded": false, "content_type": "text/plain", "include": true }
+]
+```
+
+**`eventSource` values** — derive from the journey step action name. Use the Guidewire naming convention `{Screen}-{DV/LV/Button}_act`. Examples:
+
+| Journey step action | `eventSource` value |
+|---------------------|---------------------|
+| Login / Submit login | `Login-LoginScreen-LoginDV-submit_act` |
+| New Account | `TabBar-AccountTab-AccountTab_NewAccount_act` |
+| Search Account | `NewAccount-NewAccountScreen-NewAccountSearchDV-search_act` |
+| New Submission | `AccountFile-AccountFileSummary-AccountFileSummaryScreen-NewSubmission_act` |
+| Select Product | `NewSubmission-NewSubmissionScreen-OfferingDV-submit_act` |
+| Policyholder screen | `Submission-PolicyInfoScreen-submit_act` |
+| Driver/Vehicle screen | `Submission-PADriversScreen-submit_act` or `Submission-PAVehiclesScreen-submit_act` |
+| Coverage screen | `Submission-PACoveragesScreen-submit_act` |
+| Quote | `Submission-QuotingScreen-quote_act` |
+| Issue Policy | `Submission-IssuanceScreen-issuePolicy_act` |
+
+For login, also add these body params:
+```json
+[
+  { "name": "Login-LoginScreen-LoginDV-username", "value": "${username}", ... },
+  { "name": "Login-LoginScreen-LoginDV-password", "value": "${password}", ... },
+  { "name": "QuickJump", "value": "", ... }
+]
+```
+
+For any dashboard step (post-login landing page), also add the dashboard filter params:
+```json
+[
+  { "name": "Underwriter_MySummary-UnderwriterMySummaryDashboard-MyActivitiesListViewTile-MyActivitiesListViewTile_LV-activitiesFilter", "value": "NamedFilter/All open", ... },
+  { "name": "Underwriter_MySummary-UnderwriterMySummaryDashboard-MySubmissionsListViewTile-MySubmissionsListViewTile_LV-submissionsFilter", "value": "NamedFilter/Open with activity for me", ... }
+]
+```
+
+**Tab bar params** — include on all POST steps that navigate via the menu bar:
+```json
+[
+  { "name": "TabBar-AccountTab-AccountTab_AccountNumberSearchItem", "value": "", ... },
+  { "name": "TabBar-PolicyTab-PolicyTab_SubmissionNumberSearchItem", "value": "", ... },
+  { "name": "TabBar-PolicyTab-PolicyTab_PolicyRetrievalItem", "value": "", ... },
+  { "name": "QuickJump", "value": "", ... }
+]
+```
+
+**Guidewire standard headers for POST steps:**
+```json
+{
+  "accept": "*/*",
+  "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
+  "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+  "origin": "{base_url_with_protocol}",
+  "referer": "{base_url_with_protocol}{dot_do_path}"
+}
+```
+
+**Guidewire standard headers for GET steps:**
+```json
+{
+  "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+  "upgrade-insecure-requests": "1",
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
+}
+```
+
+> **If a HAR manifest IS also provided:** use HAR data to override and refine the values above. HAR data takes precedence over the defaults above for any param that appears in both.
+
+---
+
 ## Core Processing Framework
 
 The scenario must be processed using the following **5-step reasoning pipeline** and then **serialized** to JSON with an accompanying HTML report.:
@@ -431,7 +575,19 @@ Produce **two synchronized artifacts**:
       "think_time": true,
       "request": {
         "method": "GET | POST | PUT | DELETE | PATCH | NONE",
-        "endpoint": "string (optional)"
+        "endpoint": "string (optional)",
+        "headers": {
+          "<header-name>": "<header-value>"
+        },
+        "body_params": [
+          {
+            "name": "string — parameter name",
+            "value": "string — static value, or ${varName} for dynamic/session values",
+            "encoded": false,
+            "content_type": "text/plain",
+            "include": true
+          }
+        ]
       },
       "form_interactions": [
         {
@@ -637,8 +793,22 @@ Produce **two synchronized artifacts**:
       "think_time": false,
       "request": {
         "method": "POST",
-        "endpoint": "/auth/validate"
-      }
+        "endpoint": "/auth/validate",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "accept": "*/*",
+          "origin": "${base_url}",
+          "referer": "${base_url}/auth/login"
+        },
+        "body_params": [
+          { "name": "csrfToken",  "value": "${C01_csrfToken}", "encoded": false, "content_type": "text/plain", "include": true },
+          { "name": "username",   "value": "${username}",      "encoded": false, "content_type": "text/plain", "include": true },
+          { "name": "password",   "value": "${password}",      "encoded": false, "content_type": "text/plain", "include": true },
+          { "name": "eventSource","value": "Login-LoginScreen-LoginDV-submit_act", "encoded": false, "content_type": "text/plain", "include": true }
+        ]
+      },
+      "use": ["C01_csrfToken"],
+      "extract": []
     },
     {
       "number": 6,
@@ -889,6 +1059,22 @@ Produce **two synchronized artifacts**:
 - Include **correlation and parameterization markers**
 - Consider **realistic user behavior** (think times, navigation flow)
 - Always end with **explicit validation**
+
+### Body Params & Headers Rules (WebApp)
+
+| Step method | `headers` | `body_params` |
+|-------------|-----------|---------------|
+| `NONE` | `{}` (always empty — no HTTP transaction) | `[]` (always empty) |
+| `GET` / `DELETE` / `HEAD` | Populate from HAR/CURL if available | `[]` (always empty) |
+| `POST` / `PUT` / `PATCH` | Populate from HAR/CURL if available | **MUST populate** when HAR/CURL is available; `[]` only when no source provided |
+
+**CSRF / session tokens:**
+- Any param whose name contains `csrf`, `token`, `session`, `nonce`, or whose value is a long (≥ 16 char) hex or base64 string, MUST have its value replaced with `${paramName}` syntax
+- The originating step (where the token is first seen in response) must have the token name in `extract[]`
+- Downstream steps consuming the token must have it in `use[]`
+- Add a matching entry to `correlation_points[]`
+
+**Do NOT invent body params or headers that are not present in the HAR/CURL source.** If the source is absent, document this in `assumptions[]`.
 
 ---
 

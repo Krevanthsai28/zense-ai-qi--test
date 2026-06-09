@@ -40,7 +40,7 @@ const MAU_BENCHMARKS: Record<string, MauBenchmarkRow[]> = {
   ],
   mcs: [
     { category: "Internal / Supply Chain",       userType: "Employees, vendors", systems: "SCM, POS, inventory",               mauRange: "50K – 300K",  representativeMau: 150_000    },
-    { category: "Mid-scale E-commerce",          userType: "Customers",          systems: "Regional retail, food apps",        mauRange: "200K – 800K", representativeMau: 500_000    },
+    { category: "Mid-scale",                      userType: "Customers",          systems: "Regional retail, food apps",        mauRange: "200K – 800K", representativeMau: 500_000    },
     { category: "High-scale Consumer Platforms", userType: "Mass users",          systems: "Amazon, Swiggy",                    mauRange: "5M – 100M+",  representativeMau: 15_000_000 },
   ],
   hls: [

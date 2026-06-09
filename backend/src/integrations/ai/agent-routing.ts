@@ -77,6 +77,7 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
       "script-generate": "/script-automation/generate",
       "script-fix": "/script-automation/fix",
       "script-crawl": "/script-automation/crawl",
+      "script-capture-har": "/script-automation/capture-har",
     },
   },
   "game-xi": {
