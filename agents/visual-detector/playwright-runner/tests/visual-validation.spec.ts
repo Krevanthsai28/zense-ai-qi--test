@@ -6,6 +6,22 @@ import { info } from "../src/config/logger";
 import * as fs from "fs";
 import * as path from "path";
 import type { TestInfo, Page } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { request as playwrightRequest } from "@playwright/test";
+
+/**
+ * Resolve the directory the backend points us at for axe + link-health JSON.
+ * When MK_EXTRAS_DIR is unset (e.g. running tests locally without the agent
+ * backend) we fall back to `test-results/mk-extras/` inside the workspace so
+ * the data still lands somewhere inspectable.
+ */
+function getExtrasDir(testInfo: TestInfo): string {
+  const dir =
+    process.env.MK_EXTRAS_DIR ||
+    path.join(testInfo.config.rootDir, "test-results", "mk-extras");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 initEnvConfig();
 
@@ -384,5 +400,271 @@ test.describe("Page Validation", () => {
       timeout: 30000,
       animations: "disabled",
     });
+  });
+
+  test("accessibility audit (axe-core)", async ({ page }, testInfo: TestInfo) => {
+    info("Test 3: Accessibility audit via axe-core (DOM-based, deterministic)");
+
+    await page.evaluate(() =>
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" }),
+    );
+    await page.waitForTimeout(400);
+
+    // WCAG 2.1 / 2.2 — A + AA. Tag set covers what MK asked for: contrast, alt,
+    // ARIA, screen-reader logic. Easy to widen later if MK targets AAA.
+    const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+    const axe = new AxeBuilder({ page }).withTags(tags);
+
+    let results;
+    try {
+      results = await axe.analyze();
+    } catch (err) {
+      info(`⚠️ axe analysis failed: ${(err as Error).message}`);
+      // Surface a structured "failed-to-run" payload so the UI still has something to show
+      const extrasDir = getExtrasDir(testInfo);
+      fs.writeFileSync(
+        path.join(extrasDir, "axe-results.json"),
+        JSON.stringify({
+          status: "error",
+          error: (err as Error).message,
+          tags,
+        }, null, 2),
+      );
+      return;
+    }
+
+    const trimmedViolations = results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      description: v.description,
+      help: v.help,
+      helpUrl: v.helpUrl,
+      tags: v.tags,
+      nodes: v.nodes.slice(0, 10).map((n) => ({
+        target: n.target,
+        html: typeof n.html === "string" ? n.html.slice(0, 500) : "",
+        failureSummary: n.failureSummary,
+      })),
+      nodeCount: v.nodes.length,
+    }));
+
+    // Passed rules — capture the rule metadata + a sample of element selectors
+    // so the UI can drill down into "what did axe actually check?" without
+    // bloating the JSON with every passing node's full HTML.
+    const trimmedPasses = results.passes.map((p) => ({
+      id: p.id,
+      description: p.description,
+      help: p.help,
+      helpUrl: p.helpUrl,
+      tags: p.tags,
+      nodeCount: p.nodes.length,
+      sampleTargets: p.nodes.slice(0, 5).map((n) => n.target),
+    }));
+
+    const byImpact = trimmedViolations.reduce<Record<string, number>>((acc, v) => {
+      const k = v.impact || "minor";
+      acc[k] = (acc[k] || 0) + 1;
+      return acc;
+    }, {});
+
+    const payload = {
+      status: "ok" as const,
+      url: results.url,
+      timestamp: results.timestamp,
+      tags,
+      totals: {
+        violations: trimmedViolations.length,
+        passes: results.passes.length,
+        incomplete: results.incomplete.length,
+        inapplicable: results.inapplicable.length,
+        byImpact,
+      },
+      violations: trimmedViolations,
+      passes: trimmedPasses,
+      // Incomplete = axe ran the rule but couldn't decide deterministically
+      // (e.g., color-contrast over a background-image, partial transparency,
+      // canvas-rendered text). Particularly important on fashion sites where
+      // a lot of hero CTAs overlay imagery — the user expects to see contrast
+      // here, so we surface the same metadata as passes.
+      incomplete: results.incomplete.map((v) => ({
+        id: v.id,
+        impact: v.impact,
+        description: v.description,
+        help: v.help,
+        helpUrl: v.helpUrl,
+        tags: v.tags,
+        nodeCount: v.nodes.length,
+        sampleTargets: v.nodes.slice(0, 5).map((n) => n.target),
+      })),
+    };
+
+    const extrasDir = getExtrasDir(testInfo);
+    fs.writeFileSync(
+      path.join(extrasDir, "axe-results.json"),
+      JSON.stringify(payload, null, 2),
+    );
+
+    await testInfo.attach("axe-results", {
+      body: JSON.stringify(payload, null, 2),
+      contentType: "application/json",
+    });
+
+    info(
+      `Axe: ${trimmedViolations.length} violations ` +
+        `(critical=${byImpact.critical || 0}, serious=${byImpact.serious || 0}, ` +
+        `moderate=${byImpact.moderate || 0}, minor=${byImpact.minor || 0}), ` +
+        `${results.passes.length} passes`,
+    );
+  });
+
+  test("broken-link health check", async ({ page }, testInfo: TestInfo) => {
+    info("Test 4: Broken-link health check (HTTP 200 audit on page links)");
+
+    await page.evaluate(() =>
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" }),
+    );
+    await page.waitForTimeout(400);
+
+    const pageUrl = page.url();
+    let pageOrigin = "";
+    try {
+      pageOrigin = new URL(pageUrl).origin;
+    } catch {
+      pageOrigin = "";
+    }
+
+    const includeExternal = process.env.MK_LINK_CHECK_EXTERNAL === "true";
+
+    // Pull unique, http(s)-only hrefs from the rendered DOM
+    const hrefs: string[] = await page.$$eval("a[href]", (els) => {
+      const seen = new Set<string>();
+      for (const el of els) {
+        const a = el as HTMLAnchorElement;
+        const href = a.href;
+        if (!href) continue;
+        if (
+          href.startsWith("javascript:") ||
+          href.startsWith("mailto:") ||
+          href.startsWith("tel:") ||
+          href === "#" ||
+          href.endsWith("#")
+        ) continue;
+        if (!href.startsWith("http")) continue;
+        seen.add(href);
+      }
+      return Array.from(seen);
+    });
+
+    const targets = includeExternal
+      ? hrefs
+      : hrefs.filter((h) => {
+          try {
+            return new URL(h).origin === pageOrigin;
+          } catch {
+            return false;
+          }
+        });
+
+    info(
+      `Link check: probing ${targets.length} links ` +
+        `(of ${hrefs.length} total, includeExternal=${includeExternal})`,
+    );
+
+    // Use a fresh APIRequestContext so we don't inherit any auth state that
+    // would mask real 401/403s on external links.
+    const apiContext = await playwrightRequest.newContext({
+      ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { "User-Agent": "ZensaAI-VisualXI-LinkChecker/1.0" },
+    });
+
+    interface LinkResult {
+      url: string;
+      status: number;
+      ok: boolean;
+      method: "HEAD" | "GET";
+      error?: string;
+    }
+
+    const checkLink = async (url: string): Promise<LinkResult> => {
+      try {
+        let res = await apiContext.head(url, {
+          timeout: 15000,
+          maxRedirects: 5,
+        });
+        // Some servers don't implement HEAD; fall back to GET so we don't
+        // report a 405/501 as if the link were broken.
+        if (res.status() === 405 || res.status() === 501) {
+          res = await apiContext.get(url, {
+            timeout: 15000,
+            maxRedirects: 5,
+          });
+          return {
+            url,
+            status: res.status(),
+            ok: res.ok(),
+            method: "GET",
+          };
+        }
+        return { url, status: res.status(), ok: res.ok(), method: "HEAD" };
+      } catch (e) {
+        return {
+          url,
+          status: 0,
+          ok: false,
+          method: "HEAD",
+          error: String((e as Error).message || e).slice(0, 200),
+        };
+      }
+    };
+
+    const concurrency = 10;
+    const results: LinkResult[] = [];
+    for (let i = 0; i < targets.length; i += concurrency) {
+      const batch = targets.slice(i, i + concurrency);
+      const batchResults = await Promise.all(batch.map(checkLink));
+      results.push(...batchResults);
+    }
+
+    await apiContext.dispose();
+
+    const byStatus = results.reduce<Record<string, number>>((acc, r) => {
+      const key = String(r.status);
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+
+    const broken = results.filter((r) => !r.ok);
+    const totals = {
+      total: results.length,
+      ok: results.filter((r) => r.ok).length,
+      broken: broken.length,
+      byStatus,
+    };
+
+    const payload = {
+      status: "ok" as const,
+      pageUrl,
+      pageOrigin,
+      includeExternal,
+      totals,
+      totalDiscovered: hrefs.length,
+      links: results,
+    };
+
+    const extrasDir = getExtrasDir(testInfo);
+    fs.writeFileSync(
+      path.join(extrasDir, "link-health.json"),
+      JSON.stringify(payload, null, 2),
+    );
+
+    await testInfo.attach("link-health", {
+      body: JSON.stringify(payload, null, 2),
+      contentType: "application/json",
+    });
+
+    info(
+      `Link health: ${totals.ok}/${totals.total} OK, ${totals.broken} broken ` +
+        `(by status: ${JSON.stringify(byStatus)})`,
+    );
   });
 });

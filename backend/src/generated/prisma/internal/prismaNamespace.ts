@@ -2588,6 +2588,7 @@ export const VisualDetectorRunScalarFieldEnum = {
   pipelineRunId: 'pipelineRunId',
   userId: 'userId',
   label: 'label',
+  runCode: 'runCode',
   status: 'status',
   figmaFileKey: 'figmaFileKey',
   figmaNodeId: 'figmaNodeId',
@@ -2611,6 +2612,10 @@ export const VisualDetectorRunScalarFieldEnum = {
   reportDir: 'reportDir',
   htmlReportPath: 'htmlReportPath',
   analysisResult: 'analysisResult',
+  tokensInput: 'tokensInput',
+  tokensOutput: 'tokensOutput',
+  tokensTotal: 'tokensTotal',
+  llmModel: 'llmModel',
   error: 'error',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'

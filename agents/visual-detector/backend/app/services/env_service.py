@@ -8,6 +8,7 @@ from typing import Optional
 
 from app.core.device_profiles import get_profile
 from app.core.cloud_devices import get_device
+from app.core.paths import run_reports_dir
 
 
 def build_playwright_env(
@@ -57,6 +58,11 @@ def build_playwright_env(
         env["HTTP_AUTH_PASSWORD"] = http_auth_password or ""
     if run_id:
         env["RUN_ID"] = run_id
+        # Tell the Playwright spec where to drop the axe-results.json and
+        # link-health.json so the backend can read them after the subprocess
+        # exits. The dir is inside run_reports_dir (persistent), not the
+        # workspace (which gets destroyed).
+        env["MK_EXTRAS_DIR"] = str(run_reports_dir(run_id) / "mk-extras")
 
     # Cloud device mode — inject LambdaTest credentials and device config
     if mobile_mode == "cloud-device" and cloud_platform and cloud_device_id:

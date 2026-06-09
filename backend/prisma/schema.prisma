@@ -514,6 +514,7 @@ model VisualDetectorRun {
   pipelineRunId   String?                   @map("pipeline_run_id")
   userId          String?                   @map("user_id")
   label           String?
+  runCode         String?                   @map("run_code")
   status          VisualDetectorRunStatus   @default(QUEUED)
 
   // Input
@@ -549,6 +550,13 @@ model VisualDetectorRun {
 
   // AI Analysis (full JSON result)
   analysisResult  Json?     @map("analysis_result")
+
+  // Token usage captured from LLM provider responses (aggregated across all
+  // calls in the run: code-gen + AI analysis sub-calls). Null on older rows.
+  tokensInput     Int?      @map("tokens_input")
+  tokensOutput    Int?      @map("tokens_output")
+  tokensTotal     Int?      @map("tokens_total")
+  llmModel        String?   @map("llm_model")
 
   error           String?
 
