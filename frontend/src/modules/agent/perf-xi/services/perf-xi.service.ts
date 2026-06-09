@@ -160,7 +160,8 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
+    const detail = (await res.text().catch(() => "")) || `Load profile generation failed: ${res.status}`;
+    throw new Error(detail);
   }
 
   return res.json() as Promise<LoadProfile>;
