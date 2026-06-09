@@ -66,7 +66,14 @@ import { InputPanel } from "./InputPanel";
 import { ProgressPanel } from "./ProgressPanel";
 import { ResultsDashboard } from "./ResultsDashboard";
 
-export function DataGeniWorkspace() {
+interface DataGeniWorkspaceProps {
+  /** When provided (standalone mode), renders a back button above the header
+   *  so the user can return to the source selector. Never passed in pipeline
+   *  mode so the button never appears inside a pipeline run. */
+  onBack?: () => void;
+}
+
+export function DataGeniWorkspace({ onBack }: DataGeniWorkspaceProps = {}) {
   const router = useRouter();
   const { sector, sectorConfig } = useSector();
   const { Icon, gradient } = getAgentIcon("datageni");
@@ -476,6 +483,18 @@ export function DataGeniWorkspace() {
 
   return (
     <div className="space-y-6">
+      {/* Back to source selector — standalone mode only, never in pipeline */}
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to data sources
+        </button>
+      )}
+
       {/* Pipeline banner */}
       {pipelineContext && (
         <div className="flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
