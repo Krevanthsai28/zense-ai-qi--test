@@ -137,8 +137,8 @@ router.post(
       // Rebuild multipart form to forward to the Python agent
       const { Blob } = await import("node:buffer") as unknown as { Blob: typeof globalThis.Blob };
       const form = new globalThis.FormData();
-      form.append("baseline",  new Blob([baselineFile.buffer],  { type: "application/pdf" }), baselineFile.originalname);
-      form.append("candidate", new Blob([candidateFile.buffer], { type: "application/pdf" }), candidateFile.originalname);
+      form.append("baseline",  new Blob([new Uint8Array(baselineFile.buffer)],  { type: "application/pdf" }), baselineFile.originalname);
+      form.append("candidate", new Blob([new Uint8Array(candidateFile.buffer)], { type: "application/pdf" }), candidateFile.originalname);
 
       // Forward all text fields (match_level, active_presets, llm_model hint from frontend)
       for (const [key, val] of Object.entries(req.body)) {
