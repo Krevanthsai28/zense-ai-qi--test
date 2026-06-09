@@ -1,6 +1,7 @@
 import type { PipelineAgent } from "../types";
 import { notifyPipelineCompleted } from "./notification.service";
 import { apiGet, apiGetPaginated, apiPatch, apiPost } from "@/lib/apiClient";
+import { getProjectsCache } from "./projects-cache";
 
 // Pipeline data is mirrored from the Node backend; the cache lives only in
 // memory for the current page session. The backend (`/api/pipeline-runs/*`,
@@ -105,17 +106,14 @@ export function getProjectPipelineData(projectId: string): PipelineData | null {
     dataEntries.push(allData[projectId]);
   }
 
-  // Look up project pipelines from localStorage
+  // Look up project pipelines from the in-memory cache
   try {
-    const raw = localStorage.getItem("zenseai_projects");
-    if (raw) {
-      const projects = JSON.parse(raw) as { id: string; pipelines?: { id: string }[] }[];
-      const project = projects.find((p) => p.id === projectId);
-      if (project?.pipelines) {
-        for (const pip of project.pipelines) {
-          if (pip.id !== projectId && allData[pip.id]) {
-            dataEntries.push(allData[pip.id]);
-          }
+    const projects = getProjectsCache() as unknown as { id: string; pipelines?: { id: string }[] }[];
+    const project = projects.find((p) => p.id === projectId);
+    if (project?.pipelines) {
+      for (const pip of project.pipelines) {
+        if (pip.id !== projectId && allData[pip.id]) {
+          dataEntries.push(allData[pip.id]);
         }
       }
     }

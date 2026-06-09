@@ -1,6 +1,7 @@
 import type { Response as ExpressResponse } from "express";
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
 import { resolveBaseUrl, callUpstream } from "../../integrations/ai/upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
 import { relaySSE } from "../../integrations/ai/upstream-sse.client.js";
 import { logger } from "../../core/logger/index.js";
 import { AppError } from "../../core/errors/index.js";
@@ -116,7 +117,9 @@ export const riaService = {
   /** Health passthrough — useful for the frontend "is RIA up?" indicator. */
   async health(): Promise<unknown> {
     const baseUrl = resolveBaseUrl(RIA_BASE_URL_ENV);
-    const response = await fetch(`${baseUrl}/health`);
+    const url = `${baseUrl}/health`;
+    assertAllowedUpstreamUrl(url);
+    const response = await fetch(url);
     if (!response.ok) {
       throw new AppError(`RIA health check returned ${response.status}`, 502);
     }

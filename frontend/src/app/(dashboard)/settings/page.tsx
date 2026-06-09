@@ -31,8 +31,7 @@ import {
   isRiaConfigured,
   type RiaConfig,
 } from "@/modules/ria/services/ria-config.service";
-import { getStoredUser } from "@/modules/auth/services/mock-auth.service";
-import type { User as AuthUser } from "@/modules/auth/types";
+import { useAuth } from "@/modules/auth/hooks/use-auth";
 import { SystemPrerequisitesPanel } from "@/modules/system-health/components/SystemPrerequisitesPanel";
 
 /* ── Collapsible Section ───────────────────────────────────────────────────── */
@@ -129,6 +128,7 @@ function getNotifPref(): boolean {
 
 export default function SettingsPage() {
   const { sector } = useSector();
+  const { user } = useAuth();
 
   // ── ZenRia Config ──
   const [riaProvider, setRiaProvider] = useState("");
@@ -145,31 +145,28 @@ export default function SettingsPage() {
   // ── Notifications ──
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
-  // ── User ──
-  const [user, setUser] = useState<AuthUser | null>(null);
-
   useEffect(() => {
     const p = getConfiguredLLMProviders();
     setProviders(p);
 
-    const existing = getRiaConfig();
-    if (existing) {
-      setRiaProvider(existing.providerId);
-      setRiaModel(existing.model);
-      setRiaLightModel(existing.lightModel || "");
-      setRiaKBDomains(existing.kbDomains);
-    } else {
-      setRiaKBDomains(getDefaultKBDomains(sector as SectorId | null));
-      if (p.length > 0) {
-        setRiaProvider(p[0].providerId);
-        setRiaModel(p[0].defaultModel);
+    void getRiaConfig().then((existing) => {
+      if (existing) {
+        setRiaProvider(existing.providerId);
+        setRiaModel(existing.model);
+        setRiaLightModel(existing.lightModel || "");
+        setRiaKBDomains(existing.kbDomains);
+      } else {
+        setRiaKBDomains(getDefaultKBDomains(sector as SectorId | null));
+        if (p.length > 0) {
+          setRiaProvider(p[0].providerId);
+          setRiaModel(p[0].defaultModel);
+        }
       }
-    }
-    setRiaConfigured(isRiaConfigured());
+      setRiaConfigured(isRiaConfigured());
+    });
 
     setTheme(getTheme());
     setNotificationsEnabled(getNotifPref());
-    setUser(getStoredUser());
   }, [sector]);
 
   const selectedProvider = providers.find((p) => p.providerId === riaProvider);
@@ -201,12 +198,17 @@ export default function SettingsPage() {
       kbDomains: riaKBDomains,
       updatedAt: new Date().toISOString(),
     };
-    saveRiaConfig(config);
-    setRiaConfigured(true);
-    toast.success("ZenRia configuration saved", {
-      description: `Model: ${riaModel} | KB: ${riaKBDomains.join(", ")}`,
-    });
-    setRiaSaving(false);
+    try {
+      await saveRiaConfig(config);
+      setRiaConfigured(true);
+      toast.success("ZenRia configuration saved", {
+        description: `Model: ${riaModel} | KB: ${riaKBDomains.join(", ")}`,
+      });
+    } catch {
+      toast.error("Failed to save ZenRia configuration");
+    } finally {
+      setRiaSaving(false);
+    }
   };
 
   const toggleKBDomain = (domain: string) => {

@@ -446,9 +446,10 @@ export function VisualDetectorWorkspace() {
   const [hasLambdaTest, setHasLambdaTest] = useState(false);
 
   useEffect(() => {
-    const sources = getConnectedSources();
-    setHasFigma(sources.some((s) => s.id === "figma"));
-    setHasLambdaTest(sources.some((s) => s.id === "lambdatest"));
+    void getConnectedSources().then((sources) => {
+      setHasFigma(sources.some((s) => s.id === "figma"));
+      setHasLambdaTest(sources.some((s) => s.id === "lambdatest"));
+    });
   }, []);
 
   // Cloud device catalog (static — matches agents/visual-detector/backend/app/core/cloud_device_catalog.json)

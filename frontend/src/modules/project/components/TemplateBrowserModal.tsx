@@ -435,15 +435,9 @@ function PreviewView({
     if (!template.requiredKBConnector) return;
 
     const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-    const token = typeof window !== "undefined" ? window.localStorage.getItem("zenseai_api_token") : null;
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-    }
 
     // Check global project connectors for the required connector name
-    fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { headers })
+    fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : []))
       .then((connectors: Array<{ name: string; enabled: boolean; sync_status?: string }>) => {
         const found = connectors.find(

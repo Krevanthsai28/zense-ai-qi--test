@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, FileSpreadsheet, FileJson, FileText, Cloud } from "lucide-react";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import type { DeepSpecResult } from "../types";
 
 interface ExportPanelProps {
@@ -28,33 +28,29 @@ function downloadText(text: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function downloadExcel(result: DeepSpecResult, filename: string) {
-  // Create a new workbook
-  const workbook = XLSX.utils.book_new();
+async function downloadExcel(result: DeepSpecResult, filename: string) {
+  const workbook = new ExcelJS.Workbook();
 
   // Sheet 1: User Stories
-  const storiesData = result.user_stories.map((story, index) => ({
-    "S.No": index + 1,
-    "Story ID": story.story_id,
-    "Title": story.title,
-    "Description": story.description,
-    "Acceptance Criteria": (story.acceptance_criteria ?? []).join("\n"),
-    "AC Count": (story.acceptance_criteria ?? []).length,
-  }));
-
-  const storiesSheet = XLSX.utils.json_to_sheet(storiesData);
-  
-  // Set column widths for better readability
-  storiesSheet["!cols"] = [
-    { wch: 5 },   // S.No
-    { wch: 10 },  // Story ID
-    { wch: 40 },  // Title
-    { wch: 80 },  // Description
-    { wch: 100 }, // Acceptance Criteria
-    { wch: 10 },  // AC Count
+  const storiesSheet = workbook.addWorksheet("User Stories");
+  storiesSheet.columns = [
+    { header: "S.No", key: "S.No", width: 5 },
+    { header: "Story ID", key: "Story ID", width: 10 },
+    { header: "Title", key: "Title", width: 40 },
+    { header: "Description", key: "Description", width: 80 },
+    { header: "Acceptance Criteria", key: "Acceptance Criteria", width: 100 },
+    { header: "AC Count", key: "AC Count", width: 10 },
   ];
-
-  XLSX.utils.book_append_sheet(workbook, storiesSheet, "User Stories");
+  storiesSheet.addRows(
+    result.user_stories.map((story, index) => ({
+      "S.No": index + 1,
+      "Story ID": story.story_id,
+      "Title": story.title,
+      "Description": story.description,
+      "Acceptance Criteria": (story.acceptance_criteria ?? []).join("\n"),
+      "AC Count": (story.acceptance_criteria ?? []).length,
+    })),
+  );
 
   // Sheet 2: Analysis Summary
   const summaryData = [
@@ -73,11 +69,10 @@ function downloadExcel(result: DeepSpecResult, filename: string) {
     { "Metric": "Report Generated", "Value": new Date().toLocaleString() },
   ];
 
-  // Add gate results if available
   if (result.pre_gate_results) {
     summaryData.push({ "Metric": "", "Value": "" });
     summaryData.push({ "Metric": "=== Quality Gate Results ===", "Value": "" });
-    
+
     Object.entries(result.pre_gate_results).forEach(([gateId, gateResult]) => {
       const gate = gateResult as { gate_name?: string; score?: number; pass?: boolean };
       summaryData.push({
@@ -87,26 +82,33 @@ function downloadExcel(result: DeepSpecResult, filename: string) {
     });
   }
 
-  const summarySheet = XLSX.utils.json_to_sheet(summaryData);
-  
-  // Set column widths for summary
-  summarySheet["!cols"] = [
-    { wch: 30 },  // Metric
-    { wch: 40 },  // Value
+  const summarySheet = workbook.addWorksheet("Analysis Summary");
+  summarySheet.columns = [
+    { header: "Metric", key: "Metric", width: 30 },
+    { header: "Value", key: "Value", width: 40 },
   ];
+  summarySheet.addRows(summaryData);
 
-  XLSX.utils.book_append_sheet(workbook, summarySheet, "Analysis Summary");
-
-  // Sheet 3: Knowledge Base Context (if available)
   if (result.rag_context) {
-    const contextData = [{ "Knowledge Base Context Used": result.rag_context }];
-    const contextSheet = XLSX.utils.json_to_sheet(contextData);
-    contextSheet["!cols"] = [{ wch: 120 }];
-    XLSX.utils.book_append_sheet(workbook, contextSheet, "KB Context");
+    const contextSheet = workbook.addWorksheet("KB Context");
+    contextSheet.columns = [
+      { header: "Knowledge Base Context Used", key: "Knowledge Base Context Used", width: 120 },
+    ];
+    contextSheet.addRow({ "Knowledge Base Context Used": result.rag_context });
   }
 
-  // Generate and download the Excel file
-  XLSX.writeFile(workbook, filename);
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 function buildTextReport(result: DeepSpecResult): string {

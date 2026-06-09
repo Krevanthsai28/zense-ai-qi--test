@@ -1,17 +1,14 @@
 /**
- * Backend API client — typed `fetch` wrapper with auth header injection.
+ * Backend API client — typed `fetch` wrapper with httpOnly cookie auth.
+ *
+ * Auth tokens are stored in httpOnly cookies set by the backend on login.
+ * All requests use `credentials: "include"` so cookies flow automatically.
  *
  * Reads:
  *   NEXT_PUBLIC_API_BASE_URL  (default: http://localhost:3001/api)
- *   NEXT_PUBLIC_API_TOKEN     (hardcoded JWT for the seeded admin user)
- *
- * The backend runs with BYPASS_AUTH=true during the migration, so an empty
- * token still works against the bypass middleware. Once a real token is set,
- * it gets sent as `Authorization: Bearer <token>` on every request.
  */
 
 const DEFAULT_BASE_URL = "http://localhost:3001/api";
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
 
 export interface ApiError extends Error {
   status: number;
@@ -55,36 +52,6 @@ function getBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_BASE_URL;
 }
 
-/**
- * Auth token resolution: localStorage wins (set by a real /auth/login flow);
- * env var is the dev fallback for the hardcoded seeded-admin token.
- * Returns null when neither is set — the request goes out without an
- * Authorization header (works against backend `BYPASS_AUTH=true`).
- */
-export function getAuthToken(): string | null {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored && stored.length > 0) return stored;
-    } catch {
-      // ignore storage errors (private mode, etc.)
-    }
-  }
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  if (envToken && envToken.length > 0) return envToken;
-  return null;
-}
-
-export function setAuthToken(token: string): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-}
-
-export function clearAuthToken(): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-}
-
 function buildUrl(path: string, query?: RequestOptions["query"]): string {
   const base = getBaseUrl().replace(/\/$/, "");
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
@@ -100,11 +67,9 @@ function buildUrl(path: string, query?: RequestOptions["query"]): string {
 }
 
 async function rawRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const token = getAuthToken();
   const headers: Record<string, string> = {
     accept: "application/json",
     ...(opts.body !== undefined && { "content-type": "application/json" }),
-    ...(token && { authorization: `Bearer ${token}` }),
     ...opts.headers,
   };
 
@@ -181,6 +146,5 @@ export async function apiDelete(path: string): Promise<void> {
 /** Raw access for streaming or unusual response shapes. */
 export const apiClient = {
   baseUrl: getBaseUrl,
-  hasToken: () => getAuthToken() !== null,
   request: rawRequest,
 };

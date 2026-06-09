@@ -3,6 +3,10 @@ import type { AgentContext, AgentResult } from "../agent.types.js";
 import { getRouting, resolveSyncPath } from "../../../integrations/ai/agent-routing.js";
 import { callUpstream } from "../../../integrations/ai/upstream-http.client.js";
 import { mergeLLMConfigIntoBody } from "../../../integrations/ai/llm-injection.js";
+import {
+  agentNeedsSources,
+  resolveAndMergeSourceCreds,
+} from "../../../integrations/ai/source-injection.js";
 import { llmIntegrationService } from "../../llm-integration/llm-integration.service.js";
 import { AppError, BadRequestError } from "../../../core/errors/index.js";
 
@@ -40,7 +44,10 @@ export class PassthroughAgent implements IAgent {
       typeof input === "object" && input !== null
         ? (input as Record<string, unknown>)
         : { input };
-    const body = llm ? mergeLLMConfigIntoBody(baseBody, llm) : baseBody;
+    let body = llm ? mergeLLMConfigIntoBody(baseBody, llm) : baseBody;
+    if (agentNeedsSources(this.agentCode)) {
+      body = await resolveAndMergeSourceCreds(this.agentCode, context.tenantId, body);
+    }
 
     const result = await callUpstream({
       baseUrlEnv: routing.baseUrlEnv,
