@@ -84,65 +84,115 @@ changed_in() {
   echo "$CHANGED_FILES" | grep -q "^$1" 2>/dev/null
 }
 
+# ─── Discover agents from ecosystem.config.js (single source of truth) ──────
+# Adding a new agent only needs an ecosystem entry + requirements.txt /
+# package.json. This script never has to be edited for new agents.
+#
+# Each agent is classified python (uvicorn) or node, with its absolute cwd
+# (where .venv / node_modules live) and a repo-relative source root for
+# change detection (e.g. agents/visual-detector even when cwd is .../backend).
+
+declare -A AGENT_CWD AGENT_SRC_ROOT AGENT_KIND
+ALL_PYTHON_AGENTS=()
+ALL_NODE_AGENTS=()
+
+while IFS='|' read -r kind name cwd src_root; do
+  [[ -z "$name" ]] && continue
+  AGENT_CWD["$name"]="$cwd"
+  AGENT_SRC_ROOT["$name"]="$src_root"
+  AGENT_KIND["$name"]="$kind"
+  case "$kind" in
+    python) ALL_PYTHON_AGENTS+=("$name") ;;
+    node)   ALL_NODE_AGENTS+=("$name")   ;;
+  esac
+done < <(node -e "
+  const path = require('path');
+  const config = require('$APP_DIR/ecosystem.config.js');
+  // Core services have their own build pipelines further down — skip them.
+  const CORE = new Set(['backend', 'frontend', 'other-agents']);
+  for (const app of config.apps) {
+    if (CORE.has(app.name)) continue;
+    const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
+    const kind = isPython ? 'python' : 'node';
+    const rel = path.relative('$APP_DIR', app.cwd);
+    const srcRoot = rel.split('/').slice(0, 2).join('/');
+    console.log([kind, app.name, app.cwd, srcRoot].join('|'));
+  }
+")
+
+if [[ ${#ALL_PYTHON_AGENTS[@]} -eq 0 && ${#ALL_NODE_AGENTS[@]} -eq 0 ]]; then
+  err "Failed to discover any agents from ecosystem.config.js"
+  exit 1
+fi
+
 # ─── Determine what needs rebuilding ────────────────────────────────────────
 REBUILD_BACKEND=false
 REBUILD_FRONTEND=false
 REBUILD_OTHER_AGENTS=false
 
-# Python agents that need restart (no build step, just restart on code change)
 declare -a PYTHON_AGENTS_CHANGED=()
-
-# Node agents needing restart
 declare -a NODE_AGENTS_CHANGED=()
 
 if [[ "$FORCE_ALL" == true ]]; then
   REBUILD_BACKEND=true
   REBUILD_FRONTEND=true
   REBUILD_OTHER_AGENTS=true
-  PYTHON_AGENTS_CHANGED=(deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector)
-  NODE_AGENTS_CHANGED=(auto-playpilot accessibility)
+  PYTHON_AGENTS_CHANGED=("${ALL_PYTHON_AGENTS[@]}")
+  NODE_AGENTS_CHANGED=("${ALL_NODE_AGENTS[@]}")
 elif [[ ${#SPECIFIC_SERVICES[@]} -gt 0 ]]; then
   for svc in "${SPECIFIC_SERVICES[@]}"; do
     case "$svc" in
       backend) REBUILD_BACKEND=true ;;
       frontend) REBUILD_FRONTEND=true ;;
       other-agents) REBUILD_OTHER_AGENTS=true ;;
-      auto-playpilot|accessibility) NODE_AGENTS_CHANGED+=("$svc") ;;
-      *) PYTHON_AGENTS_CHANGED+=("$svc") ;;
+      *)
+        case "${AGENT_KIND[$svc]:-}" in
+          python) PYTHON_AGENTS_CHANGED+=("$svc") ;;
+          node)   NODE_AGENTS_CHANGED+=("$svc")   ;;
+          *) err "Unknown service: $svc"; exit 1 ;;
+        esac
+        ;;
     esac
   done
 else
   # Auto-detect from changed files
-  if changed_in "backend/"; then
-    REBUILD_BACKEND=true
-  fi
-  if changed_in "frontend/"; then
-    REBUILD_FRONTEND=true
-  fi
-  if changed_in "agents/other-agents/"; then
-    REBUILD_OTHER_AGENTS=true
-  fi
-  if changed_in "agents/auto-playpilot/"; then
-    NODE_AGENTS_CHANGED+=(auto-playpilot)
-  fi
-  if changed_in "agents/Accessibility/"; then
-    NODE_AGENTS_CHANGED+=(accessibility)
-  fi
+  if changed_in "backend/"; then REBUILD_BACKEND=true; fi
+  if changed_in "frontend/"; then REBUILD_FRONTEND=true; fi
+  if changed_in "agents/other-agents/"; then REBUILD_OTHER_AGENTS=true; fi
 
-  # Check each Python agent
-  for agent in deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector; do
-    if changed_in "agents/$agent/"; then
+  for agent in "${ALL_PYTHON_AGENTS[@]}"; do
+    if changed_in "${AGENT_SRC_ROOT[$agent]}/"; then
       PYTHON_AGENTS_CHANGED+=("$agent")
     fi
   done
+  for agent in "${ALL_NODE_AGENTS[@]}"; do
+    if changed_in "${AGENT_SRC_ROOT[$agent]}/"; then
+      NODE_AGENTS_CHANGED+=("$agent")
+    fi
+  done
 
-  # Shared agents/.env or shared code affects all agents
+  # Shared agents/.env affects all agents
   if echo "$CHANGED_FILES" | grep -q "^agents/\.env" 2>/dev/null; then
     warn "agents/.env changed — restarting all agents"
-    PYTHON_AGENTS_CHANGED=(deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector)
-    NODE_AGENTS_CHANGED=(auto-playpilot accessibility)
+    PYTHON_AGENTS_CHANGED=("${ALL_PYTHON_AGENTS[@]}")
+    NODE_AGENTS_CHANGED=("${ALL_NODE_AGENTS[@]}")
   fi
 fi
+
+# ─── Bootstrap: agents missing their env are auto-installed ─────────────────
+# Picks up agents just added to ecosystem.config.js without any script edits.
+for agent in "${ALL_PYTHON_AGENTS[@]}"; do
+  if [[ ! -d "${AGENT_CWD[$agent]}/.venv" ]]; then
+    log "Bootstrapping new Python agent: $agent (no .venv found)"
+    PYTHON_AGENTS_CHANGED+=("$agent")
+  fi
+done
+for agent in "${ALL_NODE_AGENTS[@]}"; do
+  if [[ ! -d "${AGENT_CWD[$agent]}/node_modules" ]]; then
+    log "Bootstrapping new Node agent: $agent (no node_modules found)"
+    NODE_AGENTS_CHANGED+=("$agent")
+  fi
+done
 
 # ─── Summary of what will be deployed ───────────────────────────────────────
 step "Deployment Plan"
@@ -224,18 +274,15 @@ fi
 for agent in "${NODE_AGENTS_CHANGED[@]}"; do
   step "Updating Node agent: $agent"
 
-  case "$agent" in
-    auto-playpilot) agent_dir="$APP_DIR/agents/auto-playpilot/autopilot-ui" ;;
-    accessibility)  agent_dir="$APP_DIR/agents/Accessibility" ;;
-    *) agent_dir="$APP_DIR/agents/$agent" ;;
-  esac
-
+  agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
 
   if [[ -f "package.json" ]]; then
-    # Reinstall if package.json changed
-    pkg_path="${agent_dir#$APP_DIR/}/package"
-    if echo "$CHANGED_FILES" | grep -q "$pkg_path" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
+    pkg_relative="${agent_dir#$APP_DIR/}/package"
+    if [[ ! -d "node_modules" ]]; then
+      log "Installing dependencies for $agent (first run)..."
+      npm ci 2>&1 | tail -3
+    elif echo "$CHANGED_FILES" | grep -q "$pkg_relative" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
       log "Installing dependencies for $agent..."
       npm ci 2>&1 | tail -3
     fi
@@ -249,15 +296,23 @@ done
 for agent in "${PYTHON_AGENTS_CHANGED[@]}"; do
   step "Updating Python agent: $agent"
 
-  agent_dir="$APP_DIR/agents/$agent"
+  agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
 
-  # Reinstall if requirements.txt changed
-  req_path="agents/$agent/requirements.txt"
-  if echo "$CHANGED_FILES" | grep -q "$req_path" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
-    if [[ -f "requirements.txt" && -d ".venv" ]]; then
-      log "Installing Python deps for $agent..."
+  if [[ ! -d ".venv" ]]; then
+    log "Creating venv for $agent..."
+    python3 -m venv .venv
+    .venv/bin/pip install --upgrade pip --quiet
+    if [[ -f "requirements.txt" ]]; then
       .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3
+    fi
+  else
+    req_relative="${agent_dir#$APP_DIR/}/requirements.txt"
+    if echo "$CHANGED_FILES" | grep -q "^${req_relative}\$" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
+      if [[ -f "requirements.txt" ]]; then
+        log "Installing Python deps for $agent..."
+        .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3
+      fi
     fi
   fi
 

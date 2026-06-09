@@ -226,60 +226,37 @@ install_node() {
   cd "$ROOT"
 }
 
-# 0. Common Backend (Node/Express + Prisma)
-install_node "backend" "$ROOT/backend"
-
-# 1. Frontend
+# ── Core Node services ──────────────────────────────────────────────────────
+install_node "backend"  "$ROOT/backend"
 install_node "frontend" "$ROOT/frontend"
 
-# 2. DeepSpeci (Python)
-install_python "deepspeci" "$AGENTS/deepspeci"
+# ── Agents: auto-discovered from ecosystem.config.js ────────────────────────
+# Every PM2 app (other than backend/frontend) is treated as an agent. Each
+# entry tells us whether it's python (uvicorn) or node, and the cwd holds
+# its requirements.txt / package.json. Adding a new agent only requires an
+# ecosystem entry — no edits here.
 
-# 3. CaseGeni (Python)
-install_python "casegeni" "$AGENTS/casegeni"
-
-# 4. Auto-PlayPilot (Node/Express)
-install_node "auto-playpilot" "$AGENTS/auto-playpilot/autopilot-ui"   
-
-# 5. Other Agents (Next.js)
-install_node "other-agents" "$AGENTS/other-agents"
-
-# 6. Secure-Xi (Python)
-install_python "secure-xi" "$AGENTS/secure-xi"
-
-# 7. Accessibility Intelligence (Node/Express)
-install_node "accessibility" "$AGENTS/Accessibility"
-
-# 8. Game-Xi (Python)
-install_python "game-xi" "$AGENTS/game-xi"
-
-# 10. Perf-Xi (Python — unified venv for all three flows)
-#    Single venv at agents/perf-xi/.venv covers:
-#      - REST API server (api_server.py, port 8008)
-#      - Greenfield workload pipeline (Layers 1–5)
-#      - Brownfield traffic analysis (WMT engine)
-#      - Script Automation (Agent 2 logic + Agent 3 bundle generation)
-install_python "perf-xi" "$AGENTS/perf-xi"
-
-# 11. Knowledge Base (Python — RAG service with pgvector)
-#    Shared knowledge service for all agents with vector similarity search.
-#    Requires PostgreSQL with pgvector extension (see podman-compose.yml).
-install_python "knowledge" "$AGENTS/knowledge"
-
-# 12. Defect Intelligence (Python FastAPI)
-install_python "defect-intelligence" "$AGENTS/defect-intelligence"
-
-# 13. ZenRia — New AI QA Companion Agent (Python FastAPI — port 8010)
-install_python "zenria" "$AGENTS/ria"
-
-# 14. DataGeni — Schema-aware test data generator (Python FastAPI — port 8007)
-install_python "datageni" "$AGENTS/datageni"
-
-# 15. Payments Rail QE — Rail-aware test scenario generator (Python FastAPI — port 8012)
-install_python "payments-rail" "$AGENTS/payments-rail"
-
-# 16. Visual Detector — Figma-to-live visual comparison (Python FastAPI — port 8013)
-install_python "visual-detector" "$AGENTS/visual-detector/backend"
+echo ""
+echo "▶ Discovering agents from ecosystem.config.js..."
+DISCOVERED=$(node -e "
+  const config = require('$ROOT/ecosystem.config.js');
+  for (const app of config.apps) {
+    if (app.name === 'backend' || app.name === 'frontend') continue;
+    const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
+    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd);
+  }
+")
+if [[ -z "$DISCOVERED" ]]; then
+  echo "✗ Could not discover any agents from ecosystem.config.js"
+  exit 1
+fi
+while IFS='|' read -r kind name cwd; do
+  [[ -z "$name" ]] && continue
+  case "$kind" in
+    python) install_python "$name" "$cwd" ;;
+    node)   install_node   "$name" "$cwd" ;;
+  esac
+done <<< "$DISCOVERED"
 
 # ── Playwright browser binaries ──────────────────────────────────────────────
 # Running `playwright install chromium` here downloads the browser once into
