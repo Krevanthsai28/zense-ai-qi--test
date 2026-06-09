@@ -32,7 +32,10 @@ jobs:
 
     steps:
       - name: Run deploy script
+        shell: bash
         run: |
+          set -euo pipefail
+
           # Ensure PATH includes node, npm, pm2, python3.11
           export PATH="/usr/local/bin:/usr/bin:/usr/lib/node_modules/.bin:$HOME/.local/bin:$PATH"
           export PM2_HOME="/data/pm2"
@@ -47,8 +50,15 @@ jobs:
             ARGS="--service ${{ github.event.inputs.deploy_target }}"
           fi
 
-          # Run the deploy script
+          # Run the deploy script. Capture deploy.sh's exit code via PIPESTATUS
+          # so `tee`'s always-zero exit can't mask a build failure.
           bash deploy.sh $ARGS 2>&1 | tee /tmp/deploy-output.log
+          DEPLOY_RC=${PIPESTATUS[0]}
 
-          # Show final PM2 status
-          pm2 status
+          # Always print PM2 status for post-mortem, even on failure.
+          pm2 status || true
+
+          if [[ $DEPLOY_RC -ne 0 ]]; then
+            echo "::error::deploy.sh exited with code $DEPLOY_RC"
+            exit $DEPLOY_RC
+          fi
