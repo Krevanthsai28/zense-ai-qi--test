@@ -36,6 +36,12 @@ interface SheetRowTc {
   "Steps": string;
   "Expected Result": string;
   "Approval": string;
+  // Guidewire metadata (empty strings for non-Guidewire test cases)
+  "GW Product": string;
+  "GW Functional Area": string;
+  "GW Level": string;
+  "GW Transaction Type": string;
+  "GW State": string;
 }
 
 interface SheetRowDefect {
@@ -184,19 +190,27 @@ export function generateRtmWorkbook(
   // ─── Sheet 2: Test Cases ───────────────────────────────────────────────────
   const tcRows: SheetRowTc[] = allTcs
     .filter((tc) => isTcIncluded(tc.id))
-    .map((tc) => ({
-      "TC ID": tc.metadata.testCaseId || tc.id,
-      "Title": tc.label,
-      "Story ID": tc.metadata.storyId || "",
-      "AC ID": tc.metadata.acId || "",
-      "Module": tc.metadata.module || "",
-      "Priority": tc.metadata.priority || "",
-      "Tags": (tc.metadata.tags || []).join(", "),
-      "Preconditions": (tc.metadata.preconditions || []).join("\n"),
-      "Steps": (tc.metadata.steps || []).map((s, i) => `${i + 1}. ${s}`).join("\n"),
-      "Expected Result": tc.metadata.expectedResult || "",
-      "Approval": tc.metadata.approvalState || "",
-    }));
+    .map((tc) => {
+      const gw = tc.metadata.guidewireMetadata;
+      return {
+        "TC ID": tc.metadata.testCaseId || tc.id,
+        "Title": tc.label,
+        "Story ID": tc.metadata.storyId || "",
+        "AC ID": tc.metadata.acId || "",
+        "Module": tc.metadata.module || "",
+        "Priority": tc.metadata.priority || "",
+        "Tags": (tc.metadata.tags || []).join(", "),
+        "Preconditions": (tc.metadata.preconditions || []).join("\n"),
+        "Steps": (tc.metadata.steps || []).map((s, i) => `${i + 1}. ${s}`).join("\n"),
+        "Expected Result": tc.metadata.expectedResult || "",
+        "Approval": tc.metadata.approvalState || "",
+        "GW Product": gw?.product || "",
+        "GW Functional Area": gw?.functional_area || "",
+        "GW Level": gw?.level || "",
+        "GW Transaction Type": gw?.transaction_type || "",
+        "GW State": gw?.state || "",
+      };
+    });
 
   // ─── Sheet 3: Defects ──────────────────────────────────────────────────────
   const defectRows: SheetRowDefect[] = allDefects.map((d) => ({

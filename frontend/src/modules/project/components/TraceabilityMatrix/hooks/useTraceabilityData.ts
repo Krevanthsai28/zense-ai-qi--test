@@ -294,6 +294,14 @@ function transformPipelineDataToTraceability(
             approvedBy: tc.approved_by as string | undefined,
             approvedAt: tc.approved_at as string | undefined,
             edited: tc.edited as boolean | undefined,
+            guidewireMetadata: tc.guidewire_metadata as {
+              product?: string;
+              functional_area?: string;
+              level?: string;
+              transaction_type?: string;
+              state?: string;
+              test_type?: string;
+            } | undefined,
           },
         });
 

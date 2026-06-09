@@ -253,7 +253,7 @@ export function ProgressDisplay({ stage, percent, detail, onCancel, kbEnabled = 
           <h3 className="text-2xl font-semibold text-foreground tracking-tight">
             {currentStage.fullLabel}
           </h3>
-          <p className="text-base text-muted-foreground leading-relaxed whitespace-nowrap overflow-hidden text-ellipsis">
+          <p className="text-base text-muted-foreground leading-relaxed text-center break-words">
             {detail || stage || currentStage.description}
           </p>
         </div>

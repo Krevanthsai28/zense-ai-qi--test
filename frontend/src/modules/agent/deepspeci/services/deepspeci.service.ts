@@ -59,6 +59,8 @@ export function streamAnalysis(
       max_refinement_attempts: config?.max_refinement_attempts ?? 2,
       kb_enabled: config?.kb_enabled ?? false,
       kb_project_ids: config?.kb_project_ids ?? [],
+      kb_connector_ids: config?.kb_connector_ids ?? [],
+      required_kb_connector: config?.required_kb_connector ?? null,
     };
     if (config?.llm_model) requestBody.llm_model = config.llm_model;
     if (config?.sector_hint) requestBody.sector_hint = config.sector_hint;

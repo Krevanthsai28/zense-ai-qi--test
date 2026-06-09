@@ -217,13 +217,16 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
   };
 
   /** View existing results for an agent (optionally a specific run). */
-  const viewAgent = (agentId: string, selectedRunId?: string) => {
+  const viewAgent = (agentId: string, selectedRunId?: string, historicalPipelineRunId?: string) => {
+    // When viewing a historical run use its pipeline run ID so getRunHistory
+    // in the agent workspace scopes to that run's agentRuns, not the current one.
+    const effectivePipelineRunId = historicalPipelineRunId ?? currentPipelineRunId ?? undefined;
     sessionStorage.setItem("pipelineContext", JSON.stringify({
       projectId,
       projectName: project?.name,
       viewResults: true,
       humanInLoop: project?.humanInLoop,
-      pipelineRunId: currentPipelineRunId ?? undefined,
+      pipelineRunId: effectivePipelineRunId,
       selectedRunId,
       pipelineAgentIds: pipelineAgents?.map(a => a.agentId) ?? [],
     }));
@@ -741,6 +744,30 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
               const agentCount = Object.keys(pipRun.agentRuns).length;
               const isCurrentRun = pipRun.pipelineRunId === currentPipelineRunId;
 
+              // Compute status from the latest run per agent — a new unvalidated re-run
+              // must reset the badge to "Partial", not keep it green from a prior validated run.
+              let actualStatus: "in_progress" | "completed" | "partial" = "in_progress";
+              if (pipRun.agentSnapshot && pipRun.agentSnapshot.length > 0) {
+                const snapshotAgentIds = pipRun.agentSnapshot.map((a: { agentId: string }) => a.agentId);
+                const allAgentsRan = snapshotAgentIds.every((agentId: string) =>
+                  pipRun.agentRuns[agentId] && pipRun.agentRuns[agentId].length > 0
+                );
+                const allLatestValidated = snapshotAgentIds.every((agentId: string) => {
+                  const runIds = pipRun.agentRuns[agentId] ?? [];
+                  if (runIds.length === 0) return false;
+                  const latestRun = getAgentRunById(projectId, agentId, runIds[runIds.length - 1]);
+                  return latestRun?.validated === true;
+                });
+                if (allLatestValidated) {
+                  actualStatus = "completed";
+                } else if (allAgentsRan || agentCount > 0) {
+                  actualStatus = "partial";
+                }
+              } else {
+                // Fallback: use stored status only when no snapshot available
+                if (pipRun.status === "completed") actualStatus = "completed";
+              }
+
               const handleDeletePipelineRun = (e: React.MouseEvent) => {
                 e.stopPropagation();
                 if (confirm(`Delete pipeline run ${displayRunId(pipRun.pipelineRunId)} and all its associated capability runs?`)) {
@@ -771,11 +798,13 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                           <div className="flex items-center gap-2">
                             <span className={cn(
                               "text-xs px-2 py-0.5 rounded-full font-medium",
-                              pipRun.status === "in_progress"
-                                ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
-                                : "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                              actualStatus === "completed"
+                                ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                                : actualStatus === "partial"
+                                  ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                                  : "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
                             )}>
-                              {pipRun.status === "in_progress" ? "In Progress" : "Completed"}
+                              {actualStatus === "completed" ? "Completed" : actualStatus === "partial" ? "Partial" : "In Progress"}
                             </span>
                             {isCurrentRun && (
                               <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
@@ -864,7 +893,7 @@ export function ProjectDetail({ projectId }: ProjectDetailProps) {
                                             variant="ghost"
                                             size="sm"
                                             className="h-6 text-xs gap-1"
-                                            onClick={() => viewAgent(agent.agentId, runId)}
+                                            onClick={() => viewAgent(agent.agentId, runId, pipRun.pipelineRunId)}
                                           >
                                             <Eye className="w-3 h-3" />
                                             View

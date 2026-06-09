@@ -249,8 +249,9 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
             } else if (data.outputs[agentId]) {
               // Fallback: run ID mismatch (can happen after backend sync patches
               // runHistory IDs but agentRuns still has old local IDs). Use the
-              // latest output for this agent regardless of ID match.
-              scoped[agentId] = data.outputs[agentId];
+              // latest output but strip validated=true — the new run has NOT been
+              // validated yet so we must not inherit the prior run's green status.
+              scoped[agentId] = { ...data.outputs[agentId], validated: false };
             }
           }
         }
@@ -359,11 +360,14 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
   /** Open existing agent results — optionally a specific historical run. 
    *  Also passes whether this is the latest run in the current pipeline run.
    */
-  const viewAgent = useCallback((agentId: string, selectedRunId?: string) => {
+  const viewAgent = useCallback((agentId: string, selectedRunId?: string, historicalPipelineRunId?: string) => {
     // Check if the selectedRunId is the latest run for this agent in the current pipeline
     const latestRunId = currentPipelineRunId ? getLatestRunIdForAgent(pipelineId, agentId) : null;
     const isLatestRun = selectedRunId ? selectedRunId === latestRunId : true;
-    
+    // When viewing a historical run use its pipeline run ID so getRunHistory
+    // scopes correctly to that run's agentRuns — not the current pipeline run.
+    const effectivePipelineRunId = historicalPipelineRunId ?? currentPipelineRunId ?? undefined;
+
     sessionStorage.setItem("pipelineContext", JSON.stringify({
       projectId,
       projectName: project?.name,
@@ -371,7 +375,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
       pipelineName: pipeline?.name,
       viewResults: true,
       humanInLoop: pipeline?.humanInLoop ?? project?.humanInLoop,
-      pipelineRunId: currentPipelineRunId ?? undefined,
+      pipelineRunId: effectivePipelineRunId,
       selectedRunId,
       isLatestRun,  // Indicates if this is the latest run (for showing continue buttons)
       pipelineAgentIds: pipeline?.agents?.map(a => a.agentId) ?? [],
@@ -801,8 +805,9 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                   const agentCount = Object.keys(pipRun.agentRuns).length;
                   const isCurrent = pipRun.pipelineRunId === currentPipelineRunId;
 
-                  // Calculate actual completion status based on agent runs
-                  // A pipeline run is "Completed" only if ALL agents in the snapshot have been run AND validated
+                  // Calculate actual completion status based on agent runs.
+                  // "Completed" requires the LATEST run for every agent in the snapshot
+                  // to be validated — a new unvalidated re-run must reset status to "Partial".
                   let actualStatus: "in_progress" | "completed" | "partial" = "in_progress";
                   if (pipRun.agentSnapshot && pipRun.agentSnapshot.length > 0) {
                     const snapshotAgentIds = pipRun.agentSnapshot.map(a => a.agentId);
@@ -812,11 +817,11 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                     const allAgentsValidated = snapshotAgentIds.every(agentId => {
                       const runIds = pipRun.agentRuns[agentId] ?? [];
                       if (runIds.length === 0) return false;
-                      // Check if at least one run is validated
-                      return runIds.some(runId => {
-                        const run = getAgentRunById(pipelineId, agentId, runId);
-                        return run?.validated === true;
-                      });
+                      // Only the latest run must be validated — a subsequent unvalidated
+                      // re-run should mark the pipeline as Partial, not Completed.
+                      const latestRunId = runIds[runIds.length - 1];
+                      const latestRun = getAgentRunById(pipelineId, agentId, latestRunId);
+                      return latestRun?.validated === true;
                     });
                     if (allAgentsValidated) {
                       actualStatus = "completed";
@@ -909,7 +914,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                         let summary = "";
                                         if (agent.agentId === "deepspeci") { const s = d?.user_stories as unknown[]; summary = s ? `${s.length} user stories` : ""; }
                                         else if (agent.agentId === "casegeni") { const s = d?.test_cases as unknown[]; summary = s ? `${s.length} test cases` : ""; }
-                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
+                                        else if (agent.agentId.startsWith("auto-playpilot:framework") || agent.agentId === "auto-playpilot:test-script" || agent.agentId === "auto-playpilot") { const s = d?.filesCreated as unknown[]; summary = s ? `${s.length} files` : "Scripts generated"; }
                                         else if (agent.agentId === "auto-playpilot:execution") { const t = d?.totals as { total?: number; passed?: number; failed?: number } | undefined; summary = t ? `${t.total ?? 0} tests (${t.passed ?? 0} passed, ${t.failed ?? 0} failed)` : "Execution complete"; }
                                         else if (agent.agentId === "defect-intelligence") { const s = d?.summary as { failed?: number } | undefined; summary = s?.failed ? `${s.failed} defects analysed` : "Analysis complete"; }
                                         return (
@@ -924,7 +929,7 @@ export function PipelineDetailPage({ projectId, pipelineId }: PipelineDetailPage
                                                 : <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">Pending</span>
                                               }
                                             </div>
-                                            <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => viewAgent(agent.agentId, runId)}>
+                                            <Button variant="ghost" size="sm" className="h-6 text-xs gap-1" onClick={() => viewAgent(agent.agentId, runId, pipRun.pipelineRunId)}>
                                               <Eye className="w-3 h-3" />View
                                             </Button>
                                           </div>

@@ -87,6 +87,10 @@ export interface ProjectConfig {
   // Knowledge Base Settings
   kb_project_ids?: string[];
   kb_enabled?: boolean;
+  /** Vendor connector locked by the pipeline template (e.g. "Guidewire").
+   *  Triggers a vendor-specific domain pack (PCF widget ids, wait patterns)
+   *  to be appended to the LLM prompt by the Auto-PlayPilot backend. */
+  requiredKBConnector?: string;
 
   // Filepath mode (DLP workaround — send local paths instead of uploading files)
   filePathMode?: boolean;

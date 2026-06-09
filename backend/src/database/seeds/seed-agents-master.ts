@@ -303,6 +303,13 @@ const AGENTS: AgentSeed[] = [
     baseUrlEnv: null,
     transport: AgentTransport.HTTP,
   },
+  {
+    code: "pdf-validator",
+    name: "DocuProof",
+    description: "AI-powered PDF validation and comparison with smart exclusion rules and side-by-side diff reports",
+    baseUrlEnv: "PDF_VALIDATOR_URL",
+    transport: AgentTransport.SSE,
+  },
 ];
 
 async function main() {

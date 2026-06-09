@@ -87,7 +87,10 @@ export function useTestExecution(): UseTestExecutionReturn {
   const run = useCallback(async (configId: string, selectedFiles: string[], options?: ExecutionOptions) => {
     setError(null);
     setSummary(null);
-    setProgress(INITIAL_PROGRESS);
+    // Seed total with file count so the display shows "0/N" immediately
+    // instead of "0/?" while the browser installs / tests are discovered.
+    // The backend will override with the real scenario count via SSE.
+    setProgress({ ...INITIAL_PROGRESS, total: selectedFiles.length });
     setStatus("running");
     activeConfigRef.current = configId;
 

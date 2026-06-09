@@ -148,6 +148,13 @@ export async function saveConfig(
   form.append("kb_enabled", String(kbIds.length > 0));
   form.append("kb_project_ids", kbIds.length > 0 ? kbIds.join(",") : "global");
 
+  // Vendor connector locked by the template (e.g. "Guidewire"). Auto-PlayPilot
+  // uses this to inject a vendor-specific domain pack (PCF widget ids, screen
+  // ids, wait strategies) into the LLM prompt alongside RAG context.
+  if (config.requiredKBConnector) {
+    form.append("requiredKBConnector", String(config.requiredKBConnector));
+  }
+
   // NOTE: Intentionally NOT passing runId here. `save-config` is an upload
   // preamble that returns a `configId` consumed immediately by the next
   // `generateProject` call — it produces no meaningful agent output. If we

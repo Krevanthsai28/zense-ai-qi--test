@@ -115,6 +115,13 @@ export const AVAILABLE_AGENTS: AvailableAgent[] = [
     route: "/agents/visual-detector",
     category: "execution",
   },
+  {
+    id: "pdf-validator",
+    name: "DocuProof",
+    description: "AI-powered PDF validation and comparison with smart exclusions and side-by-side diff reports",
+    route: "/agents/pdf-validator",
+    category: "execution",
+  },
 ];
 
 /** Lookup an available agent (including sub-path variants) by id. */

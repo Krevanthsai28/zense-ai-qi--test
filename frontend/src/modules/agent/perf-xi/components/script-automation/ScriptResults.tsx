@@ -1,15 +1,31 @@
 "use client";
 
-import { CheckCircle2, Download, FileCode, FileJson, Package } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Download, FileCode, FileJson, Package, Wrench } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { resolveDownloadUrl } from "../../services/perf-xi.service";
-import type { ScriptAutomationResult } from "../../types";
+import type { ScriptAutomationResult, ScriptFixResult, ScriptFixStatus, ScriptLogicPreview } from "../../types";
+import { ScriptFixPanel } from "./ScriptFixPanel";
 
 interface ScriptResultsProps {
   result: ScriptAutomationResult;
+  scriptLogic?: ScriptLogicPreview | null;
+  onAnalyseAndFix?: (errorLogs: string, envConfig: string, jmxContent?: string) => void;
+  onCancelFix?: () => void;
+  fixStatus?: ScriptFixStatus;
+  fixError?: string | null;
+  fixResult?: ScriptFixResult | null;
 }
 
-export function ScriptResults({ result }: ScriptResultsProps) {
+export function ScriptResults({
+  result,
+  onAnalyseAndFix,
+  onCancelFix,
+  fixStatus = "idle",
+  fixError = null,
+  fixResult = null,
+}: ScriptResultsProps) {
+  const [fixOpen, setFixOpen] = useState(false);
   return (
     <div className="space-y-4">
       {/* Summary header */}
@@ -101,6 +117,40 @@ export function ScriptResults({ result }: ScriptResultsProps) {
           The Agent 2 script logic JSON (the approved transaction traversal document) is also
           available via the "Download Logic JSON" button above.
         </p>
+      )}
+
+      {/* ── Fix Script accordion ── */}
+      {onAnalyseAndFix && (
+        <div className="rounded-xl border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setFixOpen((v) => !v)}
+            className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-muted/40 transition-colors text-left"
+          >
+            <Wrench className="w-4 h-4 text-pink-500 shrink-0" />
+            <span className="text-sm font-semibold flex-1">Fix Script</span>
+            <span className="text-xs text-muted-foreground mr-2">
+              Got execution errors? Let AI diagnose and regenerate.
+            </span>
+            {fixOpen ? (
+              <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+            )}
+          </button>
+          {fixOpen && (
+            <div className="px-5 pb-5 border-t">
+              <ScriptFixPanel
+                onAnalyse={onAnalyseAndFix}
+                onCancel={onCancelFix}
+                fixStatus={fixStatus}
+                fixError={fixError}
+                fixResult={fixResult}
+                latestResult={result}
+              />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

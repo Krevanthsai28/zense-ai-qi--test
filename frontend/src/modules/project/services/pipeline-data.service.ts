@@ -373,7 +373,14 @@ export function getAgentOutput(projectId: string, agentId: string): AgentOutput 
 export function getAgentRunHistory(projectId: string, agentId: string): AgentOutput[] {
   const d = getPipelineData(projectId);
   if (!d?.runHistory?.[agentId]) return [];
-  return d.runHistory[agentId].runs || [];
+  const runs = d.runHistory[agentId].runs || [];
+  const seen = new Set<string>();
+  return runs.filter((r) => {
+    if (!r.runId) return true;
+    if (seen.has(r.runId)) return false;
+    seen.add(r.runId);
+    return true;
+  });
 }
 
 export function getAgentRunById(projectId: string, agentId: string, runId: string): AgentOutput | null {
@@ -520,9 +527,15 @@ export async function validateAgentOutputAsync(
 export async function syncBackendOutputId(
   projectId: string,
   agentId: string,
+  dataKey?: string,
 ): Promise<string | null> {
-  // Try full code first, then base code (for agents without sub-path).
-  const codesToTry = [agentId, baseAgentCode(agentId)];
+  // For agents with sub-paths (e.g. "auto-playpilot:execution"), do NOT fall
+  // back to the base code. The base code belongs to a different agent variant
+  // and its backend ID must never be assigned to this agent's cache entry —
+  // that would cause updateAgentOutputData to PATCH the wrong record and
+  // silently overwrite the upstream agent's stored output with this one's data.
+  const hasSubPath = agentId.includes(":");
+  const codesToTry = hasSubPath ? [agentId] : [agentId, baseAgentCode(agentId)];
   const uniqueCodes = [...new Set(codesToTry)];
   let outputs: BackendAgentOutputDTO[] = [];
   for (const code of uniqueCodes) {
@@ -539,10 +552,13 @@ export async function syncBackendOutputId(
     const backendId = outputs[0].id;
 
     const allData = getAllPipelineData();
-    // Patch all cache keys that might hold this project's data
+    // Patch all cache keys that might hold this project's data.
+    // `dataKey` is the explicit key used when storing (e.g. pipelineId) which
+    // may differ from `projectId` — include it so pipeline-keyed entries are
+    // patched even when their `d.projectId` field was set to the pipelineId.
     for (const key of Object.keys(allData)) {
       const d = allData[key];
-      if (d.projectId !== projectId && key !== projectId) continue;
+      if (d.projectId !== projectId && key !== projectId && key !== dataKey) continue;
       const oldRunId = d.outputs[agentId]?.runId;
       if (d.outputs[agentId]) {
         d.outputs[agentId].runId = backendId;
@@ -1014,10 +1030,10 @@ async function _hydrateProjectImpl(
   for (const [agentCode, dto] of Object.entries(latestOutputs)) {
     const incoming = toFEAgentOutput(dto);
     const local = outputs[agentCode];
-    // Race-condition guard: validateOutput() fires the backend PATCH async
-    // and the user often navigates away before it completes. If the local
-    // cache already has `validated: true` for the same backend row
-    // (matching runId), don't let stale hydration downgrade it back to false.
+    // Guard 1: validateOutput() fires the backend PATCH async and the user
+    // often navigates away before it completes. If the local cache already has
+    // `validated: true` for the same backend row (matching runId), don't let
+    // stale hydration downgrade it back to false.
     if (
       local?.validated === true &&
       incoming.validated === false &&
@@ -1025,6 +1041,19 @@ async function _hydrateProjectImpl(
       local.runId === incoming.runId
     ) {
       outputs[agentCode] = { ...incoming, validated: true };
+    // Guard 2: if the local cache has a NEWER run (different runId, newer
+    // timestamp) than what the backend returned, keep the local entry.
+    // This prevents hydration from overwriting a fresh re-run (validated:false)
+    // with the previous validated run from the backend, which would make the
+    // capability card show "✓ Completed" even though the new run is unvalidated.
+    } else if (
+      local?.runId !== undefined &&
+      local.runId !== incoming.runId &&
+      local.timestamp &&
+      incoming.timestamp &&
+      new Date(local.timestamp) > new Date(incoming.timestamp)
+    ) {
+      // local run is newer — keep it untouched
     } else {
       outputs[agentCode] = incoming;
     }
@@ -1146,14 +1175,24 @@ async function _hydrateProjectImpl(
         const matchingRun = pipelineRuns.find((r) => r.pipelineRunId === localRun.pipelineRunId);
         if (matchingRun) {
           for (const [agentId, localRunIds] of Object.entries(localRun.agentRuns)) {
-            if (!matchingRun.agentRuns[agentId]) {
-              matchingRun.agentRuns[agentId] = localRunIds;
-            } else {
-              // Merge: add any local run IDs not already present
-              for (const rid of localRunIds) {
-                if (!matchingRun.agentRuns[agentId].includes(rid)) {
-                  matchingRun.agentRuns[agentId].push(rid);
-                }
+            for (const rid of localRunIds) {
+              // Guard: only add a local run ID if it resolves in the final
+              // merged runHistory. This prevents phantom "Run N · Run details
+              // unavailable" entries caused by a race condition where hydration
+              // fires after saveAgentOutput (which writes a FE-local ID like
+              // "run_xxx") but before syncBackendOutputId can patch that ID to
+              // the backend UUID. The local ID survives the merge but has no
+              // corresponding runHistory entry → un-renderable slot.
+              //
+              // For local-only agents (e.g. "auto-playpilot:execution" which
+              // never creates a backend AgentOutput), pipelineRunHistory is
+              // seeded from existingPipelineData.runHistory above, so their
+              // run IDs pass this check and are correctly preserved.
+              const knownRuns = pipelineRunHistory[agentId]?.runs ?? [];
+              if (!knownRuns.some((r) => r.runId === rid)) continue;
+              if (!matchingRun.agentRuns[agentId]) matchingRun.agentRuns[agentId] = [];
+              if (!matchingRun.agentRuns[agentId].includes(rid)) {
+                matchingRun.agentRuns[agentId].push(rid);
               }
             }
           }

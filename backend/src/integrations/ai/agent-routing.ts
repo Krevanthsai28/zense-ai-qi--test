@@ -142,6 +142,11 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     },
   },
   // insights360 is a placeholder — no upstream wired yet.
+  "pdf-validator": {
+    baseUrlEnv: "PDF_VALIDATOR_URL",
+    syncPath: "/compare/stream",
+    streamPath: "/compare/stream",
+  },
 };
 
 export function getRouting(agentCode: string): AgentRouting | undefined {

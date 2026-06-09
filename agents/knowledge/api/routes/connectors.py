@@ -79,6 +79,34 @@ def _read_connector_config(data_source: DataSource) -> Dict[str, Any]:
     return {}
 
 
+async def _azure_live_document_count(creds: Dict[str, Any]) -> Optional[int]:
+    """Query an Azure AI Search index for its live document count.
+
+    Returns None on any error (network, auth, etc.) so the caller can
+    fall back to the local items_count.
+    """
+    endpoint = creds.get("endpoint")
+    admin_key = creds.get("admin_key") or creds.get("adminKey")
+    index_name = creds.get("index_name") or creds.get("indexName")
+    if not endpoint or not admin_key or not index_name:
+        return None
+    try:
+        from azure.core.credentials import AzureKeyCredential
+        from azure.search.documents.aio import SearchClient
+
+        client = SearchClient(
+            endpoint=endpoint,
+            index_name=index_name,
+            credential=AzureKeyCredential(admin_key),
+        )
+        try:
+            return int(await client.get_document_count())
+        finally:
+            await client.close()
+    except Exception:
+        return None
+
+
 # ── Request/Response Models ────────────────────────────────────────
 
 class ConnectorCredentials(BaseModel):
@@ -149,6 +177,32 @@ class ConnectorResponse(BaseModel):
     last_sync: Optional[datetime] = None
     sync_status: Optional[str] = None
     items_count: int = 0
+    # Stored configuration. Secret fields are masked (last 4 chars only) so the
+    # UI can pre-populate the edit form without leaking raw keys.
+    credentials: Dict[str, Any] = Field(default_factory=dict)
+    filters: Dict[str, Any] = Field(default_factory=dict)
+
+
+_SECRET_KEYS = {"api_token", "apitoken", "token", "admin_key", "adminkey", "password", "secret"}
+
+
+def _mask_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
+    """Mask sensitive credential values; leave non-secret fields intact."""
+    out: Dict[str, Any] = {}
+    for k, v in (creds or {}).items():
+        if k.lower() in _SECRET_KEYS and isinstance(v, str) and v:
+            tail = v[-4:] if len(v) > 4 else ""
+            out[k] = f"\u2022\u2022\u2022\u2022{tail}"
+        else:
+            out[k] = v
+    return out
+
+
+def _connector_config_for_response(data_source: "DataSource") -> tuple[Dict[str, Any], Dict[str, Any]]:
+    cfg = _read_connector_config(data_source) or {}
+    creds = _mask_credentials(cfg.get("credentials") or {})
+    filters = cfg.get("filters") or {}
+    return creds, filters
 
 
 class SyncResponse(BaseModel):
@@ -221,12 +275,15 @@ async def create_connector(
     await db.commit()
     await db.refresh(data_source)
 
+    creds, filters = _connector_config_for_response(data_source)
     return ConnectorResponse(
         id=data_source.id,
         project_id=request.project_id,
         connector_type=request.connector_type,
         name=request.name,
-            enabled=request.enabled,
+        enabled=request.enabled,
+        credentials=creds,
+        filters=filters,
     )
 
 
@@ -252,18 +309,46 @@ async def list_connectors(
     )
     data_sources = result.scalars().all()
 
-    return [
-        ConnectorResponse(
-            id=ds.id,
-            project_id=project_id,
-            connector_type=ds.connector_type.value,
-            name=ds.name,
-            enabled=getattr(ds, "enabled", getattr(ds, "is_active", True)),
-            last_sync=ds.last_sync_at,
-            sync_status=_to_ui_sync_status(ds.sync_status.value if ds.sync_status else None),
+    responses: List[ConnectorResponse] = []
+    for ds in data_sources:
+        creds, filters = _connector_config_for_response(ds)
+        items_count_q = await db.execute(
+            select(KnowledgeItem).where(KnowledgeItem.data_source_id == ds.id)
         )
-        for ds in data_sources
-    ]
+        items_count = len(items_count_q.scalars().all())
+        sync_status_ui = _to_ui_sync_status(
+            ds.sync_status.value if ds.sync_status else None
+        )
+        last_sync = ds.last_sync_at
+        # For Azure AI Search, documents live in the remote index — show the
+        # live indexed-doc count rather than the (likely-zero) local mirror,
+        # and reflect the reachability of the index in sync_status so the UI
+        # doesn't show a misleading "Pending" badge for a connector that has
+        # nothing to ingest locally.
+        if ds.connector_type == DBConnectorType.AZURE_SEARCH:
+            raw_creds = (_read_connector_config(ds) or {}).get("credentials") or {}
+            live = await _azure_live_document_count(raw_creds)
+            if live is not None:
+                items_count = live
+                sync_status_ui = "completed"
+                last_sync = last_sync or datetime.utcnow()
+            else:
+                sync_status_ui = sync_status_ui or "failed"
+        responses.append(
+            ConnectorResponse(
+                id=ds.id,
+                project_id=project_id,
+                connector_type=ds.connector_type.value,
+                name=ds.name,
+                enabled=getattr(ds, "enabled", getattr(ds, "is_active", True)),
+                last_sync=last_sync,
+                sync_status=sync_status_ui,
+                items_count=items_count,
+                credentials=creds,
+                filters=filters,
+            )
+        )
+    return responses
 
 
 @router.post("/{connector_id}/sync", response_model=SyncResponse)
@@ -433,6 +518,83 @@ async def test_connection(request: TestConnectionRequest):
             success=False,
             message=f"Connection error: {str(e)}"
         )
+
+
+class UpdateConnectorRequest(BaseModel):
+    """Request to update an existing connector. All fields optional."""
+    name: Optional[str] = None
+    credentials: Optional[ConnectorCredentials] = None
+    filters: Optional[ConnectorFilters] = None
+    sync_schedule: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+@router.put("/{connector_id}", response_model=ConnectorResponse)
+async def update_connector(
+    connector_id: UUID,
+    request: UpdateConnectorRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Update a connector's name, credentials, filters, schedule, or enabled flag."""
+    data_source = await db.get(DataSource, connector_id)
+
+    if not data_source:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Connector not found",
+        )
+
+    if request.name is not None:
+        data_source.name = request.name
+
+    # Merge credentials/filters into connection_config so unspecified fields
+    # are preserved (e.g. updating only the API token).
+    if request.credentials is not None or request.filters is not None:
+        cfg = dict(_read_connector_config(data_source) or {})
+        if request.credentials is not None:
+            existing_creds = dict(cfg.get("credentials") or {})
+            new_creds = request.credentials.model_dump(exclude_none=True)
+            existing_creds.update(new_creds)
+            cfg["credentials"] = existing_creds
+        if request.filters is not None:
+            cfg["filters"] = request.filters.model_dump(exclude_none=True)
+        data_source.connection_config = cfg
+
+    if request.sync_schedule is not None:
+        sync_cfg = dict(data_source.sync_config or {})
+        sync_cfg["schedule"] = request.sync_schedule
+        data_source.sync_config = sync_cfg
+
+    if request.enabled is not None:
+        data_source.is_active = request.enabled
+
+    await db.commit()
+    await db.refresh(data_source)
+
+    # Re-compute items_count for the response
+    items_count_q = await db.execute(
+        select(KnowledgeItem).where(KnowledgeItem.data_source_id == data_source.id)
+    )
+    items_count = len(items_count_q.scalars().all())
+
+    # Find project external id
+    project = await db.get(Project, data_source.project_id) if data_source.project_id else None
+
+    creds, filters = _connector_config_for_response(data_source)
+    return ConnectorResponse(
+        id=data_source.id,
+        project_id=project.external_id if project else "",
+        connector_type=data_source.connector_type.value,
+        name=data_source.name,
+        enabled=getattr(data_source, "is_active", True),
+        last_sync=data_source.last_sync_at,
+        sync_status=_to_ui_sync_status(
+            data_source.sync_status.value if data_source.sync_status else None
+        ),
+        items_count=items_count,
+        credentials=creds,
+        filters=filters,
+    )
 
 
 @router.delete("/{connector_id}")

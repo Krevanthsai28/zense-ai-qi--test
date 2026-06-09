@@ -1,0 +1,223 @@
+{
+  "_comment": "Guidewire InsuranceSuite domain pack for CaseGeni A5 test generation. Loaded when required_kb_connector contains 'guidewire'. Replaces all hardcoded _GW_* constants in a5_test_generation.py.",
+  "domain": "Guidewire InsuranceSuite",
+  "products": ["PolicyCenter", "BillingCenter", "ClaimCenter", "ContactManager"],
+
+  "terminology": {
+    "BillingCenter": [
+      "Invoice Stream", "Billing Instruction", "Delinquency Plan", "Payment Allocation",
+      "Suspension", "Write Off", "Disbursement", "Refund", "Return Premium Plan",
+      "Payment Request", "Agency Bill", "Charge", "Charge Pattern", "Producer Code"
+    ],
+    "PolicyCenter": [
+      "Submission", "Issuance", "Policy Change", "Renewal", "Cancellation",
+      "Reinstatement", "Rewrite", "Rewrite to New Account", "Quote/Bind",
+      "Risk Analysis", "Forms", "Product Model (lines/coverages/terms)",
+      "Rating Management (rate tables/routines/books)", "Activities", "Team tab", "QuickJump", "UW Issues"
+    ],
+    "ClaimCenter": [
+      "FNOL/New Claim Wizard", "Incidents", "Exposures", "Reserves",
+      "Payments/Checks/EFT", "Recoveries & Recovery Reserves", "Subrogation",
+      "Fraud/SIU", "Activities/Workplan", "Segmentation & Assignment",
+      "Services/Invoices", "Bulk Invoices", "Reinsurance"
+    ],
+    "ContactManager": [
+      "Contact", "Account", "Producer", "Vendor", "Agency"
+    ]
+  },
+
+  "screen_flows": {
+    "Commercial Auto": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "Vehicles",
+      "Drivers", "State Info", "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "Workers Compensation": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "WC Coverages",
+      "Supplemental", "WC Options", "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "General Liability": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "Coverages",
+      "Exposures", "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "Commercial Property": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "Buildings",
+      "Blankets", "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "Businessowners": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "Buildings",
+      "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "Personal Auto": [
+      "Offerings", "Qualification", "Policy Info", "Vehicles", "Drivers",
+      "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ],
+    "Homeowners": [
+      "Offerings", "Qualification", "Policy Info", "Locations", "Buildings",
+      "Modifiers", "Risk Analysis", "Policy Review", "Forms", "Payment"
+    ]
+  },
+
+  "coverage_baselines": {
+    "BillingCenter": [
+      "Charge & Invoicing: one time vs. down payment+installments; out of sequence first installment; blackout windows; invoice alignment on/off; cutoff date/lead time; low balance handling; fee injection",
+      "Invoice Streams: anchor & periodicity; stream creation & alignment; delinquency thresholds",
+      "Payments: manual/automatic; Payment Requests lifecycle; allocation plans; unapplied funds; suspense; batch payments; cash separation; fund tracking; refunds & disbursements",
+      "Credits & Adjustments: return premium plan behaviors; ad hoc credits; full pay discounts; reversals; write offs; approvals",
+      "Policy Transactions Impact: change, cancellation (collapse future), reinstatement, rewrite; billing instruction types; special handling",
+      "Alternate Payers & Agency Bill: prerequisites; list bill cycles; payer reassignment post invoicing; agency statements, dunning",
+      "Delinquency/Exceptions & Holds: plans, workflow events, reasons; charge holds; trouble tickets",
+      "Controls & Compliance: roles/permissions; authority limits/approvals; holidays/weekends; security zones; UI visibility",
+      "Multicurrency & Financials: plan currencies; accounting owners; double entry/T accounts; currency silos"
+    ],
+    "PolicyCenter": [
+      "Policy Lifecycle & Transactions: Submission → Issuance → Policy Change → Renewal → Cancellation → Reinstatement → Rewrite/Rewrite to New Account; out of sequence & preemption; quick quote vs full application",
+      "Product Model & Lines: businessowners, commercial auto, commercial property, GL, homeowners, inland marine, personal auto, workers compensation; offerings; coverage terms; forms & inference",
+      "Quoting & Rating: rate tables/routines/books; rating overrides; multi version & side by side quoting; asynchronous/parallel rating; quote purging; cost/transaction model per line",
+      "Accounts & Contacts: account file, service tier, merges/moves, linked addresses; producer codes & security; multilingual/regional formats; QuickJump & Search (basic/advanced)",
+      "Reinsurance Management: programs, treaties (proportional/non-proportional/facultative), ceded premiums, retention, location groups",
+      "Integration (PC↔BC/CC): sending charges to billing; claim system summary & large loss notifications; multicurrency constraints",
+      "Administration & Controls: roles/permissions/community; authority profiles; policy holds; holidays & business weeks; archiving; personal data destruction"
+    ],
+    "ClaimCenter": [
+      "FNOL & Claim Structure: New Claim Wizard flows; Incidents/Exposures; Parties/Contacts; Policy snapshot/verification; Workplan; Activities/Notes/Documents",
+      "Financials: reserves (lines, calculations), payments (partial/final/supplemental; eroding/non-eroding), checks/EFT, recoveries & recovery reserves, offsets/onsets; authority approvals; financial holds",
+      "Operations: fraud/SIU question sets & scoring; assessments; catastrophes (bulk association, dashboards/heat map); segmentation; assignment & weighted workload; queues; email; incidents; legal matters",
+      "Vendor & Services: service requests, quotes/invoices/approvals, STIP; service metrics; bulk invoices lifecycle & validations",
+      "Reinsurance in CC: agreements retrieval, transactions, financials, reportable flags",
+      "Administration & Search: UI navigation, tabs, QuickJump, basic/advanced search; archiving/retrieval"
+    ]
+  },
+
+  "transaction_types": {
+    "PolicyCenter": [
+      "New Submission", "Renewal", "Policy Change", "Cancellation", "Reinstatement",
+      "Rewrite", "Rewrite to New Account", "Endorsement", "Audit", "Quick Quote"
+    ],
+    "BillingCenter": [
+      "Payment", "Payment Request", "Charge", "Adjustment", "Disbursement",
+      "Refund", "Write Off", "Agency Bill", "Billing Instruction"
+    ],
+    "ClaimCenter": [
+      "FNOL", "Loss Details", "Reserve Update", "Payment Issue",
+      "Recovery", "Subrogation", "Fraud/SIU Review"
+    ],
+    "ContactManager": [
+      "New Contact", "Contact Update", "Merge", "Move"
+    ]
+  },
+
+  "default_transaction_type": {
+    "PolicyCenter": "New Submission",
+    "BillingCenter": "Payment",
+    "ClaimCenter": "FNOL",
+    "ContactManager": "New Contact"
+  },
+
+  "scenario_id_prefixes": {
+    "PolicyCenter": "PC",
+    "BillingCenter": "BC",
+    "ClaimCenter": "CC",
+    "ContactManager": "CM"
+  },
+
+  "test_consolidation_rules": [
+    "Do NOT create one Test Case per Acceptance Criteria.",
+    "Combine related ACs that belong to the same Feature, same screen, or same user flow into a SINGLE Test Case.",
+    "A single Test Case MUST cover multiple Requirement IDs (comma-separated) and represent an end-to-end business flow.",
+    "Include positive, negative, and boundary validations within the same test wherever possible.",
+    "Scenario count SHOULD be significantly lower than number of Acceptance Criteria.",
+    "Each Scenario should represent a business capability, NOT a single validation.",
+    "One Scenario → One Test Case → One Summary entry; but one Scenario/Test Case CAN cover MULTIPLE Requirement IDs.",
+    "Every Requirement ID from the input must be covered; total number of test cases should be minimized; coverage should be maximized.",
+    "For every Scenario: exactly one Test Case must exist, exactly one Summary entry must exist, and all three records MUST reference the same Requirement IDs.",
+    "No orphan records: No Scenario without Requirement ID(s), No Test Case without a Scenario and Requirement ID(s), No Summary entry without a Scenario and Requirement ID(s)."
+  ],
+
+  "region_defaults": {
+    "US":    "Multi-State",
+    "UK":    "United Kingdom",
+    "EU":    "Multi-Country (EU)",
+    "CA":    "Multi-Province",
+    "APAC":  "Multi-Country (APAC)",
+    "MULTI": "Multi-Region"
+  },
+
+  "product_hints": {
+    "policycenter":   "PolicyCenter",
+    "policy":         "PolicyCenter",
+    "submission":     "PolicyCenter",
+    "underwriting":   "PolicyCenter",
+    "quote":          "PolicyCenter",
+    "billingcenter":  "BillingCenter",
+    "billing":        "BillingCenter",
+    "invoice":        "BillingCenter",
+    "claimcenter":    "ClaimCenter",
+    "claim":          "ClaimCenter",
+    "fnol":           "ClaimCenter",
+    "loss":           "ClaimCenter",
+    "contactmanager": "ContactManager",
+    "contact":        "ContactManager"
+  },
+
+  "level_by_product": {
+    "PolicyCenter":   "Submission",
+    "BillingCenter":  "Invoice",
+    "ClaimCenter":    "Claim",
+    "ContactManager": "Contact"
+  },
+
+  "integration_threads": [
+    "PC→BC: charges & adjustments flow; cancellations/reinstatements; premium audits & reports; payment screen",
+    "PC→CC: policy/claim views; loss notifications at renewal; large loss alerts",
+    "Cross-app Data: producer codes, multicurrency alignment, authority/permissions"
+  ],
+
+  "output_conventions": {
+    "scenario_prefix_format": "{PRODUCT_CODE}-{AREA_CODE}-{NNN}",
+    "examples": ["PC-SUB-001", "BC-PMT-007", "CC-RES-012"],
+    "product_tags": ["[BC]", "[PC]", "[CC]", "[CM]"],
+    "tab_names": ["Scenarios", "Test Cases", "Summary"]
+  },
+
+  "excel_schema": {
+    "scenarios_tab": [
+      "Scenario ID", "Scenario Description", "Product", "Functional Area",
+      "Level", "Transaction Type", "Requirement ID(s)"
+    ],
+    "test_cases_tab": [
+      "Test Case ID", "Requirement ID(s)", "Test Case Name", "Precondition",
+      "Test Step No", "Action / Test Step", "Expected Result"
+    ],
+    "summary_tab": [
+      "Scenario ID", "Scenario Description", "Transaction Type", "State",
+      "Positive / Negative", "Requirement ID(s)", "Execution Status", "Defect ID"
+    ]
+  },
+
+  "transaction_input_rules": [
+    "If the story lists specific transactions (e.g. New Submission, Policy Change, Renewal, Rewrite), generate ONLY those transactions.",
+    "If transactions are unspecified, default to New Submission coverage with UI/validation scenarios anchored to the story's rules.",
+    "Use typelist values and UI field properties to drive realistic selections, visibility, and mandatory checks.",
+    "If Jurisdiction/Base State is not specified, select any appropriate state from typelists."
+  ],
+
+  "self_validation_rules": [
+    "Before finalizing output, confirm every Requirement ID from the input Excel is covered by at least one Scenario/Test Case.",
+    "Confirm Scenarios, Test Cases, and Summary tabs have identical row counts.",
+    "Confirm Requirement ID(s) match exactly across the mapped Scenario, Test Case, and Summary rows.",
+    "Any mismatch in count or Requirement ID mapping is a generation failure — regenerate if needed.",
+    "No Scenario without Requirement ID(s), no Test Case without a Scenario and Requirement ID(s), no Summary entry without a Scenario and Requirement ID(s)."
+  ],
+
+  "quality_rules": [
+    "Write human-like steps with realistic data, navigation, and UI/field level validations.",
+    "Use Guidewire terms appropriate to each product (BC: Invoice Stream, Billing Instruction etc.; PC: Submission, Risk Analysis etc.; CC: FNOL, Exposures etc.).",
+    "Avoid boilerplate; make validations specific (labels, formulas, dates, fees, statuses, authority limits).",
+    "If requirements don't specify, generate Functional + Negative coverage across applicable areas.",
+    "Prefix each Scenario/Test Case with product tag: [BC], [PC], or [CC].",
+    "Use realistic identifiers (e.g., PC-SUB-001, BC-PMT-007, CC-RES-012).",
+    "Include batch jobs/messages and audit/authority checks when applicable.",
+    "Cover integration, batch, messaging, UI, and data validations when applicable.",
+    "Ask one focused clarification question only when essential; otherwise proceed with reasonable defaults per product."
+  ]
+}

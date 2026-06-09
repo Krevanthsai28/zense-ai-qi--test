@@ -562,24 +562,42 @@ class LLMClient:
         
         # Llama models don't support response_format json_object - use prompt-based JSON enforcement
         is_llama = "llama" in model_lower
+        # Reasoning models (gpt-5*, o1-*, o3-*) reject any temperature != 1.0 with
+        # HTTP 400. Force 1.0 for those models regardless of what the caller asked
+        # for — sampling temperature is irrelevant anyway because reasoning models
+        # already collapse to deterministic-ish output via internal reasoning.
+        is_reasoning_model = token_key == "max_completion_tokens" and "gpt-4o" not in model_lower
+        effective_temperature = 1.0 if is_reasoning_model else self.temperature
         body = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt + ("\n\nIMPORTANT: Your entire response must be valid JSON only, with no markdown fences or extra text." if is_llama else "")},
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": self.temperature,
+            "temperature": effective_temperature,
             token_key: dynamic_max,
         }
         # Only add response_format for non-Llama models (GPT, etc.)
         if not is_llama:
             body["response_format"] = {"type": "json_object"}
-            
+
+        # Reasoning models (gpt-5*, o1-*, o3-*) accept reasoning_effort. Default to
+        # "low" so the model doesn't burn the full max_completion_tokens budget on
+        # internal reasoning tokens — for CaseGeni's structured JSON outputs this
+        # is plenty and cuts per-call latency 3–5×. Override with env var if needed.
+        is_reasoning_model = token_key == "max_completion_tokens" and "gpt-4o" not in model_lower
+        if is_reasoning_model:
+            effort = os.getenv("CASEGENI_REASONING_EFFORT", "low").strip().lower()
+            if effort in {"minimal", "low", "medium", "high"}:
+                body["reasoning_effort"] = effort
+
         print(
             f"\n[LLM CALL] provider=azure_foundry (ChatCompletions)  model={self.model}\n"
             f"           url={url}\n"
-            f"           temperature={self.temperature}  {token_key}={dynamic_max}"
-            f"  json_mode={not is_llama}  timeout={self.timeout}s"
+            f"           temperature={effective_temperature}{' (forced for reasoning model)' if is_reasoning_model and effective_temperature != self.temperature else ''}  {token_key}={dynamic_max}"
+            f"  json_mode={not is_llama}"
+            f"{'  reasoning_effort=' + body['reasoning_effort'] if 'reasoning_effort' in body else ''}"
+            f"  timeout={self.timeout}s"
         )
         raw = _post(url, hdrs, body)
         
