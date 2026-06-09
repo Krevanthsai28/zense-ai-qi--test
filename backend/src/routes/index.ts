@@ -1,4 +1,5 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { authRoutes } from "../modules/auth/auth.routes.js";
 import { agentRoutes } from "../modules/agent/agent.routes.js";
 import { sectorRoutes } from "../modules/sector/sector.routes.js";
@@ -24,6 +25,16 @@ router.use("/auth", authRoutes);
 const integrationsRouter = Router();
 integrationsRouter.use("/llm", llmIntegrationRoutes);
 integrationsRouter.use("/sources", sourceIntegrationRoutes);
+
+// Generous global limiter for everything past /auth — guards against
+// runaway clients while staying well above any realistic interactive usage.
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+router.use(apiLimiter);
 
 // Authenticated API surface
 router.use("/agents", requireAuth, agentRoutes);

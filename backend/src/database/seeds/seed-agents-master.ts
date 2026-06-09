@@ -327,7 +327,19 @@ async function main() {
   // ── 2. Default admin user ──────────────────────────────
   const adminEmail = process.env["DEFAULT_ADMIN_EMAIL"] || "admin@local.dev";
   const adminName = process.env["DEFAULT_ADMIN_NAME"] || "Default Admin";
-  const adminPassword = process.env["DEFAULT_ADMIN_PASSWORD"] || "admin";
+  const adminPassword = process.env["DEFAULT_ADMIN_PASSWORD"];
+
+  if (!adminPassword) {
+    throw new Error(
+      "DEFAULT_ADMIN_PASSWORD env var is required. Run install.sh to generate one, " +
+        "or set it manually before seeding.",
+    );
+  }
+  if (process.env["NODE_ENV"] === "production" && adminPassword === "admin") {
+    throw new Error(
+      "DEFAULT_ADMIN_PASSWORD=admin is rejected in production. Set a strong, random password.",
+    );
+  }
   const passwordHash = await hashPassword(adminPassword);
 
   const admin = await prisma.user.upsert({

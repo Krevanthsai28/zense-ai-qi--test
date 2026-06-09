@@ -111,13 +111,6 @@ export async function executeAgentMultipart<T = unknown>(
     : `${baseUrl}/agents/${args.agentCode}/execute-multipart${qs}`;
 
   const headers: Record<string, string> = { accept: "application/json" };
-  const stored =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("zenseai_api_token") ?? undefined
-      : undefined;
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  const token = stored ?? envToken;
-  if (token) headers["authorization"] = `Bearer ${token}`;
   if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
 
   const response = await fetch(url, {
@@ -208,14 +201,6 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
     accept: "text/event-stream",
   };
 
-  // Pull the same token apiClient uses (localStorage wins, env fallback).
-  const stored =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("zenseai_api_token") ?? undefined
-      : undefined;
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  const token = stored ?? envToken;
-  if (token) headers["authorization"] = `Bearer ${token}`;
   if (args.correlationId) headers["x-correlation-id"] = args.correlationId;
 
   // Generate a progress key the backend will use to store intermediate
@@ -234,6 +219,7 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
     method: "POST",
     headers,
     body: JSON.stringify({ input: args.input }),
+    credentials: "include",
   };
   if (args.signal) init.signal = args.signal;
 
@@ -243,11 +229,10 @@ export async function streamAgent<T = unknown>(args: StreamAgentArgs): Promise<T
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   const progressUrl = `${baseUrl}/agents/${args.agentCode}/progress/${progressKey}`;
   const authHeaders: Record<string, string> = { accept: "application/json" };
-  if (token) authHeaders["authorization"] = `Bearer ${token}`;
 
   pollTimer = setInterval(async () => {
     try {
-      const resp = await fetch(progressUrl, { headers: authHeaders });
+      const resp = await fetch(progressUrl, { headers: authHeaders, credentials: "include" });
       if (!resp.ok) return;
       const body = (await resp.json()) as { stage: string; percent: number };
       if (body.percent >= 0 && args.onEvent) {

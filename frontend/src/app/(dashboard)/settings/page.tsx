@@ -31,8 +31,7 @@ import {
   isRiaConfigured,
   type RiaConfig,
 } from "@/modules/ria/services/ria-config.service";
-import { getStoredUser } from "@/modules/auth/services/mock-auth.service";
-import type { User as AuthUser } from "@/modules/auth/types";
+import { useAuth } from "@/modules/auth/hooks/use-auth";
 import { SystemPrerequisitesPanel } from "@/modules/system-health/components/SystemPrerequisitesPanel";
 
 /* ── Collapsible Section ───────────────────────────────────────────────────── */
@@ -129,6 +128,7 @@ function getNotifPref(): boolean {
 
 export default function SettingsPage() {
   const { sector } = useSector();
+  const { user } = useAuth();
 
   // ── ZenRia Config ──
   const [riaProvider, setRiaProvider] = useState("");
@@ -144,9 +144,6 @@ export default function SettingsPage() {
 
   // ── Notifications ──
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-
-  // ── User ──
-  const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
     const p = getConfiguredLLMProviders();
@@ -169,7 +166,6 @@ export default function SettingsPage() {
 
     setTheme(getTheme());
     setNotificationsEnabled(getNotifPref());
-    setUser(getStoredUser());
   }, [sector]);
 
   const selectedProvider = providers.find((p) => p.providerId === riaProvider);

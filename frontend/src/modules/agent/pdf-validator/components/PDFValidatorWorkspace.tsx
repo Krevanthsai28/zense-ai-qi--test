@@ -46,7 +46,6 @@ import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context
 import { fetchKBProjects } from "../../secure-xi/services/secure-xi.service";
 import { cn } from "@/lib/utils";
 import { getAgentIcon } from "../../agent-icons";
-import { getAuthToken } from "@/lib/apiClient";
 import { CompareProgressDisplay } from "./CompareProgressDisplay";
 import { FinalReport } from "./FinalReport";
 import { PDFCanvasViewer } from "./PDFCanvasViewer";
@@ -406,8 +405,8 @@ export function PDFValidatorWorkspace() {
     setLoadingId(sample.id);
     try {
       const [bRes, cRes] = await Promise.all([
-        fetch(`/samples/pdf-validator/${sample.baseline}`),
-        fetch(`/samples/pdf-validator/${sample.candidate}`),
+        fetch(`/samples/pdf-validator/${sample.baseline}`, { credentials: "include" }),
+        fetch(`/samples/pdf-validator/${sample.candidate}`, { credentials: "include" }),
       ]);
       if (!bRes.ok || !cRes.ok) throw new Error("Failed to fetch sample PDFs");
       const [bBlob, cBlob] = await Promise.all([bRes.blob(), cRes.blob()]);
@@ -465,11 +464,10 @@ export function PDFValidatorWorkspace() {
       if (llmPicker.model)      form.append("llm_model",    llmPicker.model);
       if (selectedKBIds.length) form.append("kb_project_ids", JSON.stringify(selectedKBIds));
 
-      const token = getAuthToken();
       const resp = await fetch(`${API_BASE}/agents/pdf-validator/compare`, {
         method: "POST",
+        credentials: "include",
         headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           Accept: "text/event-stream",
         },
         body: form,

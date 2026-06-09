@@ -10,8 +10,10 @@ import { logger } from "../../core/logger/index.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 10 },
 });
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const router = Router();
 
@@ -195,9 +197,19 @@ router.post(
 
 // GET /agents/visual-detector/artifacts/:runId/* — proxy binary artifacts (images, HTML reports)
 // This allows the frontend to load Visual Detector assets without calling the agent directly.
-router.get("/visual-detector/artifacts/:runId/*path", async (req, res) => {  try {
+router.get("/visual-detector/artifacts/:runId/*path", async (req, res) => {
+  try {
+    if (!UUID_RE.test(req.params.runId ?? "")) {
+      res.status(400).json({ message: "Invalid run ID" });
+      return;
+    }
     const baseUrl = resolveBaseUrl("VISUAL_DETECTOR_URL");
-    const artifactPath = req.params.path ?? "";
+    const rawPath = req.params.path;
+    const artifactPath = Array.isArray(rawPath) ? rawPath.join("/") : (rawPath ?? "");
+    if (artifactPath.includes("..")) {
+      res.status(400).json({ message: "Invalid path" });
+      return;
+    }
     const upstreamUrl = `${baseUrl}/api/artifacts/${req.params.runId}/${artifactPath}`;
     const upstream = await fetch(upstreamUrl, { signal: AbortSignal.timeout(30_000) });
     if (!upstream.ok) {

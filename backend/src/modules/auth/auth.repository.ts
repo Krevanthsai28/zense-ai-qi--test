@@ -61,6 +61,18 @@ export const authRepository = {
     });
   },
 
+  /**
+   * Revoke every active session for a user. Called on each fresh login so a
+   * stolen access token (issued before the user re-authenticated) can't be
+   * replayed against the underlying session.
+   */
+  revokeAllSessionsForUser(userId: string) {
+    return prisma.session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  },
+
   // ── Refresh tokens ──────────────────────────────────────
   createRefreshToken(data: {
     sessionId: string;

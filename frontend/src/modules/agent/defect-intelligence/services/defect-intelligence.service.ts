@@ -8,20 +8,8 @@ const BASE_URL =
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
-
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers["Authorization"] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return { ...extra };
 }
 
 // ─── File helpers ─────────────────────────────────────────────────────────────
@@ -126,14 +114,14 @@ export function streamAnalyze(
 export async function cancelAnalysis(taskId: string): Promise<void> {
   await fetch(
     `${API_BASE_URL}/agents/defect-intelligence/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST" },
+    { method: "POST", credentials: "include" },
   );
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`);
+  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`, { credentials: "include" });
   if (!res.ok) throw new Error("Defect Intelligence service unreachable");
   return res.json();
 }
@@ -215,6 +203,7 @@ export async function submitKBFeedback(params: {
   try {
     const res = await fetch(`${API_BASE_URL}/kb/proxy/feedback/`, {
       method: "POST",
+      credentials: "include",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ ...params, agent_source: "defect_intelligence" }),
     });
@@ -457,6 +446,7 @@ export async function pushDefectToJira(
   try {
     const res = await fetch(`${DEEPSPECI_URL}/jira/push`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: "CREATE",

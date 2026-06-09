@@ -29,31 +29,13 @@ import type {
 } from './types';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
-const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
 function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 }
 
-function getAuthToken(): string | null {
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored && stored.length > 0) return stored;
-    } catch {
-      // ignore
-    }
-  }
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  if (envToken && envToken.length > 0) return envToken;
-  return null;
-}
-
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  const token = getAuthToken();
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
+  return { ...extra };
 }
 
 /** Backend proxy URL for an upstream KB path (drops the upstream `/api/` prefix). */
@@ -98,6 +80,7 @@ async function fetchApi<T>(
   try {
     const response = await fetch(url, {
       ...options,
+      credentials: 'include',
       headers: authHeaders({
         'Content-Type': 'application/json',
         ...(options.headers as Record<string, string> | undefined),
@@ -239,6 +222,7 @@ export async function uploadFile(
   // Embedding integration is appended server-side; the browser sends only the file.
   const response = await fetch(uploadProxyUrl(`/api/connectors/upload/${projectId}`), {
     method: 'POST',
+    credentials: 'include',
     headers: authHeaders(),
     body: formData,
   });

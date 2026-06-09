@@ -34,20 +34,9 @@ import { toast } from 'sonner';
 // The backend forwards to upstream KB (port 8009) and injects embedding
 // credentials server-side for paths that need them.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
 function kbAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers['Authorization'] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return { ...extra };
 }
 
 function kbProxyUrl(upstreamPath: string): string {
@@ -268,6 +257,7 @@ export default function PromptHubPage() {
   async function fetchKBProjects() {
     try {
       const res = await fetch(kbProxyUrl('/api/projects?limit=50'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -283,6 +273,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/search'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           query: promptText.slice(0, 500),
@@ -328,6 +319,7 @@ export default function PromptHubPage() {
   async function fetchRatings() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/ratings?user_id=default'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -342,6 +334,7 @@ export default function PromptHubPage() {
   async function fetchStats() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/stats'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -356,6 +349,7 @@ export default function PromptHubPage() {
   async function fetchCommunityPrompts() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) setCommunityPrompts(await res.json());
@@ -366,6 +360,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/rate'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, rating, user_id: 'default' }),
       });
@@ -381,6 +376,7 @@ export default function PromptHubPage() {
     try {
       await fetch(kbProxyUrl('/api/prompt-hub/usage'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, action, user_id: 'default', variables: variableValues }),
       });
@@ -619,6 +615,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ ...newPrompt, tags: [], variables: [], author_id: 'default', author_name: 'QI User' }),
       });

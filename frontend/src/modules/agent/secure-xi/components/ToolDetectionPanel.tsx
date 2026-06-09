@@ -147,10 +147,6 @@ export function ToolDetectionPanel({ requiredTools, onConfigured }: ToolDetectio
         // SSE-based streaming install
         const baseUrl =
           process.env["NEXT_PUBLIC_API_BASE_URL"] ?? "http://localhost:3001/api";
-        const token =
-          typeof window !== "undefined"
-            ? (localStorage.getItem("zenseai_api_token") ?? "")
-            : "";
 
         const es = new EventSource(`${baseUrl}/tools/install/${toolId}`, {
           // EventSource doesn't support custom headers; use withCredentials
@@ -164,8 +160,8 @@ export function ToolDetectionPanel({ requiredTools, onConfigured }: ToolDetectio
         // Fetch-based SSE (POST supports auth headers)
         const resp = await fetch(`${baseUrl}/tools/install/${toolId}`, {
           method: "POST",
+          credentials: "include",
           headers: {
-            Authorization: token ? `Bearer ${token}` : "",
             Accept: "text/event-stream",
           },
         });

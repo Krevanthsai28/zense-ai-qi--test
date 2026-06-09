@@ -3,7 +3,7 @@
  * (`/api/pipeline-runs/:runId/agents/payments-rail/stream`). Mirrors DataGeni.
  */
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import { apiClient, getAuthToken } from "@/lib/apiClient";
+import { apiClient } from "@/lib/apiClient";
 import type {
   AttachmentRef,
   ChatResult,
@@ -29,7 +29,7 @@ const API_BASE_URL =
 
 export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConfig | null> {
   try {
-    const r = await fetch(`${BASE_URL}/config`);
+    const r = await fetch(`${BASE_URL}/config`, { credentials: "include" });
     if (!r.ok) return null;
     return (await r.json()) as PaymentsRailBackendConfig;
   } catch {
@@ -39,7 +39,7 @@ export async function fetchPaymentsRailConfig(): Promise<PaymentsRailBackendConf
 
 export async function checkPaymentsRailHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${API_BASE_URL}/agents/payments-rail/health`);
+    const r = await fetch(`${API_BASE_URL}/agents/payments-rail/health`, { credentials: "include" });
     return r.ok;
   } catch {
     return false;
@@ -156,7 +156,7 @@ export async function cancelGenerate(taskId: string): Promise<void> {
   try {
     await fetch(
       `${API_BASE_URL}/agents/payments-rail/cancel?task_id=${encodeURIComponent(taskId)}`,
-      { method: "POST" },
+      { method: "POST", credentials: "include" },
     );
   } catch {
     /* best-effort */
@@ -174,6 +174,7 @@ export async function uploadAttachment(
   fd.append("kind", kind);
   const r = await fetch(`${BASE_URL}/attachments/upload`, {
     method: "POST",
+    credentials: "include",
     body: fd,
   });
   if (!r.ok) {
@@ -193,6 +194,7 @@ export async function deleteAttachment(uploadId: string): Promise<void> {
   try {
     await fetch(`${BASE_URL}/attachments/${encodeURIComponent(uploadId)}`, {
       method: "DELETE",
+      credentials: "include",
     });
   } catch {
     /* best-effort */
@@ -212,11 +214,8 @@ export interface KBProject {
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
     const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const token = getAuthToken();
     const r = await fetch(`${baseUrl}/kb/proxy/projects/`, {
-      headers: {
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
+      credentials: "include",
     });
     if (!r.ok) return [];
     const data = await r.json();

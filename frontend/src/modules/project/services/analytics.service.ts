@@ -72,20 +72,9 @@ export interface PipelineRunSummary {
 // raw embedding keys never leave the server.
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
 
 function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers["Authorization"] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return {};
 }
 
 function kbProxyUrl(upstreamPath: string): string {
@@ -96,6 +85,7 @@ function kbProxyUrl(upstreamPath: string): string {
 export async function fetchKBStats(projectId: string): Promise<KBStatsData | null> {
   try {
     const res = await fetch(kbProxyUrl(`/api/projects/${projectId}/stats`), {
+      credentials: "include",
       headers: authHeaders(),
     });
     if (!res.ok) return null;
@@ -114,6 +104,7 @@ export async function fetchKBStats(projectId: string): Promise<KBStatsData | nul
 export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]> {
   try {
     const res = await fetch(kbProxyUrl(`/api/analytics/kb-growth/${projectId}`), {
+      credentials: "include",
       headers: authHeaders(),
     });
     if (!res.ok) return [];
@@ -131,6 +122,7 @@ export async function fetchKBGrowth(projectId: string): Promise<KBGrowthPoint[]>
 export async function fetchFeedbackStats(projectId: string) {
   try {
     const res = await fetch(kbProxyUrl(`/api/feedback/stats/${projectId}`), {
+      credentials: "include",
       headers: authHeaders(),
     });
     if (!res.ok) return null;

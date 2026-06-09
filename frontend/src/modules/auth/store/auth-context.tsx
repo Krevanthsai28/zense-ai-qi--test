@@ -3,12 +3,11 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import type { AuthState, Role, User } from "../types";
 import { fetchMe, login as apiLogin, logout as apiLogout } from "../services/auth.service";
-import { storeUser, clearStoredUser } from "../services/mock-auth.service";
 
 export interface AuthContextValue extends AuthState {
   /**
    * Real login against the backend. Email/password are checked server-side;
-   * on success the access token is persisted by the apiClient.
+   * on success the backend sets httpOnly cookies — no client-side token storage.
    */
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
@@ -28,10 +27,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyUser = useCallback((user: User | null) => {
     if (user) {
-      storeUser(user);
       setState({ user, isAuthenticated: true, isLoading: false });
     } else {
-      clearStoredUser();
       setState({ user: null, isAuthenticated: false, isLoading: false });
     }
   }, []);

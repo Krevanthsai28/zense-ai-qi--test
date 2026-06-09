@@ -26,13 +26,13 @@ const FRAMEWORKS: AutomationFramework[] = ["playwright", "selenium-python", "sel
 export function PackSidebar({ pack, data, projectName, onClose, onGoToExport }: PackSidebarProps) {
   const [expanded, setExpanded] = useState<"selected" | "coverage" | "saved" | "config" | null>("selected");
 
-  const handleExportRtm = () => {
+  const handleExportRtm = async () => {
     if (pack.selectedTcIds.length === 0) {
       toast.error("Select at least one test case first.");
       return;
     }
     try {
-      downloadRtmWorkbook(data, {
+      await downloadRtmWorkbook(data, {
         projectName,
         packName: pack.packName,
         selectedTcIds: pack.selectedTcIds,
