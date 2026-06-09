@@ -4,9 +4,17 @@ import type {
   SSEEvent,
 } from "../types";
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
+import {
+  listKBProjects,
+  createKBProject as createKBProjectBackend,
+  bulkSaveKBItems as bulkSaveKBItemsBackend,
+} from "@/lib/kbClient";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_CASEGENI_URL ?? "http://localhost:8001";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
 // ─── SSE Stream ───────────────────────────────────────────────────────────────
 
@@ -51,9 +59,24 @@ export function streamGenerate(
       llm_temperature: config.llm_temperature ?? 1.0,
       kb_enabled: config.kb_enabled ?? false,
       kb_project_ids: config.kb_project_ids ?? [],
+      // Connector data-source IDs (Azure AI Search etc.) routed explicitly so
+      // backend Step-3 retrieval runs even without the legacy "connector::"
+      // prefix convention in kb_project_ids.
+      kb_connector_ids: config.kb_connector_ids ?? [],
+      // Template-required connector name (e.g. "Guidewire") triggers the
+      // domain-pack prompt hint in CaseGeni's A5 generator.
+      required_kb_connector: config.required_kb_connector ?? null,
     };
     if (config.llm_model) requestBody.llm_model = config.llm_model;
     if (config.sector_hint) requestBody.sector_hint = config.sector_hint;
+
+    // Debug: log KB settings being sent
+    console.log('[CaseGeni] Sending KB config:', {
+      kb_enabled: requestBody.kb_enabled,
+      kb_project_ids: requestBody.kb_project_ids,
+      kb_connector_ids: requestBody.kb_connector_ids,
+      required_kb_connector: requestBody.required_kb_connector,
+    });
 
     try {
       await streamAgent({
@@ -72,6 +95,12 @@ export function streamGenerate(
               callbacks.onProgress(payload.stage, payload.percent, payload.detail);
               break;
             case "complete":
+              // Debug: log KB context in result
+              console.log('[CaseGeni] Result rag_context:', {
+                present: !!payload.result?.rag_context,
+                length: (payload.result?.rag_context as string)?.length,
+                preview: (payload.result?.rag_context as string)?.substring(0, 200),
+              });
               callbacks.onComplete(payload.result);
               break;
             case "error":
@@ -96,7 +125,7 @@ export function streamGenerate(
 
 export async function cancelGeneration(taskId: string): Promise<void> {
   await fetch(
-    `${BASE_URL}/generate/cancel?task_id=${encodeURIComponent(taskId)}`,
+    `${API_BASE_URL}/agents/casegeni/cancel?task_id=${encodeURIComponent(taskId)}`,
     { method: "POST" },
   );
 }
@@ -108,7 +137,7 @@ export async function checkHealth(): Promise<{
   provider: string;
   google: string;
 }> {
-  const res = await fetch(`${BASE_URL}/health`);
+  const res = await fetch(`${API_BASE_URL}/agents/casegeni/health`);
   return res.json();
 }
 
@@ -123,7 +152,7 @@ export async function fetchServerConfig(): Promise<{
   return res.json();
 }
 
-// ─── Knowledge Base ───────────────────────────────────────────────────────────
+// ─── Knowledge Base (routed through common backend via kbClient) ─────────────
 
 export interface KBProject {
   id: string;
@@ -154,29 +183,14 @@ export interface KBBulkSaveRequest {
   agent_source?: string;
   items: KBBulkSaveItem[];
   skip_duplicates?: boolean;
-  integration?: {
-    embedding_provider?: string;
-    azure_endpoint?: string;
-    azure_api_key?: string;
-    azure_model?: string;
-    google_api_key?: string;
-    google_model?: string;
-  };
 }
 
 /**
- * Fetch available Knowledge Base projects from CaseGeni backend
- * (which proxies to the Knowledge service)
+ * Fetch available Knowledge Base projects via the common backend.
  */
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`);
-    if (!res.ok) {
-      console.warn(`[KB] Failed to fetch projects: ${res.status}`);
-      return [];
-    }
-    const data = await res.json();
-    return data.projects ?? [];
+    return await listKBProjects() as KBProject[];
   } catch (err) {
     console.warn("[KB] Failed to fetch projects:", err);
     return [];
@@ -184,44 +198,39 @@ export async function fetchKBProjects(): Promise<KBProject[]> {
 }
 
 /**
- * Create a new Knowledge Base project
+ * Create a new Knowledge Base project via the common backend.
  */
 export async function createKBProject(request: KBCreateProjectRequest): Promise<{ success: boolean; project?: KBProject; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
-    if (data.error) {
-      return { success: false, error: data.error };
-    }
-    return { success: true, project: data.project };
+    const project = await createKBProjectBackend(request);
+    return { success: true, project: project as KBProject };
   } catch (err) {
     console.error("[KB] Failed to create project:", err);
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
 
 /**
- * Bulk save test cases to a Knowledge Base project
+ * Bulk save test cases to a Knowledge Base project via the common backend.
+ * The backend injects embedding credentials server-side.
  */
 export async function bulkSaveKBItems(request: KBBulkSaveRequest): Promise<{ success: boolean; created?: number; updated?: number; skipped?: number; error?: string }> {
   try {
-    const res = await fetch(`${BASE_URL}/kb/items/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
+    const result = await bulkSaveKBItemsBackend({
+      project_id: request.project_id,
+      agent_source: request.agent_source ?? "casegeni",
+      items: request.items,
+      skip_duplicates: request.skip_duplicates ?? true,
     });
-    const data = await res.json();
-    if (data.error) {
-      return { success: false, error: data.error };
-    }
-    return { success: true, created: data.items_created ?? data.created, updated: data.items_updated, skipped: data.items_skipped ?? data.skipped };
+    return {
+      success: result.success,
+      created: result.items_created,
+      updated: result.items_updated,
+      skipped: result.items_skipped,
+    };
   } catch (err) {
     console.error("[KB] Failed to bulk save items:", err);
-    return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }
 

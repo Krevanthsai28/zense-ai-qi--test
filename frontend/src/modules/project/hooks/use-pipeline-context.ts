@@ -111,8 +111,16 @@ export function usePipelineContext() {
     }
   }, []);
 
+  /**
+   * Reset the hook's local state. Does NOT touch sessionStorage — the
+   * pipelineContext entry survives so the pipeline run, validated outputs,
+   * and view-mode flags remain available when the user navigates back into
+   * an agent (via the pipeline view, the browser back button, or a direct
+   * URL hit). The pipeline page's `startAgent` / `viewAgent` rewrite the
+   * sessionStorage entry on every navigation, so the only path that
+   * actually invalidates a run is the explicit "Start New Run" action.
+   */
   const clearContext = useCallback(() => {
-    sessionStorage.removeItem("pipelineContext");
     setContext(null);
     contextRef.current       = null;
     projectIdRef.current     = null;
@@ -153,8 +161,9 @@ export function usePipelineContext() {
         description: `${agentId} executed`,
       });
       // Sync the backend-generated output ID into the cache so subsequent
-      // validate calls use the correct UUID.
-      syncBackendOutputId(projectIdRef.current, agentId).catch(() => {});
+      // validate calls use the correct UUID. Pass dataKey so pipeline-keyed
+      // entries (where key = pipelineId ≠ projectId) are also patched.
+      syncBackendOutputId(projectIdRef.current, agentId, dataKeyRef.current ?? undefined).catch(() => {});
     }
     return runId;
   }, []);

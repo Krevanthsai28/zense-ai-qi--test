@@ -6,7 +6,7 @@ export type TestType = "Web UI" | "API";
 export type ReportType = "HTML" | "Extent" | "Allure" | "Mochawesome" | "Cucumber" | "SpecFlow";
 
 // Top-level user journey mode
-export type Mode = "test-script" | "framework" | "code-conversion";
+export type Mode = "test-script" | "framework" | "code-conversion" | "test-execution";
 
 // Framework source for test-script mode
 export type FrameworkSource = "generate" | "upload" | "github" | "azure-devops";
@@ -47,6 +47,12 @@ export interface ProjectConfig {
   detectedFramework?: Framework;
   detectedLanguage?: Language;
 
+  // Full detection profile + LLM insights (JSON-serialized). Captured when
+  // the user clicks "Connect & Detect" so the backend can re-use it during
+  // generation (skip already-automated tests, follow detected conventions).
+  detectedProfile?: string;
+  detectedLlmInsights?: string;
+
   // Web UI test type — app access details
   appUrl?: string;
   locatorUsername?: string;
@@ -81,6 +87,10 @@ export interface ProjectConfig {
   // Knowledge Base Settings
   kb_project_ids?: string[];
   kb_enabled?: boolean;
+  /** Vendor connector locked by the pipeline template (e.g. "Guidewire").
+   *  Triggers a vendor-specific domain pack (PCF widget ids, wait patterns)
+   *  to be appended to the LLM prompt by the Auto-PlayPilot backend. */
+  requiredKBConnector?: string;
 
   // Filepath mode (DLP workaround — send local paths instead of uploading files)
   filePathMode?: boolean;
@@ -91,6 +101,196 @@ export interface ProjectConfig {
   // UI-only runtime flag so progress can distinguish framework-only vs
   // framework-plus-scripts generations.
   generationHasTestCases?: boolean;
+
+  /**
+   * Flow Preview — opt-in. When enabled and `appUrl` is present, an LLM-driven
+   * Playwright walk of each test case's steps is captured (screenshots, optional
+   * video, optional locator overlay) after generation. Artifacts are scoped by
+   * project/pipeline so standalone and pipeline runs don't collide.
+   */
+  flowPreview?: FlowPreviewConfig;
+}
+
+/**
+ * Flow Preview config — controls the optional Playwright walk that produces
+ * the "Test Flows" tab. All knobs are opt-in; `enabled = false` skips preview
+ * entirely. Cost ceilings (`maxTests`, `maxStepsPerTest`, `maxLlmCalls`) bound
+ * the LLM budget for a single preview run.
+ */
+export interface FlowPreviewConfig {
+  enabled?: boolean;
+  /** Auto-trigger preview after a successful generation. */
+  autoStart?: boolean;
+  browser?: "chromium" | "firefox" | "webkit";
+  viewport?: { width: number; height: number };
+  /** Capture a .webm video per test (larger artifacts). */
+  recordVideo?: boolean;
+  /** Draw a red box around the locator on the after-screenshot. */
+  highlightLocators?: boolean;
+  /** Capture network + console events during the walk. */
+  captureAppSignals?: boolean;
+  /** Use the LLM to write a 2-4 sentence narrative per test. */
+  generateNarrative?: boolean;
+  /** Opt-in auto-login pre-step. When false (default) each test starts at the
+   * raw appUrl with no auth — important for tests that need a logged-out
+   * starting state. */
+  autoLogin?: boolean;
+  /** Hard caps. */
+  maxTests?: number;
+  maxStepsPerTest?: number;
+  maxLlmCalls?: number;
+  perStepTimeoutMs?: number;
+}
+
+// ─── Flow Preview artifact shapes ───────────────────────────────────────────
+
+export interface PreviewStepAction {
+  action: "click" | "fill" | "goto" | "press" | "select" | "wait" | "assert" | "noop";
+  locator?: string;
+  value?: string;
+  assertType?: "visible" | "hidden" | "containsText" | "urlContains" | "urlEquals" | "titleContains";
+  expected?: string;
+  reasoning?: string;
+}
+
+/**
+ * Structured assertion-failure detail. When present, the UI surfaces a
+ * "Suggested Fix" panel offering to update the `.feature` file to match
+ * the actual visible behavior (e.g. real error message vs the literal
+ * the script asserted).
+ */
+export interface PreviewAssertionFailure {
+  type: string;
+  expected: string;
+  actual: string;
+  locator?: string | null;
+  stepText: string;
+  message: string;
+  /** Set by the backend when it auto-rewrote the source .feature line. */
+  autoApplied?: boolean;
+  appliedTo?: string;
+  newStepText?: string;
+}
+
+export interface PreviewStepArtifact {
+  index: number;
+  text: string;
+  sourceStep?: number | null;
+  /** Legacy single-action field, kept for back-compat with v1 manifests. */
+  action?: PreviewStepAction | null;
+  /** v2 multi-action steps (e.g. "Enter credentials and click Login"). */
+  actions?: PreviewStepAction[];
+  locator?: string | null;
+  status: "pending" | "success" | "error" | "skipped";
+  error?: string;
+  /** Set when an `assert` action failed; drives the "Suggested Fix" panel. */
+  assertion?: PreviewAssertionFailure;
+  /**
+   * Set when the backend rewrote the source `.feature` line during the
+   * walk (e.g. embedded the actual credentials used into a "valid
+   * credentials" step). Surfaced in the UI as an info banner.
+   */
+  featureRewrite?: {
+    kind: "credentials" | "assertion";
+    file: string;
+    newStepText: string;
+  };
+  durationMs: number;
+  url?: string;
+  title?: string | null;
+  beforeScreenshot?: string;
+  afterScreenshot?: string;
+}
+
+export interface PreviewTestResult {
+  id: string | null;
+  /** Sanitized on-disk directory name (matches `tests/<dirName>/` layout). */
+  dirName?: string;
+  index: number;
+  title: string;
+  /** Absolute path to the .feature file this scenario was parsed from (BDD only). */
+  sourceFile?: string | null;
+  status: "running" | "success" | "partial" | "error";
+  startedAt: number;
+  completedAt?: number;
+  durationMs?: number;
+  steps: PreviewStepArtifact[];
+  narrative?: string;
+  videoFile?: string | null;
+  appSignals?: {
+    networkFile?: string;
+    consoleFile?: string;
+    networkCount: number;
+    consoleCount: number;
+  };
+  error?: string;
+}
+
+export interface PreviewRunManifest {
+  schemaVersion: number;
+  scope: "standalone" | "pipeline";
+  projectId?: string;
+  pipelineRunId?: string;
+  configId: string;
+  appUrl: string;
+  /** True when scenarios use BDD/Gherkin step keywords (Given/When/Then/…). */
+  bddMode?: boolean;
+  config: {
+    browser: string;
+    viewport: { width: number; height: number };
+    recordVideo: boolean;
+    captureAppSignals: boolean;
+    highlightLocators: boolean;
+    generateNarrative: boolean;
+    maxStepsPerTest: number;
+    maxTests: number;
+    maxLlmCalls: number;
+  };
+  relUrl: string;
+  startedAt: number;
+  completedAt: number;
+  durationMs: number;
+  llmCallsUsed: number;
+  /**
+   * UI vocabulary captured by the pre-walk discovery pass (real labels,
+   * error messages, post-login indicators harvested from the live app).
+   * Used to pre-correct `.feature` literals so the first walk has a much
+   * higher pass rate.
+   */
+  uiVocabulary?: {
+    appUrl: string;
+    title: string | null;
+    headings: string[];
+    buttonLabels: string[];
+    linkLabels: string[];
+    inputLabels: string[];
+    errorMessages: string[];
+    postLoginIndicators: string[];
+    capturedAt: number;
+  } | null;
+  /** Rewrites applied to `.feature` files BEFORE the walk started. */
+  preWalkRewrites?: Array<{
+    file: string;
+    line: number;
+    oldStepText: string;
+    newStepText: string;
+    confidence: number;
+  }>;
+  tests: PreviewTestResult[];
+}
+
+export interface PreviewJobSnapshot {
+  id: string;
+  status: "idle" | "running" | "complete" | "error" | "cancelled";
+  stepsTotal: number;
+  stepsDone: number;
+  testsTotal: number;
+  testsDone: number;
+  currentTestTitle?: string;
+  currentStepText?: string;
+  error?: string;
+  startedAt: number;
+  completedAt?: number;
 }
 
 // ─── Uploaded File Info ───────────────────────────────────────────────────────
@@ -121,6 +321,116 @@ export interface GenerateProjectResponse {
   filesCreated: string[];
   config: ProjectConfig & { configId: string; savedAt: string };
   validation?: FrameworkValidation;
+  /** Set when we generated against a cloned existing framework (overlay mode). */
+  existingFrameworkMode?: boolean;
+  /** True when artifacts were written as Cucumber/Gherkin .feature + step defs. */
+  bddMode?: boolean;
+  /** New spec files we wrote into the existing framework. */
+  newTests?: Array<{ id: string | null; title: string; file: string }>;
+  /** Test cases we skipped — typically because they're already automated. */
+  skippedTestCases?: Array<{
+    id: string | null;
+    title: string;
+    reason: "already-automated" | "llm-error" | string;
+    matchedFile?: string;
+    error?: string;
+  }>;
+  totalRequested?: number;
+  automatedTitlesFound?: number;
+  /** Files that existed in the cloned repo and were rewritten (e.g. POMs). */
+  updatedFiles?: string[];
+  /** Existing Page Objects kept AS-IS that new scenarios import instead of duplicating. */
+  reusedFiles?: Array<{ url: string; relPath: string; className: string; rationale?: string }>;
+  /** Scenario groups: one .feature file per functional area with multiple scenarios. */
+  featureGroups?: Array<{
+    featureName: string;
+    featureFile: string;
+    stepsFile: string | null;
+    scenarios: Array<{ id: string | null; title: string }>;
+  }>;
+  /** LLM-driven review of the existing framework (standardization, dead code, anti-patterns). */
+  frameworkReview?: FrameworkReview;
+  /** Locator validation results for each REUSED Page Object (drift against live pages). */
+  pomValidations?: POMValidation[];
+}
+
+// ─── Framework Review (maintenance mode) ────────────────────────
+
+export type FindingSeverity = "info" | "warning" | "critical";
+export type FindingCategory =
+  | "standardization"
+  | "best-practice"
+  | "unused-code"
+  | "duplication"
+  | "anti-pattern"
+  | "maintainability";
+
+export interface FrameworkFinding {
+  id: string;
+  file: string;
+  line?: number;
+  severity: FindingSeverity;
+  category: FindingCategory;
+  title: string;
+  rationale: string;
+  suggestion: string;
+  effort: "low" | "medium" | "high";
+  /** When present together, the Apply Fix flow can auto-replace `currentCode` with `suggestedCode`. */
+  currentCode?: string;
+  suggestedCode?: string;
+  confidence?: number;
+}
+
+export interface FrameworkReview {
+  scorecard: {
+    standardization: number;
+    bestPractices: number;
+    deadCode: number;
+    duplication: number;
+    overall: number;
+    grade: "A" | "B" | "C" | "D";
+  };
+  summary: string;
+  findings: FrameworkFinding[];
+  crossFileInsights: Array<{ title: string; files: string[]; suggestion: string }>;
+}
+
+export interface POMLocatorFinding {
+  id: string;
+  pomFile: string;
+  memberName?: string;
+  currentLocator?: string;
+  currentCode: string;
+  suggestedLocator?: string;
+  suggestedCode: string;
+  status: "stale" | "ambiguous";
+  confidence: number;
+  rationale: string;
+}
+
+export interface POMValidation {
+  pomFile: string;
+  className: string;
+  url: string;
+  totalLocators: number;
+  staleCount: number;
+  ambiguousCount: number;
+  findings: POMLocatorFinding[];
+}
+
+export interface ApplyFix {
+  id: string;
+  file: string;
+  currentCode: string;
+  suggestedCode: string;
+}
+
+export interface ApplyFixesResponse {
+  success: boolean;
+  applied: number;
+  skipped: number;
+  errored: number;
+  results: Array<{ id: string | null; file: string; status: "applied" | "skipped" | "error"; reason?: string }>;
 }
 
 export interface ListConfigsResponse {
@@ -178,4 +488,151 @@ export interface GenerationResult {
   config: GenerateProjectResponse["config"];
   validation?: FrameworkValidation;
   _elapsedMs?: number;
+  /** Echoed from GenerateProjectResponse when generated against an existing repo. */
+  existingFrameworkMode?: GenerateProjectResponse["existingFrameworkMode"];
+  bddMode?: GenerateProjectResponse["bddMode"];
+  newTests?: GenerateProjectResponse["newTests"];
+  skippedTestCases?: GenerateProjectResponse["skippedTestCases"];
+  totalRequested?: GenerateProjectResponse["totalRequested"];
+  automatedTitlesFound?: GenerateProjectResponse["automatedTitlesFound"];
+  updatedFiles?: GenerateProjectResponse["updatedFiles"];
+  reusedFiles?: GenerateProjectResponse["reusedFiles"];
+  featureGroups?: GenerateProjectResponse["featureGroups"];
+  frameworkReview?: GenerateProjectResponse["frameworkReview"];
+  pomValidations?: GenerateProjectResponse["pomValidations"];
+  configId?: string;
+}
+
+// ─── Test Execution Mode ──────────────────────────────────────────────────────
+
+export interface DiscoveredTest {
+  /** File path relative to the generated project root. */
+  file: string;
+  type: "spec" | "feature";
+  /** Folder grouping (e.g. "tests/login"). */
+  suite: string;
+  /** All test titles / scenario names parsed from the file. */
+  titles: string[];
+  /** Unique tags collected across the file (BDD `@tag` or spec annotations). */
+  tags: string[];
+}
+
+export interface DiscoverTestsResponse {
+  success: boolean;
+  projectDir?: string;
+  tests: DiscoveredTest[];
+  error?: string;
+}
+
+export interface ExecutionOptions {
+  browser?: "chromium" | "firefox" | "webkit";
+  headed?: boolean;
+  workers?: number;
+  /**
+   * When true, after a Playwright run any failed tests with locator-class
+   * errors get a one-shot AI self-heal pass: the backend re-extracts live
+   * locators from the app URL, asks the LLM to patch the failing spec
+   * file, and re-runs only the healed files. The final summary merges the
+   * retry results with the originally passing tests.
+   */
+  selfHeal?: boolean;
+}
+
+export interface StartExecutionResponse {
+  success: boolean;
+  executionId: string;
+  scope: "standalone" | "pipeline";
+  relUrl: string;
+  error?: string;
+}
+
+export type ExecutionStatus = "idle" | "running" | "complete" | "cancelled" | "error";
+
+export interface ExecutionTestResult {
+  file: string | null;
+  title: string;
+  status: "passed" | "failed" | "skipped";
+  durationMs: number;
+  error?: string | null;
+  stack?: string | null;
+}
+
+export interface ExecutionSummary {
+  executionId: string;
+  configId: string;
+  framework: string;
+  browser: string;
+  headed: boolean;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  status: ExecutionStatus;
+  totals: { total: number; passed: number; failed: number; skipped: number };
+  tests: ExecutionTestResult[];
+  error?: string | null;
+}
+
+export interface ExecutionMeta {
+  executionId: string;
+  configId: string;
+  scope: "standalone" | "pipeline";
+  projectId?: string | null;
+  pipelineRunId?: string | null;
+  projectDir: string;
+  selectedFiles: string[];
+  browser: string;
+  headed: boolean;
+  workers: number;
+  appUrl: string | null;
+  startedAt: string;
+  finishedAt?: string;
+  status: ExecutionStatus;
+  durationMs?: number;
+  totals?: { total: number; passed: number; failed: number; skipped: number };
+}
+
+export interface ExecutionDetail {
+  success: boolean;
+  executionId: string;
+  relUrl: string;
+  meta: ExecutionMeta | null;
+  summary: ExecutionSummary | null;
+  reportUrl: string;
+  logUrl: string;
+  summaryUrl: string;
+  error?: string;
+}
+
+export interface ExecutionHistoryItem {
+  executionId: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: ExecutionStatus;
+  totals: { total: number; passed: number; failed: number; skipped: number } | null;
+  browser: string;
+  headed: boolean;
+  durationMs: number;
+}
+
+export interface ExecutionHistoryResponse {
+  success: boolean;
+  scope?: string;
+  scopeDir?: string;
+  relUrl?: string;
+  runs: ExecutionHistoryItem[];
+  error?: string;
+}
+
+export interface ExecutionStreamEvent {
+  type: "status" | "test";
+  // status events:
+  status?: ExecutionStatus | "idle";
+  total?: number;
+  done?: number;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
+  summary?: ExecutionSummary;
+  // test events:
+  title?: string;
 }

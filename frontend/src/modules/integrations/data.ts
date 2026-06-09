@@ -118,7 +118,7 @@ export const externalSources: ExternalSource[] = [
     id: "testrail",
     name: "TestRail",
     description: "Test case management software",
-    logo: "https://testdino.com/wp-content/uploads/2025/11/TestRail-1.png",
+    logo: "https://media.licdn.com/dms/image/v2/C560BAQFEHwRUizocig/company-logo_200_200/company-logo_200_200/0/1679697418730/testrail_logo?e=2147483647&v=beta&t=e2Ce8Rh7_6fdwPsXHgbfof9BsE-as1k24KRPE-W4Q-U",
     category: "Testing Tools",
   },
   {
@@ -209,9 +209,50 @@ export const externalSources: ExternalSource[] = [
     logo: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQLPMtcwykKr9yoXtLyyNF-ia1rjcvkF2eLeg&s",
     category: "Version Control",
   },
+
+  // Design Tools
+  {
+    id: "figma",
+    name: "Figma",
+    description: "Design collaboration platform — required for Visual Detector agent",
+    logo: "https://cdn.worldvectorlogo.com/logos/figma-icon.svg",
+    category: "Design Tools",
+  },
+
+  // Cloud Devices
+  {
+    id: "lambdatest",
+    name: "LambdaTest",
+    description: "Cloud cross-browser and real device testing for mobile visual testing",
+    logo: "https://techbagfrontend.s3-ap-south-1.amazonaws.com/logos/wTuCVuR7naSPAXxd45mC5S.png",
+    category: "Cloud Devices",
+  },
+
+  // Security Tools
+  {
+    id: "owasp-zap",
+    name: "OWASP ZAP",
+    description: "Open-source web application security scanner for active/passive scanning",
+    logo: "https://www.zaproxy.org/img/zap-logo.png",
+    category: "Security Tools",
+  },
+  {
+    id: "burp-suite",
+    name: "Burp Suite Enterprise",
+    description: "Automated web vulnerability scanner from PortSwigger",
+    logo: "https://portswigger.net/content/images/logos/portswigger-logo.svg",
+    category: "Security Tools",
+  },
+  {
+    id: "nuclei",
+    name: "Nuclei",
+    description: "Fast vulnerability scanner with community-driven templates",
+    logo: "https://avatars.githubusercontent.com/u/50994705",
+    category: "Security Tools",
+  },
 ];
 
-export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control"];
+export const sourceCategories = ["Project Planners", "Testing Tools", "Deployment & CI/CD", "Version Control", "Design Tools", "Cloud Devices", "Security Tools"];
 
 // ─── Maximum temperatures per model ──────────────────────────────────────────
 // Based on each provider's API documentation limits.

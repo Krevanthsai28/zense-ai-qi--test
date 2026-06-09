@@ -12,6 +12,7 @@ import type {
   ProjectStats,
   Connector,
   CreateConnectorRequest,
+  UpdateConnectorRequest,
   SyncResponse,
   RetrieveRequest,
   RetrieveResponse,
@@ -180,6 +181,22 @@ export async function createConnector(request: CreateConnectorRequest): Promise<
 
 export async function syncConnector(connectorId: string): Promise<SyncResponse> {
   return fetchApi(`/api/connectors/${connectorId}/sync`, { method: 'POST' });
+}
+
+export async function updateConnector(
+  connectorId: string,
+  request: UpdateConnectorRequest,
+): Promise<Connector> {
+  const body: Record<string, unknown> = {};
+  if (request.name !== undefined) body.name = request.name;
+  if (request.credentials !== undefined) body.credentials = request.credentials;
+  if (request.filters !== undefined) body.filters = request.filters;
+  if (request.syncSchedule !== undefined) body.sync_schedule = request.syncSchedule;
+  if (request.enabled !== undefined) body.enabled = request.enabled;
+  return fetchApi(`/api/connectors/${connectorId}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
 }
 
 export async function deleteConnector(connectorId: string): Promise<void> {
@@ -542,6 +559,7 @@ export const knowledgeApi = {
   // Connectors
   listConnectors,
   createConnector,
+  updateConnector,
   syncConnector,
   deleteConnector,
   testConnection,

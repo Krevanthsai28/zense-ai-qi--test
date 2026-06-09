@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from time import perf_counter, sleep
 from typing import Any, Dict, Optional
@@ -13,43 +15,31 @@ from uuid import uuid4
 
 import requests
 
-from security_framework.internal_logging import trace_event
+from security_framework.internal_logging import get_logger, log_event, trace_event
 
-# Set AZURE_SSL_VERIFY=false in agents/.env when behind a corporate SSL inspection
-# proxy (e.g. ZScaler, Zensar VPN) whose internal CA is not in certifi's bundle.
-_SSL_VERIFY: bool = os.getenv("AZURE_SSL_VERIFY", "true").strip().lower() not in ("false", "0", "no")
+_LLM_LOGGER = get_logger("llm")
+
+_SHELL_META_RE = re.compile(r"[;`|&$(){}\[\]<>!\\]")
 
 
 DEFAULT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
-    "azure": "",          # Set via AZURE_OPENAI_ENDPOINT or frontend config
-    "azure_foundry": "",  # Set via AZURE_OPENAI_ENDPOINT or frontend config
-    "grok": "https://api.x.ai/v1",
-    "claude": "https://api.anthropic.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "openai_compatible": "",
+    "anthropic": "https://api.anthropic.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "copilot_cli": "",
     "ollama_cli": "",
 }
 
 DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
-    "azure": "",          # Set via AZURE_OPENAI_MODEL or frontend config
-    "azure_foundry": "",  # Set via AZURE_OPENAI_MODEL or frontend config
-    "grok": "grok-3-mini",
-    "claude": "claude-3-5-haiku-latest",
+    "groq": "llama-3.1-8b-instant",
+    "openai_compatible": "gpt-4o-mini",
+    "anthropic": "claude-3-5-haiku-latest",
+    "gemini": "gemini-1.5-flash",
     "copilot_cli": "",
-    "ollama_cli": "qwen2.5-coder:7b",
-}
-
-DEFAULT_TIMEOUT_SECONDS = 45
-PROVIDER_TIMEOUT_SECONDS = {
-    "openai": 45,
-    "azure": 60,
-    "azure_foundry": 90,
-    "grok": 45,
-    "claude": 60,
-    "copilot_cli": 120,
-    "ollama_cli": 420,
-    "none": 45,
+    "ollama_cli": "gemma3:12b",
 }
 
 PROVIDER_MODEL_OPTIONS = {
@@ -60,31 +50,45 @@ PROVIDER_MODEL_OPTIONS = {
         "gpt-4.1",
         "gpt-5.4",
     ],
-    "azure": [
-        "Llama-3.3-70B-Instruct",
-        "gpt-5.4-mini",
-        "gpt-5.4-nano",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-6",
-        "claude-opus-4-6",
+    "groq": [
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
     ],
-    "grok": [
-        "grok-3-mini",
-        "grok-3-fast",
-        "grok-2-latest",
-    ],
-    "claude": [
+    "anthropic": [
         "claude-3-5-haiku-latest",
         "claude-3-7-sonnet-latest",
         "claude-sonnet-4-20250514",
         "claude-opus-4-1-20250805",
     ],
+    "gemini": [
+        "gemini-1.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+    ],
+    "openai_compatible": [
+        "llama3.1",
+        "qwen2.5",
+        "mistral-nemo",
+    ],
     "copilot_cli": [],
     "ollama_cli": [
-        "qwen2.5-coder:7b",
+        # ── Gemma 3 (Google) ──────────────────────────────────────────
+        "gemma3:12b",           # Best all-round local model (8.1 GB, 128K ctx, vision)
+        "gemma3:4b",            # Lightweight Gemma – fast on 8 GB RAM (3.3 GB)
+        "gemma3:27b",           # Highest Gemma quality (needs 32 GB+ RAM, 17 GB)
+        "gemma3:12b-it-qat",    # QAT quantised – near BF16 quality, ~3× smaller
+        "gemma3:4b-it-qat",     # QAT quantised 4B – best quality/speed on 8 GB
+        # ── Qwen 3.5 / 2.5 (Alibaba) ─────────────────────────────────
+        "qwen3.5:latest",       # Already installed – strong reasoning & coding
+        "qwen2.5-coder:7b",     # Code-focused, already installed
         "qwen2.5-coder:14b",
-        "llama3.1:8b",
+        # ── Llama (Meta) ──────────────────────────────────────────────
+        "llama3.1:8b",          # Already installed – well-tested general purpose
         "llama3.1:70b",
+        # ── Mistral / Phi ─────────────────────────────────────────────
         "mistral:7b",
         "phi4:14b",
     ],
@@ -97,12 +101,20 @@ for _provider, _default_model in DEFAULT_MODELS.items():
 
 PROVIDER_ALIASES = {
     "openai": "openai",
-    "azure": "azure",
-    "azure_openai": "azure",
+    "groq": "groq",
+    "mistral": "openai_compatible",
+    "together": "openai_compatible",
+    "openrouter": "openai_compatible",
+    "ollama": "openai_compatible",
+    "vllm": "openai_compatible",
+    "anthropic": "anthropic",
+    "claude": "anthropic",
+    "gemini": "gemini",
+    "google": "gemini",
     "azure-foundry": "azure_foundry",
     "azure_foundry": "azure_foundry",
-    "grok": "grok",
-    "claude": "claude",
+    "azure-openai": "azure_foundry",
+    "azure_openai": "azure_foundry",
     "copilot_cli": "copilot_cli",
     "copilot": "copilot_cli",
     "github_copilot": "copilot_cli",
@@ -115,34 +127,13 @@ PROVIDER_ALIASES = {
 }
 
 
-def default_timeout_for_provider(provider: str) -> int:
-    normalized = PROVIDER_ALIASES.get(provider.strip().lower(), provider.strip().lower())
-    return PROVIDER_TIMEOUT_SECONDS.get(normalized, DEFAULT_TIMEOUT_SECONDS)
-
-
-def resolve_timeout_seconds(provider: str, requested_timeout: Any) -> int:
-    default_timeout = default_timeout_for_provider(provider)
-    if requested_timeout is None:
-        return default_timeout
-
-    try:
-        value = int(str(requested_timeout).strip())
-    except (TypeError, ValueError):
-        return default_timeout
-
-    if value <= 0:
-        return default_timeout
-    return value
-
-
 @dataclass
 class LlmConfig:
     provider: str = "none"
     model: str = ""
     api_key: str = ""
     base_url: str = ""
-    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
-    temperature: float = 0.1
+    timeout_seconds: int = 45
     max_retries: int = 4
     retry_backoff_seconds: float = 1.0
     retry_max_backoff_seconds: float = 20.0
@@ -159,8 +150,6 @@ class LlmConfig:
         placeholder_values = {"your_real_api_key_here", "replace_me", "changeme", "dummy", "none"}
         key = (self.api_key or "").strip().lower()
         key_is_placeholder = key in placeholder_values
-        if provider in {"azure", "azure_foundry"}:
-            return bool(self.base_url and self.api_key) and not key_is_placeholder
         if provider == "copilot_cli":
             command = (self.base_url or os.getenv("COPILOT_CLI_CMD", "")).strip()
             if command:
@@ -171,57 +160,61 @@ class LlmConfig:
             if command:
                 return True
             return bool(shutil.which("ollama"))
+        if provider == "openai_compatible":
+            # For local/self-hosted gateways, api_key may not be required.
+            return bool(self.model and self.base_url) and (not self.api_key or not key_is_placeholder)
+        if provider == "azure_foundry":
+            # Azure Foundry requires model + api_key + base_url (the deployment endpoint).
+            return bool(self.model and self.api_key and self.base_url) and not key_is_placeholder
         return bool(self.model and self.api_key) and not key_is_placeholder
 
     @classmethod
     def from_env(cls) -> "LlmConfig":
         provider = os.getenv("LLM_PROVIDER", "").strip().lower()
         if not provider:
-            if os.getenv("AZURE_OPENAI_ENDPOINT") and os.getenv("AZURE_OPENAI_API_KEY"):
-                provider = "azure"
-            elif os.getenv("OPENAI_API_KEY"):
+            if os.getenv("OPENAI_API_KEY"):
                 provider = "openai"
-            elif os.getenv("GROK_API_KEY"):
-                provider = "grok"
-            elif os.getenv("CLAUDE_API_KEY"):
-                provider = "claude"
+            elif os.getenv("GROQ_API_KEY"):
+                provider = "groq"
+            elif os.getenv("ANTHROPIC_API_KEY"):
+                provider = "anthropic"
+            elif os.getenv("GEMINI_API_KEY"):
+                provider = "gemini"
             elif os.getenv("COPILOT_CLI_CMD"):
                 provider = "copilot_cli"
             elif os.getenv("OLLAMA_CLI_CMD") or os.getenv("OLLAMA_MODEL"):
                 provider = "ollama_cli"
+            elif os.getenv("OPENAI_COMPATIBLE_BASE_URL"):
+                provider = "openai_compatible"
             else:
                 provider = "none"
 
         provider = PROVIDER_ALIASES.get(provider, provider)
 
-        if provider in ("azure", "azure_foundry"):
-            api_key = os.getenv("LLM_API_KEY") or os.getenv("AZURE_OPENAI_API_KEY", "")
-            base_url = os.getenv("LLM_BASE_URL") or os.getenv("AZURE_OPENAI_ENDPOINT", "")
-            model = (
-                os.getenv("LLM_MODEL")
-                or os.getenv("AZURE_OPENAI_MODEL")
-                or os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
-            )
-        elif provider == "openai":
+        if provider == "openai":
             api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY", "")
             base_url = os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL", DEFAULT_BASE_URLS["openai"])
             model = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL", DEFAULT_MODELS["openai"])
-        elif provider == "grok":
-            api_key = os.getenv("LLM_API_KEY") or os.getenv("GROK_API_KEY", "")
+        elif provider == "groq":
+            api_key = os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY", "")
+            base_url = os.getenv("LLM_BASE_URL") or os.getenv("GROQ_BASE_URL", DEFAULT_BASE_URLS["groq"])
+            model = os.getenv("LLM_MODEL") or os.getenv("GROQ_MODEL", DEFAULT_MODELS["groq"])
+        elif provider == "anthropic":
+            api_key = os.getenv("LLM_API_KEY") or os.getenv("ANTHROPIC_API_KEY", "")
+            base_url = os.getenv("LLM_BASE_URL") or DEFAULT_BASE_URLS["anthropic"]
+            model = os.getenv("LLM_MODEL") or os.getenv("ANTHROPIC_MODEL", DEFAULT_MODELS["anthropic"])
+        elif provider == "gemini":
+            api_key = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY", "")
+            base_url = os.getenv("LLM_BASE_URL") or DEFAULT_BASE_URLS["gemini"]
+            model = os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL", DEFAULT_MODELS["gemini"])
+        elif provider == "openai_compatible":
+            api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_COMPATIBLE_API_KEY", "")
             base_url = (
                 os.getenv("LLM_BASE_URL")
-                or os.getenv("GROK_BASE_URL")
-                or DEFAULT_BASE_URLS["grok"]
+                or os.getenv("OPENAI_COMPATIBLE_BASE_URL")
+                or "http://localhost:11434/v1"
             )
-            model = os.getenv("LLM_MODEL") or os.getenv("GROK_MODEL") or DEFAULT_MODELS["grok"]
-        elif provider == "claude":
-            api_key = os.getenv("LLM_API_KEY") or os.getenv("CLAUDE_API_KEY", "")
-            base_url = os.getenv("LLM_BASE_URL") or os.getenv("CLAUDE_BASE_URL") or DEFAULT_BASE_URLS["claude"]
-            model = (
-                os.getenv("LLM_MODEL")
-                or os.getenv("CLAUDE_MODEL")
-                or DEFAULT_MODELS["claude"]
-            )
+            model = os.getenv("LLM_MODEL") or os.getenv("OPENAI_COMPATIBLE_MODEL", DEFAULT_MODELS["openai_compatible"])
         elif provider == "copilot_cli":
             api_key = ""
             base_url = os.getenv("LLM_BASE_URL") or os.getenv("COPILOT_CLI_CMD", "")
@@ -235,7 +228,7 @@ class LlmConfig:
             base_url = ""
             model = ""
 
-        timeout = resolve_timeout_seconds(provider, os.getenv("LLM_TIMEOUT_SECONDS"))
+        timeout = int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
         max_retries = int(os.getenv("LLM_MAX_RETRIES", "4"))
         retry_backoff_seconds = float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "1.0"))
         retry_max_backoff_seconds = float(os.getenv("LLM_RETRY_MAX_BACKOFF_SECONDS", "20.0"))
@@ -278,7 +271,7 @@ class LlmClient:
     def _should_retry_status(self, status_code: int) -> bool:
         return status_code in {429, 500, 502, 503, 504}
 
-    def _retry_after_seconds(self, response: Optional[requests.Response]) -> Optional[float]:
+    def _retry_after_seconds(self, response: requests.Response | None) -> float | None:
         if response is None:
             return None
         retry_after = response.headers.get("Retry-After", "").strip()
@@ -294,8 +287,8 @@ class LlmClient:
         *,
         endpoint: str,
         attempt: int,
-        status_code: Optional[int],
-        retry_after: Optional[float] = None,
+        status_code: int | None,
+        retry_after: float | None = None,
     ) -> None:
         backoff = min(
             self.config.retry_max_backoff_seconds,
@@ -327,8 +320,8 @@ class LlmClient:
         allow_response_format_fallback: bool = False,
     ) -> requests.Response:
         total_attempts = self.config.max_retries + 1
-        last_error: Optional[Exception] = None
-        last_status: Optional[int] = None
+        last_error: Exception | None = None
+        last_status: int | None = None
 
         for attempt in range(1, total_attempts + 1):
             try:
@@ -337,11 +330,10 @@ class LlmClient:
                     headers=headers,
                     json=payload,
                     timeout=self.config.timeout_seconds,
-                    verify=_SSL_VERIFY,
                 )
                 last_status = response.status_code
 
-                # Some OpenAI-style endpoints reject response_format; retry once without it.
+                # Some OpenAI-compatible providers reject response_format; retry once without it.
                 if (
                     response.status_code >= 400
                     and allow_response_format_fallback
@@ -355,7 +347,6 @@ class LlmClient:
                         headers=headers,
                         json=fallback_payload,
                         timeout=self.config.timeout_seconds,
-                        verify=_SSL_VERIFY,
                     )
                     last_status = response.status_code
                     if response.status_code < 400:
@@ -380,6 +371,9 @@ class LlmClient:
                 response = getattr(exc, "response", None)
                 status_code = response.status_code if response is not None else None
                 last_status = status_code
+                # Don't retry client errors (4xx except 429) — they won't self-resolve.
+                if status_code is not None and not self._should_retry_status(status_code):
+                    break
                 if attempt < total_attempts:
                     self._wait_before_retry(
                         endpoint=endpoint,
@@ -396,172 +390,18 @@ class LlmClient:
                 "Retry later or reduce request volume/tokens."
             )
         if last_error:
-            raise RuntimeError(str(last_error)) from last_error
+            # Include response body for better diagnostics
+            err_response = getattr(last_error, "response", None)
+            detail = ""
+            if err_response is not None:
+                try:
+                    detail = f" — {err_response.text[:500]}"
+                except Exception:
+                    pass
+            raise RuntimeError(f"{last_error}{detail}") from last_error
         raise RuntimeError(
             f"LLM request failed for provider {self.config.normalized_provider} after {total_attempts} attempts."
         )
-
-    def _azure(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
-        """Azure AI Foundry / Azure OpenAI — handles all endpoint styles.
-
-        Routing:
-          - ``services.ai.azure.com`` base → Azure AI Foundry (per-model-family routing)
-            - ``claude-*`` models → Anthropic Messages API
-            - All others → Chat Completions API
-          - ``openai.azure.com/openai/v1`` → serverless OpenAI-compatible
-          - ``openai.azure.com`` (no /v1) → standard deployment-in-path Azure OpenAI
-        """
-        # Strip query string first, then trailing slash
-        base = self.config.base_url.split("?")[0].rstrip("/")
-        api_key = self.config.api_key
-        model = self.config.model
-
-        # ── Azure OpenAI (cognitiveservices.azure.com) — GPT Responses API ──────
-        if "cognitiveservices.azure.com" in base:
-            # Strip path suffix to get clean base
-            for suffix in ("/openai/responses", "/openai/v1", "/openai/deployments"):
-                if base.endswith(suffix):
-                    base = base[: -len(suffix)].rstrip("/")
-            endpoint = f"{base}/openai/responses?api-version=2025-04-01-preview"
-            headers: Dict[str, str] = {
-                "Content-Type": "application/json",
-                "api-key": api_key,
-            }
-            payload: Dict[str, Any] = {
-                "model": model,
-                "input": [
-                    {"role": "user", "content": f"{system_prompt}\n\n{user_prompt}"},
-                ],
-                "temperature": temperature,
-                "max_output_tokens": max_tokens,
-            }
-            response = self._post_with_retries(
-                endpoint=endpoint,
-                headers=headers,
-                payload=payload,
-            )
-            body = response.json()
-            # Parse Responses API format: output[0].content[0].text
-            for item in body.get("output", []):
-                if item.get("type") == "message":
-                    for part in item.get("content", []):
-                        if part.get("type") in ("output_text", "text"):
-                            return part.get("text", "")
-            # Fallback to choices format
-            choices = body.get("choices", [])
-            if choices:
-                return choices[0]["message"]["content"]
-            return ""
-
-        # ── Azure AI Foundry (services.ai.azure.com) ──────────────────────────
-        if "services.ai.azure.com" in base:
-            # Strip any model-specific path suffix to get the bare base
-            for suffix in ("/anthropic/v1/messages", "/models/chat/completions", "/openai/v1"):
-                if base.endswith(suffix):
-                    base = base[: -len(suffix)].rstrip("/")
-
-            if model and model.lower().startswith("claude-"):
-                # Anthropic Messages API format
-                endpoint = f"{base}/anthropic/v1/messages"
-                headers: Dict[str, str] = {
-                    "Content-Type": "application/json",
-                    "api-key": api_key,
-                    "anthropic-version": "2023-06-01",
-                }
-                payload: Dict[str, Any] = {
-                    "model": model,
-                    "system": system_prompt,
-                    "messages": [{"role": "user", "content": user_prompt}],
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                }
-                response = self._post_with_retries(
-                    endpoint=endpoint,
-                    headers=headers,
-                    payload=payload,
-                )
-                body = response.json()
-                parts = body.get("content", [])
-                return "\n".join(p.get("text", "") for p in parts if p.get("type") == "text")
-            else:
-                # Chat Completions format for all other models
-                endpoint = f"{base}/models/chat/completions"
-                headers = {
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                }
-                # Newer models (gpt-4o, gpt-5.*, o1-*, o3-*) require max_completion_tokens
-                model_lower = model.lower()
-                token_key = "max_completion_tokens" if any(x in model_lower for x in ["gpt-4o", "gpt-5", "o1-", "o3-"]) else "max_tokens"
-                payload = {
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    "temperature": temperature,
-                    token_key: max_tokens,
-                    "response_format": {"type": "json_object"},
-                }
-                response = self._post_with_retries(
-                    endpoint=endpoint,
-                    headers=headers,
-                    payload=payload,
-                    allow_response_format_fallback=True,
-                )
-                body = response.json()
-                return body["choices"][0]["message"]["content"]
-
-        # ── Legacy Azure OpenAI (openai.azure.com) ────────────────────────────
-        is_serverless = "/openai/v1" in base or "/models" in base
-
-        if is_serverless:
-            # Azure AI Foundry serverless
-            for suffix in ("/chat/completions", "/models"):
-                if base.endswith(suffix):
-                    base = base[: -len(suffix)]
-            endpoint = f"{base}/chat/completions"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            }
-            payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": temperature,
-                "max_completion_tokens": max_tokens,
-                "response_format": {"type": "json_object"},
-            }
-        else:
-            # Standard Azure OpenAI — deployment in URL path
-            api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-preview")
-            deployment = model or os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o")
-            endpoint = f"{base}/openai/deployments/{deployment}/chat/completions?api-version={api_version}"
-            headers = {
-                "Content-Type": "application/json",
-                "api-key": api_key,
-            }
-            payload = {
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "response_format": {"type": "json_object"},
-            }
-
-        response = self._post_with_retries(
-            endpoint=endpoint,
-            headers=headers,
-            payload=payload,
-            allow_response_format_fallback=True,
-        )
-        body = response.json()
-        return body["choices"][0]["message"]["content"]
 
     def _openai_like(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
         endpoint = f"{self.config.base_url.rstrip('/')}/chat/completions"
@@ -589,7 +429,7 @@ class LlmClient:
         body = response.json()
         return body["choices"][0]["message"]["content"]
 
-    def _claude(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
+    def _anthropic(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
         endpoint = f"{self.config.base_url.rstrip('/')}/messages"
         headers = {
             "Content-Type": "application/json",
@@ -613,11 +453,134 @@ class LlmClient:
         text_parts = [part.get("text", "") for part in parts if part.get("type") == "text"]
         return "\n".join(text_parts)
 
+    def _gemini(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
+        endpoint = (
+            f"{self.config.base_url.rstrip('/')}/models/{self.config.model}:generateContent"
+            f"?key={self.config.api_key}"
+        )
+        payload = {
+            "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens,
+                "responseMimeType": "application/json",
+            },
+        }
+        response = self._post_with_retries(
+            endpoint=endpoint,
+            headers={"Content-Type": "application/json"},
+            payload=payload,
+        )
+        body = response.json()
+        candidates = body.get("candidates", [])
+        if not candidates:
+            raise ValueError("Gemini response has no candidates")
+        parts = candidates[0].get("content", {}).get("parts", [])
+        text_parts = [part.get("text", "") for part in parts if "text" in part]
+        return "\n".join(text_parts)
+
+    def _azure_foundry(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int) -> str:
+        """Azure AI Foundry — routes by endpoint domain and model family.
+
+        - cognitiveservices.azure.com  → Azure OpenAI Responses API
+        - services.ai.azure.com + claude-*  → Anthropic Messages API
+        - services.ai.azure.com + other     → Chat Completions API
+        """
+        raw_base = self.config.base_url.split("?")[0].rstrip("/")
+        for suffix in (
+            "/anthropic/v1/messages",
+            "/models/chat/completions",
+            "/openai/responses",
+            "/openai/v1/chat/completions",
+            "/openai/v1",
+            "/openai/deployments",
+            "/chat/completions",
+        ):
+            if raw_base.endswith(suffix):
+                raw_base = raw_base[: -len(suffix)].rstrip("/")
+        base = raw_base
+
+        # ── cognitiveservices.azure.com → Azure OpenAI Responses API ──
+        if "cognitiveservices.azure.com" in base:
+            endpoint = f"{base}/openai/responses?api-version=2025-04-01-preview"
+            headers = {"Content-Type": "application/json", "api-key": self.config.api_key}
+            payload: Dict[str, Any] = {
+                "model": self.config.model,
+                "input": [{"role": "user", "content": f"{system_prompt}\n\n{user_prompt}"}],
+                "temperature": temperature,
+                "max_output_tokens": max_tokens,
+            }
+            response = self._post_with_retries(endpoint=endpoint, headers=headers, payload=payload)
+            body = response.json()
+            for item in body.get("output", []):
+                if item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") in ("output_text", "text"):
+                            return part.get("text", "")
+            if body.get("choices"):
+                return body["choices"][0]["message"]["content"]
+            return ""
+
+        # ── claude-* model → Anthropic Messages API ──
+        if self.config.model.lower().startswith("claude"):
+            endpoint = f"{base}/anthropic/v1/messages"
+            headers = {
+                "Content-Type": "application/json",
+                "x-api-key": self.config.api_key,
+                "anthropic-version": "2023-06-01",
+            }
+            payload = {
+                "model": self.config.model,
+                "system": system_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            response = self._post_with_retries(endpoint=endpoint, headers=headers, payload=payload)
+            body = response.json()
+            parts = [b["text"] for b in body.get("content", []) if b.get("type") == "text"]
+            return "\n".join(parts)
+
+        # ── Other models → Chat Completions API ──
+        endpoint = f"{base}/models/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.config.api_key}",
+            "api-key": self.config.api_key,
+        }
+        # Newer models (gpt-4o, gpt-5, o-series) use max_completion_tokens
+        needs_new_param = any(
+            tag in self.config.model.lower()
+            for tag in ("gpt-4o", "gpt-5", "o1", "o3")
+        )
+        token_key = "max_completion_tokens" if needs_new_param else "max_tokens"
+        payload = {
+            "model": self.config.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+            token_key: max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        response = self._post_with_retries(
+            endpoint=endpoint, headers=headers, payload=payload,
+            allow_response_format_fallback=True,
+        )
+        body = response.json()
+        return body["choices"][0]["message"]["content"]
+
+    @staticmethod
+    def _sanitize_prompt_for_cli(prompt: str) -> str:
+        return _SHELL_META_RE.sub("", prompt)
+
     def _copilot_command(self, prompt: str) -> list[str]:
+        safe_prompt = self._sanitize_prompt_for_cli(prompt)
         configured = (self.config.base_url or os.getenv("COPILOT_CLI_CMD", "")).strip()
         injected_prompt = False
         if configured:
-            command = [part.replace("{prompt}", prompt) for part in shlex.split(configured)]
+            command = [part.replace("{prompt}", safe_prompt) for part in shlex.split(configured)]
             injected_prompt = "{prompt}" in configured
         elif shutil.which("copilot"):
             command = ["copilot"]
@@ -631,7 +594,7 @@ class LlmClient:
         if self.config.model and "--model" not in command:
             command.extend(["--model", self.config.model])
         if not injected_prompt:
-            command.extend(["-p", prompt])
+            command.extend(["-p", safe_prompt])
         return command
 
     def _copilot_cli(self, system_prompt: str, user_prompt: str, max_tokens: int) -> str:
@@ -655,20 +618,21 @@ class LlmClient:
         return output
 
     def _ollama_command(self, prompt: str) -> list[str]:
+        safe_prompt = self._sanitize_prompt_for_cli(prompt)
         configured = (self.config.base_url or os.getenv("OLLAMA_CLI_CMD", "")).strip()
         if configured:
             model_value = self.config.model or os.getenv("OLLAMA_MODEL", DEFAULT_MODELS["ollama_cli"])
             injected_prompt = "{prompt}" in configured
             command = [
-                part.replace("{model}", model_value).replace("{prompt}", prompt)
+                part.replace("{model}", model_value).replace("{prompt}", safe_prompt)
                 for part in shlex.split(configured)
             ]
             if not injected_prompt:
-                command.append(prompt)
+                command.append(safe_prompt)
             return command
 
         model_name = self.config.model or os.getenv("OLLAMA_MODEL", DEFAULT_MODELS["ollama_cli"])
-        command = ["ollama", "run", model_name, prompt]
+        command = ["ollama", "run", model_name, safe_prompt]
         return command
 
     def _ollama_cli(self, system_prompt: str, user_prompt: str, max_tokens: int) -> str:
@@ -711,13 +675,16 @@ class LlmClient:
         *,
         system_prompt: str,
         user_prompt: str,
-        temperature: Optional[float] = None,
+        temperature: float = 0.1,
         max_tokens: int = 1000,
     ) -> Dict[str, Any]:
-        if temperature is None:
-            temperature = self.config.temperature
         call_id = f"LLM_{uuid4().hex[:12].upper()}"
         if not self.is_enabled:
+            log_event(
+                _LLM_LOGGER, "llm_call_skipped",
+                call_id=call_id, provider=self.config.normalized_provider,
+                model=self.config.model, reason="client_not_enabled",
+            )
             trace_event(
                 "llm_call_skipped",
                 {
@@ -732,27 +699,35 @@ class LlmClient:
         provider = self.config.normalized_provider
         started = perf_counter()
         raw_text = ""
+        log_event(
+            _LLM_LOGGER, "llm_request",
+            call_id=call_id, provider=provider, model=self.config.model,
+            api_key_present=bool(self.config.api_key),
+            temperature=temperature, max_tokens=max_tokens,
+        )
         trace_event(
             "llm_request",
             {
                 "call_id": call_id,
                 "provider": provider,
                 "model": self.config.model,
-                "base_url": self.config.base_url,
+                "api_key_present": bool(self.config.api_key),
                 "timeout_seconds": self.config.timeout_seconds,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
-                "system_prompt": system_prompt,
-                "user_prompt": user_prompt,
+                "system_prompt_length": len(system_prompt),
+                "user_prompt_length": len(user_prompt),
             },
         )
         try:
-            if provider in ("azure", "azure_foundry"):
-                raw_text = self._azure(system_prompt, user_prompt, temperature, max_tokens)
-            elif provider in {"openai", "grok"}:
+            if provider in {"openai", "groq", "openai_compatible"}:
                 raw_text = self._openai_like(system_prompt, user_prompt, temperature, max_tokens)
-            elif provider == "claude":
-                raw_text = self._claude(system_prompt, user_prompt, temperature, max_tokens)
+            elif provider == "anthropic":
+                raw_text = self._anthropic(system_prompt, user_prompt, temperature, max_tokens)
+            elif provider == "gemini":
+                raw_text = self._gemini(system_prompt, user_prompt, temperature, max_tokens)
+            elif provider == "azure_foundry":
+                raw_text = self._azure_foundry(system_prompt, user_prompt, temperature, max_tokens)
             elif provider == "copilot_cli":
                 raw_text = self._copilot_cli(system_prompt, user_prompt, max_tokens)
             elif provider == "ollama_cli":
@@ -761,6 +736,11 @@ class LlmClient:
                 raise ValueError(f"Unsupported LLM provider: {provider}")
         except Exception as exc:  # noqa: BLE001
             duration_ms = round((perf_counter() - started) * 1000, 2)
+            log_event(
+                _LLM_LOGGER, "llm_response_error",
+                call_id=call_id, provider=provider, model=self.config.model,
+                duration_ms=duration_ms, error=str(exc),
+            )
             trace_event(
                 "llm_response",
                 {
@@ -777,6 +757,11 @@ class LlmClient:
 
         parsed = self._parse_json(raw_text)
         duration_ms = round((perf_counter() - started) * 1000, 2)
+        log_event(
+            _LLM_LOGGER, "llm_response_ok",
+            call_id=call_id, provider=provider, model=self.config.model,
+            duration_ms=duration_ms, response_length=len(raw_text),
+        )
         trace_event(
             "llm_response",
             {

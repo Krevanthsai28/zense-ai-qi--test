@@ -48,6 +48,7 @@ export class PassthroughAgent implements IAgent {
       method: "POST",
       body,
       label: this.agentCode,
+      ...(routing.timeoutMs !== undefined && { timeoutMs: routing.timeoutMs }),
       headers: context.correlationId
         ? { "x-correlation-id": context.correlationId }
         : {},

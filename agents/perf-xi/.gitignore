@@ -147,6 +147,7 @@ Thumbs.db
 .idea/
 
 workspace/
+script_automation/input/
 
 # Reference JMX/HAR files — local only, not committed
 script_automation/Reference/

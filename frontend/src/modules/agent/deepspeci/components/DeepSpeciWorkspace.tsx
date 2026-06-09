@@ -9,7 +9,7 @@ import { useDeepSpeci } from "../hooks/use-deepspeci";
 import { InputPanel } from "./InputPanel";
 import { ProgressDisplay } from "./ProgressDisplay";
 import { ResultsDashboard } from "./ResultsDashboard";
-import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock, type SelectedConnectorInfo } from "@/components/knowledge";
 import { getAgentIcon } from "../../agent-icons";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
@@ -27,7 +27,7 @@ export function DeepSpeciWorkspace() {
   const { status, progress, result, error, analyze, cancel, reset, setResult } =
     useDeepSpeci();
   const { Icon, gradient, iconColor } = getAgentIcon("deepspeci");
-  const { context: pipelineContext, hydrated, backUrl, clearContext, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
+  const { context: pipelineContext, hydrated, backUrl, getOwnOutput, getRunHistory, selectRun, deleteRun, saveOutput, updateOutput } = usePipelineContext();
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<GenerationConfig>(DEFAULT_GENERATION_CONFIG);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -125,6 +125,7 @@ export function DeepSpeciWorkspace() {
         refinement_metadata: result.refinement_metadata,
         traceability: result.traceability,
         golden_checklist_result: result.golden_checklist_result,
+        rag_context: result.rag_context,
       }, false);
       if (runId) {
         setSelectedRunId(runId);
@@ -161,7 +162,6 @@ export function DeepSpeciWorkspace() {
 
   const handleBackToProject = () => {
     if (pipelineContext) {
-      clearContext();
       router.push(backUrl);
     }
   };
@@ -316,6 +316,18 @@ export function DeepSpeciWorkspace() {
                     ...prev,
                     kb_project_ids: merged,
                     kb_enabled: merged.length > 0,
+                  }));
+                }}
+                onConnectorsChange={(connectors: SelectedConnectorInfo[]) => {
+                  // Detect if any selected connector is Guidewire
+                  const guidewireConn = connectors.find(c => c.name.toLowerCase().includes('guidewire'));
+                  console.log('[DeepSpeci] KB connectors selected:', connectors.map(c => c.name));
+                  setConfig(prev => ({
+                    ...prev,
+                    required_kb_connector: guidewireConn ? 'Guidewire' : null,
+                    kb_connector_ids: connectors.map(c => c.id),
+                    // Ensure KB is enabled when connectors are selected
+                    kb_enabled: connectors.length > 0 || prev.kb_enabled,
                   }));
                 }}
                 disabled={status === "running"}

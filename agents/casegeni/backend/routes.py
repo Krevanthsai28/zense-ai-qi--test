@@ -63,6 +63,121 @@ class GenerateRequest(BaseModel):
     # Knowledge Base settings
     kb_enabled: bool = True
     kb_project_ids: List[str] = ["global"]
+    # External connector data-source IDs (e.g. Azure AI Search). Passed
+    # separately so the frontend doesn't have to use the legacy
+    # "connector::<uuid>" prefix convention inside kb_project_ids.
+    kb_connector_ids: List[str] = []
+    # Optional hint from a pipeline template (e.g. "Guidewire") so the
+    # generator can inject domain-aware UI conventions into the prompt.
+    required_kb_connector: Optional[str] = None
+    # Optional region/jurisdiction hint for Guidewire (and any other region-aware
+    # connectors). Values: 'US' | 'UK' | 'EU' | 'CA' | 'APAC' | 'MULTI'.
+    # When set, drives the default 'state' value on emitted Guidewire metadata
+    # (e.g. UK → 'United Kingdom', EU → 'Multi-Country (EU)', US → 'Multi-State').
+    # When omitted, the agent infers a default from required_kb_connector and AC text.
+    kb_region: Optional[str] = None
+
+
+class ExcelAnalyzeRequest(BaseModel):
+    headers: List[str]
+    sample_rows: List[dict]
+    all_rows: Optional[List[dict]] = None   # full data for LLM-formatted text output
+    sheet_name: Optional[str] = None
+    # LLM config forwarded from frontend
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_provider: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+
+
+@router.post("/excel/analyze")
+async def analyze_excel_structure(req: ExcelAnalyzeRequest):
+    """Use LLM to identify Excel columns AND optionally format all rows into structured test input text."""
+    from src.llm.client import LLMClient
+
+    # Build LLM client
+    provider = (req.llm_provider or os.getenv("LLM_PROVIDER", "google")).lower().replace("-", "_")
+    api_key = (req.llm_api_key or "").strip() or os.getenv("GOOGLE_API_KEY", "") or os.getenv("AZURE_OPENAI_API_KEY", "")
+    model = (req.llm_model or "").strip() or os.getenv("LLM_MODEL", "gemini-2.0-flash")
+    endpoint = (req.llm_endpoint or "").strip() or os.getenv("AZURE_OPENAI_ENDPOINT", "")
+    if provider == "azure_foundry":
+        base_url = endpoint
+    elif provider == "google":
+        base_url = "https://generativelanguage.googleapis.com/v1beta"
+    else:
+        base_url = endpoint or "https://generativelanguage.googleapis.com/v1beta"
+
+    # --- If full rows are provided, ask LLM to format them directly ---
+    if req.all_rows:
+        system_prompt = (
+            "You are a senior QA analyst. Read the Excel data provided and produce clear, well-structured "
+            "requirements with acceptance criteria, exactly as you would write them for a QA engineer who needs "
+            "to generate test cases. Use your judgment about the best way to present the information — "
+            "you do not need to follow any template. "
+            "Return JSON only — no markdown fences, no explanation outside the JSON."
+        )
+        user_prompt = (
+            f"Here is the data from an Excel sheet called '{req.sheet_name or 'Sheet'}'.\n\n"
+            f"Columns: {req.headers}\n\n"
+            f"Data:\n{json.dumps(req.all_rows, indent=2)}\n\n"
+            "Understand this data and write it out as structured requirements with acceptance criteria, "
+            "ready to be fed into a test case generation tool. "
+            "Group related rows under their requirement. Preserve all original text — do not paraphrase or omit anything. "
+            "Return JSON: {\"formatted_text\": \"<your output>\", \"story_count\": <N>, \"ac_count\": <N>}"
+        )
+        try:
+            llm = LLMClient(model=model, api_key=api_key, base_url=base_url, temperature=0.0, max_tokens=8192)
+            result = llm.generate_json(system_prompt, user_prompt)
+            formatted = result.get("formatted_text", "").strip()
+            if formatted:
+                return {
+                    "formatted_text": formatted,
+                    "story_count": result.get("story_count"),
+                    "ac_count": result.get("ac_count"),
+                    "use_sheet": True,
+                    "group_col": None, "title_col": None, "ac_col": None, "ac_cols": [],
+                    "reasoning": "LLM-formatted full text",
+                }
+        except Exception:
+            pass  # fall through to column-detection mode
+
+    # --- Column detection mode (sample rows only) ---
+    system_prompt = (
+        "You are a data analyst. Given Excel column headers and sample rows, "
+        "identify the role of each column for test case generation. "
+        "Return JSON only — no explanation."
+    )
+    user_prompt = (
+        f"Column headers: {req.headers}\n\n"
+        f"Sample rows (up to 5):\n{json.dumps(req.sample_rows[:5], indent=2)}\n\n"
+        "Identify:\n"
+        "- use_sheet: true if this sheet contains test-relevant data (requirements, user stories, acceptance criteria, validation rules, scenarios). false if it is a summary, config, index, or metadata sheet.\n"
+        "- group_col: the column whose values REPEAT across rows, grouping related rows under one requirement (e.g. Screen, Module, Feature, Requirement ID). null if no such column.\n"
+        "- title_col: the column that best describes each row (field name, element, scenario title, validation name). null if unclear.\n"
+        "- ac_col: the primary column containing acceptance criteria / expected behavior / validation rules. null if no such column.\n"
+        "- ac_cols: list of columns that together form the full acceptance criterion (e.g. [\"Given\", \"When\", \"Then\"] for GWT format, or just [\"ac_col\"] for single-column). Always a list, never null.\n\n"
+        "If a column doesn't exist or is unclear, return null for that field.\n"
+        "Return: {\"use_sheet\": true, \"group_col\": \"...\", \"title_col\": \"...\", \"ac_col\": \"...\", \"ac_cols\": [\"...\"], \"reasoning\": \"...\"}"
+    )
+
+    try:
+        llm = LLMClient(model=model, api_key=api_key, base_url=base_url, temperature=0.0, max_tokens=512)
+        result = llm.generate_json(system_prompt, user_prompt)
+        ac_col = result.get("ac_col")
+        ac_cols = result.get("ac_cols")
+        if not ac_cols:
+            ac_cols = [ac_col] if ac_col else []
+        return {
+            "use_sheet": result.get("use_sheet", True),
+            "group_col": result.get("group_col"),
+            "title_col": result.get("title_col"),
+            "ac_col": ac_col,
+            "ac_cols": ac_cols,
+            "formatted_text": None,
+            "reasoning": result.get("reasoning", ""),
+        }
+    except Exception as exc:
+        return {"use_sheet": True, "group_col": None, "title_col": None, "ac_col": None, "ac_cols": [], "formatted_text": None, "reasoning": str(exc)}
 
 
 def _normalize_layers(layers: List[str]) -> List[str]:
@@ -422,6 +537,21 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
         if check_cancel(): return
 
         # A4 — now supports online LLM mode; pass execution_mode and llm_config
+        _a4_last_pct = [42]
+
+        def _a4_progress(current: int, total: int, detail: str = "") -> None:
+            if cancel_event.is_set() or total == 0:
+                return
+            new_pct = 42 + round(15 * current / total)
+            if new_pct > _a4_last_pct[0] or current == total:
+                _a4_last_pct[0] = new_pct
+                q.put(_sse({
+                    "event": "progress",
+                    "stage": "Deriving test scenarios…",
+                    "percent": min(new_pct, 57),
+                    "detail": detail or f"Deriving scenarios {current} of {total}",
+                }))
+
         a4 = A4ScenarioDerivation(base_dir)
         try:
             scn = a4.execute(
@@ -431,12 +561,14 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 effective_test_types,
                 execution_mode=execution_mode,
                 llm_config=llm_config,
+                progress_callback=_a4_progress,
             )
         except (RuntimeError, ValueError) as a4_exc:
             # Primary model failed — try fallback model before raising.
             fallback_llm = _build_fallback_llm_config(llm_config)
             if fallback_llm:
                 print(f"[CaseGeni] A4 primary LLM failed, retrying with fallback model {fallback_llm['model']}...")
+                _a4_last_pct[0] = 42  # reset for fallback run
                 try:
                     scn = a4.execute(
                         req_result["requirements"],
@@ -445,6 +577,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                         effective_test_types,
                         execution_mode=execution_mode,
                         llm_config=fallback_llm,
+                        progress_callback=_a4_progress,
                     )
                 except (RuntimeError, ValueError) as fallback_exc:
                     raise RuntimeError(
@@ -484,7 +617,22 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
 
         # ─── KB Context Retrieval (before A5) ────────────────────────────────
         kb_context = ""
-        if req.kb_enabled and req.kb_project_ids:
+        # Merge connector IDs from the explicit field and from any legacy
+        # "connector::<uuid>" entries inside kb_project_ids. Pass them through
+        # the same prefix convention the client already understands so Step 3
+        # of retrieve_knowledge_context (Azure AI Search) actually runs.
+        merged_project_ids = list(req.kb_project_ids or [])
+        for cid in (req.kb_connector_ids or []):
+            tagged = cid if cid.startswith("connector::") else f"connector::{cid}"
+            if tagged not in merged_project_ids:
+                merged_project_ids.append(tagged)
+
+        print(
+            f"[CaseGeni] KB config: enabled={req.kb_enabled}, project_ids={merged_project_ids}, "
+            f"connector_ids={req.kb_connector_ids or []}, required_kb_connector={req.required_kb_connector}"
+        )
+
+        if req.kb_enabled and merged_project_ids:
             try:
                 from src.rag.knowledge_client import retrieve_knowledge_context
                 domain = state.get("domain_analysis", {}).get("primary_domain", "")
@@ -492,15 +640,27 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 kb_context = retrieve_knowledge_context(
                     domain=domain,
                     test_types=test_types,
-                    project_ids=req.kb_project_ids,
+                    project_ids=merged_project_ids,
                     query=req.text[:500],  # Use first 500 chars as query
                     enabled=req.kb_enabled,
+                    llm_config=llm_config,
                 )
                 if kb_context:
-                    print(f"[CaseGeni] KB context retrieved: {len(kb_context)} chars from {len(req.kb_project_ids)} projects")
+                    print(
+                        f"[CaseGeni] KB context retrieved: {len(kb_context)} chars "
+                        f"from {len(merged_project_ids)} sources "
+                        f"(connectors={len(req.kb_connector_ids or [])})"
+                    )
+                else:
+                    print(f"[CaseGeni] KB retrieval returned empty context from {len(merged_project_ids)} sources")
             except Exception as kb_err:
                 print(f"[CaseGeni] KB context retrieval failed: {kb_err}")
                 kb_context = ""
+        else:
+            print(
+                f"[CaseGeni] KB context retrieval skipped: enabled={req.kb_enabled}, "
+                f"has_ids={bool(merged_project_ids)}"
+            )
 
         a5 = A5TestGeneration(base_dir)
         try:
@@ -510,6 +670,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                 selected_test_types=effective_test_types,
                 progress_callback=_a5_progress if total_blueprints > 0 else None,
                 kb_context=kb_context,
+                required_kb_connector=req.required_kb_connector,
+                kb_connector_ids=list(req.kb_connector_ids or []),
+                kb_region=req.kb_region,
             )
         except (RuntimeError, ValueError) as a5_exc:
             # Primary model failed — try fallback model before raising.
@@ -523,6 +686,9 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
                         selected_test_types=effective_test_types,
                         progress_callback=_a5_progress if total_blueprints > 0 else None,
                         kb_context=kb_context,
+                        required_kb_connector=req.required_kb_connector,
+                        kb_connector_ids=list(req.kb_connector_ids or []),
+                        kb_region=req.kb_region,
                     )
                 except (RuntimeError, ValueError) as fallback_exc:
                     raise RuntimeError(
@@ -640,6 +806,7 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
             },
             "review_summary": state["review_summary"],
             "dashboard": dashboard,                          # includes optimization_impact inside
+            "rag_context": kb_context or None,
         }
 
         q.put(_sse({"event": "complete", "result": result}))
@@ -683,12 +850,25 @@ def generate_stream(req: GenerateRequest):
 
     def stream():
         yield _sse({"event": "started", "task_id": task_id})
+        # Heartbeat keeps the byte stream alive during long quiet phases
+        # (A4/A5 LLM calls can take minutes). Without these comments, undici
+        # / proxies kill the SSE connection on body-idle timeouts.
+        HEARTBEAT_INTERVAL_S = 15
+        MAX_IDLE_S = 30 * 60  # 30 min total inactivity → fail
+        idle_s = 0
         while True:
             try:
-                msg = q.get(timeout=600)
+                msg = q.get(timeout=HEARTBEAT_INTERVAL_S)
             except queue.Empty:
-                yield _sse({"event": "error", "detail": "Pipeline timed out"})
-                break
+                idle_s += HEARTBEAT_INTERVAL_S
+                if idle_s >= MAX_IDLE_S:
+                    yield _sse({"event": "error", "detail": "Pipeline timed out"})
+                    break
+                # SSE comment line — browsers ignore it, but it keeps the
+                # TCP stream alive so intermediaries don't time out.
+                yield f": heartbeat {idle_s}s\n\n"
+                continue
+            idle_s = 0
             if msg is None:
                 break
             yield msg
