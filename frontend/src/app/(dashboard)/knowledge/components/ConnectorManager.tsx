@@ -46,7 +46,9 @@ import {
   FileText,
   Database,
   Pencil,
+  Loader2,
 } from 'lucide-react';
+import { getConnectedSources } from '@/modules/integrations/services/integration.service';
 import {
   listConnectors,
   createConnector,
@@ -54,6 +56,7 @@ import {
   syncConnector,
   deleteConnector,
   testConnection,
+  fetchJiraProjectsPreview,
   uploadFile,
   crawlUrls,
 } from '../api';
@@ -372,6 +375,67 @@ function ConnectorFormDialog({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // JIRA specific state
+  const [loadingIntegrations, setLoadingIntegrations] = useState(false);
+  const [jiraIntegrations, setJiraIntegrations] = useState<Array<{ id: string; providerName: string; email: string; baseUrl: string; apiToken: string }>>([]);
+  const [selectedIntegrationId, setSelectedIntegrationId] = useState<string>('');
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [jiraProjects, setJiraProjects] = useState<Array<{ key: string; name: string }>>([]);
+  const [selectedProjectKey, setSelectedProjectKey] = useState<string>('');
+  
+  // Load JIRA integrations on mount
+  useEffect(() => {
+    if (connectorType === 'jira' && !isEdit) {
+      (async () => {
+        try {
+          setLoadingIntegrations(true);
+          const sources = getConnectedSources();
+          const jiraIntegs = sources
+            .filter((item) => item.id === 'jira' && Boolean(item.email) && Boolean(item.baseUrl) && Boolean(item._rawToken))
+            .map((item, index) => ({
+              id: `${item.id}-${index}`,
+              providerName: item.name,
+              email: item.email,
+              baseUrl: item.baseUrl || '',
+              apiToken: item._rawToken || '',
+            }));
+          setJiraIntegrations(jiraIntegs);
+        } catch (error) {
+          console.error('Failed to load JIRA integrations:', error);
+          toast.error('Failed to load JIRA integrations');
+        } finally {
+          setLoadingIntegrations(false);
+        }
+      })();
+    }
+  }, [connectorType, isEdit]);
+  
+  // Fetch JIRA projects when integration is selected
+  useEffect(() => {
+    if (selectedIntegrationId && connectorType === 'jira') {
+      (async () => {
+        try {
+          setLoadingProjects(true);
+          const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+          if (!selectedIntegration) {
+            setJiraProjects([]);
+            return;
+          }
+          const projects = await fetchJiraProjectsPreview({
+            baseUrl: selectedIntegration.baseUrl,
+            email: selectedIntegration.email,
+            apiToken: selectedIntegration.apiToken,
+          });
+          setJiraProjects(projects.map(p => ({ key: p.key, name: `${p.name} (${p.key})` })));
+        } catch (error) {
+          console.error('Failed to fetch JIRA projects:', error);
+          toast.error('Failed to fetch JIRA projects');
+        } finally {
+          setLoadingProjects(false);
+        }
+      })();
+    }
+  }, [selectedIntegrationId, connectorType, jiraIntegrations]);
 
   const credentialFields: Record<ConnectorType, string[]> = {
     jira: ['server', 'email', 'apiToken'],
@@ -426,12 +490,33 @@ function ConnectorFormDialog({
         });
         toast.success('Connector updated', { description: name });
       } else {
-        await createConnector({
-          projectId,
-          connectorType,
-          name,
-          credentials,
-        });
+        // For JIRA, use Integration details + selected project; for others, use manual credentials
+        if (connectorType === 'jira') {
+          const selectedIntegration = jiraIntegrations.find((item) => item.id === selectedIntegrationId);
+          if (!selectedIntegration || !selectedProjectKey) {
+            throw new Error('Please select a JIRA integration and project');
+          }
+          await createConnector({
+            projectId,
+            connectorType,
+            name,
+            credentials: {
+              server: selectedIntegration.baseUrl,
+              email: selectedIntegration.email,
+              apiToken: selectedIntegration.apiToken,
+            },
+            filters: {
+              projectKeys: [selectedProjectKey],
+            },
+          });
+        } else {
+          await createConnector({
+            projectId,
+            connectorType,
+            name,
+            credentials,
+          });
+        }
         toast.success('Connector created', { description: `${name || connectorType} added successfully.` });
       }
       onSaved();
@@ -493,19 +578,80 @@ function ConnectorFormDialog({
           />
         </div>
 
-        {credentialFields[connectorType].map((field) => (
-          <div key={field} className="grid gap-2">
-            <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
-            <Input
-              type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
-              placeholder={isEdit ? 'Leave blank to keep existing' : `Enter ${field}`}
-              value={credentials[field] || ''}
-              onChange={(e) =>
-                setCredentials({ ...credentials, [field]: e.target.value })
-              }
-            />
-          </div>
-        ))}
+        {/* JIRA-specific UI: Integration & Project Selection */}
+        {connectorType === 'jira' && !isEdit && (
+          <>
+            <div className="grid gap-2">
+              <Label>JIRA Integration</Label>
+              {loadingIntegrations ? (
+                <div className="flex items-center justify-center p-8">
+                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                </div>
+              ) : jiraIntegrations.length === 0 ? (
+                <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                  No JIRA integrations found. Please configure one in Integration settings.
+                </div>
+              ) : (
+                <Select value={selectedIntegrationId} onValueChange={setSelectedIntegrationId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a JIRA integration..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {jiraIntegrations.map((integ) => (
+                      <SelectItem key={integ.id} value={integ.id}>
+                        {integ.providerName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+
+            {selectedIntegrationId && (
+              <div className="grid gap-2">
+                <Label>JIRA Project</Label>
+                {loadingProjects ? (
+                  <div className="flex items-center justify-center p-8">
+                    <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  </div>
+                ) : jiraProjects.length === 0 ? (
+                  <div className="text-sm text-gray-500 p-2 border border-dashed rounded">
+                    No projects available for this integration.
+                  </div>
+                ) : (
+                  <Select value={selectedProjectKey} onValueChange={setSelectedProjectKey}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a JIRA project..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {jiraProjects.map((project) => (
+                        <SelectItem key={project.key} value={project.key}>
+                          {project.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Non-JIRA or edit mode: Show credential fields */}
+        {(connectorType !== 'jira' || isEdit) &&
+          credentialFields[connectorType].map((field) => (
+            <div key={field} className="grid gap-2">
+              <Label className="capitalize">{field.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</Label>
+              <Input
+                type={field.includes('token') || field.includes('Token') || field.toLowerCase().includes('key') ? 'password' : 'text'}
+                placeholder={isEdit ? 'Leave blank to keep existing' : `Enter ${field}`}
+                value={credentials[field] || ''}
+                onChange={(e) =>
+                  setCredentials({ ...credentials, [field]: e.target.value })
+                }
+              />
+            </div>
+          ))}
 
         {testResult && (
           <div
@@ -526,15 +672,18 @@ function ConnectorFormDialog({
       </div>
 
       <DialogFooter>
-        <Button
-          variant="outline"
-          onClick={handleTest}
-          disabled={testing || Object.keys(credentials).length === 0}
-          className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
-        >
-          {testing ? 'Testing...' : 'Test Connection'}
-        </Button>
-        <Button onClick={handleSave} disabled={saving || !name} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
+        {/* Test button only for non-JIRA or edit mode */}
+        {(connectorType !== 'jira' || isEdit) && (
+          <Button
+            variant="outline"
+            onClick={handleTest}
+            disabled={testing || Object.keys(credentials).length === 0}
+            className="border-violet-500/30 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all"
+          >
+            {testing ? 'Testing...' : 'Test Connection'}
+          </Button>
+        )}
+        <Button onClick={handleSave} disabled={saving || !name || (connectorType === 'jira' && !isEdit && (!selectedIntegrationId || !selectedProjectKey))} className="bg-violet-600 hover:bg-violet-500 text-white transition-all">
           {saving ? (isEdit ? 'Saving...' : 'Creating...') : (isEdit ? 'Save' : 'Create')}
         </Button>
       </DialogFooter>

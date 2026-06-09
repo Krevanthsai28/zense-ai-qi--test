@@ -32,4 +32,6 @@ export interface ConnectedLLM extends LLMProvider {
 export interface ConnectedSource extends ExternalSource {
   email: string;
   apiTokenMasked: string;
+  baseUrl?: string;
+  _rawToken?: string;
 }

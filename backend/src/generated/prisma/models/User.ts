@@ -230,6 +230,7 @@ export type UserWhereInput = {
   activities?: Prisma.ProjectActivityListRelationFilter
   configuredLLMs?: Prisma.TenantLLMConfigListRelationFilter
   configuredSources?: Prisma.TenantSourceConfigListRelationFilter
+  createdKBConnectors?: Prisma.KBConnectorListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -251,6 +252,7 @@ export type UserOrderByWithRelationInput = {
   activities?: Prisma.ProjectActivityOrderByRelationAggregateInput
   configuredLLMs?: Prisma.TenantLLMConfigOrderByRelationAggregateInput
   configuredSources?: Prisma.TenantSourceConfigOrderByRelationAggregateInput
+  createdKBConnectors?: Prisma.KBConnectorOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -275,6 +277,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   activities?: Prisma.ProjectActivityListRelationFilter
   configuredLLMs?: Prisma.TenantLLMConfigListRelationFilter
   configuredSources?: Prisma.TenantSourceConfigListRelationFilter
+  createdKBConnectors?: Prisma.KBConnectorListRelationFilter
 }, "id" | "email">
 
 export type UserOrderByWithAggregationInput = {
@@ -327,6 +330,7 @@ export type UserCreateInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -347,6 +351,7 @@ export type UserUncheckedCreateInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUpdateInput = {
@@ -367,6 +372,7 @@ export type UserUpdateInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -387,6 +393,7 @@ export type UserUncheckedUpdateInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -648,6 +655,22 @@ export type UserUpdateOneWithoutConfiguredSourcesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutConfiguredSourcesInput, Prisma.UserUpdateWithoutConfiguredSourcesInput>, Prisma.UserUncheckedUpdateWithoutConfiguredSourcesInput>
 }
 
+export type UserCreateNestedOneWithoutCreatedKBConnectorsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedCreateWithoutCreatedKBConnectorsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCreatedKBConnectorsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneWithoutCreatedKBConnectorsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedCreateWithoutCreatedKBConnectorsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCreatedKBConnectorsInput
+  upsert?: Prisma.UserUpsertWithoutCreatedKBConnectorsInput
+  disconnect?: Prisma.UserWhereInput | boolean
+  delete?: Prisma.UserWhereInput | boolean
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutCreatedKBConnectorsInput, Prisma.UserUpdateWithoutCreatedKBConnectorsInput>, Prisma.UserUncheckedUpdateWithoutCreatedKBConnectorsInput>
+}
+
 export type UserCreateWithoutTenantInput = {
   id?: string
   email: string
@@ -665,6 +688,7 @@ export type UserCreateWithoutTenantInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutTenantInput = {
@@ -684,6 +708,7 @@ export type UserUncheckedCreateWithoutTenantInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutTenantInput = {
@@ -745,6 +770,7 @@ export type UserCreateWithoutSessionsInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -764,6 +790,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -799,6 +826,7 @@ export type UserUpdateWithoutSessionsInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -818,6 +846,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutRefreshTokensInput = {
@@ -837,6 +866,7 @@ export type UserCreateWithoutRefreshTokensInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutRefreshTokensInput = {
@@ -856,6 +886,7 @@ export type UserUncheckedCreateWithoutRefreshTokensInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutRefreshTokensInput = {
@@ -891,6 +922,7 @@ export type UserUpdateWithoutRefreshTokensInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutRefreshTokensInput = {
@@ -910,6 +942,7 @@ export type UserUncheckedUpdateWithoutRefreshTokensInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutExecutionsInput = {
@@ -929,6 +962,7 @@ export type UserCreateWithoutExecutionsInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutExecutionsInput = {
@@ -948,6 +982,7 @@ export type UserUncheckedCreateWithoutExecutionsInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutExecutionsInput = {
@@ -983,6 +1018,7 @@ export type UserUpdateWithoutExecutionsInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutExecutionsInput = {
@@ -1002,6 +1038,7 @@ export type UserUncheckedUpdateWithoutExecutionsInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutOwnedProjectsInput = {
@@ -1021,6 +1058,7 @@ export type UserCreateWithoutOwnedProjectsInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutOwnedProjectsInput = {
@@ -1040,6 +1078,7 @@ export type UserUncheckedCreateWithoutOwnedProjectsInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutOwnedProjectsInput = {
@@ -1075,6 +1114,7 @@ export type UserUpdateWithoutOwnedProjectsInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutOwnedProjectsInput = {
@@ -1094,6 +1134,7 @@ export type UserUncheckedUpdateWithoutOwnedProjectsInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutActivitiesInput = {
@@ -1113,6 +1154,7 @@ export type UserCreateWithoutActivitiesInput = {
   ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutActivitiesInput = {
@@ -1132,6 +1174,7 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutActivitiesInput = {
@@ -1167,6 +1210,7 @@ export type UserUpdateWithoutActivitiesInput = {
   ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivitiesInput = {
@@ -1186,6 +1230,7 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutConfiguredLLMsInput = {
@@ -1205,6 +1250,7 @@ export type UserCreateWithoutConfiguredLLMsInput = {
   ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutConfiguredLLMsInput = {
@@ -1224,6 +1270,7 @@ export type UserUncheckedCreateWithoutConfiguredLLMsInput = {
   ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutConfiguredLLMsInput = {
@@ -1259,6 +1306,7 @@ export type UserUpdateWithoutConfiguredLLMsInput = {
   ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConfiguredLLMsInput = {
@@ -1278,6 +1326,7 @@ export type UserUncheckedUpdateWithoutConfiguredLLMsInput = {
   ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserCreateWithoutConfiguredSourcesInput = {
@@ -1297,6 +1346,7 @@ export type UserCreateWithoutConfiguredSourcesInput = {
   ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserUncheckedCreateWithoutConfiguredSourcesInput = {
@@ -1316,6 +1366,7 @@ export type UserUncheckedCreateWithoutConfiguredSourcesInput = {
   ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
 }
 
 export type UserCreateOrConnectWithoutConfiguredSourcesInput = {
@@ -1351,6 +1402,7 @@ export type UserUpdateWithoutConfiguredSourcesInput = {
   ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConfiguredSourcesInput = {
@@ -1370,6 +1422,103 @@ export type UserUncheckedUpdateWithoutConfiguredSourcesInput = {
   ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+}
+
+export type UserCreateWithoutCreatedKBConnectorsInput = {
+  id?: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  tenant: Prisma.TenantCreateNestedOneWithoutUsersInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+}
+
+export type UserUncheckedCreateWithoutCreatedKBConnectorsInput = {
+  id?: string
+  tenantId: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+}
+
+export type UserCreateOrConnectWithoutCreatedKBConnectorsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedCreateWithoutCreatedKBConnectorsInput>
+}
+
+export type UserUpsertWithoutCreatedKBConnectorsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedUpdateWithoutCreatedKBConnectorsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedCreateWithoutCreatedKBConnectorsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutCreatedKBConnectorsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutCreatedKBConnectorsInput, Prisma.UserUncheckedUpdateWithoutCreatedKBConnectorsInput>
+}
+
+export type UserUpdateWithoutCreatedKBConnectorsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  tenant?: Prisma.TenantUpdateOneRequiredWithoutUsersNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutCreatedKBConnectorsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tenantId?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
 }
 
 export type UserCreateManyTenantInput = {
@@ -1401,6 +1550,7 @@ export type UserUpdateWithoutTenantInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTenantInput = {
@@ -1420,6 +1570,7 @@ export type UserUncheckedUpdateWithoutTenantInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
 }
 
 export type UserUncheckedUpdateManyWithoutTenantInput = {
@@ -1447,6 +1598,7 @@ export type UserCountOutputType = {
   activities: number
   configuredLLMs: number
   configuredSources: number
+  createdKBConnectors: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1457,6 +1609,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   activities?: boolean | UserCountOutputTypeCountActivitiesArgs
   configuredLLMs?: boolean | UserCountOutputTypeCountConfiguredLLMsArgs
   configuredSources?: boolean | UserCountOutputTypeCountConfiguredSourcesArgs
+  createdKBConnectors?: boolean | UserCountOutputTypeCountCreatedKBConnectorsArgs
 }
 
 /**
@@ -1518,6 +1671,13 @@ export type UserCountOutputTypeCountConfiguredSourcesArgs<ExtArgs extends runtim
   where?: Prisma.TenantSourceConfigWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountCreatedKBConnectorsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.KBConnectorWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1538,6 +1698,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   activities?: boolean | Prisma.User$activitiesArgs<ExtArgs>
   configuredLLMs?: boolean | Prisma.User$configuredLLMsArgs<ExtArgs>
   configuredSources?: boolean | Prisma.User$configuredSourcesArgs<ExtArgs>
+  createdKBConnectors?: boolean | Prisma.User$createdKBConnectorsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -1592,6 +1753,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   activities?: boolean | Prisma.User$activitiesArgs<ExtArgs>
   configuredLLMs?: boolean | Prisma.User$configuredLLMsArgs<ExtArgs>
   configuredSources?: boolean | Prisma.User$configuredSourcesArgs<ExtArgs>
+  createdKBConnectors?: boolean | Prisma.User$createdKBConnectorsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1612,6 +1774,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     activities: Prisma.$ProjectActivityPayload<ExtArgs>[]
     configuredLLMs: Prisma.$TenantLLMConfigPayload<ExtArgs>[]
     configuredSources: Prisma.$TenantSourceConfigPayload<ExtArgs>[]
+    createdKBConnectors: Prisma.$KBConnectorPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2026,6 +2189,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   activities<T extends Prisma.User$activitiesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$activitiesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ProjectActivityPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   configuredLLMs<T extends Prisma.User$configuredLLMsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$configuredLLMsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantLLMConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   configuredSources<T extends Prisma.User$configuredSourcesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$configuredSourcesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantSourceConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  createdKBConnectors<T extends Prisma.User$createdKBConnectorsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$createdKBConnectorsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$KBConnectorPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2631,6 +2795,30 @@ export type User$configuredSourcesArgs<ExtArgs extends runtime.Types.Extensions.
   take?: number
   skip?: number
   distinct?: Prisma.TenantSourceConfigScalarFieldEnum | Prisma.TenantSourceConfigScalarFieldEnum[]
+}
+
+/**
+ * User.createdKBConnectors
+ */
+export type User$createdKBConnectorsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the KBConnector
+   */
+  select?: Prisma.KBConnectorSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the KBConnector
+   */
+  omit?: Prisma.KBConnectorOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.KBConnectorInclude<ExtArgs> | null
+  where?: Prisma.KBConnectorWhereInput
+  orderBy?: Prisma.KBConnectorOrderByWithRelationInput | Prisma.KBConnectorOrderByWithRelationInput[]
+  cursor?: Prisma.KBConnectorWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.KBConnectorScalarFieldEnum | Prisma.KBConnectorScalarFieldEnum[]
 }
 
 /**

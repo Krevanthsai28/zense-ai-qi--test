@@ -27,6 +27,7 @@ import type {
   ImpactAnalysis,
   ContentType,
 } from './types';
+import { apiPost } from '@/lib/apiClient';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
 const TOKEN_STORAGE_KEY = 'zenseai_api_token';
@@ -214,6 +215,14 @@ export async function testConnection(
       credentials,
     }),
   });
+}
+
+export async function fetchJiraProjectsPreview(input: {
+  baseUrl: string;
+  email: string;
+  apiToken: string;
+}): Promise<Array<{ key: string; id: string; name: string; projectTypeKey: string }>> {
+  return apiPost('/kb/connectors/jira/projects/preview', input);
 }
 
 // ── File Upload ───────────────────────────────────────────────────

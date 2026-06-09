@@ -115,6 +115,7 @@ export function IntegrationsWorkspace() {
   const [selectedSource, setSelectedSource] = useState<ExternalSource | null>(null);
   const [editingSource, setEditingSource] = useState<ConnectedSource | null>(null);
   const [sourceEmail, setSourceEmail] = useState("");
+  const [sourceBaseUrl, setSourceBaseUrl] = useState("");
   const [sourceToken, setSourceToken] = useState("");
 
   // ── Load persisted data on mount ───────────────────────────────────────────
@@ -357,6 +358,7 @@ export function IntegrationsWorkspace() {
   const openSourceConnect = (source: ExternalSource) => {
     setSelectedSource(source);
     setSourceEmail("");
+    setSourceBaseUrl("");
     setSourceToken("");
     setEditingSource(null);
     setSourcePickerOpen(false);
@@ -367,18 +369,21 @@ export function IntegrationsWorkspace() {
     setSelectedSource(connected);
     setEditingSource(connected);
     setSourceEmail(connected.email);
+    setSourceBaseUrl(connected.baseUrl || "");
     setSourceToken("");
     setSourceDialogOpen(true);
   };
 
   const saveSource = () => {
     if (!selectedSource || !sourceToken) return;
+    if (selectedSource.id === "jira" && (!sourceBaseUrl || !sourceEmail)) return;
     // Figma and Design Tools don't require email
     const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma";
     if (needsEmail && !sourceEmail) return;
     const entry: ConnectedSource & { _rawToken?: string } = {
       ...selectedSource,
       email: sourceEmail || "",
+      ...(selectedSource.id === "jira" && { baseUrl: sourceBaseUrl }),
       apiTokenMasked: maskKey(sourceToken),
       _rawToken: sourceToken,
     };
@@ -399,6 +404,7 @@ export function IntegrationsWorkspace() {
     setSourceDialogOpen(false);
     setSelectedSource(null);
     setSourceEmail("");
+    setSourceBaseUrl("");
     setSourceToken("");
     setEditingSource(null);
   };
@@ -1590,7 +1596,30 @@ export function IntegrationsWorkspace() {
               ) : (
                 <>
                   {/* Email/Username field — hidden for sources that don't need it (e.g. Figma) */}
-                  {selectedSource.id === "lambdatest" ? (
+                  {selectedSource.id === "jira" ? (
+                    <>
+                      <div className="space-y-2">
+                        <Label htmlFor="source-base-url">Jira Site URL</Label>
+                        <Input
+                          id="source-base-url"
+                          type="url"
+                          placeholder="https://your-company.atlassian.net"
+                          value={sourceBaseUrl}
+                          onChange={(e) => setSourceBaseUrl(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="source-email">Account Email</Label>
+                        <Input
+                          id="source-email"
+                          type="email"
+                          placeholder="your.email@company.com"
+                          value={sourceEmail}
+                          onChange={(e) => setSourceEmail(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  ) : selectedSource.id === "lambdatest" ? (
                     <div className="space-y-2">
                       <Label htmlFor="source-email">Username</Label>
                       <Input
@@ -1646,7 +1675,9 @@ export function IntegrationsWorkspace() {
                   disabled={
                     selectedSource.category === "Security Tools"
                       ? (selectedSource.id !== "nuclei" && (!sourceEmail || !sourceToken))
-                      : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail))
+                      : selectedSource.id === "jira"
+                        ? (!sourceBaseUrl || !sourceEmail || !sourceToken)
+                        : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail))
                   }
                 >
                   {editingSource ? "Update" : "Connect"} Source
