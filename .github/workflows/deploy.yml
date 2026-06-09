@@ -25,8 +25,9 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to Production
-    # Runs on the self-hosted runner installed on the Azure VM.
-    runs-on: self-hosted
+    # Runs on the self-hosted runner on the Azure VM (Linux).
+    # [self-hosted, Linux] excludes macOS/Windows runners registered to the same repo.
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 20
 
     steps:
