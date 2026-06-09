@@ -62,12 +62,21 @@ BEFORE_COMMIT=$(git rev-parse HEAD)
 git pull origin "$BRANCH" --rebase 2>&1 | tail -5
 AFTER_COMMIT=$(git rev-parse HEAD)
 
-if [[ "$BEFORE_COMMIT" == "$AFTER_COMMIT" && "$FORCE_ALL" == false && ${#SPECIFIC_SERVICES[@]} -eq 0 ]]; then
-  log "Already up-to-date (${BEFORE_COMMIT:0:8}). Nothing to deploy."
-  exit 0
+# If the pull updated this script itself, re-exec so the new version runs.
+# Without this, bash continues reading from the (now-stale) file descriptor
+# opened before the pull, and any logic added in the new commit is skipped.
+# The env guard prevents an infinite loop on the re-exec'd run.
+if [[ "$BEFORE_COMMIT" != "$AFTER_COMMIT" && -z "${ZENSEAI_DEPLOY_REEXEC:-}" ]]; then
+  log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8} (re-execing with new deploy.sh)"
+  export ZENSEAI_DEPLOY_REEXEC=1
+  exec bash "$APP_DIR/deploy.sh" "$@"
 fi
 
-log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8}"
+if [[ "$BEFORE_COMMIT" == "$AFTER_COMMIT" ]]; then
+  log "Already at ${AFTER_COMMIT:0:8} — checking for missing agent envs / forced services..."
+else
+  log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8}"
+fi
 
 # ─── Detect changed paths ───────────────────────────────────────────────────
 # Use last deployed commit if available, otherwise compare with the pull
