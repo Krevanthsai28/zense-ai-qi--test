@@ -148,7 +148,7 @@ export function DataGeniSourceSelector({
           href={CONNECTION_MANAGER_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-2 shrink-0 px-3 py-2 rounded-lg border border-border bg-card text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="flex items-center gap-2 shrink-0 px-3 py-2 rounded-lg border border-cyan-500/50 bg-cyan-50 dark:bg-cyan-950/20 text-sm font-medium text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-900/30 hover:border-cyan-500/70 transition-colors"
         >
           <Cable className="w-4 h-4" />
           Connection Manager
