@@ -25,12 +25,18 @@ async function attachBypassUser(req: Request): Promise<void> {
 }
 
 async function attachJwtUser(req: Request): Promise<void> {
-  const header = req.header(AUTH_HEADER);
-  if (!header || !header.startsWith(BEARER_PREFIX)) {
-    throw new UnauthorizedError("Missing Bearer token");
+  // Prefer the httpOnly cookie set by /auth/login. Fall back to a Bearer
+  // header so server-to-server callers and legacy tooling still work.
+  let token: string | undefined = req.cookies?.zenseai_access;
+
+  if (!token) {
+    const header = req.header(AUTH_HEADER);
+    if (header && header.startsWith(BEARER_PREFIX)) {
+      token = header.slice(BEARER_PREFIX.length).trim();
+    }
   }
-  const token = header.slice(BEARER_PREFIX.length).trim();
-  if (!token) throw new UnauthorizedError("Empty Bearer token");
+
+  if (!token) throw new UnauthorizedError("Missing authentication");
 
   let payload;
   try {

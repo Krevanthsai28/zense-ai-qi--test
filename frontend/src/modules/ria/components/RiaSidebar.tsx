@@ -8,7 +8,17 @@ import {
 } from "lucide-react";
 import { saveFeedback, updateFeedbackCorrection, getRecentCorrections } from "../services/ria-feedback.service";
 import { buildProjectContext } from "../services/ria-project-context.service";
-import { isRiaConfigured, getRiaConfigErrors, getRiaConfig } from "../services/ria-config.service";
+import {
+  isRiaConfigured,
+  getRiaConfigErrors,
+  getRiaConfigCached,
+  hydrateUserPreferences,
+  getRiaRagModeCached,
+  setRiaRagMode,
+  getRiaChatCached,
+  saveRiaChat,
+  clearRiaChat,
+} from "../services/ria-config.service";
 import { cn } from "@/lib/utils";
 import { RiaMarkdown } from "./RiaMarkdown";
 import { useRia } from "../store/ria-context";
@@ -21,30 +31,6 @@ import {
   type RAGMode,
 } from "../services/ria.service";
 import { RiaIcon } from "./RiaIcon";
-
-/* ── Local-storage keys ─────────────────────────────────────────────────── */
-const CHAT_STORAGE_KEY = "zenseai_ria_chat";
-const RAG_MODE_KEY = "zenseai_ria_rag_mode";
-
-function loadPersistedMessages(): RiaChatMessage[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-
-function persistMessages(msgs: RiaChatMessage[]) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(msgs.slice(-100)));
-  } catch { /* quota exceeded */ }
-}
-
-function loadRAGMode(): RAGMode {
-  if (typeof window === "undefined") return "balanced";
-  return (localStorage.getItem(RAG_MODE_KEY) as RAGMode) || "balanced";
-}
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 function relativeTime(iso: string): string {
@@ -448,12 +434,14 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Hydrate from localStorage after mount (avoids hydration mismatch)
+  // Hydrate from backend preferences after mount (avoids hydration mismatch)
   useEffect(() => {
-    setMessages(loadPersistedMessages());
-    setRagMode(loadRAGMode());
-    setRiaReady(isRiaConfigured());
-    setHasMounted(true);
+    void hydrateUserPreferences().then(() => {
+      setMessages(getRiaChatCached());
+      setRagMode(getRiaRagModeCached());
+      setRiaReady(isRiaConfigured());
+      setHasMounted(true);
+    });
   }, []);
 
   // Re-check config when it changes (e.g. saved in Settings) or sidebar opens
@@ -485,10 +473,10 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   }, [isOpen, hasMounted]);
 
   // Persist messages (only after hydration to avoid overwriting with [])
-  useEffect(() => { if (hasMounted && messages.length > 0) persistMessages(messages); }, [messages, hasMounted]);
+  useEffect(() => { if (hasMounted && messages.length > 0) void saveRiaChat(messages); }, [messages, hasMounted]);
 
   // Persist RAG mode
-  useEffect(() => { localStorage.setItem(RAG_MODE_KEY, ragMode); }, [ragMode]);
+  useEffect(() => { if (hasMounted) void setRiaRagMode(ragMode); }, [ragMode, hasMounted]);
 
   // Auto-scroll
   useEffect(() => {
@@ -599,7 +587,7 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
       ? `${text}\n\n[SYSTEM CONTEXT — user feedback from past sessions:${corrections}]`
       : text;
 
-    const riaCfg = getRiaConfig();
+    const riaCfg = getRiaConfigCached();
     await streamRiaChat(
       {
         message: enrichedMessage,
@@ -659,7 +647,7 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   const handleClearChat = () => {
     setMessages([]);
     setStreamingText("");
-    localStorage.removeItem(CHAT_STORAGE_KEY);
+    void clearRiaChat();
   };
 
   // Auto-clear the suggestion dot whenever the panel becomes visible.

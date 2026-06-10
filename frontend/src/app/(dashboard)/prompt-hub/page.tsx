@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PROMPTS, CATEGORY_META, type Prompt, type PromptCategory } from './data';
 import { complete as llmComplete } from '@/lib/llmClient';
-import { ApiRequestError } from '@/lib/apiClient';
+import { ApiRequestError, apiGet, apiPost, apiDelete } from '@/lib/apiClient';
 
 // FE provider id → backend kebab code (mirrors integration.service's BACKEND_LLM_CODE_MAP)
 const FE_TO_BACKEND_PROVIDER: Record<string, string> = {
@@ -34,20 +34,9 @@ import { toast } from 'sonner';
 // The backend forwards to upstream KB (port 8009) and injects embedding
 // credentials server-side for paths that need them.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
 function kbAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers['Authorization'] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers['Authorization'] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers['Authorization'] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return { ...extra };
 }
 
 function kbProxyUrl(upstreamPath: string): string {
@@ -215,46 +204,84 @@ export default function PromptHubPage() {
 
   // Custom/Saved prompts
   interface CustomPrompt { id: string; name: string; basedOn: string; category: PromptCategory; template: string; variables: Record<string, string>; savedAt: string; }
+  interface BackendPrompt { id: string; name: string; content: string; agentCode: string | null; isShared: boolean; createdAt: string; updatedAt: string; }
   const [customPrompts, setCustomPrompts] = useState<CustomPrompt[]>([]);
   const [editMode, setEditMode] = useState(false);
   const [editedTemplate, setEditedTemplate] = useState('');
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [savePromptName, setSavePromptName] = useState('');
 
-  // Load custom prompts from localStorage
-  useEffect(() => {
+  function backendToCustomPrompt(bp: BackendPrompt): CustomPrompt {
+    let basedOn = '';
+    let category: PromptCategory = 'test-strategy';
+    let variables: Record<string, string> = {};
+    let template = bp.content;
     try {
-      const stored = localStorage.getItem('zenseai_custom_prompts');
-      if (stored) setCustomPrompts(JSON.parse(stored));
+      const parsed = JSON.parse(bp.content);
+      if (parsed && typeof parsed === 'object' && '__qi_custom' in parsed) {
+        basedOn = parsed.basedOn ?? '';
+        category = parsed.category ?? 'test-strategy';
+        variables = parsed.variables ?? {};
+        template = parsed.template ?? '';
+      }
+    } catch { /* plain string content — keep as template */ }
+    return {
+      id: bp.id,
+      name: bp.name,
+      basedOn,
+      category,
+      template,
+      variables,
+      savedAt: bp.createdAt,
+    };
+  }
+
+  async function fetchCustomPrompts() {
+    try {
+      const prompts = await apiGet<BackendPrompt[]>('/prompts');
+      setCustomPrompts(prompts.map(backendToCustomPrompt));
     } catch { /* ignore */ }
+  }
+
+  // Load custom prompts from backend
+  useEffect(() => {
+    void fetchCustomPrompts();
   }, []);
 
-  function saveCustomPrompt() {
+  async function saveCustomPrompt() {
     if (!savePromptName.trim()) { toast.error('Please provide a name for your prompt'); return; }
     if (!selectedPrompt) return;
-    const cp: CustomPrompt = {
-      id: `custom-${Date.now()}`,
-      name: savePromptName.trim(),
+    const payload = {
+      __qi_custom: true,
       basedOn: selectedPrompt.title,
       category: selectedPrompt.category,
       template: editedTemplate,
       variables: { ...variableValues },
-      savedAt: new Date().toISOString(),
     };
-    const updated = [...customPrompts, cp];
-    setCustomPrompts(updated);
-    localStorage.setItem('zenseai_custom_prompts', JSON.stringify(updated));
-    setShowSaveDialog(false);
-    setSavePromptName('');
-    setEditMode(false);
-    toast.success(`Saved as "${cp.name}"`);
+    try {
+      await apiPost('/prompts', {
+        name: savePromptName.trim(),
+        content: JSON.stringify(payload),
+        agentCode: selectedPrompt.category,
+      });
+      await fetchCustomPrompts();
+      setShowSaveDialog(false);
+      setSavePromptName('');
+      setEditMode(false);
+      toast.success(`Saved as "${savePromptName.trim()}"`);
+    } catch {
+      toast.error('Failed to save prompt');
+    }
   }
 
-  function deleteCustomPrompt(id: string) {
-    const updated = customPrompts.filter(p => p.id !== id);
-    setCustomPrompts(updated);
-    localStorage.setItem('zenseai_custom_prompts', JSON.stringify(updated));
-    toast.success('Custom prompt deleted');
+  async function deleteCustomPrompt(id: string) {
+    try {
+      await apiDelete(`/prompts/${id}`);
+      await fetchCustomPrompts();
+      toast.success('Custom prompt deleted');
+    } catch {
+      toast.error('Failed to delete prompt');
+    }
   }
 
   // Load ratings & stats & KB projects on mount
@@ -268,6 +295,7 @@ export default function PromptHubPage() {
   async function fetchKBProjects() {
     try {
       const res = await fetch(kbProxyUrl('/api/projects?limit=50'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -283,6 +311,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/search'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           query: promptText.slice(0, 500),
@@ -328,6 +357,7 @@ export default function PromptHubPage() {
   async function fetchRatings() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/ratings?user_id=default'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -342,6 +372,7 @@ export default function PromptHubPage() {
   async function fetchStats() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/stats'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) {
@@ -356,6 +387,7 @@ export default function PromptHubPage() {
   async function fetchCommunityPrompts() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
+        credentials: 'include',
         headers: kbAuthHeaders(),
       });
       if (res.ok) setCommunityPrompts(await res.json());
@@ -366,6 +398,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/rate'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, rating, user_id: 'default' }),
       });
@@ -381,6 +414,7 @@ export default function PromptHubPage() {
     try {
       await fetch(kbProxyUrl('/api/prompt-hub/usage'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt_id: promptId, action, user_id: 'default', variables: variableValues }),
       });
@@ -619,6 +653,7 @@ export default function PromptHubPage() {
     try {
       const res = await fetch(kbProxyUrl('/api/prompt-hub/community'), {
         method: 'POST',
+        credentials: 'include',
         headers: kbAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ ...newPrompt, tags: [], variables: [], author_id: 'default', author_name: 'QI User' }),
       });

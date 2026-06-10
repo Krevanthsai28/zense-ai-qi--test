@@ -11,8 +11,6 @@ Features:
 Recommended model: GPT-4o (best vision accuracy), Gemini 2.5 Flash (fastest + cheapest),
 Claude Sonnet 4 (best reasoning). All support image input.
 """
-from __future__ import annotations
-
 import base64
 import json
 import logging
@@ -157,7 +155,9 @@ async def _openai_vision(api_key, model, system_prompt, user_prompt, images, bas
     async with httpx.AsyncClient(timeout=120.0) as client:
         resp = await client.post(url, json=payload, headers={"Authorization": f"Bearer {api_key}"})
         resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    data = resp.json()
+    llm_service.record_call(llm_service._extract_usage_openai_chat(data), model)
+    return data["choices"][0]["message"]["content"]
 
 
 async def _gemini_vision(api_key, model, system_prompt, user_prompt, images, max_tokens):
@@ -173,7 +173,9 @@ async def _gemini_vision(api_key, model, system_prompt, user_prompt, images, max
     async with httpx.AsyncClient(timeout=120.0) as client:
         resp = await client.post(url, json=payload)
         resp.raise_for_status()
-    return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+    data = resp.json()
+    llm_service.record_call(llm_service._extract_usage_gemini(data), model)
+    return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
 async def _claude_vision(api_key, model, system_prompt, user_prompt, images, max_tokens):
@@ -199,7 +201,9 @@ async def _claude_vision(api_key, model, system_prompt, user_prompt, images, max
             headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
         )
         resp.raise_for_status()
-    return resp.json()["content"][0]["text"]
+    data = resp.json()
+    llm_service.record_call(llm_service._extract_usage_anthropic(data), model)
+    return data["content"][0]["text"]
 
 
 async def _azure_vision(api_key, model, system_prompt, user_prompt, images, base_url, max_tokens):
@@ -238,6 +242,7 @@ async def _azure_vision(api_key, model, system_prompt, user_prompt, images, base
         logger.info("[Azure/GPT-Vision] POST %s  model=%s  images=%d", url, model, len(images))
 
         data = await llm_service._azure_post(url, headers, payload)
+        llm_service.record_call(llm_service._extract_usage_responses_api(data), model)
 
         # Parse Responses API format: output[].content[].text
         for item in data.get("output", []):
@@ -275,6 +280,7 @@ async def _azure_vision(api_key, model, system_prompt, user_prompt, images, base
         logger.info("[Azure/Claude-Vision] POST %s  model=%s  images=%d", url, model, len(images))
 
         data = await llm_service._azure_post(url, headers, payload)
+        llm_service.record_call(llm_service._extract_usage_anthropic(data), model)
         parts = [item.get("text", "") for item in data.get("content", []) if item.get("type") == "text"]
         if parts:
             return "\n".join(parts)
@@ -323,19 +329,6 @@ def _find_screenshots(run_id: str) -> dict[str, Optional[str]]:
             result["diff"] = str(png_file)
         elif "expected" in name or name == "visual-expected-figma.png":
             result["expected"] = str(png_file)
-
-    # Also check the test-results directory directly in playwright-runner
-    from app.core.paths import PLAYWRIGHT_PROJECT_DIR
-    pw_test_results = PLAYWRIGHT_PROJECT_DIR / "test-results"
-    if pw_test_results.exists():
-        for png_file in _find_pngs_recursive(pw_test_results):
-            name = png_file.name.lower()
-            if ("actual" in name or "received" in name) and not result["actual"]:
-                result["actual"] = str(png_file)
-            elif "diff" in name and not result["diff"]:
-                result["diff"] = str(png_file)
-            elif ("expected" in name or name == "visual-expected-figma.png") and not result["expected"]:
-                result["expected"] = str(png_file)
 
     return result
 

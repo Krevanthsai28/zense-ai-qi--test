@@ -12,9 +12,16 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 def _get_key() -> bytes:
+    # Prefer the value loaded from backend/.env via pydantic_settings; only
+    # fall back to os.environ for shell-exported overrides. Without this, the
+    # agent reads from os.environ alone — which is empty under uvicorn because
+    # pydantic_settings populates the Settings instance, not the process env.
     raw = os.environ.get("ENCRYPTION_KEY", "")
     if not raw:
-        raise RuntimeError("ENCRYPTION_KEY environment variable is not set")
+        from app.core.settings import settings
+        raw = settings.ENCRYPTION_KEY
+    if not raw:
+        raise RuntimeError("ENCRYPTION_KEY is not set (checked os.environ and backend/.env)")
     return base64.b64decode(raw)
 
 

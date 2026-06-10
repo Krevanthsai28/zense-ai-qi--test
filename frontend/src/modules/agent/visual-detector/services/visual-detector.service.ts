@@ -7,78 +7,76 @@ import {
   getCurrentPipelineRunId,
   type StreamEvent,
 } from "@/lib/agentClient";
-import { getConnectedSources } from "@/modules/integrations/services/integration.service";
 
-/**
- * Read the raw Figma token from localStorage connected sources.
- * The integrations page stores the masked token only via `apiTokenMasked`,
- * but we also stash the real token under `_rawToken` at save time.
- * Fallback: return the masked value (won't work for real API calls but
- * surfaces the issue clearly in the agent error).
- */
-function getFigmaToken(): string | undefined {
-  try {
-    const raw = localStorage.getItem("zenseai_source_integrations");
-    if (!raw) return undefined;
-    const sources = JSON.parse(raw) as Array<Record<string, unknown>>;
-    const figma = sources.find((s) => s.id === "figma");
-    // Only return the real token, never the masked value (contains •• chars)
-    const token = (figma?._rawToken as string) || undefined;
-    if (token && token.includes("\u2022")) return undefined; // masked, not usable
-    return token;
-  } catch {
-    return undefined;
-  }
+function buildPayloadFromInput(input: VisualDetectorInput): Record<string, unknown> {
+  return { ...input };
 }
 
-function getLambdaTestCreds(): { username: string; access_key: string } | undefined {
-  try {
-    const raw = localStorage.getItem("zenseai_source_integrations");
-    if (!raw) return undefined;
-    const sources = JSON.parse(raw) as Array<Record<string, unknown>>;
-    const lt = sources.find((s) => s.id === "lambdatest");
-    const key = (lt?._rawToken as string) || undefined;
-    if (!lt?.email || !key || key.includes("\u2022")) return undefined;
-    return { username: lt.email as string, access_key: key };
-  } catch {
-    return undefined;
-  }
+function buildLLMBlock(options?: { model?: string; temperature?: number }) {
+  if (!options?.model && options?.temperature === undefined) return undefined;
+  return {
+    ...(options?.model ? { model: options.model } : {}),
+    ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+  };
 }
 
 /**
  * Run the visual-detector agent through the Common Backend via SSE streaming.
- * LLM credentials are injected server-side by the backend.
- * Figma token and LambdaTest creds are passed in the payload from localStorage.
+ * LLM, Figma, and LambdaTest credentials are all injected server-side.
  */
 export async function runVisualDetection(
   input: VisualDetectorInput,
   onEvent?: (event: StreamEvent) => void,
   options?: { model?: string; temperature?: number },
 ): Promise<VisualDetectorResult | null> {
-  const figmaToken = getFigmaToken();
-  const lambdatestCreds = getLambdaTestCreds();
-
-  const payload: Record<string, unknown> = { ...input };
-  if (figmaToken) payload.figmaToken = figmaToken;
-  if (lambdatestCreds) payload.lambdatest = lambdatestCreds;
-
   const body: Record<string, unknown> = {
     tenant_id: "TENANT_DEFAULT",
-    payload,
+    payload: buildPayloadFromInput(input),
   };
-  if (options?.model || options?.temperature !== undefined) {
-    body.llm = {
-      ...(options?.model ? { model: options.model } : {}),
-      ...(options?.temperature !== undefined
-        ? { temperature: options.temperature }
-        : {}),
-    };
-  }
+  const llm = buildLLMBlock(options);
+  if (llm) body.llm = llm;
 
   return streamAgent<VisualDetectorResult>({
     agentCode: "visual-detector",
     input: body,
     runId: getCurrentPipelineRunId() ?? undefined,
     onEvent,
+  });
+}
+
+/**
+ * Run N visual-detector executions in parallel. The agent caps concurrency
+ * via its MAX_PARALLEL_RUNS setting. Per-run progress and results arrive as
+ * tagged SSE events; the caller reads them via onEvent and routes by run_id.
+ *
+ * Returns null — the meaningful payload is delivered through `onEvent`, since
+ * the final `done` event carries only the batch_id. Callers should accumulate
+ * `run_result` events themselves.
+ */
+export async function runVisualDetectionBatch(
+  inputs: VisualDetectorInput[],
+  onEvent?: (event: StreamEvent) => void,
+  options?: {
+    model?: string;
+    temperature?: number;
+    maxParallel?: number;
+    signal?: AbortSignal;
+  },
+): Promise<unknown> {
+  const body: Record<string, unknown> = {
+    tenant_id: "TENANT_DEFAULT",
+    payloads: inputs.map(buildPayloadFromInput),
+  };
+  const llm = buildLLMBlock(options);
+  if (llm) body.llm = llm;
+  if (options?.maxParallel) body.max_parallel = options.maxParallel;
+
+  return streamAgent({
+    agentCode: "visual-detector",
+    input: body,
+    subPath: "batch-stream",
+    runId: getCurrentPipelineRunId() ?? undefined,
+    onEvent,
+    signal: options?.signal,
   });
 }

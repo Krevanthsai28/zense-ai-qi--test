@@ -78,6 +78,10 @@ export const authService = {
       throw new UnauthorizedError("Invalid credentials");
     }
 
+    // Single-active-session policy: stolen credentials can be revoked simply
+    // by re-authenticating from a trusted device.
+    await authRepository.revokeAllSessionsForUser(user.id);
+
     const session = await authRepository.createSession({
       userId: user.id,
       tenantId: user.tenantId,

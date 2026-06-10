@@ -54,15 +54,9 @@ export function useTemplateKBLock(
         setRequiredKBConnectorName(requiredConnectorName);
 
         const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-        const token = typeof window !== "undefined" ? window.localStorage.getItem("zenseai_api_token") : null;
-        const headers: Record<string, string> = {};
-        if (token) headers.Authorization = `Bearer ${token}`;
-        if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-          headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-        }
 
         try {
-          const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { headers });
+          const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/global`, { credentials: "include" });
           const connectors: Array<{ id: string; name: string; enabled: boolean }> = r.ok ? await r.json() : [];
           const match = connectors.find(
             c => c.name.toLowerCase().includes(requiredConnectorName.toLowerCase()) && c.enabled

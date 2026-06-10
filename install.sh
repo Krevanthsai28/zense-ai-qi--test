@@ -394,12 +394,41 @@ generate_secret_b64() {
   fi
 }
 
+generate_password() {
+  # 16 alphanumeric chars from a confusable-stripped set. The seed script
+  # refuses "admin" in production; this gives a strong default that survives
+  # shell interpolation cleanly.
+  if command -v node &>/dev/null; then
+    node -e "
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+      const buf = require('crypto').randomBytes(16);
+      process.stdout.write(Array.from(buf).map(b => chars[b % chars.length]).join('') + '\n');
+    "
+  elif command -v openssl &>/dev/null; then
+    openssl rand -base64 12 | tr -d '+/='
+  else
+    echo "Admin$(date +%s)"
+  fi
+}
+
+# Captured by write_backend_env() so the final summary can print it.
+ADMIN_PASSWORD=""
+
 write_backend_env() {
   local env_file="$BACKEND_DIR/.env"
   local example="$BACKEND_DIR/.env.example"
 
   if [ -f "$env_file" ]; then
     echo "  ✓ [backend] backend/.env already exists — leaving it alone (delete it first to regenerate)"
+    # Read the existing admin password so the final summary can show it.
+    PY_BIN="python3"
+    command -v python3 &>/dev/null || PY_BIN="python"
+    ADMIN_PASSWORD=$("$PY_BIN" -c "
+import re, sys
+text = open(sys.argv[1]).read()
+m = re.search(r'^DEFAULT_ADMIN_PASSWORD=[\"\\x27]?([^\"\\x27\\n]+)[\"\\x27]?', text, re.MULTILINE)
+if m: print(m.group(1))
+" "$env_file" 2>/dev/null || true)
     return 0
   fi
 
@@ -418,15 +447,20 @@ write_backend_env() {
   jwt_access=$(generate_secret_b64)
   local jwt_refresh
   jwt_refresh=$(generate_secret_b64)
+  local admin_pass
+  admin_pass=$(generate_password)
+
+  # Surface to the parent shell so the final summary can show it.
+  ADMIN_PASSWORD="$admin_pass"
 
   # Use python to do the substitution — it handles arbitrary base64 / URL chars
   # without us having to escape sed delimiters. python3 is in `check_prereqs`.
   PY_BIN="python3"
   command -v python3 &>/dev/null || PY_BIN="python"
 
-  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" <<'PY'
+  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" "$admin_pass" <<'PY'
 import sys, re, pathlib
-env_file, db_url, enc_key, jwt_a, jwt_r = sys.argv[1:]
+env_file, db_url, enc_key, jwt_a, jwt_r, admin_pass = sys.argv[1:]
 path = pathlib.Path(env_file)
 text = path.read_text()
 
@@ -436,13 +470,14 @@ def replace_kv(text, key, value):
         return pattern.sub(f'{key}="{value}"', text, count=1)
     return text + f'\n{key}="{value}"\n'
 
-text = replace_kv(text, 'DATABASE_URL', db_url)
-text = replace_kv(text, 'ENCRYPTION_KEY', enc_key)
-text = replace_kv(text, 'JWT_ACCESS_SECRET', jwt_a)
-text = replace_kv(text, 'JWT_REFRESH_SECRET', jwt_r)
+text = replace_kv(text, 'DATABASE_URL',           db_url)
+text = replace_kv(text, 'ENCRYPTION_KEY',         enc_key)
+text = replace_kv(text, 'JWT_ACCESS_SECRET',      jwt_a)
+text = replace_kv(text, 'JWT_REFRESH_SECRET',     jwt_r)
+text = replace_kv(text, 'DEFAULT_ADMIN_PASSWORD', admin_pass)
 path.write_text(text)
 PY
-  echo "  ✓ [backend] backend/.env written with Postgres creds + freshly generated secrets"
+  echo "  ✓ [backend] backend/.env written with Postgres creds, generated secrets, and admin password"
 }
 
 run_prisma_setup() {
@@ -619,5 +654,13 @@ echo ""
 echo "  Next steps:"
 echo "    1. Verify agents/.env has your API keys"
 echo "    2. Run ./dev.sh to start all services"
+echo ""
+if [[ -n "$ADMIN_PASSWORD" ]]; then
+  echo "  Admin login:"
+  echo "    Email:    admin@local.dev"
+  echo "    Password: $ADMIN_PASSWORD"
+  echo ""
+  echo "  Save this password — it is set in backend/.env (DEFAULT_ADMIN_PASSWORD)."
+fi
 echo "========================================"
 echo ""

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FileUp, Globe, Layers, Play, Terminal, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileUp, Globe, Layers, Loader2, Play, Terminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
-import type { ScriptAutomationConfig, ScriptInputKind, ScriptTool } from "../../types";
+import { captureHar } from "../../services/perf-xi.service";
+import type { HarCaptureResult, ScriptAutomationConfig, ScriptInputKind, ScriptTool } from "../../types";
 
 interface ScriptInputPanelProps {
   onBack: () => void;
@@ -74,6 +75,18 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
   const testDataInputRef = useRef<HTMLInputElement>(null);
   const [baseUrl, setBaseUrl] = useState<string>("");
 
+  // HAR capture / upload state (WebApp only)
+  const [harMode, setHarMode]         = useState<"upload" | "capture">("upload");
+  const [harFile, setHarFile]         = useState<File | undefined>();
+  const [harError, setHarError]       = useState<string>("");
+  const harFileInputRef               = useRef<HTMLInputElement>(null);
+  const [captureAppUrl, setCaptureAppUrl]   = useState<string>("");
+  const [captureUsername, setCaptureUsername] = useState<string>("");
+  const [capturePassword, setCapturePassword] = useState<string>("");
+  const [captureStatus, setCaptureStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [captureResult, setCaptureResult] = useState<HarCaptureResult | null>(null);
+  const [captureError, setCaptureError]   = useState<string>("");
+
   const currentKindDef = INPUT_KINDS.find((k) => k.id === inputKind)!;
 
   // Clear selected file and error when input_kind changes
@@ -82,6 +95,15 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
     setFilePath(undefined);
     setFileError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
+    // Reset HAR state when switching away from webapp
+    if (inputKind !== "webapp") {
+      setHarFile(undefined);
+      setHarError("");
+      setCaptureStatus("idle");
+      setCaptureResult(null);
+      setCaptureError("");
+      if (harFileInputRef.current) harFileInputRef.current.value = "";
+    }
   }, [inputKind]);
 
   const validateFileExtension = (fileName: string): boolean => {
@@ -111,6 +133,53 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  // HAR upload handler
+  const handleHarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    const ext = selected.name.split(".").pop()?.toLowerCase();
+    if (ext !== "har") {
+      setHarError("Only .har files are accepted.");
+      setHarFile(undefined);
+      e.target.value = "";
+      return;
+    }
+    setHarError("");
+    setHarFile(selected);
+    setCaptureResult(null); // clear any previous capture result
+  };
+
+  const handleRemoveHar = () => {
+    setHarFile(undefined);
+    setHarError("");
+    if (harFileInputRef.current) harFileInputRef.current.value = "";
+  };
+
+  // HAR capture via Playwright on the backend
+  const handleCaptureHar = async () => {
+    if (!journeyId.trim() || !captureAppUrl.trim()) return;
+    // Normalize URL — add https:// if no protocol supplied
+    const normalizedUrl = captureAppUrl.trim().startsWith("http")
+      ? captureAppUrl.trim()
+      : "https://" + captureAppUrl.trim();
+    setCaptureStatus("running");
+    setCaptureError("");
+    setCaptureResult(null);
+    try {
+      const result = await captureHar({
+        journeyId: journeyId.trim(),
+        appUrl: normalizedUrl,
+        username: captureUsername.trim() || undefined,
+        password: capturePassword || undefined,
+      });
+      setCaptureResult(result);
+      setCaptureStatus("done");
+    } catch (err) {
+      setCaptureStatus("error");
+      setCaptureError(err instanceof Error ? err.message : "HAR capture failed");
+    }
+  };
+
   const canRun = (filePathMode ? (!!filePath && !fileError) : (!!file && !fileError)) && journeyId.trim().length > 0;
 
   const handleTestDataChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -137,6 +206,7 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
     const optional = {
       testDataFile: testDataFile,
       baseUrl: baseUrl.trim() || undefined,
+      harFile: inputKind === "webapp" ? harFile : undefined,
     };
     if (filePathMode && filePath) {
       onRun({
@@ -324,7 +394,139 @@ export function ScriptInputPanel({ onBack, onRun }: ScriptInputPanelProps) {
           </p>
         </div>
 
-        {/* Test Data Upload (optional, CSV only) */}
+        {/* HAR Traffic Capture (WebApp only) */}
+        {inputKind === "webapp" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>
+                Traffic Capture
+                <span className="ml-1.5 text-xs text-muted-foreground font-normal">(optional · WebApp only)</span>
+              </Label>
+              {/* Mode toggle */}
+              <div className="flex rounded-md border overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setHarMode("upload")}
+                  className={`px-3 py-1 transition-colors ${harMode === "upload" ? "bg-pink-600 text-white" : "hover:bg-muted/50"}`}
+                >
+                  Upload HAR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHarMode("capture")}
+                  className={`px-3 py-1 transition-colors ${harMode === "capture" ? "bg-pink-600 text-white" : "hover:bg-muted/50"}`}
+                >
+                  Auto-Capture
+                </button>
+              </div>
+            </div>
+
+            {harMode === "upload" ? (
+              /* ── Upload mode ──────────────────────────────────────────────── */
+              <>
+                {harFile ? (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileUp className="w-4 h-4 text-pink-500 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm truncate">{harFile.name}</p>
+                        <p className="text-xs text-muted-foreground">{(harFile.size / 1024).toFixed(1)} KB</p>
+                      </div>
+                    </div>
+                    <button type="button" onClick={handleRemoveHar} className="text-muted-foreground hover:text-foreground">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => harFileInputRef.current?.click()}
+                    className={`w-full rounded-lg border-2 border-dashed transition-colors py-6 flex flex-col items-center gap-2 ${
+                      harError ? "border-destructive/50 bg-destructive/5" : "border-border hover:border-pink-500/50 hover:bg-muted/30"
+                    }`}
+                  >
+                    <FileUp className="w-5 h-5 text-muted-foreground" />
+                    <span className="text-sm font-medium">Click to upload .har file</span>
+                    <span className="text-xs text-muted-foreground">Export from Chrome DevTools → Network → Export HAR</span>
+                  </button>
+                )}
+                <input ref={harFileInputRef} type="file" className="hidden" accept=".har,application/json" onChange={handleHarFileChange} />
+                {harError && <p className="text-xs text-destructive">{harError}</p>}
+                <p className="text-xs text-muted-foreground">
+                  A recorded .har file anchors Agent 2&apos;s body parameters and headers to real traffic — eliminating hallucination.
+                </p>
+              </>
+            ) : (
+              /* ── Auto-capture mode ────────────────────────────────────────── */
+              <div className="rounded-lg border bg-muted/20 p-4 space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="capture-app-url" className="text-xs">App URL <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="capture-app-url"
+                    placeholder="https://app.example.com"
+                    value={captureAppUrl}
+                    onChange={(e) => setCaptureAppUrl(e.target.value)}
+                    className="h-8 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="capture-username" className="text-xs">Username</Label>
+                    <Input
+                      id="capture-username"
+                      placeholder="su"
+                      value={captureUsername}
+                      onChange={(e) => setCaptureUsername(e.target.value)}
+                      autoComplete="off"
+                      className="h-8 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="capture-password" className="text-xs">Password</Label>
+                    <Input
+                      id="capture-password"
+                      type="password"
+                      placeholder="••••"
+                      value={capturePassword}
+                      onChange={(e) => setCapturePassword(e.target.value)}
+                      autoComplete="new-password"
+                      className="h-8 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {captureStatus === "done" && captureResult ? (
+                  <div className="flex items-center gap-2 rounded-md border border-green-500/30 bg-green-50/30 dark:bg-green-950/20 px-3 py-2 text-sm text-green-700 dark:text-green-400">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      Captured <strong>{captureResult.entry_count}</strong> entries — auto-loaded by Agent 2.
+                    </span>
+                  </div>
+                ) : captureStatus === "error" ? (
+                  <p className="text-xs text-destructive">{captureError}</p>
+                ) : null}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={captureStatus === "running" || !captureAppUrl.trim() || !journeyId.trim()}
+                  onClick={handleCaptureHar}
+                  className="w-full border-pink-500/50 hover:border-pink-500 text-pink-600 hover:text-pink-700"
+                >
+                  {captureStatus === "running" ? (
+                    <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Capturing…</>
+                  ) : (
+                    <>Capture HAR</>
+                  )}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Launches headless Chromium on the server, navigates to the app URL, performs login if credentials are supplied, and records all HTTP traffic into the journey workspace. Agent 2 picks it up automatically.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         <div className="space-y-2">
           <Label>
             Test Data

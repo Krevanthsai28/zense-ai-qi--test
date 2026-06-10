@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { FileText, FileSpreadsheet, FileJson, FileCode, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste, CheckCircle2 } from "lucide-react";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
@@ -53,8 +53,9 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
       const reader = new FileReader();
       reader.onload = async (e) => {
         try {
-          const data = new Uint8Array(e.target?.result as ArrayBuffer);
-          const wb = XLSX.read(data, { type: "array" });
+          const arrayBuf = e.target?.result as ArrayBuffer;
+          const wb = new ExcelJS.Workbook();
+          await wb.xlsx.load(arrayBuf);
           const lines: string[] = [];
           // Collect sheet analyses first so we can pick the best sheet(s)
           type SheetAnalysis = {
@@ -70,12 +71,36 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
           };
           const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
           const sheetAnalyses: SheetAnalysis[] = [];
-          for (const sheetName of wb.SheetNames) {
-            const ws = wb.Sheets[sheetName];
-            const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: "" });
+          for (const sheet of wb.worksheets) {
+            const sheetName = sheet.name;
+            const headers: string[] = [];
+            sheet.getRow(1).eachCell({ includeEmpty: true }, (cell, col) => {
+              headers[col - 1] = String(cell.value ?? "").trim();
+            });
+            const rows: Record<string, unknown>[] = [];
+            sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+              if (rowNumber === 1) return;
+              const obj: Record<string, unknown> = {};
+              for (let i = 0; i < headers.length; i++) {
+                const key = headers[i];
+                if (!key) continue;
+                obj[key] = "";
+              }
+              row.eachCell({ includeEmpty: true }, (cell, col) => {
+                const key = headers[col - 1];
+                if (!key) return;
+                let val: unknown = cell.value;
+                if (val && typeof val === "object" && "text" in (val as object)) {
+                  val = (val as { text: string }).text;
+                } else if (val && typeof val === "object" && "result" in (val as object)) {
+                  val = (val as { result: unknown }).result;
+                }
+                obj[key] = val ?? "";
+              });
+              rows.push(obj);
+            });
             // Skip sheets with ≤ 2 data rows (summary/config sheets)
             if (rows.length <= 2) continue;
-            const headers = Object.keys(rows[0]);
             let useSheet = true;
             let groupCol: string | null = null;
             let titleCol: string | null = null;

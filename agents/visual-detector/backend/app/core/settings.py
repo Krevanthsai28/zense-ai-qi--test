@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     PLAYWRIGHT_PROJECT_DIR: str = ""
     PLAYWRIGHT_HEADED: bool = False  # headless by default; set True for local dev
 
+    # Max number of Playwright runs that may execute concurrently in a single
+    # batch. Each parallel run gets its own isolated workspace + browser; sized
+    # to fit comfortably in the 8-slot ThreadPoolExecutor.
+    MAX_PARALLEL_RUNS: int = 4
+
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: List[str] = [
         "http://localhost:3000",     # Platform frontend (Next.js)

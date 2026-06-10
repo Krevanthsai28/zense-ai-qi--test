@@ -2,6 +2,13 @@
 Run repository — CRUD on the ``visual_detector_runs`` Postgres table.
 
 Replaces the old json_db-based run_repository.
+
+Also hosts an in-memory store for *ephemeral* runs (individual-agent mode).
+When a run has no ``pipeline_run_id`` it is never persisted to Postgres;
+its lifecycle state lives in ``_ephemeral_store`` until the agent process
+exits or the sweeper evicts it. Every public function below checks the
+ephemeral store first and falls through to SQL only for persisted runs,
+so callers (routes, services) don't need to know which mode a run is in.
 """
 import json
 import logging
@@ -18,6 +25,34 @@ logger = logging.getLogger(__name__)
 def _utcnow() -> datetime:
     """Naive UTC datetime — Prisma uses TIMESTAMP(3) without timezone."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _utcnow_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ── Ephemeral run store (in-memory) ─────────────────────────────────────────
+# Keyed by run_id. Mutated by the _ephemeral_* helpers below.
+_ephemeral_store: dict[str, Run] = {}
+
+
+def register_ephemeral(run: Run) -> None:
+    """Register a run that should NOT be persisted to Postgres."""
+    _ephemeral_store[run.id] = run
+
+
+def evict_ephemeral(run_id: str) -> None:
+    """Remove an ephemeral run from the in-memory store. No-op if absent."""
+    _ephemeral_store.pop(run_id, None)
+
+
+def is_ephemeral(run_id: str) -> bool:
+    return run_id in _ephemeral_store
+
+
+def list_ephemeral_ids() -> list[str]:
+    """Snapshot of currently-tracked ephemeral run ids (used by the sweeper)."""
+    return list(_ephemeral_store.keys())
 
 
 def _row_to_run(row: dict) -> Run:
@@ -80,6 +115,9 @@ async def list_runs(tenant_id: str, limit: int = 50) -> list[Run]:
 
 
 async def get_run(run_id: str) -> Optional[Run]:
+    ephemeral = _ephemeral_store.get(run_id)
+    if ephemeral is not None:
+        return ephemeral
     pool = await get_pool()
     row = await pool.fetchrow(
         "SELECT * FROM visual_detector_runs WHERE id = $1", run_id
@@ -101,6 +139,8 @@ async def create_run(
     user_id: Optional[str] = None,
     project_id: Optional[str] = None,
     pipeline_run_id: Optional[str] = None,
+    application_id: Optional[str] = None,
+    run_code: Optional[str] = None,
 ) -> Run:
     pool = await get_pool()
     now = _utcnow()
@@ -108,19 +148,19 @@ async def create_run(
     row = await pool.fetchrow(
         """
         INSERT INTO visual_detector_runs (
-            id, tenant_id, project_id, pipeline_run_id, user_id, label, status,
+            id, tenant_id, project_id, application_id, pipeline_run_id, user_id, label, run_code, status,
             figma_file_key, figma_node_id, target_url,
             device_profile, mobile_mode, cloud_platform, cloud_device_id, cloud_browser,
             created_at, updated_at
         ) VALUES (
-            $1, $2, $3, $4, $5, $6, 'QUEUED',
-            $7, $8, $9,
-            $10, $11, $12, $13, $14,
-            $15, $15
+            $1, $2, $3, $4, $5, $6, $7, $8, 'QUEUED',
+            $9, $10, $11,
+            $12, $13, $14, $15, $16,
+            $17, $17
         )
         RETURNING *
         """,
-        run_id, tenant_id, project_id, pipeline_run_id, user_id, label,
+        run_id, tenant_id, project_id, application_id, pipeline_run_id, user_id, label, run_code,
         figma_file_key, figma_node_id, target_url,
         device_profile, mobile_mode, cloud_platform, cloud_device_id, cloud_browser,
         now,
@@ -129,6 +169,14 @@ async def create_run(
 
 
 async def set_running(run_id: str) -> None:
+    run = _ephemeral_store.get(run_id)
+    if run is not None:
+        from app.models.run import RunExecution
+        now_iso = _utcnow_iso()
+        run.status = "running"
+        run.updatedAt = now_iso
+        run.execution = RunExecution(startedAt=now_iso)
+        return
     pool = await get_pool()
     now = _utcnow()
     await pool.execute(
@@ -142,6 +190,11 @@ async def set_running(run_id: str) -> None:
 
 
 async def set_analysing(run_id: str) -> None:
+    run = _ephemeral_store.get(run_id)
+    if run is not None:
+        run.status = "analysing"
+        run.updatedAt = _utcnow_iso()
+        return
     pool = await get_pool()
     await pool.execute(
         """
@@ -160,7 +213,24 @@ async def set_completed(
     baseline: RunBaseline,
     artifacts: RunArtifacts,
     analysis_result: Optional[dict] = None,
+    tokens_input: Optional[int] = None,
+    tokens_output: Optional[int] = None,
+    tokens_total: Optional[int] = None,
+    llm_model: Optional[str] = None,
 ) -> None:
+    run = _ephemeral_store.get(run_id)
+    if run is not None:
+        from app.models.run import RunExecution
+        now_iso = _utcnow_iso()
+        run.status = "completed"
+        run.updatedAt = now_iso
+        started = run.execution.startedAt if run.execution else now_iso
+        run.execution = RunExecution(startedAt=started, endedAt=now_iso, exitCode=exit_code)
+        run.summary = summary
+        run.baseline = baseline
+        run.artifacts = artifacts
+        run.error = None
+        return
     pool = await get_pool()
     now = _utcnow()
     analysis_json = json.dumps(analysis_result) if analysis_result else None
@@ -182,6 +252,10 @@ async def set_completed(
             report_dir = $12,
             html_report_path = $13,
             analysis_result = $14,
+            tokens_input = $15,
+            tokens_output = $16,
+            tokens_total = $17,
+            llm_model = $18,
             error = NULL
         WHERE id = $1
         """,
@@ -190,10 +264,21 @@ async def set_completed(
         baseline.jsonPath, baseline.imagePath, baseline.cacheHit,
         artifacts.playwrightReportDir, artifacts.htmlReportIndexPath,
         analysis_json,
+        tokens_input, tokens_output, tokens_total, llm_model,
     )
 
 
 async def set_failed(run_id: str, error: str, exit_code: Optional[int] = None) -> None:
+    run = _ephemeral_store.get(run_id)
+    if run is not None:
+        from app.models.run import RunExecution
+        now_iso = _utcnow_iso()
+        run.status = "failed"
+        run.updatedAt = now_iso
+        started = run.execution.startedAt if run.execution else now_iso
+        run.execution = RunExecution(startedAt=started, endedAt=now_iso, exitCode=exit_code)
+        run.error = error
+        return
     pool = await get_pool()
     now = _utcnow()
     await pool.execute(
@@ -207,6 +292,11 @@ async def set_failed(run_id: str, error: str, exit_code: Optional[int] = None) -
 
 
 async def set_cancelled(run_id: str) -> None:
+    run = _ephemeral_store.get(run_id)
+    if run is not None:
+        run.status = "cancelled"
+        run.updatedAt = _utcnow_iso()
+        return
     pool = await get_pool()
     await pool.execute(
         """
@@ -218,6 +308,11 @@ async def set_cancelled(run_id: str) -> None:
 
 
 async def update_analysis(run_id: str, analysis_result: dict) -> None:
+    if run_id in _ephemeral_store:
+        # Ephemeral runs carry analysis in the SSE result payload, not in the
+        # Run object itself (which doesn't model it). Caller is the AI flow,
+        # which already passes analysis_result back through execute_run's return.
+        return
     pool = await get_pool()
     await pool.execute(
         """
