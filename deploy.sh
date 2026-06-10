@@ -229,13 +229,19 @@ if [[ "$REBUILD_BACKEND" == true ]]; then
     npm ci 2>&1 | tail -3
   fi
 
+  # Always generate the Prisma client before tsc. The generated client lives
+  # under src/generated/prisma (gitignored), and tsc needs its types — without
+  # this, any schema change since the last deploy fails the build before the
+  # migrate step further down even gets a chance to run.
+  log "Generating Prisma client..."
+  npx prisma generate 2>&1 | tail -2
+
   log "Building..."
   npm run build 2>&1 | tail -5
 
   # Run Prisma migrations if schema changed
   if changed_in "backend/prisma/" || [[ "$FORCE_ALL" == true ]]; then
-    log "Running Prisma generate + migrate..."
-    npx prisma generate 2>&1 | tail -2
+    log "Running Prisma migrate deploy..."
     npx prisma migrate deploy 2>&1 | tail -3
   fi
 
@@ -323,6 +329,15 @@ for agent in "${PYTHON_AGENTS_CHANGED[@]}"; do
         .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3
       fi
     fi
+  fi
+
+  # If the agent uses playwright (e.g. perf-xi for HAR capture), make sure the
+  # browser is installed. `playwright install` is idempotent — a no-op when
+  # the binary is already cached at ~/.cache/ms-playwright.
+  if [[ -f "requirements.txt" ]] && grep -q "^playwright" requirements.txt 2>/dev/null \
+     && [[ -x ".venv/bin/playwright" ]]; then
+    log "Ensuring playwright chromium for $agent..."
+    .venv/bin/playwright install chromium 2>&1 | tail -2 || warn "playwright install failed (non-fatal)"
   fi
 
   RESTART_SERVICES+=("$agent")
