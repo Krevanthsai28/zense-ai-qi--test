@@ -963,13 +963,17 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const arrRate    = peakUsers / 3600;
   const cu         = Math.round(arrRate * sessionSec);
   const beCalls    = (step1.backend_calls as number | undefined) ?? 5;
-  const totalTps   = step2.backend_tps;
+  // Tool-level TPS via Little's Law: TPS = CU / (RT + ThinkTime) with RT=1s, ThinkTime=6s (3–8 sec standard)
+  const LT_DENOM   = 7; // RT(1) + ThinkTime(6)
+  const totalTps   = step2.total_system_cu != null && step2.total_system_cu > 0
+    ? Math.round(step2.total_system_cu / LT_DENOM * 100) / 100
+    : (step2.backend_tps ?? 0);
   const journeys   = (step2.journey_workload ?? []).filter(j => (j.split_pct ?? 0) > 0);
   const burstMult  = step3?.burst_multiplier ?? 3;
   const steadyCU   = Math.round(step3?.steady_cu ?? step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
   const burstCU    = Math.round(step3?.burst_applicant_cu ?? step3?.total_burst_system_cu ?? step3?.active_burst_cu ?? Math.round(steadyCU * burstMult));
-  const steadyTPS  = step3?.steady_tps ?? totalTps;
-  const burstTPS   = step3?.burst_tps ?? 0;
+  const steadyTPS  = steadyCU > 0 ? Math.round(steadyCU / LT_DENOM * 100) / 100 : totalTps;
+  const burstTPS   = burstCU  > 0 ? Math.round(burstCU  / LT_DENOM * 100) / 100 : 0;
   const burstModel = step3?.model ?? "FOMO Concurrency";
   const burstTrig  = step3?.burst_trigger ?? "FESTIVE / CAMPAIGN";
   const burstAmpCU = step3?.burst_amplification_cu ?? burstMult;
@@ -987,7 +991,7 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
   const totalApplicantCU  = Math.round(step2.total_applicant_cu ?? step2.total_system_cu ?? 0);
 
   const jTable = journeys.map(j =>
-    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(Math.round(j.concurrent_users)).padStart(10)}  │  ${(j.tps ?? 0).toFixed(3).padStart(7)}  │`
+    `  │ ${j.journey.padEnd(32)} │  ${(j.split_pct ?? 0).toFixed(1).padStart(5)}%  │  ${fmt(Math.round(j.concurrent_users)).padStart(10)}  │  ${(j.concurrent_users / LT_DENOM).toFixed(3).padStart(7)}  │`
   ).join("\n");
 
   const burstSection = [
@@ -1033,9 +1037,10 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
     `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(step2.total_system_cu).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
     `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
     ``,
-    `━━━  STEP 5 — BACKEND TPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Backend Calls / Txn  = ${beCalls}  (industry default)`,
-    `  Total TPS             = ${arrRate.toFixed(4)} × ${beCalls}  =  ${totalTps.toFixed(3)}  TPS`,
+    `━━━  STEP 5 — TOOL-LEVEL TPS (Little's Law)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Formula      : TPS = CU ÷ (RT + Think Time)`,
+    `  RT            =    1 sec  |  Think Time = 6 sec  (3–8 sec standard range)`,
+    `  Total TPS     = ${fmt(step2.total_system_cu ?? 0)} ÷ ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
     ``,
     ...burstSection,
   ].join("\n") : [
@@ -1057,9 +1062,10 @@ function WorkloadOutputDropdown({ result }: { result: GreenfieldResult }) {
     `  │ ${"TOTAL".padEnd(32)} │  100.0%  │  ${fmt(totalApplicantCU).padStart(10)}  │  ${totalTps.toFixed(3).padStart(7)}  │`,
     `  └──────────────────────────────────┴──────────┴──────────────┴───────────┘`,
     ``,
-    `━━━  STEP 3 — BACKEND TPS (Algorithm 3A-TPS)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `  Backend Calls / App  = ${beCallsPathA}  (domain benchmark)`,
-    `  Total TPS             = (${fmt(appsPerMinMid)} / 60) × ${beCallsPathA}  =  ${totalTps.toFixed(3)}  TPS`,
+    `━━━  STEP 3 — TOOL-LEVEL TPS (Little's Law)  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `  Formula      : TPS = CU ÷ (RT + Think Time)`,
+    `  RT            =    1 sec  |  Think Time = 6 sec  (3–8 sec standard range)`,
+    `  Total TPS     = ${fmt(totalApplicantCU)} ÷ ${LT_DENOM}  =  ${totalTps.toFixed(3)}  req/s`,
     ``,
     ...burstSection,
   ].join("\n");
@@ -1667,9 +1673,12 @@ function matchScenarioToTarget(
 function PerformanceTestTargetsPanel({
   targets,
   scenarios = [],
+  ssCU = 0,
 }: {
   targets: NonNullable<GreenfieldResult["workload_model"]["performance_test_targets"]>;
   scenarios?: GreenfieldTestScenario[];
+  /** Steady-state concurrent users from the workload model — used to correctly scale load-test VUs. */
+  ssCU?: number;
 }) {
   const normalizeTarget = (t: typeof targets[number]) => {
     const isBaseline = t.test_type.toLowerCase().includes("baseline");
@@ -1679,11 +1688,21 @@ function PerformanceTestTargetsPanel({
     };
   };
 
+  // Scale backend CU values to match the correct steady-state CU (backend often
+  // derives t.concurrent_users from its session-level TPS which may be too low).
+  const backendBaselineCU = (targets.find(t => t.test_type.toLowerCase().includes("baseline")) ?? targets[0])?.concurrent_users ?? 0;
+  const scaleFactor = ssCU > 0 && backendBaselineCU > 0 ? ssCU / backendBaselineCU : 1;
+
   const makeConfigs = (): PerfTestConfig[] =>
     targets.map(t => {
       const { displayType, durMin } = normalizeTarget(t);
       const s = deriveRampSplit(displayType, durMin);
-      return { test_type: displayType, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
+      // Scale CU from backend using the correct SS CU anchor, then derive TPS via
+      // Little's Law: TPS = VU / (RT + ThinkTime) with RT=1s, ThinkTime=6s (3–8 sec standard).
+      const rt = 1; const thinkTime = 6;
+      const vu = Math.round(t.concurrent_users * scaleFactor);
+      const tps = calcTPS(vu, rt, thinkTime);
+      return { test_type: displayType, vu, tps, rt, thinkTime, ...s, acceptanceGate: t.acceptance_gate };
     });
 
   const [committed, setCommitted] = useState<PerfTestConfig[]>(makeConfigs);
@@ -1704,7 +1723,10 @@ function PerformanceTestTargetsPanel({
     const t = targets[i];
     const { displayType, durMin } = normalizeTarget(t);
     const s = deriveRampSplit(displayType, durMin);
-    const def: PerfTestConfig = { test_type: displayType, vu: t.concurrent_users, tps: t.tps_target, rt: 1, thinkTime: 6, ...s, acceptanceGate: t.acceptance_gate };
+    const rt = 1; const thinkTime = 6;
+    const vu = Math.round(t.concurrent_users * scaleFactor);
+    const tps = calcTPS(vu, rt, thinkTime);
+    const def: PerfTestConfig = { test_type: displayType, vu, tps, rt, thinkTime, ...s, acceptanceGate: t.acceptance_gate };
     setDrafts(d => { const n = [...d]; n[i] = def; return n; });
     setCommitted(c => { const n = [...c]; n[i] = def; return n; });
   };
@@ -1850,7 +1872,8 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
 
   const ssCU         = Math.round(step2?.total_system_cu ?? 0);
   const ssApplicantCU = Math.round(step2?.total_applicant_cu ?? ssCU);
-  const ssTPS   = step2?.backend_tps    ?? 0;
+  // Tool-level TPS: CU / (RT + ThinkTime) with RT=1s, ThinkTime=6s (3–8 sec standard)
+  const ssTPS   = ssApplicantCU > 0 ? Math.round(ssApplicantCU / 7 * 100) / 100 : 0;
   const burstCU          = step3?.active_burst_cu ?? step3?.total_burst_system_cu ?? step3?.burst_applicant_cu ?? 0;
   const burstApplicantCU  = step3?.burst_applicant_cu ?? burstCU;
   const burstTPS = step3?.burst_tps       ?? 0;
@@ -1931,15 +1954,15 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
               <p className="text-xs text-muted-foreground font-mono bg-muted/20 rounded px-3 py-1.5">{step2.algorithm}</p>
             )}
             <CpmTable
-              headers={["Journey", "Funnel %", "Concurrent Users", "Backend TPS", "SLA"]}
+              headers={["Journey", "Funnel %", "Concurrent Users", "Target TPS", "SLA"]}
               rows={step2.journey_workload.filter(j => (j.split_pct ?? 0) > 0).map((j) => [
                 j.journey,
                 `${j.split_pct ?? 0}%`,
                 String(Math.round(j.concurrent_users)),
-                String(Math.round(j.tps ?? 0)),
+                (Math.round(j.concurrent_users / 7 * 100) / 100).toFixed(2),
                 <SlaBadge key={j.journey} tier={j.sla_tier} />,
               ])}
-              totalRow={["TOTAL", "100%", String(ssApplicantCU), String(Math.round(ssTPS)), "—"]}
+              totalRow={["TOTAL", "100%", String(ssApplicantCU), ssTPS.toFixed(2), "—"]}
             />
           </div>
         </CpmSectionCard>
@@ -1947,7 +1970,7 @@ function WorkloadModelReport({ result, selectedTestTypes }: { result: Greenfield
 
       {/* ── Performance Test Targets ── */}
       {(targets?.length ?? 0) > 0 && (
-        <PerformanceTestTargetsPanel targets={targets!} scenarios={result.test_scenarios} />
+        <PerformanceTestTargetsPanel targets={targets!} scenarios={result.test_scenarios} ssCU={ssApplicantCU} />
       )}
     </div>
   );
