@@ -9,6 +9,13 @@ import { logger } from "./core/logger/index.js";
 
 const app = express();
 
+// Behind nginx on the same host (see DEPLOYMENT.md). 'loopback' is the strict
+// form — only honour X-Forwarded-For when the request came from 127.0.0.1/::1,
+// so external callers can't spoof their IP to bypass express-rate-limit. Without
+// this, the rate limiter throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR on every
+// proxied request.
+app.set("trust proxy", "loopback");
+
 // Security headers
 app.use(
   helmet({

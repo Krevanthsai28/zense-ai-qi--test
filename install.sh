@@ -556,35 +556,7 @@ write_visual_detector_env() {
   PY_BIN="python3"
   command -v python3 &>/dev/null || PY_BIN="python"
 
-  "$PY_BIN" - "$vd_env" "$backend_env" <<'PY'
-import sys, re, pathlib
-
-vd_path = pathlib.Path(sys.argv[1])
-backend_path = pathlib.Path(sys.argv[2])
-
-vd_text = vd_path.read_text()
-backend_text = backend_path.read_text()
-
-def read_kv(text, key):
-    m = re.search(rf'^{re.escape(key)}\s*=\s*"?([^"\n]*)"?', text, re.MULTILINE)
-    return m.group(1) if m else None
-
-def replace_kv(text, key, value):
-    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
-    if pattern.search(text):
-        return pattern.sub(f'{key}="{value}"', text, count=1)
-    return text + f'\n{key}="{value}"\n'
-
-db_url = read_kv(backend_text, "DATABASE_URL")
-enc_key = read_kv(backend_text, "ENCRYPTION_KEY")
-
-if db_url:
-    vd_text = replace_kv(vd_text, "DATABASE_URL", db_url)
-if enc_key:
-    vd_text = replace_kv(vd_text, "ENCRYPTION_KEY", enc_key)
-
-vd_path.write_text(vd_text)
-PY
+  "$PY_BIN" "$ROOT/scripts/sync-env-secrets.py" "$vd_env" "$backend_env" DATABASE_URL ENCRYPTION_KEY
   echo "  ✓ [visual-detector] .env written (DATABASE_URL + ENCRYPTION_KEY from backend/.env)"
 }
 
