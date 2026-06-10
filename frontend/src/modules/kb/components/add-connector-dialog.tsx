@@ -62,6 +62,7 @@ export function AddConnectorDialog({
             name: source.name,
           }));
         setSources(jiraSources);
+        setSelectedSourceId(jiraSources.length > 0 ? jiraSources[0].id : null);
       } catch (err) {
         setError("Failed to load JIRA integrations");
         console.error(err);
@@ -84,7 +85,7 @@ export function AddConnectorDialog({
 
   const handleFetchProjects = async () => {
     if (!selectedSourceId) {
-      setError("Please select a JIRA integration");
+      setError("No JIRA integration is configured");
       return;
     }
 
@@ -100,7 +101,7 @@ export function AddConnectorDialog({
       setError(
         err instanceof Error
           ? err.message
-          : "Failed to fetch JIRA projects",
+          : "Failed to fetch JIRA spaces",
       );
       console.error(err);
     } finally {
@@ -161,21 +162,11 @@ export function AddConnectorDialog({
           {/* Step 1: Select Source Integration */}
           {step === "source" && (
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="source-select">JIRA Integration</Label>
-                <Select value={selectedSourceId || ""} onValueChange={setSelectedSourceId}>
-                  <SelectTrigger id="source-select">
-                    <SelectValue placeholder="Select a JIRA integration..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sources.map((source) => (
-                      <SelectItem key={source.id} value={source.id}>
-                        {source.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {sources.length > 0 && (
+                <p className="text-sm text-gray-500">
+                  Using your configured JIRA integration.
+                </p>
+              )}
               {sources.length === 0 && !loading && (
                 <p className="text-sm text-gray-500">
                   No JIRA integrations configured. Please configure one in Integration settings first.
@@ -199,7 +190,7 @@ export function AddConnectorDialog({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="project-select">JIRA Project</Label>
+                <Label htmlFor="project-select">JIRA Space</Label>
                 <Select value={selectedProjectKey || ""} onValueChange={setSelectedProjectKey}>
                   <SelectTrigger id="project-select">
                     <SelectValue placeholder="Select a project..." />

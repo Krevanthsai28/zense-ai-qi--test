@@ -26,14 +26,53 @@ const jiraProjectsPreviewSchema = z.object({
   apiToken: z.string().min(1),
 });
 
+const jiraSprintsPreviewSchema = z.object({
+  baseUrl: z.string().url(),
+  email: z.string().email(),
+  apiToken: z.string().min(1),
+  projectKey: z.string().min(1),
+});
+
+const confluenceSpacesPreviewSchema = z.object({
+  baseUrl: z.string().url(),
+  email: z.string().email(),
+  apiToken: z.string().min(1),
+});
+
+const confluencePagesPreviewSchema = z.object({
+  baseUrl: z.string().url(),
+  email: z.string().email(),
+  apiToken: z.string().min(1),
+  spaceId: z.string().min(1).optional(),
+  spaceKey: z.string().min(1).optional(),
+}).refine((value) => Boolean(value.spaceId || value.spaceKey), {
+  message: "Either spaceId or spaceKey is required",
+});
+
 const router = Router();
 
 // ── Specialized endpoints (must come first to match before /:connectorId) ──
 router.get("/jira/projects", kbConnectorController.fetchJiraProjects);
+router.get("/jira/sprints", kbConnectorController.fetchJiraSprintsForProject);
 router.post(
   "/jira/projects/preview",
   validate(jiraProjectsPreviewSchema),
   kbConnectorController.fetchJiraProjectsPreview,
+);
+router.post(
+  "/jira/sprints/preview",
+  validate(jiraSprintsPreviewSchema),
+  kbConnectorController.fetchJiraSprintsPreview,
+);
+router.post(
+  "/confluence/spaces/preview",
+  validate(confluenceSpacesPreviewSchema),
+  kbConnectorController.fetchConfluenceSpacesPreview,
+);
+router.post(
+  "/confluence/pages/preview",
+  validate(confluencePagesPreviewSchema),
+  kbConnectorController.fetchConfluencePagesPreview,
 );
 
 // ── CRUD endpoints ──────────────────────────────────────────

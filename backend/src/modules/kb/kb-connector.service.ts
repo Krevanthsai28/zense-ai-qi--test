@@ -7,9 +7,12 @@
 import { kbConnectorRepository } from "./kb-connector.repository.js";
 import { sourceIntegrationRepository } from "../source-integration/source-integration.repository.js";
 import { jiraIntegrationService } from "./jira-integration.service.js";
+import { confluenceIntegrationService } from "./confluence-integration.service.js";
 import { NotFoundError, BadRequestError, AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
 import type {
+  ConfluencePageRef,
+  ConfluenceSpaceRef,
   CreateKBConnectorInput,
   UpdateKBConnectorInput,
   KBConnectorDTO,
@@ -43,6 +46,33 @@ export const kbConnectorService = {
     apiToken: string;
   }): Promise<JiraProjectRef[]> {
     return jiraIntegrationService.fetchProjectsWithCredentials(input);
+  },
+
+  async fetchJiraSprintsPreview(input: {
+    baseUrl: string;
+    email: string;
+    apiToken: string;
+    projectKey: string;
+  }): Promise<Array<{ id: string; name: string; state: string }>> {
+    return jiraIntegrationService.fetchSprintsWithCredentials(input);
+  },
+
+  async fetchConfluenceSpacesPreview(input: {
+    baseUrl: string;
+    email: string;
+    apiToken: string;
+  }): Promise<ConfluenceSpaceRef[]> {
+    return confluenceIntegrationService.fetchSpacesWithCredentials(input);
+  },
+
+  async fetchConfluencePagesPreview(input: {
+    baseUrl: string;
+    email: string;
+    apiToken: string;
+    spaceId?: string;
+    spaceKey?: string;
+  }): Promise<ConfluencePageRef[]> {
+    return confluenceIntegrationService.fetchPagesWithCredentials(input);
   },
 
   /**
@@ -233,6 +263,30 @@ export const kbConnectorService = {
       if (err instanceof NotFoundError) throw err;
       logger.error("Error fetching JIRA projects for source config", { error: err });
       throw new AppError("Failed to fetch JIRA projects", 502);
+    }
+  },
+
+  /**
+   * Fetch available JIRA sprints for a project
+   */
+  async fetchJiraSprintsForProject(
+    tenantId: string,
+    sourceConfigId: string,
+    projectKey: string,
+  ): Promise<Array<{ id: string; name: string; state: string }>> {
+    try {
+      // Verify the source config belongs to the tenant
+      const sourceConfigs = await sourceIntegrationRepository.listConfigsForTenant(tenantId);
+      const sourceConfig = sourceConfigs.find((c) => c.id === sourceConfigId);
+      if (!sourceConfig) {
+        throw new NotFoundError("Source configuration not found");
+      }
+
+      return await jiraIntegrationService.fetchSprints(sourceConfig, projectKey);
+    } catch (err) {
+      if (err instanceof NotFoundError) throw err;
+      logger.error("Error fetching JIRA sprints", { error: err });
+      throw new AppError("Failed to fetch JIRA sprints", 502);
     }
   },
 };

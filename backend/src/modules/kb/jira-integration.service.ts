@@ -21,6 +21,14 @@ interface JiraProjectsResponse {
   values: JiraProjectResponse[];
 }
 
+function normalizeJiraBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/$/, "");
+  if (trimmed.endsWith("/wiki")) {
+    return trimmed.slice(0, -"/wiki".length);
+  }
+  return trimmed;
+}
+
 export const jiraIntegrationService = {
   async fetchProjectsWithCredentials(input: {
     baseUrl: string;
@@ -42,7 +50,8 @@ export const jiraIntegrationService = {
 
       const authString = `${input.email}:${input.apiToken}`;
       const authHeader = `Basic ${Buffer.from(authString).toString("base64")}`;
-      const url = `${input.baseUrl.replace(/\/$/, "")}/rest/api/3/project/search`;
+      const normalizedBaseUrl = normalizeJiraBaseUrl(input.baseUrl);
+      const url = `${normalizedBaseUrl}/rest/api/3/project/search`;
 
       const response = await fetch(url, {
         method: "GET",
@@ -127,6 +136,110 @@ export const jiraIntegrationService = {
       return true;
     } catch {
       return false;
+    }
+  },
+
+  /**
+   * Fetch available sprints for a JIRA project.
+   */
+  async fetchSprints(
+    sourceConfig: TenantSourceConfig,
+    projectKey: string,
+  ): Promise<Array<{ id: string; name: string; state: string }>> {
+    try {
+      let apiToken: string;
+      try {
+        apiToken = decryptSecret(sourceConfig.apiTokenEncrypted);
+      } catch (err) {
+        logger.error("Failed to decrypt JIRA API token", { error: err });
+        throw new AppError("Failed to decrypt JIRA credentials", 500);
+      }
+
+      if (!sourceConfig.baseUrl || !sourceConfig.email) {
+        throw new AppError("JIRA base URL and email are required", 400);
+      }
+
+      return await this.fetchSprintsWithCredentials({
+        baseUrl: sourceConfig.baseUrl,
+        email: sourceConfig.email,
+        apiToken,
+        projectKey,
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.error("Error fetching JIRA sprints", { error: err });
+      throw new AppError("Failed to fetch JIRA sprints", 502);
+    }
+  },
+
+  /**
+   * Fetch sprints with explicit credentials.
+   */
+  async fetchSprintsWithCredentials(input: {
+    baseUrl: string; 
+    email: string;
+    apiToken: string;
+    projectKey: string;
+  }): Promise<Array<{ id: string; name: string; state: string }>> {
+    const auth = Buffer.from(`${input.email}:${input.apiToken}`).toString("base64");
+
+    try {
+      // Fetch boards for this project
+      const normalizedBaseUrl = normalizeJiraBaseUrl(input.baseUrl);
+      const boardsResponse = await fetch(`${normalizedBaseUrl}/rest/agile/1.0/board?projectKey=${input.projectKey}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+      });
+
+      if (!boardsResponse.ok) {
+        logger.warn(`JIRA boards fetch failed: ${boardsResponse.status}`);
+        return [];
+      }
+
+      const boardsData = (await boardsResponse.json()) as { values?: Array<{ id: number }> };
+      const boards = boardsData.values || [];
+      if (boards.length === 0) {
+        return [];
+      }
+
+      const boardId = boards[0]?.id;
+      if (!boardId) return [];
+
+      // Fetch sprints for the first board
+      const sprintsResponse = await fetch(
+        `${normalizedBaseUrl}/rest/agile/1.0/board/${boardId}/sprint?state=active,closed,future`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Basic ${auth}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+        },
+      );
+
+      if (!sprintsResponse.ok) {
+        logger.warn(`JIRA sprints fetch failed: ${sprintsResponse.status}`);
+        return [];
+      }
+
+      const sprintsData = (await sprintsResponse.json()) as {
+        values?: Array<{ id: string | number; name: string; state: string }>;
+      };
+      const sprints = sprintsData.values || [];
+
+      return sprints.map((s) => ({
+        id: String(s.id),
+        name: s.name,
+        state: s.state,
+      }));
+    } catch (err) {
+      logger.error("Error fetching JIRA sprints with credentials", { error: err });
+      return [];
     }
   },
 };

@@ -237,10 +237,12 @@ export interface ConnectorFilters {
   // Jira
   projectKeys?: string[];
   issueTypes?: string[];
+  sprintIds?: string[];
   jql?: string;
   includeComments?: boolean;
   // Confluence
   spaceKeys?: string[];
+  pageIds?: string[];
   contentTypes?: string[];
   labelFilter?: string[];
   // GitHub
@@ -362,8 +364,8 @@ export interface ImpactAnalysis {
 export interface GraphNode {
   id: string;
   label: string;
-  type: ContentType;
-  group: AgentSource;
+  type: ContentType | 'module' | 'component';
+  group?: AgentSource | string;
   size?: number;
 }
 
@@ -372,6 +374,7 @@ export interface GraphEdge {
   target: string;
   relationship: string;
   weight?: number;
+  strength?: 'strong' | 'weak';
 }
 
 export interface KnowledgeGraph {

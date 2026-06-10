@@ -108,12 +108,105 @@ export const kbConnectorController = {
     }
   },
 
+  async fetchJiraSprintsPreview(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { baseUrl, email, apiToken, projectKey } = req.body as {
+        baseUrl?: string;
+        email?: string;
+        apiToken?: string;
+        projectKey?: string;
+      };
+      if (!baseUrl || !email || !apiToken || !projectKey) {
+        res.status(400).json({ success: false, error: "baseUrl, email, apiToken and projectKey are required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchJiraSprintsPreview({
+        baseUrl,
+        email,
+        apiToken,
+        projectKey,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async fetchConfluenceSpacesPreview(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { baseUrl, email, apiToken } = req.body as {
+        baseUrl?: string;
+        email?: string;
+        apiToken?: string;
+      };
+      if (!baseUrl || !email || !apiToken) {
+        res.status(400).json({ success: false, error: "baseUrl, email and apiToken are required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchConfluenceSpacesPreview({
+        baseUrl,
+        email,
+        apiToken,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async fetchConfluencePagesPreview(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { baseUrl, email, apiToken, spaceId, spaceKey } = req.body as {
+        baseUrl?: string;
+        email?: string;
+        apiToken?: string;
+        spaceId?: string;
+        spaceKey?: string;
+      };
+      if (!baseUrl || !email || !apiToken || (!spaceId && !spaceKey)) {
+        res.status(400).json({ success: false, error: "baseUrl, email, apiToken and (spaceId or spaceKey) are required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchConfluencePagesPreview({
+        baseUrl,
+        email,
+        apiToken,
+        ...(spaceId ? { spaceId } : {}),
+        ...(spaceKey ? { spaceKey } : {}),
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async fetchJiraProjectsForConnector(req: Request, res: Response, next: NextFunction) {
     try {
       // Fetch for existing connector
       const data = await kbConnectorService.fetchJiraProjects(
         req.user!.tenantId,
         getConnectorId(req),
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async fetchJiraSprintsForProject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sourceConfigId, projectKey } = req.query as {
+        sourceConfigId?: string;
+        projectKey?: string;
+      };
+      if (!sourceConfigId || !projectKey) {
+        res.status(400).json({ success: false, error: "sourceConfigId and projectKey are required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchJiraSprintsForProject(
+        req.user!.tenantId,
+        sourceConfigId,
+        projectKey,
       );
       res.json({ success: true, data });
     } catch (err) {

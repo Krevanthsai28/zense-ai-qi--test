@@ -1,0 +1,777 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ReactFlow,
+  Controls,
+  Background,
+  MiniMap,
+  useNodesState,
+  useEdgesState,
+  type Node,
+  type Edge,
+  type NodeMouseHandler,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { RefreshCw, RotateCcw, Share2, Columns2 } from 'lucide-react';
+import { getKnowledgeGraph, listItems } from '../api';
+import type { GraphNode, KnowledgeGraph } from '../types';
+
+interface KnowledgeGraphViewProps {
+  projectId: string;
+}
+
+interface GraphSideInfo {
+  modules: Array<{ id: string; label: string }>;
+  testCasesAndDefects: Array<{ id: string; title: string; contentType: string }>;
+  typeCounts: Record<string, number>;
+}
+
+const graphCache = new Map<string, KnowledgeGraph>();
+const sideInfoCache = new Map<string, GraphSideInfo>();
+
+const NODE_COLORS: Record<string, string> = {
+  module: '#7c3aed',
+  component: '#0891b2',
+  requirement: '#2563eb',
+  user_story: '#4f46e5',
+  test_case: '#16a34a',
+  bug: '#dc2626',
+  documentation: '#6b7280',
+  code: '#f59e0b',
+  default: '#64748b',
+};
+
+const RELATION_LEGEND: Array<{ key: string; description: string }> = [
+  { key: 'contains', description: 'Module contains component' },
+  { key: 'maps_to', description: 'Component maps to artifact' },
+  { key: 'refines_to', description: 'Requirement refines to user story' },
+  { key: 'validated_by', description: 'User story validated by test case' },
+  { key: 'covered_by', description: 'Requirement covered by test case' },
+  { key: 'detects', description: 'Test case detects defect' },
+  { key: 'trace_link', description: 'Explicit traceability link from KB' },
+  { key: 'referenced_in', description: 'Identifier reference found in content' },
+];
+
+function colorForNode(kind: string): string {
+  return NODE_COLORS[kind] ?? NODE_COLORS.default;
+}
+
+function positionInRing(index: number, total: number, radius: number, centerX = 0, centerY = 0) {
+  const safeTotal = Math.max(total, 1);
+  const angle = ((Math.PI * 2) / safeTotal) * index;
+  return {
+    x: centerX + radius * Math.cos(angle),
+    y: centerY + radius * Math.sin(angle),
+  };
+}
+
+function toFlowNodes(
+  graph: KnowledgeGraph,
+  selectedNodeId: string | null,
+  highlightedNodes: Set<string>,
+): Node[] {
+  const modules = graph.nodes.filter((node) => node.type === 'module');
+  const components = graph.nodes.filter((node) => node.type === 'component');
+  const artifacts = graph.nodes.filter(
+    (node) => node.type !== 'module' && node.type !== 'component',
+  );
+
+  const nodeWidth = 230;
+  const mkNode = (
+    node: KnowledgeGraph['nodes'][number],
+    position: { x: number; y: number },
+  ): Node => {
+    const color = colorForNode(node.type ?? 'default');
+    const isSelected = selectedNodeId === node.id;
+    const hasSelection = selectedNodeId !== null;
+    const isHighlighted = highlightedNodes.has(node.id);
+    return {
+      id: node.id,
+      position,
+       draggable: true,
+       selectable: true,
+       style: {
+         width: nodeWidth,
+         borderRadius: 12,
+         border: isSelected ? `2px solid ${color}` : `1px solid ${color}55`,
+         background: `${color}18`,
+         color: 'hsl(var(--foreground))',
+         opacity: hasSelection && !isHighlighted ? 0.24 : 1,
+         boxShadow: isSelected
+           ? `0 0 0 4px ${color}33, 0 2px 8px ${color}22`
+           : isHighlighted
+           ? `0 0 0 2px ${color}44`
+           : undefined,
+         padding: '8px 10px',
+         transition: 'all 0.2s ease',
+       },
+      data: {
+        label: (
+          <div className="text-xs leading-5">
+             <div
+               className="font-semibold text-[12px] leading-4 break-words text-center"
+               title={node.label || node.id}
+             >
+              {node.label || 'Unnamed Node'}
+            </div>
+             <div className="text-[10px] uppercase tracking-wide text-muted-foreground mt-1 opacity-80 text-center">
+              {node.type?.replace('_', ' ') ?? 'artifact'}
+            </div>
+          </div>
+        ),
+      },
+    };
+  };
+
+   // Increase ring radii to avoid overlaps and improve visibility
+   const moduleNodes = modules.map((node, index) =>
+     mkNode(node, positionInRing(index, modules.length, 200)),
+   );
+   const componentNodes = components.map((node, index) =>
+     mkNode(node, positionInRing(index, components.length, 500)),
+   );
+   const artifactNodes = artifacts.map((node, index) =>
+     mkNode(node, positionInRing(index, artifacts.length, 800)),
+   );
+
+  return [...moduleNodes, ...componentNodes, ...artifactNodes];
+}
+
+function toFlowEdges(
+  graph: KnowledgeGraph,
+  selectedNodeId: string | null,
+  highlightedEdges: Set<string>,
+): Edge[] {
+  return graph.edges.map((edge, index) => ({
+    id: `edge-${index}-${edge.source}-${edge.target}-${edge.relationship}`,
+    source: edge.source,
+    target: edge.target,
+    type: 'smoothstep',
+    label: edge.relationship,
+    animated: edge.relationship === 'trace_link',
+    style: {
+      stroke: highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`)
+        ? '#f59e0b'
+        : edge.relationship === 'trace_link'
+        ? '#a78bfa'
+        : '#64748b',
+      strokeWidth: highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`)
+        ? 2.2
+        : edge.strength === 'strong'
+        ? 2
+        : edge.relationship === 'trace_link'
+        ? 1.6
+        : 1.2,
+      strokeDasharray: edge.strength === 'weak' ? '5 4' : undefined,
+      opacity: selectedNodeId && !highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`) ? 0.16 : 1,
+    },
+    labelStyle: { fill: '#94a3b8', fontSize: 10 },
+    labelBgStyle: { fill: '#0f172acc' },
+  }));
+}
+
+function buildHighlightSets(
+  graph: KnowledgeGraph,
+  selectedNodeId: string | null,
+): { highlightedNodes: Set<string>; highlightedEdges: Set<string> } {
+  if (!selectedNodeId) {
+    return { highlightedNodes: new Set<string>(), highlightedEdges: new Set<string>() };
+  }
+
+  const neighbors = new Map<string, Array<{ nodeId: string; edgeKey: string }>>();
+  for (const edge of graph.edges) {
+    const key = `${edge.source}|${edge.target}|${edge.relationship}`;
+    if (!neighbors.has(edge.source)) neighbors.set(edge.source, []);
+    if (!neighbors.has(edge.target)) neighbors.set(edge.target, []);
+    neighbors.get(edge.source)?.push({ nodeId: edge.target, edgeKey: key });
+    neighbors.get(edge.target)?.push({ nodeId: edge.source, edgeKey: key });
+  }
+
+  const highlightedNodes = new Set<string>([selectedNodeId]);
+  const highlightedEdges = new Set<string>();
+  let frontier = [selectedNodeId];
+
+  for (let depth = 0; depth < 2; depth += 1) {
+    const next: string[] = [];
+    for (const nodeId of frontier) {
+      for (const neighbor of neighbors.get(nodeId) ?? []) {
+        highlightedEdges.add(neighbor.edgeKey);
+        if (!highlightedNodes.has(neighbor.nodeId)) {
+          highlightedNodes.add(neighbor.nodeId);
+          next.push(neighbor.nodeId);
+        }
+      }
+    }
+    frontier = next;
+    if (frontier.length === 0) break;
+  }
+
+  return { highlightedNodes, highlightedEdges };
+}
+
+function moduleNameFromId(moduleId: string): string {
+  return moduleId.replace(/^module:/, '');
+}
+
+function filterKnowledgeGraph(
+  graph: KnowledgeGraph,
+  selectedModuleId: string,
+  selectedComponentId: string,
+): KnowledgeGraph {
+  if (selectedModuleId === 'all' && selectedComponentId === 'all') {
+    return graph;
+  }
+
+  const neighbors = new Map<string, Set<string>>();
+  const directedEdges = new Map<string, Set<string>>();
+  for (const edge of graph.edges) {
+    if (!neighbors.has(edge.source)) neighbors.set(edge.source, new Set());
+    if (!neighbors.has(edge.target)) neighbors.set(edge.target, new Set());
+    neighbors.get(edge.source)?.add(edge.target);
+    neighbors.get(edge.target)?.add(edge.source);
+
+    if (!directedEdges.has(edge.source)) directedEdges.set(edge.source, new Set());
+    directedEdges.get(edge.source)?.add(edge.target);
+  }
+
+  const seedNodes = new Set<string>();
+  if (selectedModuleId !== 'all') {
+    seedNodes.add(selectedModuleId);
+    const moduleName = moduleNameFromId(selectedModuleId);
+    for (const node of graph.nodes) {
+      if (node.type !== 'component') continue;
+      if (node.id.startsWith(`component:${moduleName}:`)) {
+        seedNodes.add(node.id);
+      }
+    }
+  }
+
+  if (selectedComponentId !== 'all') {
+    seedNodes.add(selectedComponentId);
+  }
+
+  const depthLimit = selectedComponentId !== 'all' ? 3 : 2;
+  const visited = new Set<string>(seedNodes);
+  let frontier = [...seedNodes];
+
+  for (let depth = 0; depth < depthLimit; depth += 1) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      for (const neighbor of neighbors.get(id) ?? []) {
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          next.push(neighbor);
+        }
+      }
+    }
+    frontier = next;
+    if (frontier.length === 0) break;
+  }
+
+  const nodes = graph.nodes.filter((node) => visited.has(node.id));
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const edges = graph.edges.filter(
+    (edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target),
+  );
+
+  if (selectedModuleId !== 'all') {
+    const retainedNodeIds = new Set<string>();
+    retainedNodeIds.add(selectedModuleId);
+    for (const node of nodes) {
+      if (node.id === selectedModuleId) {
+        retainedNodeIds.add(node.id);
+        continue;
+      }
+      if (node.type === 'component') {
+        const moduleName = moduleNameFromId(selectedModuleId);
+        if (node.id.startsWith(`component:${moduleName}:`)) {
+          retainedNodeIds.add(node.id);
+        }
+        continue;
+      }
+      const hasPathFromSeeds = [...seedNodes].some((seed) => {
+        if (seed === node.id) return true;
+        return directedEdges.get(seed)?.has(node.id) ?? false;
+      });
+      if (hasPathFromSeeds || neighbors.get(node.id)?.size) {
+        retainedNodeIds.add(node.id);
+      }
+    }
+
+    const reducedNodes = nodes.filter((node) => retainedNodeIds.has(node.id));
+    const reducedNodeIds = new Set(reducedNodes.map((node) => node.id));
+    const reducedEdges = edges.filter(
+      (edge) => reducedNodeIds.has(edge.source) && reducedNodeIds.has(edge.target),
+    );
+    return { nodes: reducedNodes, edges: reducedEdges };
+  }
+
+  return { nodes, edges };
+}
+
+function sortByLabel(nodes: GraphNode[]): GraphNode[] {
+  return [...nodes].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function normalizeTypeForMetrics(item: { contentType?: string; title?: string; externalId?: string; content?: string }): string {
+  const rawType = String(item.contentType || '').toLowerCase().replace(/\s+/g, '_');
+  if (['test_case', 'testcase', 'test', 'tests', 'qa_test', 'test_cases', 'test_scenario'].includes(rawType)) {
+    return 'test_case';
+  }
+  if (['bug', 'defect', 'defects', 'issue', 'issues'].includes(rawType)) {
+    return 'bug';
+  }
+
+  const title = String(item.title ?? '').toLowerCase();
+  const ext = String(item.externalId ?? '').toLowerCase();
+  const content = String(item.content ?? '').slice(0, 400).toLowerCase();
+  const blob = `${title} ${ext} ${content}`;
+
+  if (/\b(tc[-_\s]?\d+|test\s?case|test\s?scenario|uat\s?test|qa\s?test)\b/.test(blob)) {
+    return 'test_case';
+  }
+  if (/\b(bug[-_\s]?\d+|defect[-_\s]?\d+|jira[-_\s]?(bug|defect)|production\s?issue)\b/.test(blob)) {
+    return 'bug';
+  }
+
+  return rawType || 'unknown';
+}
+
+function buildGraphSideInfo(graph: KnowledgeGraph, items: Array<{ id: string; title: string; contentType?: string; externalId?: string; content?: string }>): GraphSideInfo {
+  const modules = sortByLabel(
+    (graph.nodes ?? [])
+      .filter((node) => node.type === 'module')
+      .map((node) => ({ id: node.id, label: node.label })),
+  );
+
+  const typeCounts: Record<string, number> = {};
+  const testCasesAndDefects: Array<{ id: string; title: string; contentType: string }> = [];
+  for (const item of items) {
+    const normalized = normalizeTypeForMetrics(item);
+    typeCounts[normalized] = (typeCounts[normalized] ?? 0) + 1;
+    if (normalized === 'test_case' || normalized === 'bug') {
+      testCasesAndDefects.push({
+        id: item.id,
+        title: item.title,
+        contentType: normalized,
+      });
+    }
+  }
+
+  return { modules, testCasesAndDefects, typeCounts };
+}
+
+export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
+  const [graph, setGraph] = useState<KnowledgeGraph | null>(null);
+  const [sideInfo, setSideInfo] = useState<GraphSideInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedModuleId, setSelectedModuleId] = useState<string>('all');
+  const [selectedComponentId, setSelectedComponentId] = useState<string>('all');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph');
+
+  const moduleNodes = useMemo(
+    () => sortByLabel((graph?.nodes ?? []).filter((node) => node.type === 'module')),
+    [graph],
+  );
+
+  const componentNodes = useMemo(() => {
+    const components = (graph?.nodes ?? []).filter((node) => node.type === 'component');
+    if (selectedModuleId === 'all') return sortByLabel(components);
+    const moduleName = moduleNameFromId(selectedModuleId);
+    return sortByLabel(
+      components.filter((node) => node.id.startsWith(`component:${moduleName}:`)),
+    );
+  }, [graph, selectedModuleId]);
+
+  const displayedGraph = useMemo(() => {
+    if (!graph) return null;
+    return filterKnowledgeGraph(graph, selectedModuleId, selectedComponentId);
+  }, [graph, selectedModuleId, selectedComponentId]);
+
+  const { highlightedNodes, highlightedEdges } = useMemo(
+    () =>
+      displayedGraph
+        ? buildHighlightSets(displayedGraph, selectedNodeId)
+        : { highlightedNodes: new Set<string>(), highlightedEdges: new Set<string>() },
+    [displayedGraph, selectedNodeId],
+  );
+
+  const initialNodes = useMemo(
+    () =>
+      displayedGraph
+        ? toFlowNodes(displayedGraph, selectedNodeId, highlightedNodes)
+        : [],
+    [displayedGraph, selectedNodeId, highlightedNodes],
+  );
+  const initialEdges = useMemo(
+    () =>
+      displayedGraph
+        ? toFlowEdges(displayedGraph, selectedNodeId, highlightedEdges)
+        : [],
+    [displayedGraph, selectedNodeId, highlightedEdges],
+  );
+
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+
+  useEffect(() => {
+    setNodes(initialNodes);
+  }, [initialNodes, setNodes]);
+
+  useEffect(() => {
+    setEdges(initialEdges);
+  }, [initialEdges, setEdges]);
+
+  const loadGraph = useCallback(async () => {
+    const cachedGraph = graphCache.get(projectId);
+    const cachedSideInfo = sideInfoCache.get(projectId);
+    if (cachedGraph) {
+      setGraph(cachedGraph);
+      if (cachedSideInfo) setSideInfo(cachedSideInfo);
+      setLoading(false);
+    }
+
+    try {
+      if (!cachedGraph) setLoading(true);
+      setError(null);
+      const [data, itemList] = await Promise.all([
+        getKnowledgeGraph(projectId),
+        listItems(projectId, { limit: 1000 }),
+      ]);
+      const info = buildGraphSideInfo(data, itemList.items ?? []);
+      graphCache.set(projectId, data);
+      sideInfoCache.set(projectId, info);
+      setGraph(data);
+      setSideInfo(info);
+      setSelectedModuleId('all');
+      setSelectedComponentId('all');
+      setSelectedNodeId(null);
+    } catch (loadError) {
+      console.error('Failed to load knowledge graph:', loadError);
+      setError('Failed to load knowledge graph data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void loadGraph();
+  }, [loadGraph]);
+
+  useEffect(() => {
+    if (selectedComponentId === 'all') return;
+    const exists = componentNodes.some((node) => node.id === selectedComponentId);
+    if (!exists) {
+      setSelectedComponentId('all');
+    }
+  }, [componentNodes, selectedComponentId]);
+
+  useEffect(() => {
+    if (!selectedNodeId || !displayedGraph) return;
+    const exists = displayedGraph.nodes.some((node) => node.id === selectedNodeId);
+    if (!exists) setSelectedNodeId(null);
+  }, [displayedGraph, selectedNodeId]);
+
+  const selectedNode = useMemo(
+    () => displayedGraph?.nodes.find((node) => node.id === selectedNodeId) ?? null,
+    [displayedGraph, selectedNodeId],
+  );
+
+  const relationRows = useMemo(() => {
+    if (!displayedGraph) return [];
+    const nodeMap = new Map(displayedGraph.nodes.map((node) => [node.id, node]));
+    return displayedGraph.edges.map((edge, index) => {
+      const source = nodeMap.get(edge.source);
+      const target = nodeMap.get(edge.target);
+      return {
+        id: `${edge.source}-${edge.target}-${edge.relationship}-${index}`,
+        source: source?.label ?? edge.source,
+        relationship: edge.relationship,
+        target: target?.label ?? edge.target,
+        strength: edge.strength ?? 'weak',
+      };
+    });
+  }, [displayedGraph]);
+
+  const handleNodeClick = useCallback<NodeMouseHandler>(
+    (_event, node) => {
+      setSelectedNodeId((current) => (current === node.id ? null : node.id));
+    },
+    [],
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-24" />
+        <Skeleton className="h-[620px]" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Knowledge Graph</CardTitle>
+          <CardDescription>{error}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" onClick={loadGraph}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const moduleCount = displayedGraph?.nodes.filter((node) => node.type === 'module').length ?? 0;
+  const componentCount = displayedGraph?.nodes.filter((node) => node.type === 'component').length ?? 0;
+  const artifactCount = (displayedGraph?.nodes.length ?? 0) - moduleCount - componentCount;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Share2 className="h-5 w-5" />
+              Knowledge Graph
+            </CardTitle>
+            <CardDescription>
+              Visual relationship map across modules, components, and knowledge artifacts.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setViewMode((current) => (current === 'graph' ? 'list' : 'graph'))}
+            >
+              <Columns2 className="h-4 w-4 mr-1" />
+              {viewMode === 'graph' ? 'Mapping' : 'Graph'}
+            </Button>
+            <Button variant="outline" size="icon" onClick={loadGraph}>
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pt-2">
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">Module</p>
+            <Select value={selectedModuleId} onValueChange={setSelectedModuleId}>
+              <SelectTrigger>
+                <SelectValue placeholder="All modules" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All modules</SelectItem>
+                {moduleNodes.map((moduleNode) => (
+                  <SelectItem key={moduleNode.id} value={moduleNode.id}>
+                    {moduleNode.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">Component</p>
+            <Select value={selectedComponentId} onValueChange={setSelectedComponentId}>
+              <SelectTrigger>
+                <SelectValue placeholder="All components" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All components</SelectItem>
+                {componentNodes.map((componentNode) => (
+                  <SelectItem key={componentNode.id} value={componentNode.id}>
+                    {componentNode.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-end min-w-0">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full max-w-full"
+              onClick={() => {
+                setSelectedModuleId('all');
+                setSelectedComponentId('all');
+                setSelectedNodeId(null);
+              }}
+            >
+              <RotateCcw className="h-4 w-4 mr-2" />
+              Reset Focus
+            </Button>
+          </div>
+        </div>
+        <div className="flex gap-2 pt-2">
+          <Badge variant="secondary">Modules: {moduleCount}</Badge>
+          <Badge variant="secondary">Components: {componentCount}</Badge>
+          <Badge variant="secondary">Artifacts: {artifactCount}</Badge>
+          <Badge variant="outline">Relations: {displayedGraph?.edges.length ?? 0}</Badge>
+          {selectedNode && (
+            <Badge variant="outline">
+              Selected: {selectedNode.label}
+            </Badge>
+          )}
+        </div>
+        <div className="rounded-md border border-blue-200/50 bg-blue-50/40 px-3 py-2 mb-3">
+          <p className="text-[11px] font-medium text-blue-900 mb-1">How to Read This Graph</p>
+          <p className="text-[11px] text-blue-800 leading-relaxed">
+             <strong>Layout:</strong> Modules (inner ring) &rarr; Components (middle ring) &rarr; Artifacts
+             (outer ring). <strong className="ml-2">Interaction:</strong> Click any node to see related items.
+             Use filters to focus on specific modules or components.
+          </p>
+        </div>
+        {viewMode === 'list' && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
+                <p className="text-[11px] font-medium mb-1">Detected Modules</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {moduleNodes.slice(0, 8).map((moduleNode) => (
+                    <Badge key={moduleNode.id} variant="outline" className="text-[10px]">
+                      {moduleNode.label}
+                    </Badge>
+                  ))}
+                  {moduleNodes.length === 0 && (
+                    <span className="text-[10px] text-muted-foreground">No module names extracted</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
+                <p className="text-[11px] font-medium mb-1">Detected Components</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {componentNodes.slice(0, 8).map((componentNode) => (
+                    <Badge key={componentNode.id} variant="outline" className="text-[10px]">
+                      {componentNode.label}
+                    </Badge>
+                  ))}
+                  {componentNodes.length === 0 && (
+                    <span className="text-[10px] text-muted-foreground">No component names extracted</span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+              <p className="text-xs font-medium mb-1.5">Relation Legend</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
+                {RELATION_LEGEND.map((item) => (
+                  <div key={item.key} className="text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground/90">{item.key}</span>
+                    <span> — {item.description}</span>
+                  </div>
+                ))}
+                <div className="text-[11px] text-muted-foreground">
+                  <span className="font-medium text-foreground/90">strong</span>
+                  <span> — solid link (high confidence)</span>
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  <span className="font-medium text-foreground/90">weak</span>
+                  <span> — dashed link (inferred/low confidence)</span>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </CardHeader>
+      <CardContent>
+        {!displayedGraph || displayedGraph.nodes.length === 0 ? (
+          <div className="text-center py-12 text-muted-foreground">
+            <Share2 className="h-12 w-12 mx-auto mb-4 opacity-50" />
+            <p>No relation graph data available</p>
+            <p className="text-sm">Upload/ingest module-component-linked content to populate graph relations</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4">
+            <div>
+              {viewMode === 'graph' ? (
+                <div className="h-[620px] rounded-lg border border-border/50 overflow-hidden bg-background/40">
+                  <ReactFlow
+                    nodes={nodes}
+                    edges={edges}
+                    onNodesChange={onNodesChange}
+                    onEdgesChange={onEdgesChange}
+                    onNodeClick={handleNodeClick}
+                    fitView
+                  >
+                    <MiniMap pannable zoomable />
+                    <Controls showInteractive={false} />
+                    <Background />
+                  </ReactFlow>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border/60 overflow-hidden">
+                  <div className="grid grid-cols-12 bg-muted/40 px-3 py-2 text-xs font-medium">
+                    <div className="col-span-4">Source</div>
+                    <div className="col-span-3">Relation</div>
+                    <div className="col-span-4">Target</div>
+                    <div className="col-span-1 text-right">Strength</div>
+                  </div>
+                  <div className="max-h-[560px] overflow-auto divide-y">
+                    {relationRows.map((row) => (
+                      <div key={row.id} className="grid grid-cols-12 px-3 py-2 text-xs items-center">
+                        <div className="col-span-4 truncate" title={row.source}>{row.source}</div>
+                        <div className="col-span-3">
+                          <Badge variant="outline" className="text-[10px]">{row.relationship}</Badge>
+                        </div>
+                        <div className="col-span-4 truncate" title={row.target}>{row.target}</div>
+                        <div className="col-span-1 text-right">
+                          <Badge variant={row.strength === 'strong' ? 'default' : 'secondary'} className="text-[10px]">
+                            {row.strength}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Tests & Defects</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex gap-2 mb-3">
+                    <Badge variant="secondary">Test Cases: {sideInfo?.typeCounts?.test_case ?? 0}</Badge>
+                    <Badge variant="secondary">Defects: {sideInfo?.typeCounts?.bug ?? 0}</Badge>
+                  </div>
+                  <div className="space-y-1.5 max-h-[280px] overflow-auto">
+                    {(sideInfo?.testCasesAndDefects ?? []).slice(0, 25).map((entry) => (
+                      <div key={entry.id} className="rounded border px-2 py-1.5 text-xs">
+                        <div className="truncate" title={entry.title}>{entry.title}</div>
+                        <div className="text-[10px] text-muted-foreground mt-0.5">{entry.contentType}</div>
+                      </div>
+                    ))}
+                    {(sideInfo?.testCasesAndDefects ?? []).length === 0 && (
+                      <p className="text-xs text-muted-foreground">No test/defect artifacts detected</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

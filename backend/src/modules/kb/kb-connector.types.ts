@@ -16,6 +16,17 @@ export interface JiraProjectRef {
   projectTypeKey: string;
 }
 
+export interface ConfluenceSpaceRef {
+  id: string;
+  key: string;
+  name: string;
+}
+
+export interface ConfluencePageRef {
+  id: string;
+  title: string;
+}
+
 export interface CreateKBConnectorInput {
   sourceConfigId: string;
   name: string;

@@ -122,7 +122,31 @@ class ConfluenceConnector(BaseConnector):
 
         items = []
         space_keys = self.config.filters.get("space_keys", [])
+        page_ids = [str(page_id) for page_id in (self.config.filters.get("page_ids", []) or []) if page_id]
         content_types = self.config.filters.get("content_types", ["page"])
+
+        # Page-scoped sync (selected pages in selected space)
+        if page_ids:
+            allowed_space_keys = set(space_keys) if space_keys else None
+            for page_id in page_ids:
+                page = await self.fetch_by_id(page_id)
+                if not page:
+                    continue
+
+                page_space_key = str((page.metadata or {}).get("space_key", ""))
+                if allowed_space_keys and page_space_key not in allowed_space_keys:
+                    continue
+
+                items.append(page)
+
+                if self.config.filters.get("include_comments", True):
+                    comments = await self._fetch_comments(page_id)
+                    items.extend(comments)
+
+                if limit and len(items) >= limit:
+                    return items[:limit]
+
+            return items
 
         # If no space keys specified, fetch all spaces
         if not space_keys:
