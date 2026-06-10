@@ -37,6 +37,37 @@ warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
 err()  { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 step() { echo -e "\n${BLUE}━━━ $* ━━━${NC}"; }
 
+# Bootstrap an agent's .env on first deploy. install.sh already does this at
+# initial VM provisioning, but agents added to ecosystem.config.js after that
+# would never get their .env created — leaving them to run with empty defaults
+# (e.g. visual-detector silently skipped Postgres because DATABASE_URL was
+# missing). Idempotent: only copies when .env.example exists and .env doesn't.
+#
+# For agents that need backend-derived secrets (DATABASE_URL, ENCRYPTION_KEY),
+# the per-agent block below overlays them via scripts/sync-env-secrets.py.
+ensure_agent_env() {
+  local agent="$1"
+  local agent_dir="$2"
+
+  [[ -f "$agent_dir/.env" ]] && return 0
+  [[ ! -f "$agent_dir/.env.example" ]] && return 0
+
+  log "Bootstrapping $agent/.env from .env.example"
+  cp "$agent_dir/.env.example" "$agent_dir/.env"
+
+  # Agents that share secrets with the Common Backend
+  case "$agent" in
+    visual-detector)
+      if [[ -f "$APP_DIR/backend/.env" && -x "$APP_DIR/scripts/sync-env-secrets.py" ]]; then
+        python3 "$APP_DIR/scripts/sync-env-secrets.py" \
+          "$agent_dir/.env" "$APP_DIR/backend/.env" \
+          DATABASE_URL ENCRYPTION_KEY \
+          || warn "  sync-env-secrets.py failed for $agent (.env left as .env.example copy)"
+      fi
+      ;;
+  esac
+}
+
 # Track what we restart
 declare -a RESTART_SERVICES=()
 ERRORS=0
@@ -292,6 +323,8 @@ for agent in "${NODE_AGENTS_CHANGED[@]}"; do
   agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
 
+  ensure_agent_env "$agent" "$agent_dir"
+
   if [[ -f "package.json" ]]; then
     pkg_relative="${agent_dir#$APP_DIR/}/package"
     if [[ ! -d "node_modules" ]]; then
@@ -313,6 +346,8 @@ for agent in "${PYTHON_AGENTS_CHANGED[@]}"; do
 
   agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
+
+  ensure_agent_env "$agent" "$agent_dir"
 
   if [[ ! -d ".venv" ]]; then
     log "Creating venv for $agent..."
