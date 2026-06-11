@@ -9,6 +9,10 @@ import {
   type UpstreamFile,
 } from "../integrations/ai/upstream-multipart.client.js";
 import { mergeLLMConfigIntoBody } from "../integrations/ai/llm-injection.js";
+import {
+  agentNeedsSources,
+  resolveAndMergeSourceCreds,
+} from "../integrations/ai/source-injection.js";
 import { logger } from "../core/logger/index.js";
 import { AppError, BadRequestError } from "../core/errors/index.js";
 import type { ExecutionContext, StepResult } from "./orchestrator.types.js";
@@ -58,7 +62,10 @@ export const stepRunner = {
       typeof args.input === "object" && args.input !== null
         ? (args.input as Record<string, unknown>)
         : { input: args.input };
-    const body = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+    let body = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+    if (agentNeedsSources(args.agentCode)) {
+      body = await resolveAndMergeSourceCreds(args.agentCode, args.ctx.tenantId, body);
+    }
 
     const headers: Record<string, string> = {};
     if (args.ctx.correlationId) headers["x-correlation-id"] = args.ctx.correlationId;
@@ -142,12 +149,20 @@ export const stepRunner = {
 
     const llm = await llmIntegrationService.getDefaultConfigWithKey(args.ctx.tenantId);
     const startedAt = Date.now();
+    let mergedFields = args.fields;
+    if (agentNeedsSources(args.agentCode)) {
+      mergedFields = await resolveAndMergeSourceCreds(
+        args.agentCode,
+        args.ctx.tenantId,
+        args.fields,
+      );
+    }
 
     try {
       const result = await forwardMultipartUpstream({
         baseUrlEnv: routing.baseUrlEnv,
         path,
-        fields: args.fields,
+        fields: mergedFields,
         files: args.files,
         llm,
         label: args.agentCode,

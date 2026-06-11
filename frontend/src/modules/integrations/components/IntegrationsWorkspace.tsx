@@ -32,7 +32,8 @@ import {
   getLLMModel,
   getLLMExtraConfig,
   getConnectedSources,
-  saveConnectedSources,
+  upsertSource,
+  removeSource,
   updateLLMDefaultModel,
   updateLLMEvaluationModel,
   refreshLLMCache,
@@ -126,7 +127,7 @@ export function IntegrationsWorkspace() {
       if (azureDefault) setCurrentAzureDefaultModel(azureDefault);
     };
     sync();
-    setConnectedSources(getConnectedSources());
+    void getConnectedSources().then(setConnectedSources);
     // Re-sync when the in-memory LLM cache changes (e.g. after backend hydrate
     // completes mid-render or another tab updates).
     const unsubscribe = onConnectedLLMsChange(sync);
@@ -374,33 +375,32 @@ export function IntegrationsWorkspace() {
     setSourceDialogOpen(true);
   };
 
-  const saveSource = () => {
+  const saveSource = async () => {
     if (!selectedSource || !sourceToken) return;
     if (selectedSource.id === "jira" && (!sourceBaseUrl || !sourceEmail)) return;
     // Figma and Design Tools don't require email
     const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma";
     if (needsEmail && !sourceEmail) return;
-    const entry: ConnectedSource & { _rawToken?: string } = {
-      ...selectedSource,
-      email: sourceEmail || "",
-      ...(selectedSource.id === "jira" && { baseUrl: sourceBaseUrl }),
-      apiTokenMasked: maskKey(sourceToken),
-      _rawToken: sourceToken,
-    };
 
-    let updatedSources: ConnectedSource[];
-    if (editingSource) {
-      updatedSources = connectedSources.map((s) => (s.id === editingSource.id ? entry : s));
-    } else {
-      updatedSources = [...connectedSources, entry];
+    try {
+      // Treat sourceEmail as baseUrl for security tools (no email field there);
+      // for everything else, it's an email per the existing form.
+      const isSecurityTool = selectedSource.category === "security";
+      await upsertSource(selectedSource.id, {
+        apiToken: sourceToken,
+        ...(isSecurityTool ? { baseUrl: sourceEmail || "" } : { email: sourceEmail || "" }),
+      });
+      setConnectedSources(await getConnectedSources());
+      toast.success(editingSource ? "Source updated" : "Source connected", {
+        description: `${selectedSource.name} configured successfully.`,
+      });
+    } catch (err) {
+      toast.error("Save failed", {
+        description: err instanceof Error ? err.message : "Could not save the integration.",
+      });
+      return;
     }
 
-    setConnectedSources(updatedSources);
-
-    // Persist to localStorage (includes _rawToken for agents that need it client-side)
-    saveConnectedSources(updatedSources);
-    toast.success(editingSource ? "Source updated" : "Source connected", { description: `${selectedSource.name} configured successfully.` });
-    
     setSourceDialogOpen(false);
     setSelectedSource(null);
     setSourceEmail("");
@@ -409,14 +409,17 @@ export function IntegrationsWorkspace() {
     setEditingSource(null);
   };
 
-  const deleteSource = (id: string) => {
+  const deleteSource = async (id: string) => {
     const source = connectedSources.find((s) => s.id === id);
-    const updatedSources = connectedSources.filter((s) => s.id !== id);
-    setConnectedSources(updatedSources);
-    
-    // Persist to localStorage
-    saveConnectedSources(updatedSources);
-    toast.success("Source removed", { description: `${source?.name || id} has been disconnected.` });
+    try {
+      await removeSource(id);
+      setConnectedSources(await getConnectedSources());
+      toast.success("Source removed", { description: `${source?.name || id} has been disconnected.` });
+    } catch (err) {
+      toast.error("Remove failed", {
+        description: err instanceof Error ? err.message : "Could not remove the integration.",
+      });
+    }
   };
 
   // ── Grouped external sources for picker ────────────────────────────────────

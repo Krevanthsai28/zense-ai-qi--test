@@ -386,6 +386,8 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 export const ModelName = {
   Tenant: 'Tenant',
   User: 'User',
+  UserPreferences: 'UserPreferences',
+  CustomPrompt: 'CustomPrompt',
   Session: 'Session',
   RefreshToken: 'RefreshToken',
   Agent: 'Agent',
@@ -422,7 +424,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "tenant" | "user" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig" | "kBConnector" | "visualDetectorRun" | "visualDetectorIgnoreRegion" | "visualDetectorSnapshot"
+    modelProps: "tenant" | "user" | "userPreferences" | "customPrompt" | "session" | "refreshToken" | "agent" | "tenantAgent" | "execution" | "sector" | "tenantSector" | "project" | "pipeline" | "pipelineAgent" | "projectActivity" | "pipelineRun" | "agentOutput" | "lLMProvider" | "tenantLLMConfig" | "sourceProvider" | "tenantSourceConfig" | "kBConnector" | "visualDetectorRun" | "visualDetectorIgnoreRegion" | "visualDetectorSnapshot"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -571,6 +573,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.UserCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.UserCountAggregateOutputType> | number
+        }
+      }
+    }
+    UserPreferences: {
+      payload: Prisma.$UserPreferencesPayload<ExtArgs>
+      fields: Prisma.UserPreferencesFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.UserPreferencesFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.UserPreferencesFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        findFirst: {
+          args: Prisma.UserPreferencesFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.UserPreferencesFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        findMany: {
+          args: Prisma.UserPreferencesFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>[]
+        }
+        create: {
+          args: Prisma.UserPreferencesCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        createMany: {
+          args: Prisma.UserPreferencesCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.UserPreferencesCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>[]
+        }
+        delete: {
+          args: Prisma.UserPreferencesDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        update: {
+          args: Prisma.UserPreferencesUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        deleteMany: {
+          args: Prisma.UserPreferencesDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.UserPreferencesUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.UserPreferencesUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>[]
+        }
+        upsert: {
+          args: Prisma.UserPreferencesUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$UserPreferencesPayload>
+        }
+        aggregate: {
+          args: Prisma.UserPreferencesAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateUserPreferences>
+        }
+        groupBy: {
+          args: Prisma.UserPreferencesGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.UserPreferencesGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.UserPreferencesCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.UserPreferencesCountAggregateOutputType> | number
+        }
+      }
+    }
+    CustomPrompt: {
+      payload: Prisma.$CustomPromptPayload<ExtArgs>
+      fields: Prisma.CustomPromptFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CustomPromptFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CustomPromptFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        findFirst: {
+          args: Prisma.CustomPromptFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CustomPromptFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        findMany: {
+          args: Prisma.CustomPromptFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>[]
+        }
+        create: {
+          args: Prisma.CustomPromptCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        createMany: {
+          args: Prisma.CustomPromptCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CustomPromptCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>[]
+        }
+        delete: {
+          args: Prisma.CustomPromptDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        update: {
+          args: Prisma.CustomPromptUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        deleteMany: {
+          args: Prisma.CustomPromptDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CustomPromptUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CustomPromptUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>[]
+        }
+        upsert: {
+          args: Prisma.CustomPromptUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CustomPromptPayload>
+        }
+        aggregate: {
+          args: Prisma.CustomPromptAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCustomPrompt>
+        }
+        groupBy: {
+          args: Prisma.CustomPromptGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomPromptGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CustomPromptCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CustomPromptCountAggregateOutputType> | number
         }
       }
     }
@@ -2195,6 +2345,33 @@ export const UserScalarFieldEnum = {
 export type UserScalarFieldEnum = (typeof UserScalarFieldEnum)[keyof typeof UserScalarFieldEnum]
 
 
+export const UserPreferencesScalarFieldEnum = {
+  userId: 'userId',
+  sector: 'sector',
+  riaConfig: 'riaConfig',
+  riaRagMode: 'riaRagMode',
+  riaChat: 'riaChat',
+  updatedAt: 'updatedAt'
+} as const
+
+export type UserPreferencesScalarFieldEnum = (typeof UserPreferencesScalarFieldEnum)[keyof typeof UserPreferencesScalarFieldEnum]
+
+
+export const CustomPromptScalarFieldEnum = {
+  id: 'id',
+  tenantId: 'tenantId',
+  userId: 'userId',
+  name: 'name',
+  content: 'content',
+  agentCode: 'agentCode',
+  isShared: 'isShared',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CustomPromptScalarFieldEnum = (typeof CustomPromptScalarFieldEnum)[keyof typeof CustomPromptScalarFieldEnum]
+
+
 export const SessionScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
@@ -2233,6 +2410,7 @@ export const AgentScalarFieldEnum = {
   baseUrlEnv: 'baseUrlEnv',
   transport: 'transport',
   isActive: 'isActive',
+  isDummy: 'isDummy',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -2504,6 +2682,7 @@ export const VisualDetectorRunScalarFieldEnum = {
   pipelineRunId: 'pipelineRunId',
   userId: 'userId',
   label: 'label',
+  runCode: 'runCode',
   status: 'status',
   figmaFileKey: 'figmaFileKey',
   figmaNodeId: 'figmaNodeId',
@@ -2527,6 +2706,10 @@ export const VisualDetectorRunScalarFieldEnum = {
   reportDir: 'reportDir',
   htmlReportPath: 'htmlReportPath',
   analysisResult: 'analysisResult',
+  tokensInput: 'tokensInput',
+  tokensOutput: 'tokensOutput',
+  tokensTotal: 'tokensTotal',
+  llmModel: 'llmModel',
   error: 'error',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -2671,20 +2854,6 @@ export type ListEnumUserRoleFieldRefInput<$PrismaModel> = FieldRefInputType<$Pri
 
 
 /**
- * Reference to a field of type 'AgentTransport'
- */
-export type EnumAgentTransportFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentTransport'>
-    
-
-
-/**
- * Reference to a field of type 'AgentTransport[]'
- */
-export type ListEnumAgentTransportFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentTransport[]'>
-    
-
-
-/**
  * Reference to a field of type 'Json'
  */
 export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
@@ -2695,6 +2864,20 @@ export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'J
  * Reference to a field of type 'QueryMode'
  */
 export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
+
+
+/**
+ * Reference to a field of type 'AgentTransport'
+ */
+export type EnumAgentTransportFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentTransport'>
+    
+
+
+/**
+ * Reference to a field of type 'AgentTransport[]'
+ */
+export type ListEnumAgentTransportFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AgentTransport[]'>
     
 
 
@@ -2949,6 +3132,8 @@ export type PrismaClientOptions = ({
 export type GlobalOmitConfig = {
   tenant?: Prisma.TenantOmit
   user?: Prisma.UserOmit
+  userPreferences?: Prisma.UserPreferencesOmit
+  customPrompt?: Prisma.CustomPromptOmit
   session?: Prisma.SessionOmit
   refreshToken?: Prisma.RefreshTokenOmit
   agent?: Prisma.AgentOmit

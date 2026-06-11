@@ -166,7 +166,6 @@ export function SharedSaveToKBPanel({
   const [createError, setCreateError] = useState("");
 
   const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api";
-  const TOKEN_STORAGE_KEY = "zenseai_api_token";
 
   const connectorTypeLabels: Record<string, string> = {
     jira: "Jira",
@@ -194,30 +193,10 @@ export function SharedSaveToKBPanel({
 
   const selectedProjectId = resolveSelectedProjectId(selectedTargetId);
 
-  const authHeaders = (): HeadersInit => {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-
-    if (typeof window !== "undefined") {
-      try {
-        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (stored) headers.Authorization = `Bearer ${stored}`;
-      } catch {
-        // Ignore localStorage failures.
-      }
-    }
-
-    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-    }
-    return headers;
-  };
-
   const fetchConnectorsForProject = async (projectId: string): Promise<KBConnector[]> => {
     try {
       const response = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        headers: authHeaders(),
+        credentials: "include",
       });
       if (!response.ok) return [];
       const data = (await response.json()) as KBConnector[];

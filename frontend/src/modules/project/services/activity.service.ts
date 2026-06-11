@@ -1,17 +1,17 @@
 /**
  * Project activity log — backend-backed.
  *
- * Activities are now created server-side automatically when projects /
+ * Activities are created server-side automatically when projects /
  * pipelines / pipeline-runs / agent-outputs change (see backend's
  * `activityService.log` calls). The frontend reads them via
- * `GET /api/projects/:projectId/activities` and caches in localStorage so
- * existing sync-style consumers keep working.
+ * `GET /api/projects/:projectId/activities` and caches in memory for the
+ * current session.
  */
 
 import { apiGetPaginated } from "@/lib/apiClient";
 import type { ProjectActivity } from "../types";
 
-const KEY = (projectId: string) => `zenseai_activities_${projectId}`;
+const _activitiesCache: Record<string, ProjectActivity[]> = {};
 
 interface BackendActivityDTO {
   id: string;
@@ -49,7 +49,7 @@ function toFrontendActivity(dto: BackendActivityDTO): ProjectActivity {
 }
 
 /**
- * Fetch activities from the backend and refresh the localStorage cache.
+ * Fetch activities from the backend and refresh the in-memory cache.
  * Returns the parsed list. Falls back to the cache on backend failure.
  */
 export async function getProjectActivitiesAsync(
@@ -61,13 +61,7 @@ export async function getProjectActivitiesAsync(
       { pageSize: 200 },
     );
     const activities = result.items.map(toFrontendActivity);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(KEY(projectId), JSON.stringify(activities));
-      } catch {
-        // ignore quota errors
-      }
-    }
+    _activitiesCache[projectId] = activities;
     return activities;
   } catch {
     return getProjectActivities(projectId);
@@ -75,17 +69,12 @@ export async function getProjectActivitiesAsync(
 }
 
 /**
- * Synchronous read from the localStorage cache. Returns whatever was last
+ * Synchronous read from the in-memory cache. Returns whatever was last
  * hydrated by `getProjectActivitiesAsync` — may be stale until a fresh fetch.
  */
 export function getProjectActivities(projectId: string): ProjectActivity[] {
   if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(KEY(projectId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+  return _activitiesCache[projectId] ?? [];
 }
 
 /**
@@ -104,6 +93,5 @@ export function logActivity(
 }
 
 export function clearProjectActivities(projectId: string): void {
-  if (typeof window === "undefined") return;
-  localStorage.removeItem(KEY(projectId));
+  delete _activitiesCache[projectId];
 }

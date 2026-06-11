@@ -3,8 +3,6 @@ Async connection pool for the platform's shared PostgreSQL database.
 
 Initialized during FastAPI lifespan and used by all repository modules.
 """
-from __future__ import annotations
-
 import logging
 import asyncpg
 from app.core.settings import settings

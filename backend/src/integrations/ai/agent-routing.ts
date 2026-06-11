@@ -86,6 +86,9 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
       brownfield: "/brownfield/analyze",
       "script-logic": "/script-automation/logic",
       "script-generate": "/script-automation/generate",
+      "script-fix": "/script-automation/fix",
+      "script-crawl": "/script-automation/crawl",
+      "script-capture-har": "/script-automation/capture-har",
     },
   },
   "game-xi": {
@@ -118,6 +121,11 @@ export const AGENT_ROUTING: Record<string, AgentRouting> = {
     syncPath: "/run",
     streamPath: "/run/stream",
     altPaths: {
+      // Batch (multi-run) execution — the workspace submits more than one
+      // Figma/URL pair in a single Execute click and gets back per-run SSE
+      // events tagged with run_id.
+      "batch-stream": "/run/stream/batch",
+      "batch-sync": "/run/batch",
       // Run management
       "runs-list": "/api/runs",
       "run-status": "/api/runs",

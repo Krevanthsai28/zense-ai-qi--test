@@ -226,60 +226,37 @@ install_node() {
   cd "$ROOT"
 }
 
-# 0. Common Backend (Node/Express + Prisma)
-install_node "backend" "$ROOT/backend"
-
-# 1. Frontend
+# ── Core Node services ──────────────────────────────────────────────────────
+install_node "backend"  "$ROOT/backend"
 install_node "frontend" "$ROOT/frontend"
 
-# 2. DeepSpeci (Python)
-install_python "deepspeci" "$AGENTS/deepspeci"
+# ── Agents: auto-discovered from ecosystem.config.js ────────────────────────
+# Every PM2 app (other than backend/frontend) is treated as an agent. Each
+# entry tells us whether it's python (uvicorn) or node, and the cwd holds
+# its requirements.txt / package.json. Adding a new agent only requires an
+# ecosystem entry — no edits here.
 
-# 3. CaseGeni (Python)
-install_python "casegeni" "$AGENTS/casegeni"
-
-# 4. Auto-PlayPilot (Node/Express)
-install_node "auto-playpilot" "$AGENTS/auto-playpilot/autopilot-ui"   
-
-# 5. Other Agents (Next.js)
-install_node "other-agents" "$AGENTS/other-agents"
-
-# 6. Secure-Xi (Python)
-install_python "secure-xi" "$AGENTS/secure-xi"
-
-# 7. Accessibility Intelligence (Node/Express)
-install_node "accessibility" "$AGENTS/Accessibility"
-
-# 8. Game-Xi (Python)
-install_python "game-xi" "$AGENTS/game-xi"
-
-# 10. Perf-Xi (Python — unified venv for all three flows)
-#    Single venv at agents/perf-xi/.venv covers:
-#      - REST API server (api_server.py, port 8008)
-#      - Greenfield workload pipeline (Layers 1–5)
-#      - Brownfield traffic analysis (WMT engine)
-#      - Script Automation (Agent 2 logic + Agent 3 bundle generation)
-install_python "perf-xi" "$AGENTS/perf-xi"
-
-# 11. Knowledge Base (Python — RAG service with pgvector)
-#    Shared knowledge service for all agents with vector similarity search.
-#    Requires PostgreSQL with pgvector extension (see podman-compose.yml).
-install_python "knowledge" "$AGENTS/knowledge"
-
-# 12. Defect Intelligence (Python FastAPI)
-install_python "defect-intelligence" "$AGENTS/defect-intelligence"
-
-# 13. ZenRia — New AI QA Companion Agent (Python FastAPI — port 8010)
-install_python "zenria" "$AGENTS/ria"
-
-# 14. DataGeni — Schema-aware test data generator (Python FastAPI — port 8007)
-install_python "datageni" "$AGENTS/datageni"
-
-# 15. Payments Rail QE — Rail-aware test scenario generator (Python FastAPI — port 8012)
-install_python "payments-rail" "$AGENTS/payments-rail"
-
-# 16. Visual Detector — Figma-to-live visual comparison (Python FastAPI — port 8013)
-install_python "visual-detector" "$AGENTS/visual-detector/backend"
+echo ""
+echo "▶ Discovering agents from ecosystem.config.js..."
+DISCOVERED=$(node -e "
+  const config = require('$ROOT/ecosystem.config.js');
+  for (const app of config.apps) {
+    if (app.name === 'backend' || app.name === 'frontend') continue;
+    const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
+    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd);
+  }
+")
+if [[ -z "$DISCOVERED" ]]; then
+  echo "✗ Could not discover any agents from ecosystem.config.js"
+  exit 1
+fi
+while IFS='|' read -r kind name cwd; do
+  [[ -z "$name" ]] && continue
+  case "$kind" in
+    python) install_python "$name" "$cwd" ;;
+    node)   install_node   "$name" "$cwd" ;;
+  esac
+done <<< "$DISCOVERED"
 
 # ── Playwright browser binaries ──────────────────────────────────────────────
 # Running `playwright install chromium` here downloads the browser once into
@@ -417,12 +394,41 @@ generate_secret_b64() {
   fi
 }
 
+generate_password() {
+  # 16 alphanumeric chars from a confusable-stripped set. The seed script
+  # refuses "admin" in production; this gives a strong default that survives
+  # shell interpolation cleanly.
+  if command -v node &>/dev/null; then
+    node -e "
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+      const buf = require('crypto').randomBytes(16);
+      process.stdout.write(Array.from(buf).map(b => chars[b % chars.length]).join('') + '\n');
+    "
+  elif command -v openssl &>/dev/null; then
+    openssl rand -base64 12 | tr -d '+/='
+  else
+    echo "Admin$(date +%s)"
+  fi
+}
+
+# Captured by write_backend_env() so the final summary can print it.
+ADMIN_PASSWORD=""
+
 write_backend_env() {
   local env_file="$BACKEND_DIR/.env"
   local example="$BACKEND_DIR/.env.example"
 
   if [ -f "$env_file" ]; then
     echo "  ✓ [backend] backend/.env already exists — leaving it alone (delete it first to regenerate)"
+    # Read the existing admin password so the final summary can show it.
+    PY_BIN="python3"
+    command -v python3 &>/dev/null || PY_BIN="python"
+    ADMIN_PASSWORD=$("$PY_BIN" -c "
+import re, sys
+text = open(sys.argv[1]).read()
+m = re.search(r'^DEFAULT_ADMIN_PASSWORD=[\"\\x27]?([^\"\\x27\\n]+)[\"\\x27]?', text, re.MULTILINE)
+if m: print(m.group(1))
+" "$env_file" 2>/dev/null || true)
     return 0
   fi
 
@@ -441,15 +447,20 @@ write_backend_env() {
   jwt_access=$(generate_secret_b64)
   local jwt_refresh
   jwt_refresh=$(generate_secret_b64)
+  local admin_pass
+  admin_pass=$(generate_password)
+
+  # Surface to the parent shell so the final summary can show it.
+  ADMIN_PASSWORD="$admin_pass"
 
   # Use python to do the substitution — it handles arbitrary base64 / URL chars
   # without us having to escape sed delimiters. python3 is in `check_prereqs`.
   PY_BIN="python3"
   command -v python3 &>/dev/null || PY_BIN="python"
 
-  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" <<'PY'
+  "$PY_BIN" - "$env_file" "$db_url" "$enc_key" "$jwt_access" "$jwt_refresh" "$admin_pass" <<'PY'
 import sys, re, pathlib
-env_file, db_url, enc_key, jwt_a, jwt_r = sys.argv[1:]
+env_file, db_url, enc_key, jwt_a, jwt_r, admin_pass = sys.argv[1:]
 path = pathlib.Path(env_file)
 text = path.read_text()
 
@@ -459,13 +470,14 @@ def replace_kv(text, key, value):
         return pattern.sub(f'{key}="{value}"', text, count=1)
     return text + f'\n{key}="{value}"\n'
 
-text = replace_kv(text, 'DATABASE_URL', db_url)
-text = replace_kv(text, 'ENCRYPTION_KEY', enc_key)
-text = replace_kv(text, 'JWT_ACCESS_SECRET', jwt_a)
-text = replace_kv(text, 'JWT_REFRESH_SECRET', jwt_r)
+text = replace_kv(text, 'DATABASE_URL',           db_url)
+text = replace_kv(text, 'ENCRYPTION_KEY',         enc_key)
+text = replace_kv(text, 'JWT_ACCESS_SECRET',      jwt_a)
+text = replace_kv(text, 'JWT_REFRESH_SECRET',     jwt_r)
+text = replace_kv(text, 'DEFAULT_ADMIN_PASSWORD', admin_pass)
 path.write_text(text)
 PY
-  echo "  ✓ [backend] backend/.env written with Postgres creds + freshly generated secrets"
+  echo "  ✓ [backend] backend/.env written with Postgres creds, generated secrets, and admin password"
 }
 
 run_prisma_setup() {
@@ -544,35 +556,7 @@ write_visual_detector_env() {
   PY_BIN="python3"
   command -v python3 &>/dev/null || PY_BIN="python"
 
-  "$PY_BIN" - "$vd_env" "$backend_env" <<'PY'
-import sys, re, pathlib
-
-vd_path = pathlib.Path(sys.argv[1])
-backend_path = pathlib.Path(sys.argv[2])
-
-vd_text = vd_path.read_text()
-backend_text = backend_path.read_text()
-
-def read_kv(text, key):
-    m = re.search(rf'^{re.escape(key)}\s*=\s*"?([^"\n]*)"?', text, re.MULTILINE)
-    return m.group(1) if m else None
-
-def replace_kv(text, key, value):
-    pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.MULTILINE)
-    if pattern.search(text):
-        return pattern.sub(f'{key}="{value}"', text, count=1)
-    return text + f'\n{key}="{value}"\n'
-
-db_url = read_kv(backend_text, "DATABASE_URL")
-enc_key = read_kv(backend_text, "ENCRYPTION_KEY")
-
-if db_url:
-    vd_text = replace_kv(vd_text, "DATABASE_URL", db_url)
-if enc_key:
-    vd_text = replace_kv(vd_text, "ENCRYPTION_KEY", enc_key)
-
-vd_path.write_text(vd_text)
-PY
+  "$PY_BIN" "$ROOT/scripts/sync-env-secrets.py" "$vd_env" "$backend_env" DATABASE_URL ENCRYPTION_KEY
   echo "  ✓ [visual-detector] .env written (DATABASE_URL + ENCRYPTION_KEY from backend/.env)"
 }
 
@@ -642,5 +626,13 @@ echo ""
 echo "  Next steps:"
 echo "    1. Verify agents/.env has your API keys"
 echo "    2. Run ./dev.sh to start all services"
+echo ""
+if [[ -n "$ADMIN_PASSWORD" ]]; then
+  echo "  Admin login:"
+  echo "    Email:    admin@local.dev"
+  echo "    Password: $ADMIN_PASSWORD"
+  echo ""
+  echo "  Save this password — it is set in backend/.env (DEFAULT_ADMIN_PASSWORD)."
+fi
 echo "========================================"
 echo ""

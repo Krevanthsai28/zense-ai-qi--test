@@ -1,4 +1,5 @@
 import { resolveBaseUrl } from "./upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "./ssrf-guard.js";
 import { AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
 import type { ResolvedLLMConfig } from "../../modules/llm-integration/llm-integration.types.js";
@@ -47,6 +48,7 @@ export async function forwardMultipartUpstream<T = unknown>(
 ): Promise<MultipartUpstreamResult<T>> {
   const baseUrl = resolveBaseUrl(args.baseUrlEnv);
   const url = `${baseUrl}${args.path.startsWith("/") ? args.path : `/${args.path}`}`;
+  assertAllowedUpstreamUrl(url);
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = args.label ?? "upstream-multipart";
 

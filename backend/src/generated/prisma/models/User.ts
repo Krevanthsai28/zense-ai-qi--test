@@ -231,6 +231,8 @@ export type UserWhereInput = {
   configuredLLMs?: Prisma.TenantLLMConfigListRelationFilter
   configuredSources?: Prisma.TenantSourceConfigListRelationFilter
   createdKBConnectors?: Prisma.KBConnectorListRelationFilter
+  preferences?: Prisma.XOR<Prisma.UserPreferencesNullableScalarRelationFilter, Prisma.UserPreferencesWhereInput> | null
+  customPrompts?: Prisma.CustomPromptListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -253,6 +255,8 @@ export type UserOrderByWithRelationInput = {
   configuredLLMs?: Prisma.TenantLLMConfigOrderByRelationAggregateInput
   configuredSources?: Prisma.TenantSourceConfigOrderByRelationAggregateInput
   createdKBConnectors?: Prisma.KBConnectorOrderByRelationAggregateInput
+  preferences?: Prisma.UserPreferencesOrderByWithRelationInput
+  customPrompts?: Prisma.CustomPromptOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -278,6 +282,8 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   configuredLLMs?: Prisma.TenantLLMConfigListRelationFilter
   configuredSources?: Prisma.TenantSourceConfigListRelationFilter
   createdKBConnectors?: Prisma.KBConnectorListRelationFilter
+  preferences?: Prisma.XOR<Prisma.UserPreferencesNullableScalarRelationFilter, Prisma.UserPreferencesWhereInput> | null
+  customPrompts?: Prisma.CustomPromptListRelationFilter
 }, "id" | "email">
 
 export type UserOrderByWithAggregationInput = {
@@ -331,6 +337,8 @@ export type UserCreateInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -352,6 +360,8 @@ export type UserUncheckedCreateInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserUpdateInput = {
@@ -373,6 +383,8 @@ export type UserUpdateInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -394,6 +406,8 @@ export type UserUncheckedUpdateInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -547,6 +561,34 @@ export type NullableDateTimeFieldUpdateOperationsInput = {
   set?: Date | string | null
 }
 
+export type UserCreateNestedOneWithoutPreferencesInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutPreferencesInput, Prisma.UserUncheckedCreateWithoutPreferencesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutPreferencesInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutPreferencesNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutPreferencesInput, Prisma.UserUncheckedCreateWithoutPreferencesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutPreferencesInput
+  upsert?: Prisma.UserUpsertWithoutPreferencesInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutPreferencesInput, Prisma.UserUpdateWithoutPreferencesInput>, Prisma.UserUncheckedUpdateWithoutPreferencesInput>
+}
+
+export type UserCreateNestedOneWithoutCustomPromptsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCustomPromptsInput, Prisma.UserUncheckedCreateWithoutCustomPromptsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCustomPromptsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutCustomPromptsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCustomPromptsInput, Prisma.UserUncheckedCreateWithoutCustomPromptsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCustomPromptsInput
+  upsert?: Prisma.UserUpsertWithoutCustomPromptsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutCustomPromptsInput, Prisma.UserUpdateWithoutCustomPromptsInput>, Prisma.UserUncheckedUpdateWithoutCustomPromptsInput>
+}
+
 export type UserCreateNestedOneWithoutSessionsInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutSessionsInput, Prisma.UserUncheckedCreateWithoutSessionsInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutSessionsInput
@@ -689,6 +731,8 @@ export type UserCreateWithoutTenantInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutTenantInput = {
@@ -709,6 +753,8 @@ export type UserUncheckedCreateWithoutTenantInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutTenantInput = {
@@ -753,6 +799,214 @@ export type UserScalarWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
 }
 
+export type UserCreateWithoutPreferencesInput = {
+  id?: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  tenant: Prisma.TenantCreateNestedOneWithoutUsersInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutPreferencesInput = {
+  id?: string
+  tenantId: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutPreferencesInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutPreferencesInput, Prisma.UserUncheckedCreateWithoutPreferencesInput>
+}
+
+export type UserUpsertWithoutPreferencesInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutPreferencesInput, Prisma.UserUncheckedUpdateWithoutPreferencesInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutPreferencesInput, Prisma.UserUncheckedCreateWithoutPreferencesInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutPreferencesInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutPreferencesInput, Prisma.UserUncheckedUpdateWithoutPreferencesInput>
+}
+
+export type UserUpdateWithoutPreferencesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  tenant?: Prisma.TenantUpdateOneRequiredWithoutUsersNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutPreferencesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tenantId?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutCustomPromptsInput = {
+  id?: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  tenant: Prisma.TenantCreateNestedOneWithoutUsersInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutCustomPromptsInput = {
+  id?: string
+  tenantId: string
+  email: string
+  name: string
+  passwordHash?: string | null
+  role?: $Enums.UserRole
+  isActive?: boolean
+  lastLoginAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  executions?: Prisma.ExecutionUncheckedCreateNestedManyWithoutUserInput
+  ownedProjects?: Prisma.ProjectUncheckedCreateNestedManyWithoutOwnerInput
+  activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutCustomPromptsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutCustomPromptsInput, Prisma.UserUncheckedCreateWithoutCustomPromptsInput>
+}
+
+export type UserUpsertWithoutCustomPromptsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutCustomPromptsInput, Prisma.UserUncheckedUpdateWithoutCustomPromptsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutCustomPromptsInput, Prisma.UserUncheckedCreateWithoutCustomPromptsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutCustomPromptsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutCustomPromptsInput, Prisma.UserUncheckedUpdateWithoutCustomPromptsInput>
+}
+
+export type UserUpdateWithoutCustomPromptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  tenant?: Prisma.TenantUpdateOneRequiredWithoutUsersNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutCustomPromptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tenantId?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumUserRoleFieldUpdateOperationsInput | $Enums.UserRole
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastLoginAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  refreshTokens?: Prisma.RefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  executions?: Prisma.ExecutionUncheckedUpdateManyWithoutUserNestedInput
+  ownedProjects?: Prisma.ProjectUncheckedUpdateManyWithoutOwnerNestedInput
+  activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
+  configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+}
+
 export type UserCreateWithoutSessionsInput = {
   id?: string
   email: string
@@ -771,6 +1025,8 @@ export type UserCreateWithoutSessionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -791,6 +1047,8 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -827,6 +1085,8 @@ export type UserUpdateWithoutSessionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -847,6 +1107,8 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutRefreshTokensInput = {
@@ -867,6 +1129,8 @@ export type UserCreateWithoutRefreshTokensInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutRefreshTokensInput = {
@@ -887,6 +1151,8 @@ export type UserUncheckedCreateWithoutRefreshTokensInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutRefreshTokensInput = {
@@ -923,6 +1189,8 @@ export type UserUpdateWithoutRefreshTokensInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutRefreshTokensInput = {
@@ -943,6 +1211,8 @@ export type UserUncheckedUpdateWithoutRefreshTokensInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutExecutionsInput = {
@@ -963,6 +1233,8 @@ export type UserCreateWithoutExecutionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutExecutionsInput = {
@@ -983,6 +1255,8 @@ export type UserUncheckedCreateWithoutExecutionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutExecutionsInput = {
@@ -1019,6 +1293,8 @@ export type UserUpdateWithoutExecutionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutExecutionsInput = {
@@ -1039,6 +1315,8 @@ export type UserUncheckedUpdateWithoutExecutionsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutOwnedProjectsInput = {
@@ -1059,6 +1337,8 @@ export type UserCreateWithoutOwnedProjectsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutOwnedProjectsInput = {
@@ -1079,6 +1359,8 @@ export type UserUncheckedCreateWithoutOwnedProjectsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutOwnedProjectsInput = {
@@ -1115,6 +1397,8 @@ export type UserUpdateWithoutOwnedProjectsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutOwnedProjectsInput = {
@@ -1135,6 +1419,8 @@ export type UserUncheckedUpdateWithoutOwnedProjectsInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivitiesInput = {
@@ -1155,6 +1441,8 @@ export type UserCreateWithoutActivitiesInput = {
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivitiesInput = {
@@ -1175,6 +1463,8 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivitiesInput = {
@@ -1211,6 +1501,8 @@ export type UserUpdateWithoutActivitiesInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivitiesInput = {
@@ -1231,6 +1523,8 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutConfiguredLLMsInput = {
@@ -1251,6 +1545,8 @@ export type UserCreateWithoutConfiguredLLMsInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConfiguredLLMsInput = {
@@ -1271,6 +1567,8 @@ export type UserUncheckedCreateWithoutConfiguredLLMsInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConfiguredLLMsInput = {
@@ -1307,6 +1605,8 @@ export type UserUpdateWithoutConfiguredLLMsInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConfiguredLLMsInput = {
@@ -1327,6 +1627,8 @@ export type UserUncheckedUpdateWithoutConfiguredLLMsInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutConfiguredSourcesInput = {
@@ -1347,6 +1649,8 @@ export type UserCreateWithoutConfiguredSourcesInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConfiguredSourcesInput = {
@@ -1367,6 +1671,8 @@ export type UserUncheckedCreateWithoutConfiguredSourcesInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedCreateNestedManyWithoutCreatedByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConfiguredSourcesInput = {
@@ -1403,6 +1709,8 @@ export type UserUpdateWithoutConfiguredSourcesInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConfiguredSourcesInput = {
@@ -1423,6 +1731,8 @@ export type UserUncheckedUpdateWithoutConfiguredSourcesInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutCreatedKBConnectorsInput = {
@@ -1443,6 +1753,8 @@ export type UserCreateWithoutCreatedKBConnectorsInput = {
   activities?: Prisma.ProjectActivityCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigCreateNestedManyWithoutConfiguredByUserInput
+  preferences?: Prisma.UserPreferencesCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutCreatedKBConnectorsInput = {
@@ -1463,6 +1775,8 @@ export type UserUncheckedCreateWithoutCreatedKBConnectorsInput = {
   activities?: Prisma.ProjectActivityUncheckedCreateNestedManyWithoutUserInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedCreateNestedManyWithoutConfiguredByUserInput
+  preferences?: Prisma.UserPreferencesUncheckedCreateNestedOneWithoutUserInput
+  customPrompts?: Prisma.CustomPromptUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutCreatedKBConnectorsInput = {
@@ -1499,6 +1813,8 @@ export type UserUpdateWithoutCreatedKBConnectorsInput = {
   activities?: Prisma.ProjectActivityUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutCreatedKBConnectorsInput = {
@@ -1519,6 +1835,8 @@ export type UserUncheckedUpdateWithoutCreatedKBConnectorsInput = {
   activities?: Prisma.ProjectActivityUncheckedUpdateManyWithoutUserNestedInput
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateManyTenantInput = {
@@ -1551,6 +1869,8 @@ export type UserUpdateWithoutTenantInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTenantInput = {
@@ -1571,6 +1891,8 @@ export type UserUncheckedUpdateWithoutTenantInput = {
   configuredLLMs?: Prisma.TenantLLMConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   configuredSources?: Prisma.TenantSourceConfigUncheckedUpdateManyWithoutConfiguredByUserNestedInput
   createdKBConnectors?: Prisma.KBConnectorUncheckedUpdateManyWithoutCreatedByUserNestedInput
+  preferences?: Prisma.UserPreferencesUncheckedUpdateOneWithoutUserNestedInput
+  customPrompts?: Prisma.CustomPromptUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateManyWithoutTenantInput = {
@@ -1599,6 +1921,7 @@ export type UserCountOutputType = {
   configuredLLMs: number
   configuredSources: number
   createdKBConnectors: number
+  customPrompts: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1610,6 +1933,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   configuredLLMs?: boolean | UserCountOutputTypeCountConfiguredLLMsArgs
   configuredSources?: boolean | UserCountOutputTypeCountConfiguredSourcesArgs
   createdKBConnectors?: boolean | UserCountOutputTypeCountCreatedKBConnectorsArgs
+  customPrompts?: boolean | UserCountOutputTypeCountCustomPromptsArgs
 }
 
 /**
@@ -1678,6 +2002,13 @@ export type UserCountOutputTypeCountCreatedKBConnectorsArgs<ExtArgs extends runt
   where?: Prisma.KBConnectorWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountCustomPromptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.CustomPromptWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1699,6 +2030,8 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   configuredLLMs?: boolean | Prisma.User$configuredLLMsArgs<ExtArgs>
   configuredSources?: boolean | Prisma.User$configuredSourcesArgs<ExtArgs>
   createdKBConnectors?: boolean | Prisma.User$createdKBConnectorsArgs<ExtArgs>
+  preferences?: boolean | Prisma.User$preferencesArgs<ExtArgs>
+  customPrompts?: boolean | Prisma.User$customPromptsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -1754,6 +2087,8 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   configuredLLMs?: boolean | Prisma.User$configuredLLMsArgs<ExtArgs>
   configuredSources?: boolean | Prisma.User$configuredSourcesArgs<ExtArgs>
   createdKBConnectors?: boolean | Prisma.User$createdKBConnectorsArgs<ExtArgs>
+  preferences?: boolean | Prisma.User$preferencesArgs<ExtArgs>
+  customPrompts?: boolean | Prisma.User$customPromptsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1775,6 +2110,8 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     configuredLLMs: Prisma.$TenantLLMConfigPayload<ExtArgs>[]
     configuredSources: Prisma.$TenantSourceConfigPayload<ExtArgs>[]
     createdKBConnectors: Prisma.$KBConnectorPayload<ExtArgs>[]
+    preferences: Prisma.$UserPreferencesPayload<ExtArgs> | null
+    customPrompts: Prisma.$CustomPromptPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2190,6 +2527,8 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   configuredLLMs<T extends Prisma.User$configuredLLMsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$configuredLLMsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantLLMConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   configuredSources<T extends Prisma.User$configuredSourcesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$configuredSourcesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TenantSourceConfigPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   createdKBConnectors<T extends Prisma.User$createdKBConnectorsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$createdKBConnectorsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$KBConnectorPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  preferences<T extends Prisma.User$preferencesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$preferencesArgs<ExtArgs>>): Prisma.Prisma__UserPreferencesClient<runtime.Types.Result.GetResult<Prisma.$UserPreferencesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  customPrompts<T extends Prisma.User$customPromptsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$customPromptsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CustomPromptPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2819,6 +3158,49 @@ export type User$createdKBConnectorsArgs<ExtArgs extends runtime.Types.Extension
   take?: number
   skip?: number
   distinct?: Prisma.KBConnectorScalarFieldEnum | Prisma.KBConnectorScalarFieldEnum[]
+}
+
+/**
+ * User.preferences
+ */
+export type User$preferencesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the UserPreferences
+   */
+  select?: Prisma.UserPreferencesSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the UserPreferences
+   */
+  omit?: Prisma.UserPreferencesOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.UserPreferencesInclude<ExtArgs> | null
+  where?: Prisma.UserPreferencesWhereInput
+}
+
+/**
+ * User.customPrompts
+ */
+export type User$customPromptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the CustomPrompt
+   */
+  select?: Prisma.CustomPromptSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the CustomPrompt
+   */
+  omit?: Prisma.CustomPromptOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.CustomPromptInclude<ExtArgs> | null
+  where?: Prisma.CustomPromptWhereInput
+  orderBy?: Prisma.CustomPromptOrderByWithRelationInput | Prisma.CustomPromptOrderByWithRelationInput[]
+  cursor?: Prisma.CustomPromptWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.CustomPromptScalarFieldEnum | Prisma.CustomPromptScalarFieldEnum[]
 }
 
 /**

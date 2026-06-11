@@ -10,6 +10,8 @@
  */
 export type * from './models/Tenant.js'
 export type * from './models/User.js'
+export type * from './models/UserPreferences.js'
+export type * from './models/CustomPrompt.js'
 export type * from './models/Session.js'
 export type * from './models/RefreshToken.js'
 export type * from './models/Agent.js'

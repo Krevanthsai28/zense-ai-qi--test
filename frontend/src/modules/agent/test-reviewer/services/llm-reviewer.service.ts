@@ -9,7 +9,7 @@
  */
 
 import { getDefaultLLMConfig } from "@/modules/integrations/services/integration.service";
-import { apiClient, getAuthToken } from "@/lib/apiClient";
+import { apiClient } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   PolicyCitation,
@@ -156,12 +156,11 @@ export async function evaluateLLMRules({
   let resp: Response;
   try {
     const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const token = getAuthToken();
     resp = await fetch(`${baseUrl}/kb/proxy/test-reviewer/evaluate-llm-rules`, {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        ...(token && { Authorization: `Bearer ${token}` }),
       },
       body: JSON.stringify(body),
     });

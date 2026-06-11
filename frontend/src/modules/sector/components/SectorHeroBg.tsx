@@ -2,120 +2,134 @@
 
 import type { SectorId } from "@/modules/sector/types";
 
-/* ── Per-sector scene SVG paths (right-side illustration) ── */
-const SCENES: Record<SectorId, { scene: string; accent: string }> = {
-  bfsi: {
-    accent: "#10b981",
-    // City skyline with bank columns, chart, dollar signs
-    scene: `
-      <rect x="520" y="90" width="30" height="170" rx="2" fill="currentColor" opacity=".07"/>
-      <rect x="560" y="50" width="24" height="210" rx="2" fill="currentColor" opacity=".09"/>
-      <rect x="594" y="70" width="34" height="190" rx="2" fill="currentColor" opacity=".06"/>
-      <rect x="640" y="30" width="28" height="230" rx="2" fill="currentColor" opacity=".1"/>
-      <rect x="678" y="60" width="22" height="200" rx="2" fill="currentColor" opacity=".07"/>
-      <rect x="710" y="100" width="36" height="160" rx="2" fill="currentColor" opacity=".05"/>
-      <!-- Bank columns -->
-      <rect x="650" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15"/>
-      <rect x="662" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15"/>
-      <rect x="674" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15"/>
-      <rect x="648" y="135" width="34" height="5" rx="1" fill="currentColor" opacity=".15"/>
-      <polygon points="665,120 648,135 682,135" fill="currentColor" opacity=".12"/>
-      <!-- Chart line -->
-      <polyline points="530,200 560,180 590,190 620,160 650,170 680,140 720,120" fill="none" stroke="currentColor" stroke-width="2" opacity=".12"/>
-      <circle cx="720" cy="120" r="4" fill="currentColor" opacity=".15"/>
-    `,
-  },
-  mcs: {
-    accent: "#f59e0b",
-    // Shopping bags, delivery truck, warehouse
-    scene: `
-      <rect x="540" y="110" width="80" height="100" rx="3" fill="currentColor" opacity=".06"/>
-      <rect x="550" y="100" width="60" height="10" rx="2" fill="currentColor" opacity=".08"/>
-      <rect x="640" y="80" width="100" height="130" rx="3" fill="currentColor" opacity=".05"/>
-      <rect x="650" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1"/>
-      <rect x="680" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1"/>
-      <rect x="710" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1"/>
-      <!-- Truck -->
-      <rect x="560" y="180" width="50" height="25" rx="2" fill="currentColor" opacity=".12"/>
-      <rect x="610" y="185" width="20" height="20" rx="1" fill="currentColor" opacity=".1"/>
-      <circle cx="572" cy="210" r="6" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".15"/>
-      <circle cx="598" cy="210" r="6" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".15"/>
-      <!-- Shopping bag -->
-      <rect x="700" y="160" width="30" height="35" rx="3" fill="currentColor" opacity=".1"/>
-      <path d="M708,160 Q715,148 722,160" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".12"/>
-      <!-- Barcode -->
+/* ── Per-sector scene SVG (right-side illustration) ──
+   Rendered as JSX (not strings) so React keeps them sanitized and we
+   don't need dangerouslySetInnerHTML. */
+
+function BfsiScene() {
+  return (
+    <>
+      <rect x="520" y="90" width="30" height="170" rx="2" fill="currentColor" opacity=".07" />
+      <rect x="560" y="50" width="24" height="210" rx="2" fill="currentColor" opacity=".09" />
+      <rect x="594" y="70" width="34" height="190" rx="2" fill="currentColor" opacity=".06" />
+      <rect x="640" y="30" width="28" height="230" rx="2" fill="currentColor" opacity=".1" />
+      <rect x="678" y="60" width="22" height="200" rx="2" fill="currentColor" opacity=".07" />
+      <rect x="710" y="100" width="36" height="160" rx="2" fill="currentColor" opacity=".05" />
+      <rect x="650" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15" />
+      <rect x="662" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15" />
+      <rect x="674" y="140" width="5" height="40" rx="1" fill="currentColor" opacity=".15" />
+      <rect x="648" y="135" width="34" height="5" rx="1" fill="currentColor" opacity=".15" />
+      <polygon points="665,120 648,135 682,135" fill="currentColor" opacity=".12" />
+      <polyline
+        points="530,200 560,180 590,190 620,160 650,170 680,140 720,120"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        opacity=".12"
+      />
+      <circle cx="720" cy="120" r="4" fill="currentColor" opacity=".15" />
+    </>
+  );
+}
+
+function McsScene() {
+  return (
+    <>
+      <rect x="540" y="110" width="80" height="100" rx="3" fill="currentColor" opacity=".06" />
+      <rect x="550" y="100" width="60" height="10" rx="2" fill="currentColor" opacity=".08" />
+      <rect x="640" y="80" width="100" height="130" rx="3" fill="currentColor" opacity=".05" />
+      <rect x="650" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1" />
+      <rect x="680" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1" />
+      <rect x="710" y="90" width="20" height="30" rx="1" fill="currentColor" opacity=".1" />
+      <rect x="560" y="180" width="50" height="25" rx="2" fill="currentColor" opacity=".12" />
+      <rect x="610" y="185" width="20" height="20" rx="1" fill="currentColor" opacity=".1" />
+      <circle cx="572" cy="210" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" opacity=".15" />
+      <circle cx="598" cy="210" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" opacity=".15" />
+      <rect x="700" y="160" width="30" height="35" rx="3" fill="currentColor" opacity=".1" />
+      <path d="M708,160 Q715,148 722,160" fill="none" stroke="currentColor" strokeWidth="1.5" opacity=".12" />
       <g opacity=".08" transform="translate(660,150)">
-        <rect width="2" height="15"/><rect x="4" width="3" height="15"/><rect x="9" width="1" height="15"/>
-        <rect x="12" width="2" height="15"/><rect x="16" width="3" height="15"/><rect x="21" width="1" height="15"/>
+        <rect width="2" height="15" />
+        <rect x="4" width="3" height="15" />
+        <rect x="9" width="1" height="15" />
+        <rect x="12" width="2" height="15" />
+        <rect x="16" width="3" height="15" />
+        <rect x="21" width="1" height="15" />
       </g>
-    `,
-  },
-  hls: {
-    accent: "#f43f5e",
-    // Hospital cross, heartbeat, DNA helix, stethoscope
-    scene: `
-      <!-- Hospital building -->
-      <rect x="580" y="60" width="90" height="160" rx="3" fill="currentColor" opacity=".06"/>
-      <rect x="610" y="50" width="30" height="15" rx="2" fill="currentColor" opacity=".08"/>
-      <!-- Cross -->
-      <rect x="616" y="90" width="18" height="6" rx="1" fill="currentColor" opacity=".18"/>
-      <rect x="622" y="84" width="6" height="18" rx="1" fill="currentColor" opacity=".18"/>
-      <!-- Windows -->
+    </>
+  );
+}
+
+function HlsScene() {
+  return (
+    <>
+      <rect x="580" y="60" width="90" height="160" rx="3" fill="currentColor" opacity=".06" />
+      <rect x="610" y="50" width="30" height="15" rx="2" fill="currentColor" opacity=".08" />
+      <rect x="616" y="90" width="18" height="6" rx="1" fill="currentColor" opacity=".18" />
+      <rect x="622" y="84" width="6" height="18" rx="1" fill="currentColor" opacity=".18" />
       <g opacity=".08" fill="currentColor">
-        <rect x="592" y="120" width="12" height="14" rx="1"/>
-        <rect x="612" y="120" width="12" height="14" rx="1"/>
-        <rect x="632" y="120" width="12" height="14" rx="1"/>
-        <rect x="652" y="120" width="12" height="14" rx="1"/>
-        <rect x="592" y="145" width="12" height="14" rx="1"/>
-        <rect x="612" y="145" width="12" height="14" rx="1"/>
-        <rect x="632" y="145" width="12" height="14" rx="1"/>
-        <rect x="652" y="145" width="12" height="14" rx="1"/>
+        <rect x="592" y="120" width="12" height="14" rx="1" />
+        <rect x="612" y="120" width="12" height="14" rx="1" />
+        <rect x="632" y="120" width="12" height="14" rx="1" />
+        <rect x="652" y="120" width="12" height="14" rx="1" />
+        <rect x="592" y="145" width="12" height="14" rx="1" />
+        <rect x="612" y="145" width="12" height="14" rx="1" />
+        <rect x="632" y="145" width="12" height="14" rx="1" />
+        <rect x="652" y="145" width="12" height="14" rx="1" />
       </g>
-      <!-- Heartbeat line -->
-      <polyline points="520,180 560,180 575,160 585,200 595,170 605,185 640,185 680,185" fill="none" stroke="currentColor" stroke-width="2" opacity=".14"/>
-      <!-- DNA helix -->
+      <polyline
+        points="520,180 560,180 575,160 585,200 595,170 605,185 640,185 680,185"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        opacity=".14"
+      />
       <g opacity=".08" transform="translate(720,70)">
-        <path d="M0,0 Q15,15 0,30 Q-15,45 0,60 Q15,75 0,90 Q-15,105 0,120" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        <path d="M20,0 Q5,15 20,30 Q35,45 20,60 Q5,75 20,90 Q35,105 20,120" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        <line x1="3" y1="15" x2="17" y2="15" stroke="currentColor" stroke-width="1" opacity=".6"/>
-        <line x1="3" y1="45" x2="17" y2="45" stroke="currentColor" stroke-width="1" opacity=".6"/>
-        <line x1="3" y1="75" x2="17" y2="75" stroke="currentColor" stroke-width="1" opacity=".6"/>
-        <line x1="3" y1="105" x2="17" y2="105" stroke="currentColor" stroke-width="1" opacity=".6"/>
+        <path d="M0,0 Q15,15 0,30 Q-15,45 0,60 Q15,75 0,90 Q-15,105 0,120" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M20,0 Q5,15 20,30 Q35,45 20,60 Q5,75 20,90 Q35,105 20,120" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <line x1="3" y1="15" x2="17" y2="15" stroke="currentColor" strokeWidth="1" opacity=".6" />
+        <line x1="3" y1="45" x2="17" y2="45" stroke="currentColor" strokeWidth="1" opacity=".6" />
+        <line x1="3" y1="75" x2="17" y2="75" stroke="currentColor" strokeWidth="1" opacity=".6" />
+        <line x1="3" y1="105" x2="17" y2="105" stroke="currentColor" strokeWidth="1" opacity=".6" />
       </g>
-    `,
-  },
-  tmt: {
-    accent: "#8b5cf6",
-    // Server racks, satellite, code brackets, signal waves
-    scene: `
-      <!-- Server rack -->
-      <rect x="560" y="60" width="50" height="160" rx="3" fill="currentColor" opacity=".07"/>
-      <rect x="566" y="70" width="38" height="8" rx="1" fill="currentColor" opacity=".1"/>
-      <rect x="566" y="84" width="38" height="8" rx="1" fill="currentColor" opacity=".1"/>
-      <rect x="566" y="98" width="38" height="8" rx="1" fill="currentColor" opacity=".1"/>
-      <circle cx="598" cy="74" r="2" fill="currentColor" opacity=".2"/>
-      <circle cx="598" cy="88" r="2" fill="currentColor" opacity=".2"/>
-      <circle cx="598" cy="102" r="2" fill="currentColor" opacity=".2"/>
-      <!-- Second rack -->
-      <rect x="620" y="60" width="50" height="160" rx="3" fill="currentColor" opacity=".06"/>
-      <rect x="626" y="70" width="38" height="8" rx="1" fill="currentColor" opacity=".08"/>
-      <rect x="626" y="84" width="38" height="8" rx="1" fill="currentColor" opacity=".08"/>
-      <rect x="626" y="98" width="38" height="8" rx="1" fill="currentColor" opacity=".08"/>
-      <!-- Satellite / signal -->
-      <circle cx="720" cy="80" r="20" fill="none" stroke="currentColor" stroke-width="1" opacity=".1"/>
-      <circle cx="720" cy="80" r="35" fill="none" stroke="currentColor" stroke-width="0.7" opacity=".06"/>
-      <circle cx="720" cy="80" r="50" fill="none" stroke="currentColor" stroke-width="0.5" opacity=".04"/>
-      <circle cx="720" cy="80" r="4" fill="currentColor" opacity=".15"/>
-      <!-- Code brackets -->
+    </>
+  );
+}
+
+function TmtScene() {
+  return (
+    <>
+      <rect x="560" y="60" width="50" height="160" rx="3" fill="currentColor" opacity=".07" />
+      <rect x="566" y="70" width="38" height="8" rx="1" fill="currentColor" opacity=".1" />
+      <rect x="566" y="84" width="38" height="8" rx="1" fill="currentColor" opacity=".1" />
+      <rect x="566" y="98" width="38" height="8" rx="1" fill="currentColor" opacity=".1" />
+      <circle cx="598" cy="74" r="2" fill="currentColor" opacity=".2" />
+      <circle cx="598" cy="88" r="2" fill="currentColor" opacity=".2" />
+      <circle cx="598" cy="102" r="2" fill="currentColor" opacity=".2" />
+      <rect x="620" y="60" width="50" height="160" rx="3" fill="currentColor" opacity=".06" />
+      <rect x="626" y="70" width="38" height="8" rx="1" fill="currentColor" opacity=".08" />
+      <rect x="626" y="84" width="38" height="8" rx="1" fill="currentColor" opacity=".08" />
+      <rect x="626" y="98" width="38" height="8" rx="1" fill="currentColor" opacity=".08" />
+      <circle cx="720" cy="80" r="20" fill="none" stroke="currentColor" strokeWidth="1" opacity=".1" />
+      <circle cx="720" cy="80" r="35" fill="none" stroke="currentColor" strokeWidth="0.7" opacity=".06" />
+      <circle cx="720" cy="80" r="50" fill="none" stroke="currentColor" strokeWidth="0.5" opacity=".04" />
+      <circle cx="720" cy="80" r="4" fill="currentColor" opacity=".15" />
       <g opacity=".1" transform="translate(680,150)">
-        <text font-family="monospace" font-size="28" fill="currentColor">&lt;/&gt;</text>
+        <text fontFamily="monospace" fontSize="28" fill="currentColor">
+          &lt;/&gt;
+        </text>
       </g>
-      <!-- Connection lines -->
-      <line x1="585" y1="130" x2="645" y2="130" stroke="currentColor" stroke-width="1" opacity=".08"/>
-      <line x1="585" y1="140" x2="645" y2="140" stroke="currentColor" stroke-width="1" opacity=".08"/>
-      <line x1="585" y1="150" x2="645" y2="150" stroke="currentColor" stroke-width="1" opacity=".08"/>
-    `,
-  },
+      <line x1="585" y1="130" x2="645" y2="130" stroke="currentColor" strokeWidth="1" opacity=".08" />
+      <line x1="585" y1="140" x2="645" y2="140" stroke="currentColor" strokeWidth="1" opacity=".08" />
+      <line x1="585" y1="150" x2="645" y2="150" stroke="currentColor" strokeWidth="1" opacity=".08" />
+    </>
+  );
+}
+
+const SCENES: Record<SectorId, { Scene: () => React.JSX.Element; accent: string }> = {
+  bfsi: { accent: "#10b981", Scene: BfsiScene },
+  mcs: { accent: "#f59e0b", Scene: McsScene },
+  hls: { accent: "#f43f5e", Scene: HlsScene },
+  tmt: { accent: "#8b5cf6", Scene: TmtScene },
 };
 
 interface Props {
@@ -123,7 +137,7 @@ interface Props {
 }
 
 export function SectorHeroBg({ sector }: Props) {
-  const { scene, accent } = SCENES[sector];
+  const { Scene, accent } = SCENES[sector];
 
   return (
     <div className="fixed inset-0 overflow-hidden pointer-events-none z-0" aria-hidden>
@@ -157,8 +171,9 @@ export function SectorHeroBg({ sector }: Props) {
         preserveAspectRatio="xMaxYMid meet"
         xmlns="http://www.w3.org/2000/svg"
         style={{ color: accent }}
-        dangerouslySetInnerHTML={{ __html: scene }}
-      />
+      >
+        <Scene />
+      </svg>
 
       {/* Sector scene — mid-right (repeated, offset & more faded) */}
       <svg
@@ -167,8 +182,9 @@ export function SectorHeroBg({ sector }: Props) {
         preserveAspectRatio="xMaxYMid meet"
         xmlns="http://www.w3.org/2000/svg"
         style={{ color: accent, transform: "scaleX(-1)" }}
-        dangerouslySetInnerHTML={{ __html: scene }}
-      />
+      >
+        <Scene />
+      </svg>
 
       {/* Thin accent line running down the right edge */}
       <div

@@ -1,21 +1,43 @@
 import type { SectorConfig, SectorId } from "./types";
 import { SECTORS } from "./config";
+import {
+  getStoredSector,
+  getStoredSectorCached,
+  setStoredSector,
+  hydrateUserPreferences,
+} from "@/modules/ria/services/ria-config.service";
 
-const STORAGE_KEY = "zenseai_sector";
-
-export function getSelectedSector(): SectorId | null {
-  if (typeof window === "undefined") return null;
-  const value = localStorage.getItem(STORAGE_KEY);
+function coerceSectorId(value: string | null): SectorId | null {
   if (value && value in SECTORS) return value as SectorId;
   return null;
 }
 
-export function setSelectedSector(sectorId: SectorId): void {
-  localStorage.setItem(STORAGE_KEY, sectorId);
+/**
+ * Synchronous read from the hydrated user-preferences cache. Returns null
+ * until the cache has been populated via `hydrateSector()` or any other
+ * `hydrateUserPreferences()` caller.
+ */
+export function getSelectedSector(): SectorId | null {
+  if (typeof window === "undefined") return null;
+  return coerceSectorId(getStoredSectorCached());
 }
 
-export function clearSelectedSector(): void {
-  localStorage.removeItem(STORAGE_KEY);
+export async function getSelectedSectorAsync(): Promise<SectorId | null> {
+  if (typeof window === "undefined") return null;
+  return coerceSectorId(await getStoredSector());
+}
+
+export async function setSelectedSector(sectorId: SectorId): Promise<void> {
+  await setStoredSector(sectorId);
+}
+
+export async function clearSelectedSector(): Promise<void> {
+  await setStoredSector(null);
+}
+
+/** Ensure the user-preferences cache (which holds the sector) is loaded. */
+export function hydrateSector(): Promise<void> {
+  return hydrateUserPreferences();
 }
 
 export function getSectorConfig(sectorId: SectorId): SectorConfig {

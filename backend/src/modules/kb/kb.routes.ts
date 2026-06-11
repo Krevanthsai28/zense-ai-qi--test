@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, json } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { kbController } from "./kb.controller.js";
@@ -24,13 +24,31 @@ const bulkSaveItemSchema = z.object({
 const bulkSaveSchema = z.object({
   project_id: z.string().min(1),
   agent_source: z.string().optional(),
-  items: z.array(bulkSaveItemSchema).min(1),
+  items: z.array(bulkSaveItemSchema).min(1).max(500),
   skip_duplicates: z.boolean().optional(),
 });
 
+const ALLOWED_UPLOAD_MIME = new Set([
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 10 },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_UPLOAD_MIME.has(file.mimetype)) cb(null, true);
+    else cb(new Error(`Unsupported file type: ${file.mimetype}`));
+  },
 });
 
 const router = Router();
@@ -41,7 +59,7 @@ router.use("/connectors", kbConnectorRoutes);
 // ── Typed helpers (used by kbClient.ts in shared agent flows) ──
 router.get("/projects", kbController.listProjects);
 router.post("/projects", validate(createProjectSchema), kbController.createProject);
-router.post("/items/bulk", validate(bulkSaveSchema), kbController.bulkSave);
+router.post("/items/bulk", json({ limit: "10mb" }), validate(bulkSaveSchema), kbController.bulkSave);
 
 // ── Generic JSON proxy ──
 // `*` here captures the whole upstream path. Express 5 surfaces it on

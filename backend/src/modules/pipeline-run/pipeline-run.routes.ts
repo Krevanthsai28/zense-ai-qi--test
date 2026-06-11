@@ -1,15 +1,23 @@
 import { Router } from "express";
 import { z } from "zod";
 import multer from "multer";
+import rateLimit from "express-rate-limit";
 import { pipelineRunController } from "./pipeline-run.controller.js";
 import { validate } from "../../middlewares/validate.middleware.js";
 import { agentOutputRunRoutes } from "../agent-output/agent-output.routes.js";
+
+const executeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // In-memory parsing — files are forwarded straight to upstream, never written
 // to disk. 50 MB per file should cover BRD docs / log dumps / etc.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 20 },
 });
 
 const agentSnapshotSchema = z.object({
@@ -39,19 +47,27 @@ const executeAgentSchema = z.object({
 const runRouter = Router();
 runRouter.get("/:id", pipelineRunController.getById);
 runRouter.post("/:id/complete", validate(completeSchema), pipelineRunController.complete);
-runRouter.post("/:id/execute", validate(executePipelineSchema), pipelineRunController.executePipeline);
+runRouter.post(
+  "/:id/execute",
+  executeLimiter,
+  validate(executePipelineSchema),
+  pipelineRunController.executePipeline,
+);
 runRouter.post(
   "/:runId/agents/:agentCode/execute",
+  executeLimiter,
   validate(executeAgentSchema),
   pipelineRunController.executeAgent,
 );
 runRouter.post(
   "/:runId/agents/:agentCode/stream",
+  executeLimiter,
   validate(executeAgentSchema),
   pipelineRunController.streamAgent,
 );
 runRouter.post(
   "/:runId/agents/:agentCode/execute-multipart",
+  executeLimiter,
   upload.any(), // accepts any file fields; text fields land in req.body
   pipelineRunController.executeAgentMultipart,
 );

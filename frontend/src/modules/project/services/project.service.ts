@@ -321,20 +321,15 @@ export async function getCurrentPipelineRunAsync(
 
 // ─── Backwards-compat shims (deprecated, used by not-yet-migrated callers) ─
 
+import { getProjectsCache, setProjectsCache } from "./projects-cache";
+
 /**
- * @deprecated Use `getProjectsAsync(sectorId)`. Returns a stale localStorage
- * snapshot to keep legacy components rendering during the migration window.
- * Will return `[]` once backend cutover is finalized.
+ * @deprecated Use `getProjectsAsync(sectorId)`. Returns the in-memory cache
+ * populated by callers that have already fetched from the backend.
  */
 export function getProjects(): Project[] {
   if (typeof window === "undefined") return [];
-  try {
-    const stored = localStorage.getItem("zenseai_projects");
-    if (stored) return JSON.parse(stored);
-  } catch {
-    /* ignore */
-  }
-  return [];
+  return getProjectsCache() as unknown as Project[];
 }
 
 /**
@@ -346,5 +341,5 @@ export function getProject(projectId: string): Project | null {
 
 export function clearAllProjects(): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("zenseai_projects");
+  setProjectsCache([]);
 }

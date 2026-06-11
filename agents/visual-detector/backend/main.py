@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,17 +9,43 @@ from app.core.logging import configure_logging
 from app.core.paths import ensure_dirs
 from app.core.settings import settings
 from app.repositories import db as pg_db
+from app.services import workspace_service
 from app.api.routes import health, runs, reports, artifacts, analysis, comparison, cloud_devices
 
 configure_logging()
+
+_WORKSPACE_SWEEP_INTERVAL_SECONDS = 1800  # 30 min
+
+
+async def _orphan_workspace_sweeper():
+    log = logging.getLogger(__name__)
+    while True:
+        try:
+            await asyncio.sleep(_WORKSPACE_SWEEP_INTERVAL_SECONDS)
+            removed_ws = await asyncio.to_thread(workspace_service.sweep_orphan_workspaces)
+            removed_eph = await asyncio.to_thread(workspace_service.sweep_ephemeral_runs)
+            if removed_ws or removed_eph:
+                log.info("Sweep removed %d workspace(s), %d ephemeral run(s)", removed_ws, removed_eph)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Sweep failed: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_dirs()
     await pg_db.init_pool()
-    yield
-    await pg_db.close_pool()
+    sweeper_task = asyncio.create_task(_orphan_workspace_sweeper())
+    try:
+        yield
+    finally:
+        sweeper_task.cancel()
+        try:
+            await sweeper_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        await pg_db.close_pool()
 
 
 app = FastAPI(

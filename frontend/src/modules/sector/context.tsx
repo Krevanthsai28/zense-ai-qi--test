@@ -4,13 +4,14 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
 import type { SectorConfig, SectorId } from "./types";
 import { SECTORS } from "./config";
 import {
-  getSelectedSector,
+  getSelectedSectorAsync,
   setSelectedSector as persistSector,
   clearSelectedSector,
 } from "./service";
@@ -30,16 +31,20 @@ const SectorContext = createContext<SectorContextValue>({
 });
 
 export function SectorProvider({ children }: { children: ReactNode }) {
-  const [sector, setSectorState] = useState<SectorId | null>(() => getSelectedSector());
+  const [sector, setSectorState] = useState<SectorId | null>(null);
+
+  useEffect(() => {
+    void getSelectedSectorAsync().then((id) => setSectorState(id));
+  }, []);
 
   const setSector = useCallback((id: SectorId) => {
-    persistSector(id);
     setSectorState(id);
+    void persistSector(id);
   }, []);
 
   const clearSector = useCallback(() => {
-    clearSelectedSector();
     setSectorState(null);
+    void clearSelectedSector();
   }, []);
 
   const sectorConfig = sector ? SECTORS[sector] : null;

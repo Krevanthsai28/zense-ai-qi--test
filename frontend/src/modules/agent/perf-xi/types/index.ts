@@ -478,6 +478,8 @@ export interface ScriptAutomationConfig {
   testDataFile?: File;
   /** Optional base URL for the application under test */
   baseUrl?: string;
+  /** Optional HAR file recorded from browser DevTools (WebApp only) */
+  harFile?: File;
   llmProviderId?: string;
   llmModel?: string;
   llmTemperature?: number;
@@ -503,6 +505,23 @@ export interface CrawlResult {
   crawl_mode: "live" | "inference";
   enrichment: Record<string, unknown>;
   enrichment_url?: string;
+}
+
+// ── HAR auto-capture types ────────────────────────────────────────────────────
+
+export interface HarCaptureConfig {
+  journeyId: string;
+  appUrl: string;
+  username?: string;
+  password?: string;
+  timeoutMs?: number;
+}
+
+export interface HarCaptureResult {
+  journey_id: string;
+  app_url: string;
+  entry_count: number;
+  har_url: string;
 }
 
 // ── Agent 2 output types ─────────────────────────────────────────────────────
