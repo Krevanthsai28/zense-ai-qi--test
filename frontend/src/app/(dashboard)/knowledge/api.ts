@@ -665,6 +665,52 @@ function findFieldValue(metadata: Record<string, unknown>, keys: string[]): stri
   return null;
 }
 
+function findFieldValues(metadata: Record<string, unknown>, keys: string[]): string[] {
+  const normalizedKeys = new Set(keys.map((key) => normalizeToken(key).replace(/\s+/g, '')));
+  const stack: unknown[] = [metadata];
+  const values: string[] = [];
+  let guard = 0;
+
+  while (stack.length > 0 && guard < 300) {
+    guard += 1;
+    const current = stack.pop();
+    if (!current || typeof current !== 'object') continue;
+
+    for (const [rawKey, rawValue] of Object.entries(current as Record<string, unknown>)) {
+      const key = normalizeToken(rawKey).replace(/\s+/g, '');
+      if (normalizedKeys.has(key)) {
+        if (typeof rawValue === 'string') {
+          const resolved = asString(rawValue);
+          if (resolved) values.push(resolved);
+        } else if (Array.isArray(rawValue)) {
+          for (const item of rawValue) {
+            if (typeof item === 'string') {
+              const resolved = asString(item);
+              if (resolved) values.push(resolved);
+            } else if (item && typeof item === 'object') {
+              const obj = item as Record<string, unknown>;
+              const guess =
+                asString(obj.name as unknown) ??
+                asString(obj.label as unknown) ??
+                asString(obj.value as unknown) ??
+                asString(obj.id as unknown);
+              if (guess) values.push(guess);
+            }
+          }
+        }
+      }
+
+      if (Array.isArray(rawValue)) {
+        for (const item of rawValue) stack.push(item);
+      } else if (rawValue && typeof rawValue === 'object') {
+        stack.push(rawValue);
+      }
+    }
+  }
+
+  return values;
+}
+
 function findByRegex(text: string | null | undefined, regex: RegExp): string | null {
   if (!text) return null;
   const match = text.match(regex);
@@ -673,6 +719,16 @@ function findByRegex(text: string | null | undefined, regex: RegExp): string | n
 }
 
 const GENERIC_LABELS = new Set([
+  'application',
+  'applications',
+  'system',
+  'systems',
+  'platform',
+  'platforms',
+  'solution',
+  'solutions',
+  'product',
+  'products',
   'module',
   'modules',
   'component',
@@ -914,7 +970,67 @@ function cleanComponentCandidate(value: string): string | null {
   if (!semantic && wordCount > 5) return null;
 
   const label = pickMeaningfulLabel(compact);
-  return label;
+  if (!label) return null;
+  return canonicalizeComponentLabel(label);
+}
+
+function canonicalizeComponentLabel(value: string | null | undefined): string | null {
+  const raw = sanitizeLabelCandidate(value);
+  if (!raw) return null;
+  const normalized = normalizeToken(raw)
+    .replace(/\b(module|service|screen|page|workflow|flow|upload|portal|app)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return null;
+  const titled = titleCase(normalized);
+  if (isLowQualityLabel(titled)) return null;
+  return titled;
+}
+
+function canonicalizeModuleLabel(value: string | null | undefined): string | null {
+  const raw = sanitizeLabelCandidate(value);
+  if (!raw) return null;
+
+  const normalized = normalizeToken(raw)
+    .replace(/\b(module|modules|application|system|platform|solution|product|domain|area|workflow|flow|app)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!normalized) return null;
+  const titled = titleCase(normalized);
+  if (isLowQualityLabel(titled)) return null;
+  return titled;
+}
+
+function componentDedupKey(value: string): string {
+  return normalizeToken(value)
+    .replace(/\b(module|modules|service|services|screen|screens|page|pages|workflow|flow|upload|uploads|portal|app)\b/g, ' ')
+    .replace(/\s+/g, '');
+}
+
+function dedupeComponentLabels(values: string[]): string[] {
+  const unique = new Map<string, string>();
+
+  for (const value of values) {
+    const canonical = canonicalizeComponentLabel(value);
+    if (!canonical) continue;
+    const key = componentDedupKey(canonical);
+    if (!key) continue;
+
+    const existing = unique.get(key);
+    if (!existing) {
+      unique.set(key, canonical);
+      continue;
+    }
+
+    const existingLen = existing.length;
+    const canonicalLen = canonical.length;
+    if (canonicalLen < existingLen) {
+      unique.set(key, canonical);
+    }
+  }
+
+  return Array.from(unique.values());
 }
 
 function extractComponentsFromContent(content: string | null | undefined): string[] {
@@ -970,13 +1086,43 @@ function inferModuleFromIdentifiers(item: KnowledgeItem): string | null {
   return null;
 }
 
+function inferModuleFromDocumentStem(item: KnowledgeItem): string | null {
+  const stem = getDocumentStem(item);
+  if (!stem) return null;
+  const candidate = pickMeaningfulLabel(stem);
+  if (!candidate) return null;
+  const canonical = canonicalizeModuleLabel(candidate) ?? candidate;
+  if (isLowQualityLabel(canonical)) return null;
+  if (isGenericPlaceholderLabel(canonical)) return null;
+  return canonical;
+}
+
+function inferComponentFromDocumentStem(item: KnowledgeItem): string | null {
+  const stem = getDocumentStem(item);
+  if (!stem) return null;
+  const candidate = pickMeaningfulLabel(stem);
+  if (!candidate) return null;
+  const canonical = canonicalizeComponentLabel(candidate) ?? candidate;
+  if (isLowQualityLabel(canonical)) return null;
+  if (isGenericPlaceholderLabel(canonical)) return null;
+  return canonical;
+}
+
 function inferModuleName(item: KnowledgeItem): string {
   const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const metadataTags = findFieldValues(metadata, ['labels', 'tags', 'domains', 'features', 'modules']);
+
+  const fromMetadataTags = acceptCandidateForItem(
+    pickMeaningfulLabel(...metadataTags),
+    item,
+  );
+  if (fromMetadataTags) return canonicalizeModuleLabel(fromMetadataTags) ?? fromMetadataTags;
+
   const fromContentPattern = acceptCandidateForItem(extractModuleFromContent(item.content), item);
-  if (fromContentPattern) return fromContentPattern;
+  if (fromContentPattern) return canonicalizeModuleLabel(fromContentPattern) ?? fromContentPattern;
 
   const fromIdentifiers = acceptCandidateForItem(inferModuleFromIdentifiers(item), item);
-  if (fromIdentifiers) return fromIdentifiers;
+  if (fromIdentifiers) return canonicalizeModuleLabel(fromIdentifiers) ?? fromIdentifiers;
 
   // Skip 'area' field as it typically refers to functional areas, not business domains
   const fromMetadata = acceptCandidateForItem(pickMeaningfulLabel(
@@ -987,19 +1133,19 @@ function inferModuleName(item: KnowledgeItem): string {
     findByRegex((item.content ?? '').slice(0, 2000), /(?:module|feature|domain)\s*[:\-]\s*([^\n|,]{2,60})/i),
   ), item);
 
-  if (fromMetadata) return fromMetadata;
+  if (fromMetadata) return canonicalizeModuleLabel(fromMetadata) ?? fromMetadata;
 
   const fromHeading = acceptCandidateForItem(inferFromHeading(item.content, 'module'), item);
-  if (fromHeading) return fromHeading;
+  if (fromHeading) return canonicalizeModuleLabel(fromHeading) ?? fromHeading;
 
   const fromLocation = acceptCandidateForItem(pickMeaningfulLabel(
     extractLabelFromLocation(asString(metadata.path as unknown)),
     extractLabelFromLocation(item.externalUrl),
   ), item);
-  if (fromLocation) return fromLocation;
+  if (fromLocation) return canonicalizeModuleLabel(fromLocation) ?? fromLocation;
 
   const fromTitle = acceptCandidateForItem(deriveModuleFromTitle(item.title), item);
-  if (fromTitle) return fromTitle;
+  if (fromTitle) return canonicalizeModuleLabel(fromTitle) ?? fromTitle;
 
   const rawPath = pickMeaningfulLabel(
     asString(metadata.path as unknown),
@@ -1015,12 +1161,16 @@ function inferModuleName(item: KnowledgeItem): string {
     }
   }
 
-  // No valid module extracted - use content type as fallback instead of generic 'Functional Area'
+  const fromDocumentStem = inferModuleFromDocumentStem(item);
+  if (fromDocumentStem) return fromDocumentStem;
+
+  // No valid module extracted - avoid generic placeholders so graph can still group docs
   const fallbackType = typeof item.contentType === 'string' && item.contentType.length > 0
     ? item.contentType
     : 'knowledge_item';
   const contentTypeLabel = titleCase(fallbackType.replace(/_/g, ' '));
-  return contentTypeLabel.length > 3 ? contentTypeLabel : 'Knowledge Item';
+  if (contentTypeLabel.length > 3 && !isGenericPlaceholderLabel(contentTypeLabel)) return contentTypeLabel;
+  return 'Imported Knowledge';
 }
 
 function inferComponentName(item: KnowledgeItem): string {
@@ -1064,13 +1214,28 @@ function inferComponentName(item: KnowledgeItem): string {
 }
 
 function inferComponentNames(item: KnowledgeItem): string[] {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const fromMetadataList = dedupeComponentLabels(
+    findFieldValues(metadata, ['components', 'component', 'component_name', 'componentName', 'screens', 'pages', 'services'])
+      .map((value) => acceptCandidateForItem(value, item))
+      .map((value) => canonicalizeComponentLabel(value ?? null))
+      .filter((value): value is string => Boolean(value)),
+  );
+  if (fromMetadataList.length > 0) return fromMetadataList;
+
   const fromContent = extractComponentsFromContent(item.content)
     .map((value) => acceptCandidateForItem(value, item))
+    .map((value) => canonicalizeComponentLabel(value ?? null))
     .filter((value): value is string => Boolean(value));
-  if (fromContent.length > 0) return fromContent;
+  if (fromContent.length > 0) return dedupeComponentLabels(fromContent);
 
-  const single = acceptCandidateForItem(inferComponentName(item), item);
-  return single ? [single] : ['Core Service'];
+  const single = canonicalizeComponentLabel(acceptCandidateForItem(inferComponentName(item), item));
+  if (single) return [single];
+
+  const fromDocumentStem = inferComponentFromDocumentStem(item);
+  if (fromDocumentStem) return [fromDocumentStem];
+
+  return ['Primary Capability'];
 }
 
 function isAmbiguousModuleLabel(label: string | null | undefined): boolean {
@@ -1089,7 +1254,8 @@ function isAmbiguousModuleLabel(label: string | null | undefined): boolean {
     'unclassified',
     'artifact',
   ]);
-  return ambiguous.has(compact);
+  if (ambiguous.has(compact)) return true;
+  return /^(application|system|platform|solution|product)(module|modules)?$/.test(compact);
 }
 
 function isAmbiguousComponentLabel(label: string | null | undefined): boolean {
@@ -1128,43 +1294,46 @@ function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | nul
 async function normalizeAmbiguousLabelsWithLLM(
   items: KnowledgeItem[],
 ): Promise<Map<string, LabelNormalization>> {
+  const MAX_LLM_ITEMS = 24;
+  const BATCH_SIZE = 8;
   const ambiguousItems = items
     .map((item) => {
       const moduleCandidate = inferModuleName(item);
       const componentCandidates = inferComponentNames(item);
       const needsModule = isAmbiguousModuleLabel(moduleCandidate);
       const needsComponent = componentCandidates.some((value) => isAmbiguousComponentLabel(value));
+      const hasUsefulContent = (item.content ?? '').trim().length >= 80;
       return {
         item,
         moduleCandidate,
         componentCandidates,
         needsModule,
         needsComponent,
+        hasUsefulContent,
       };
     })
-    .filter((row) => row.needsModule || row.needsComponent)
-    .slice(0, 60);
+    .filter((row) => (row.needsModule || row.needsComponent) && row.hasUsefulContent)
+    .slice(0, MAX_LLM_ITEMS);
 
   if (ambiguousItems.length === 0) return new Map();
 
   const normalized = new Map<string, LabelNormalization>();
-  const batchSize = 20;
 
-  for (let index = 0; index < ambiguousItems.length; index += batchSize) {
-    const batch = ambiguousItems.slice(index, index + batchSize);
+  for (let index = 0; index < ambiguousItems.length; index += BATCH_SIZE) {
+    const batch = ambiguousItems.slice(index, index + BATCH_SIZE);
     const payload = batch.map((row) => ({
       id: row.item.id,
       title: row.item.title,
       contentType: row.item.contentType,
       moduleCandidate: row.moduleCandidate,
       componentCandidates: row.componentCandidates,
-      contentHead: (row.item.content ?? '').slice(0, 420),
+      contentHead: (row.item.content ?? '').slice(0, 220),
     }));
 
     try {
       const result = await apiPost<{ content: string }>('/llm/complete', {
         temperature: 0,
-        maxTokens: 1600,
+        maxTokens: 800,
         messages: [
           {
             role: 'system',
@@ -1271,6 +1440,35 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
   const normalized = normalizeContentType(item.contentType);
   if (normalized !== 'documentation') return normalized;
 
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const issueType = normalizeToken(
+    String(
+      metadata.issue_type ??
+      metadata.issueType ??
+      metadata.type ??
+      metadata.ticket_type ??
+      '',
+    ),
+  );
+  if (/(bug|defect|incident|production issue)/.test(issueType)) {
+    return 'bug';
+  }
+  if (/(test|qa|uat|validation)/.test(issueType)) {
+    return 'test_case';
+  }
+  if (/(story|user story)/.test(issueType)) {
+    return 'user_story';
+  }
+  if (/(epic|feature|requirement)/.test(issueType)) {
+    return 'requirement';
+  }
+
+  const externalToken = normalizeToken(item.externalId ?? '').replace(/\s+/g, '');
+  if (/^tc[-_]?\d+/.test(externalToken)) return 'test_case';
+  if (/^(bug|defect)[-_]?\d+/.test(externalToken)) return 'bug';
+  if (/^(us|story)[-_]?\d+/.test(externalToken)) return 'user_story';
+  if (/^req[-_]?\d+/.test(externalToken)) return 'requirement';
+
   const title = normalizeToken(item.title ?? '');
   const external = normalizeToken(item.externalId ?? '');
   const content = normalizeToken((item.content ?? '').slice(0, 600));
@@ -1309,6 +1507,16 @@ function isGenericPlaceholderLabel(label: string): boolean {
     'document',
     'documentation',
     'unknown',
+    'application',
+    'applicationmodule',
+    'system',
+    'systemmodule',
+    'platform',
+    'platformmodule',
+    'solution',
+    'solutionmodule',
+    'product',
+    'productmodule',
   ]);
   return generics.has(compact);
 }
@@ -1415,9 +1623,12 @@ function buildKnowledgeGraph(
     const llmComponents = (
       (llmLabel?.components ?? [])
         .map((value) => acceptCandidateForItem(value, item))
+        .map((value) => canonicalizeComponentLabel(value ?? null))
         .filter((value): value is string => Boolean(value))
     );
-    const resolvedComponents = llmComponents.length > 0 ? llmComponents : inferredComponentNames;
+    const resolvedComponents = dedupeComponentLabels(
+      llmComponents.length > 0 ? llmComponents : inferredComponentNames,
+    );
     const { componentIds } = addModuleComponentNodes(graph, item, moduleName, resolvedComponents);
 
     for (const componentId of componentIds) {
@@ -1428,9 +1639,7 @@ function buildKnowledgeGraph(
 
   for (const groupItems of groupedByComponent.values()) {
     attachInferredTypeLinks(graph, groupItems, 'requirement', 'user_story', 'refines_to');
-    attachInferredTypeLinks(graph, groupItems, 'user_story', 'test_case', 'validated_by');
-    attachInferredTypeLinks(graph, groupItems, 'test_case', 'bug', 'detects');
-    attachInferredTypeLinks(graph, groupItems, 'requirement', 'test_case', 'covered_by');
+    // Test case and defect links removed from FE display (retained in backend traceability)
   }
 
   for (const item of items) {

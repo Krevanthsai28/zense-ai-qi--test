@@ -152,16 +152,59 @@ class JiraConnector(BaseConnector):
         jql = self._build_jql(since)
 
         while True:
-            response = await self.client.get(
-                f"{self.base_url}/search",
-                params={
-                    "jql": jql,
-                    "startAt": start_at,
-                    "maxResults": max_results,
-                    "expand": "renderedFields",
-                    "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
-                },
-            )
+            payload = {
+                "jql": jql,
+                "startAt": start_at,
+                "maxResults": max_results,
+                "expand": ["renderedFields"],
+                "fields": [
+                    "summary",
+                    "description",
+                    "issuetype",
+                    "status",
+                    "priority",
+                    "created",
+                    "updated",
+                    "assignee",
+                    "reporter",
+                    "parent",
+                    "subtasks",
+                    "comment",
+                    "attachment",
+                    "labels",
+                    "components",
+                    "issuelinks",
+                ],
+            }
+
+            response = await self.client.post(f"{self.base_url}/search", json=payload)
+
+            # Jira Cloud can deprecate /search on some tenants. Try compatible
+            # fallbacks before failing.
+            if response.status_code in (404, 405, 410):
+                response = await self.client.get(
+                    f"{self.base_url}/search",
+                    params={
+                        "jql": jql,
+                        "startAt": start_at,
+                        "maxResults": max_results,
+                        "expand": "renderedFields",
+                        "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
+                    },
+                )
+
+            if response.status_code in (404, 405, 410):
+                response = await self.client.get(
+                    f"{self.base_url}/search/jql",
+                    params={
+                        "jql": jql,
+                        "startAt": start_at,
+                        "maxResults": max_results,
+                        "expand": "renderedFields",
+                        "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
+                    },
+                )
+
             response.raise_for_status()
             data = response.json()
 

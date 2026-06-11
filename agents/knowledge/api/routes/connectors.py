@@ -218,8 +218,13 @@ def _map_connector_content_type(raw_type: str) -> DBContentType:
     normalized = (raw_type or "").strip().lower()
     mapping = {
         "requirement": DBContentType.REQUIREMENT,
+        "epic": DBContentType.REQUIREMENT,
+        "feature": DBContentType.REQUIREMENT,
         "user_story": DBContentType.USER_STORY,
         "story": DBContentType.USER_STORY,
+        "task": DBContentType.USER_STORY,
+        "sub-task": DBContentType.USER_STORY,
+        "sub_task": DBContentType.USER_STORY,
         "test_case": DBContentType.TEST_CASE,
         "test": DBContentType.TEST_CASE,
         "test_scenario": DBContentType.TEST_SCENARIO,
@@ -293,6 +298,25 @@ def _mask_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
         else:
             out[k] = v
     return out
+
+
+def _is_masked_secret_placeholder(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    trimmed = value.strip()
+    if not trimmed:
+        return False
+    return trimmed.startswith("\u2022\u2022\u2022\u2022") or trimmed.startswith("****")
+
+
+def _sanitize_incoming_credentials(creds: Dict[str, Any]) -> Dict[str, Any]:
+    sanitized: Dict[str, Any] = {}
+    for key, value in (creds or {}).items():
+        key_l = key.lower()
+        if key_l in _SECRET_KEYS and _is_masked_secret_placeholder(value):
+            continue
+        sanitized[key] = value
+    return sanitized
 
 
 def _connector_config_for_response(data_source: "DataSource") -> tuple[Dict[str, Any], Dict[str, Any]]:
@@ -472,7 +496,9 @@ async def sync_connector(
     if request and request.credentials is not None:
         cfg = dict(_read_connector_config(data_source) or {})
         existing_creds = dict(cfg.get("credentials") or {})
-        incoming_creds = _normalize_credentials(request.credentials.model_dump(exclude_none=True))
+        incoming_creds = _sanitize_incoming_credentials(
+            _normalize_credentials(request.credentials.model_dump(exclude_none=True))
+        )
         existing_creds.update(incoming_creds)
         cfg["credentials"] = existing_creds
         data_source.connection_config = cfg
@@ -562,7 +588,14 @@ async def sync_connector(
 
         # Batch embed
         if items_to_embed:
-            texts = [item.content[:2000] for (item, _, _, _) in items_to_embed]
+            texts = []
+            for (item, _, _, _) in items_to_embed:
+                text = (item.content or "").strip()
+                if not text:
+                    text = (item.title or "").strip()
+                if not text:
+                    text = "(empty content)"
+                texts.append(text[:2000])
             try:
                 embeddings = await embedding_service.embed_texts(texts)
             except Exception as e:
@@ -774,7 +807,9 @@ async def update_connector(
         cfg = dict(_read_connector_config(data_source) or {})
         if request.credentials is not None:
             existing_creds = dict(cfg.get("credentials") or {})
-            new_creds = request.credentials.model_dump(exclude_none=True)
+            new_creds = _sanitize_incoming_credentials(
+                _normalize_credentials(request.credentials.model_dump(exclude_none=True))
+            )
             existing_creds.update(new_creds)
             cfg["credentials"] = existing_creds
         if request.filters is not None:

@@ -24,7 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { RefreshCw, RotateCcw, Share2, Columns2 } from 'lucide-react';
+import { RefreshCw, RotateCcw, Share2, Columns2, Maximize2, Minimize2, Expand } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { getKnowledgeGraph, listItems } from '../api';
 import type { GraphNode, KnowledgeGraph } from '../types';
 
@@ -57,9 +58,6 @@ const RELATION_LEGEND: Array<{ key: string; description: string }> = [
   { key: 'contains', description: 'Module contains component' },
   { key: 'maps_to', description: 'Component maps to artifact' },
   { key: 'refines_to', description: 'Requirement refines to user story' },
-  { key: 'validated_by', description: 'User story validated by test case' },
-  { key: 'covered_by', description: 'Requirement covered by test case' },
-  { key: 'detects', description: 'Test case detects defect' },
   { key: 'trace_link', description: 'Explicit traceability link from KB' },
   { key: 'referenced_in', description: 'Identifier reference found in content' },
 ];
@@ -68,6 +66,7 @@ function colorForNode(kind: string): string {
   return NODE_COLORS[kind] ?? NODE_COLORS.default;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function positionInRing(index: number, total: number, radius: number, centerX = 0, centerY = 0) {
   const safeTotal = Math.max(total, 1);
   const angle = ((Math.PI * 2) / safeTotal) * index;
@@ -77,16 +76,40 @@ function positionInRing(index: number, total: number, radius: number, centerX = 
   };
 }
 
+function positionInLane(index: number, total: number, x: number, top = 40, rowGap = 96) {
+  const safeTotal = Math.max(total, 1);
+  const laneHeight = (safeTotal - 1) * rowGap;
+  const centeredStart = top - laneHeight / 2 + 260;
+  return {
+    x,
+    y: centeredStart + index * rowGap,
+  };
+}
+
 function toFlowNodes(
   graph: KnowledgeGraph,
   selectedNodeId: string | null,
   highlightedNodes: Set<string>,
+  expandedSpacing: boolean,
 ): Node[] {
-  const modules = graph.nodes.filter((node) => node.type === 'module');
-  const components = graph.nodes.filter((node) => node.type === 'component');
-  const artifacts = graph.nodes.filter(
-    (node) => node.type !== 'module' && node.type !== 'component',
-  );
+  const byLabel = (a: GraphNode, b: GraphNode) => (a.label || a.id).localeCompare(b.label || b.id);
+  const modules = graph.nodes.filter((node) => node.type === 'module').sort(byLabel);
+  const components = graph.nodes.filter((node) => node.type === 'component').sort(byLabel);
+  const requirements = graph.nodes.filter((node) => node.type === 'requirement').sort(byLabel);
+  const userStories = graph.nodes.filter((node) => node.type === 'user_story').sort(byLabel);
+  const testCases = graph.nodes.filter((node) => node.type === 'test_case').sort(byLabel);
+  const defects = graph.nodes.filter((node) => node.type === 'bug').sort(byLabel);
+  const otherArtifacts = graph.nodes
+    .filter(
+      (node) =>
+        node.type !== 'module' &&
+        node.type !== 'component' &&
+        node.type !== 'requirement' &&
+        node.type !== 'user_story' &&
+        node.type !== 'test_case' &&
+        node.type !== 'bug',
+    )
+    .sort(byLabel);
 
   const nodeWidth = 230;
   const mkNode = (
@@ -135,18 +158,58 @@ function toFlowNodes(
     };
   };
 
-   // Increase ring radii to avoid overlaps and improve visibility
-   const moduleNodes = modules.map((node, index) =>
-     mkNode(node, positionInRing(index, modules.length, 200)),
-   );
-   const componentNodes = components.map((node, index) =>
-     mkNode(node, positionInRing(index, components.length, 500)),
-   );
-   const artifactNodes = artifacts.map((node, index) =>
-     mkNode(node, positionInRing(index, artifacts.length, 800)),
-   );
+  const laneX = expandedSpacing
+    ? {
+        module: 80,
+        component: 500,
+        requirement: 980,
+        userStory: 1460,
+        testCase: 1940,
+        defect: 2420,
+        other: 2900,
+      }
+    : {
+        module: 80,
+        component: 380,
+        requirement: 760,
+        userStory: 1040,
+        testCase: 1320,
+        defect: 1600,
+        other: 1880,
+      };
+  const rowGap = expandedSpacing ? 122 : 96;
 
-  return [...moduleNodes, ...componentNodes, ...artifactNodes];
+  const moduleNodes = modules.map((node, index) =>
+    mkNode(node, positionInLane(index, modules.length, laneX.module, 40, rowGap)),
+  );
+  const componentNodes = components.map((node, index) =>
+    mkNode(node, positionInLane(index, components.length, laneX.component, 40, rowGap)),
+  );
+  const requirementNodes = requirements.map((node, index) =>
+    mkNode(node, positionInLane(index, requirements.length, laneX.requirement, 40, rowGap)),
+  );
+  const userStoryNodes = userStories.map((node, index) =>
+    mkNode(node, positionInLane(index, userStories.length, laneX.userStory, 40, rowGap)),
+  );
+  const testCaseNodes = testCases.map((node, index) =>
+    mkNode(node, positionInLane(index, testCases.length, laneX.testCase, 40, rowGap)),
+  );
+  const defectNodes = defects.map((node, index) =>
+    mkNode(node, positionInLane(index, defects.length, laneX.defect, 40, rowGap)),
+  );
+  const otherArtifactNodes = otherArtifacts.map((node, index) =>
+    mkNode(node, positionInLane(index, otherArtifacts.length, laneX.other, 40, rowGap)),
+  );
+
+  return [
+    ...moduleNodes,
+    ...componentNodes,
+    ...requirementNodes,
+    ...userStoryNodes,
+    ...testCaseNodes,
+    ...defectNodes,
+    ...otherArtifactNodes,
+  ];
 }
 
 function toFlowEdges(
@@ -375,6 +438,7 @@ function buildGraphSideInfo(graph: KnowledgeGraph, items: Array<{ id: string; ti
 
 export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [sideInfo, setSideInfo] = useState<GraphSideInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -382,6 +446,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [selectedComponentId, setSelectedComponentId] = useState<string>('all');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph');
+  const [expandedSpacing, setExpandedSpacing] = useState(false);
+  const [isExpandedView, setIsExpandedView] = useState(false);
 
   const moduleNodes = useMemo(
     () => sortByLabel((graph?.nodes ?? []).filter((node) => node.type === 'module')),
@@ -413,9 +479,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const initialNodes = useMemo(
     () =>
       displayedGraph
-        ? toFlowNodes(displayedGraph, selectedNodeId, highlightedNodes)
+        ? toFlowNodes(displayedGraph, selectedNodeId, highlightedNodes, expandedSpacing)
         : [],
-    [displayedGraph, selectedNodeId, highlightedNodes],
+    [displayedGraph, selectedNodeId, highlightedNodes, expandedSpacing],
   );
   const initialEdges = useMemo(
     () =>
@@ -486,6 +552,19 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     if (!exists) setSelectedNodeId(null);
   }, [displayedGraph, selectedNodeId]);
 
+  useEffect(() => {
+    if (!isExpandedView) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExpandedView(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isExpandedView]);
+
   const selectedNode = useMemo(
     () => displayedGraph?.nodes.find((node) => node.id === selectedNodeId) ?? null,
     [displayedGraph, selectedNodeId],
@@ -545,7 +624,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const artifactCount = (displayedGraph?.nodes.length ?? 0) - moduleCount - componentCount;
 
   return (
-    <Card>
+    <div className={cn(
+      isExpandedView ? 'fixed inset-4 z-50 shadow-2xl rounded-xl overflow-hidden' : 'relative',
+    )}>
+    <Card className={cn(isExpandedView && 'h-full flex flex-col overflow-hidden')}>
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
@@ -558,6 +640,24 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title={expandedSpacing ? 'Normal Spacing' : 'Expand Spacing'}
+              onClick={() => setExpandedSpacing((current) => !current)}
+            >
+              <Expand className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title={isExpandedView ? 'Exit fullscreen' : 'Fullscreen'}
+              onClick={() => setIsExpandedView((current) => !current)}
+            >
+              {isExpandedView ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -635,8 +735,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         <div className="rounded-md border border-blue-200/50 bg-blue-50/40 px-3 py-2 mb-3">
           <p className="text-[11px] font-medium text-blue-900 mb-1">How to Read This Graph</p>
           <p className="text-[11px] text-blue-800 leading-relaxed">
-             <strong>Layout:</strong> Modules (inner ring) &rarr; Components (middle ring) &rarr; Artifacts
-             (outer ring). <strong className="ml-2">Interaction:</strong> Click any node to see related items.
+             <strong>Layout:</strong> Left-to-right lanes — Modules &rarr; Components &rarr; Requirements &rarr; User Stories.
+             <strong className="ml-2">Interaction:</strong> Click any node to see related items.
              Use filters to focus on specific modules or components.
           </p>
         </div>
@@ -692,7 +792,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           </>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className={cn(isExpandedView && 'flex-1 overflow-auto')}>
         {!displayedGraph || displayedGraph.nodes.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground">
             <Share2 className="h-12 w-12 mx-auto mb-4 opacity-50" />
@@ -700,23 +800,29 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             <p className="text-sm">Upload/ingest module-component-linked content to populate graph relations</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4">
-            <div>
-              {viewMode === 'graph' ? (
-                <div className="h-[620px] rounded-lg border border-border/50 overflow-hidden bg-background/40">
-                  <ReactFlow
-                    nodes={nodes}
-                    edges={edges}
-                    onNodesChange={onNodesChange}
-                    onEdgesChange={onEdgesChange}
-                    onNodeClick={handleNodeClick}
-                    fitView
+          <div>
+            {viewMode === 'graph' ? (
+                <>
+                  <div
+                    className={cn(
+                      'rounded-lg border border-border/50 overflow-hidden bg-background/40',
+                      isExpandedView ? 'h-[calc(100vh-14rem)]' : 'h-[620px]',
+                    )}
                   >
-                    <MiniMap pannable zoomable />
-                    <Controls showInteractive={false} />
-                    <Background />
-                  </ReactFlow>
-                </div>
+                    <ReactFlow
+                      nodes={nodes}
+                      edges={edges}
+                      onNodesChange={onNodesChange}
+                      onEdgesChange={onEdgesChange}
+                      onNodeClick={handleNodeClick}
+                      fitView
+                    >
+                      <MiniMap pannable zoomable />
+                      <Controls showInteractive={false} />
+                      <Background />
+                    </ReactFlow>
+                  </div>
+                </>
               ) : (
                 <div className="rounded-lg border border-border/60 overflow-hidden">
                   <div className="grid grid-cols-12 bg-muted/40 px-3 py-2 text-xs font-medium">
@@ -743,35 +849,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                   </div>
                 </div>
               )}
-            </div>
-
-            <div className="space-y-3">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Tests & Defects</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex gap-2 mb-3">
-                    <Badge variant="secondary">Test Cases: {sideInfo?.typeCounts?.test_case ?? 0}</Badge>
-                    <Badge variant="secondary">Defects: {sideInfo?.typeCounts?.bug ?? 0}</Badge>
-                  </div>
-                  <div className="space-y-1.5 max-h-[280px] overflow-auto">
-                    {(sideInfo?.testCasesAndDefects ?? []).slice(0, 25).map((entry) => (
-                      <div key={entry.id} className="rounded border px-2 py-1.5 text-xs">
-                        <div className="truncate" title={entry.title}>{entry.title}</div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5">{entry.contentType}</div>
-                      </div>
-                    ))}
-                    {(sideInfo?.testCasesAndDefects ?? []).length === 0 && (
-                      <p className="text-xs text-muted-foreground">No test/defect artifacts detected</p>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
           </div>
         )}
       </CardContent>
     </Card>
+    </div>
   );
 }

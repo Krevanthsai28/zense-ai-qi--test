@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import {
   X, Send, Sparkles, RotateCcw, Loader2, ThumbsUp, ThumbsDown,
   MessageSquare, Check, Copy, Download, Search, Zap, Clock,
-  ChevronDown, Database, Brain, BookOpen, ExternalLink, AlertTriangle, Settings,
+  ChevronDown, Database, Brain, BookOpen, AlertTriangle, Settings,
 } from "lucide-react";
 import { saveFeedback, updateFeedbackCorrection, getRecentCorrections } from "../services/ria-feedback.service";
 import { buildProjectContext } from "../services/ria-project-context.service";
@@ -424,7 +424,6 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
     clearSuggestion,
   } = useRia();
   const { sector } = useSector();
-  const theme = sector ? SECTOR_THEME[sector] : DEFAULT_THEME;
 
   const effectiveProjectId = activeProjectId || (() => {
     if (typeof window === "undefined") return "";
@@ -447,6 +446,9 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   const [pendingRAGMeta, setPendingRAGMeta] = useState<RiaRAGMetadata | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const uiSector = hasMounted ? sector : null;
+  const theme = uiSector ? SECTOR_THEME[uiSector] : DEFAULT_THEME;
 
   // Hydrate from localStorage after mount (avoids hydration mismatch)
   useEffect(() => {
@@ -475,11 +477,18 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
   useEffect(() => {
     if (hasMounted && isOpen) {
       const ready = isRiaConfigured();
-      if (ready !== riaReady) {
-        setRiaReady(ready);
-        if (ready && messages.length === 1 && messages[0].role === "assistant" && messages[0].content.includes("need to be configured")) {
-          setMessages([]);
-        }
+      setRiaReady(ready);
+      if (ready) {
+        setMessages((prev) => {
+          if (
+            prev.length === 1 &&
+            prev[0].role === "assistant" &&
+            prev[0].content.includes("need to be configured")
+          ) {
+            return [];
+          }
+          return prev;
+        });
       }
     }
   }, [isOpen, hasMounted]);
@@ -520,18 +529,18 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
     return null;
   })();
   const suggestions = agentSuggestions
-    || (sector ? SECTOR_SUGGESTIONS[sector] || DEFAULT_SUGGESTIONS : DEFAULT_SUGGESTIONS);
+    || (uiSector ? SECTOR_SUGGESTIONS[uiSector] || DEFAULT_SUGGESTIONS : DEFAULT_SUGGESTIONS);
   const showSuggestions = messages.length <= 1 && !isStreaming;
 
   // Reset on sector change
-  const prevSectorRef = useRef(sector);
+  const prevSectorRef = useRef(uiSector);
   useEffect(() => {
-    if (prevSectorRef.current !== sector) {
-      prevSectorRef.current = sector;
+    if (prevSectorRef.current !== uiSector) {
+      prevSectorRef.current = uiSector;
       setMessages([]);
       setStreamingText("");
     }
-  }, [sector]);
+  }, [uiSector]);
 
   // Welcome message (only after mount so riaReady reflects real config)
   useEffect(() => {
@@ -549,8 +558,8 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
         hls: "Healthcare & Life Sciences",
         tmt: "Technology, Media & Telecom",
       };
-      const sectorGreeting = sector
-        ? ` I see you're working in **${sectorNames[sector]}** — I've got some domain-specific ideas for you below!`
+      const sectorGreeting = uiSector
+        ? ` I see you're working in **${sectorNames[uiSector]}** — I've got some domain-specific ideas for you below!`
         : "";
       setMessages([{
         role: "assistant",
@@ -558,7 +567,7 @@ export function RiaSidebar({ embedded = false }: RiaSidebarProps = {}) {
         timestamp: new Date().toISOString(),
       }]);
     }
-  }, [hasMounted, isOpen, messages.length, sector, riaReady]);
+  }, [hasMounted, isOpen, messages.length, uiSector, riaReady]);
 
   // Dynamic thinking phase timer
   useEffect(() => {

@@ -4,7 +4,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -31,11 +30,7 @@ const SectorContext = createContext<SectorContextValue>({
 });
 
 export function SectorProvider({ children }: { children: ReactNode }) {
-  const [sector, setSectorState] = useState<SectorId | null>(null);
-
-  useEffect(() => {
-    setSectorState(getSelectedSector());
-  }, []);
+  const [sector, setSectorState] = useState<SectorId | null>(() => getSelectedSector());
 
   const setSector = useCallback((id: SectorId) => {
     persistSector(id);

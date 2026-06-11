@@ -177,7 +177,7 @@ export function ConnectorManager({ projectId }: ConnectorManagerProps) {
                   onChanged={loadConnectors}
                   onSync={() => {
                     toast.info('Syncing connector...', { description: connector.name });
-                    syncConnector(connector.id, { credentials: connector.credentials as Record<string, unknown> })
+                    syncConnector(connector.id)
                       .then(() => { toast.success('Sync complete', { description: connector.name }); loadConnectors(); })
                       .catch(() => toast.error('Sync failed', { description: connector.name }));
                   }}
