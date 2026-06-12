@@ -2,6 +2,20 @@
 
 ZensaAI.QI is an **AI-Powered QA Workflow Platform** — 10+ independent AI agents unified into a single product with a dynamic pipeline builder. Full context: [docs/guidelines/ZensaAI.md](docs/guidelines/ZensaAI.md)
 
+## Pre-Deploy Build Gate (MANDATORY)
+
+Pushing to `main` triggers an auto-deploy on the production VM via the self-hosted GitHub Actions runner (see `docs/DEPLOYMENT.md`). If the build breaks on the runner, production goes down.
+
+**Before** the user merges `development` → `main`, pushes to `main`, or publishes to the VM, you MUST run local production builds and confirm zero errors:
+
+```bash
+cd frontend && npm run build      # Next.js prod build
+cd backend  && npm run build      # tsc
+# Plus any agents in agents/* touched by the merge — check each one's build/typecheck cmd
+```
+
+Run builds in parallel where possible. If anything fails, **fix it and commit the fix to `development`** before the user merges. Surface the result in your response ("frontend ✓, backend ✓ — safe to merge") so the gate is visible.
+
 ## Architecture Overview
 
 ```
