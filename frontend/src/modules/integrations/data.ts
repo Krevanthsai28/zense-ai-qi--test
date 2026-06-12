@@ -40,7 +40,7 @@ export const llmProviders: LLMProvider[] = [
     id: "cohere",
     name: "Cohere",
     description: "Enterprise-focused language AI platform",
-    logo: "https://pbs.twimg.com/profile_images/1650250832909152260/760DZ0cv_400x400.png",
+    logo: "https://raw.githubusercontent.com/lobehub/lobe-icons/refs/heads/master/packages/static-png/dark/cohere-color.png",
     models: ["command-r-plus", "command-r"],
   },
   {

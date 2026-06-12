@@ -490,12 +490,18 @@ export async function validateAgentOutputAsync(
     ?? getAllPipelineData()[projectId]?.outputs[agentId]?.runId
     ?? getAllPipelineData()[projectId]?.outputs[baseAgentCode(agentId)]?.runId;
 
-  if (outputId) {
+  // Only call the validate endpoint when we have a real backend UUID.
+  // Frontend-generated IDs like "run_<timestamp>_<rand>" are localStorage-only
+  // and will always 404 — skip them and go straight to the fallback lookup.
+  const isBackendUUID = (id: string) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+  if (outputId && isBackendUUID(outputId)) {
     try {
       await apiPatch(`/agent-outputs/${outputId}/validate`);
       return;
     } catch {
-      // ID might be a frontend-generated one; fall through to lookup
+      // ID found but validate failed; fall through to lookup
     }
   }
 
