@@ -5,6 +5,18 @@ End-to-end deployment for a Red Hat Enterprise Linux VM, plus the GitHub Actions
 > Every command block in this guide is a single copy-paste-safe snippet.
 > Multi-line blocks use `bash -c '...'` or heredocs so they work when pasted directly into an SSH terminal.
 
+> ## ⚠ Pre-merge build gate
+>
+> A push to `main` auto-deploys to the VM. If the build breaks on the runner, prod goes down. **Before merging `development` → `main`, run local production builds and confirm zero errors:**
+>
+> ```bash
+> cd frontend && npm run build      # Next.js
+> cd backend  && npm run build      # tsc
+> # plus any agents/* touched by the merge
+> ```
+>
+> Fix any failure on `development` before the merge. Never rely on the runner to surface a broken build.
+
 ---
 
 ## This VM at a glance
