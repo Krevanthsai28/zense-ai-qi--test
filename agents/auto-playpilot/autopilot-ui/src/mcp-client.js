@@ -5,8 +5,85 @@
 
 const axios = require('axios');
 const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
 
 const MCP_SERVER_URL = process.env.MCP_SERVER_URL || 'http://localhost:4001/mcp';
+const INPUT_CANDIDATE_SELECTOR = "input:not([type='hidden']), textarea";
+
+// ── HTML5 Input Type Constants ────────────────────────────────────
+const INPUT_TYPE_PASSWORD = 'password';
+const INPUT_TYPE_EMAIL = 'email';
+const INPUT_TYPE_TEXT = 'text';
+const INPUT_TYPE_CHECKBOX = 'checkbox';
+const INPUT_TYPE_RADIO = 'radio';
+const INPUT_TYPE_SUBMIT = 'submit';
+const INPUT_TYPE_BUTTON = 'button';
+const INPUT_TYPE_HIDDEN = 'hidden';
+
+function pickCredentials(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const nested = (obj.credentials && typeof obj.credentials === 'object') ? obj.credentials : {};
+  const username =
+    obj.locatorUsername || obj.username || obj.userName || obj.loginUsername || nested.username || null;
+  const password =
+    obj.locatorPassword || obj.password || obj.userPassword || obj.loginPassword || nested.password || null;
+  if (!username || !password) return null;
+  return { username: String(username), password: String(password) };
+}
+
+function readJsonSafe(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function resolveCredentialsForExtraction(credentials) {
+  const provided = pickCredentials(credentials || {});
+  if (provided) return provided;
+
+  const configsDir = path.join(__dirname, '..', 'configs');
+  const preferred = [
+    path.join(configsDir, 'new', 'config.json'),
+    path.join(configsDir, 'config.json'),
+  ];
+
+  for (const p of preferred) {
+    const parsed = readJsonSafe(p);
+    const fromFile = pickCredentials(parsed || {});
+    if (fromFile) {
+      console.log('[MCP-Client] Using credentials from config file:', p);
+      return fromFile;
+    }
+  }
+
+  try {
+    if (fs.existsSync(configsDir)) {
+      const files = fs.readdirSync(configsDir)
+        .filter((f) => /^config-.*\.json$/i.test(f))
+        .map((f) => ({
+          file: path.join(configsDir, f),
+          mtime: fs.statSync(path.join(configsDir, f)).mtimeMs,
+        }))
+        .sort((a, b) => b.mtime - a.mtime);
+      for (const entry of files) {
+        const parsed = readJsonSafe(entry.file);
+        const fromFile = pickCredentials(parsed || {});
+        if (fromFile) {
+          console.log('[MCP-Client] Using credentials from latest config file:', entry.file);
+          return fromFile;
+        }
+      }
+    }
+  } catch {
+    // Ignore config scan failures.
+  }
+
+  return null;
+}
 
 /**
  * Check if MCP server is available
@@ -34,6 +111,7 @@ async function isMCPAvailable() {
  */
 async function extractLocatorsDirect(url, credentials) {
   let browser = null;
+  const resolvedCredentials = resolveCredentialsForExtraction(credentials);
   
   try {
     console.log('[MCP-Client] Launching Playwright browser for locator extraction...');
@@ -45,9 +123,9 @@ async function extractLocatorsDirect(url, credentials) {
     await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
     
     // If credentials provided, try to find and fill login form
-    if (credentials && credentials.username && credentials.password) {
+    if (resolvedCredentials && resolvedCredentials.username && resolvedCredentials.password) {
       console.log('[MCP-Client] Attempting login with provided credentials...');
-      await attemptLogin(page, credentials);
+      await attemptLogin(page, resolvedCredentials);
     }
     
     const pageData = await extractPageElements(page);
@@ -64,62 +142,181 @@ async function extractLocatorsDirect(url, credentials) {
 
 /**
  * Attempt to login using provided credentials
+ * Dynamically detects username and password fields from the page without hardcoded selectors
  */
 async function attemptLogin(page, credentials) {
   try {
-    // Common selectors for username/email fields
-    const usernameSelectors = [
-      'input[type="email"]',
-      'input[name="email"]',
-      'input[name="username"]',
-      'input[name="user"]',
-      'input[id*="email"]',
-      'input[id*="user"]',
-      'input[placeholder*="email" i]',
-      'input[placeholder*="user" i]',
-    ];
-    
-    // Common selectors for password fields
-    const passwordSelectors = [
-      'input[type="password"]',
-      'input[name="password"]',
-      'input[id*="password"]',
-    ];
-    
-    // Find and fill username
-    let usernameField = null;
-    for (const selector of usernameSelectors) {
-      const el = await page.$(selector);
-      if (el && await el.isVisible()) {
-        usernameField = el;
-        break;
+    let detected = await findCredentialFields(page);
+
+    if (!detected.usernameField || !detected.passwordField) {
+      const clicked = await clickSignInEntryPoint(page);
+      if (clicked) {
+        try { await page.waitForLoadState('networkidle', { timeout: 5000 }); } catch { /* ignore */ }
+        await page.waitForTimeout(800);
+        detected = await findCredentialFields(page);
       }
     }
-    
-    // Find and fill password
-    let passwordField = null;
-    for (const selector of passwordSelectors) {
-      const el = await page.$(selector);
-      if (el && await el.isVisible()) {
-        passwordField = el;
-        break;
+
+    const usernameField = detected.usernameField;
+    const passwordField = detected.passwordField;
+    if (!usernameField || !passwordField) {
+      console.log('[MCP-Client] Could not identify both username and password fields from page');
+      return { success: false, formFound: false };
+    }
+
+    if (usernameField.index === passwordField.index) {
+      console.log('[MCP-Client] Username/password resolved to same input; forcing distinct field selection');
+      const alternate = detected.visibleInputs.find((f) => f.index !== passwordField.index && f.type !== 'password');
+      const altSel = alternate ? buildElementSelector(alternate) : null;
+      if (altSel) {
+        await page.locator(altSel).fill(credentials.username);
+      } else {
+        const uSel = buildElementSelector(usernameField);
+        if (uSel) await page.locator(uSel).fill(credentials.username);
       }
+    } else {
+      const uSel = buildElementSelector(usernameField);
+      if (uSel) await page.locator(uSel).fill(credentials.username);
     }
-    
-    if (usernameField && passwordField) {
-      await usernameField.fill(credentials.username);
-      await passwordField.fill(credentials.password);
-      console.log('[MCP-Client] Login form filled');
-      
-      // Don't actually submit - just identify the form elements
-      return { success: true, formFound: true };
-    }
-    
-    return { success: false, formFound: false };
+    const pSel = buildElementSelector(passwordField);
+    if (pSel) await page.locator(pSel).fill(credentials.password);
+
+    const usernameLocator = buildElementSelector(usernameField);
+    const passwordLocator = buildElementSelector(passwordField);
+    console.log('[MCP-Client] Dynamically detected and filled login fields');
+    return {
+      success: true,
+      formFound: true,
+      usernameField,
+      passwordField,
+      usernameLocator,
+      passwordLocator,
+    };
   } catch (err) {
-    console.error('[MCP-Client] Login attempt error:', err.message);
+    console.error('[MCP-Client] Dynamic login attempt error:', err.message);
     return { success: false, error: err.message };
   }
+}
+
+async function findCredentialFields(page) {
+  const allInputs = await page.$$eval(INPUT_CANDIDATE_SELECTOR, function(elements) {
+    return elements.map(function(el, idx) {
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      const visible = !!(rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none');
+      return {
+        index: idx,
+        tag: el.tagName.toLowerCase(),
+        type: (el.type || 'text').toLowerCase(),
+        id: el.id || undefined,
+        name: el.name || undefined,
+        placeholder: el.placeholder || undefined,
+        ariaLabel: el.getAttribute('aria-label') || undefined,
+        visible,
+      };
+    });
+  });
+
+  const visibleInputs = allInputs.filter(function(el) { return el.visible; });
+  let passwordField = visibleInputs.find(function(el) { return el.type === INPUT_TYPE_PASSWORD; }) || null;
+  let usernameField = null;
+
+  if (passwordField) {
+    const candidates = visibleInputs.filter(function(el) { return el.index !== passwordField.index; });
+    usernameField = pickBestUsernameField(candidates) || null;
+  }
+  if (!usernameField) {
+    usernameField = pickBestUsernameField(visibleInputs) || null;
+  }
+  if (!usernameField && passwordField && visibleInputs.length === 2) {
+    usernameField = visibleInputs.find(function(el) { return el.index !== passwordField.index; }) || null;
+  }
+
+  return { usernameField, passwordField, visibleInputs };
+}
+
+function pickBestUsernameField(inputs) {
+  if (!Array.isArray(inputs) || inputs.length === 0) return null;
+  let best = null;
+  let bestScore = -999;
+  for (const input of inputs) {
+    if (input.type === INPUT_TYPE_PASSWORD) continue;
+    const signals = [input.name, input.id, input.placeholder, input.ariaLabel].filter(Boolean).join(' ').toLowerCase();
+    let score = 0;
+    if (input.type === INPUT_TYPE_EMAIL) score += 12;
+    if (/username|user\s*name|login\s*id|userid|user/.test(signals)) score += 10;
+    if (/email|e-?mail/.test(signals)) score += 10;
+    if (input.type === INPUT_TYPE_TEXT) score += 3;
+    if (score > bestScore) {
+      best = input;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+async function clickSignInEntryPoint(page) {
+  try {
+    // Collect matching elements via DOM eval — returns attribute-based selectors,
+    // no index-based locators needed.
+    const found = await page.$$eval(
+      'a, button, [role="button"], input[type="button"], input[type="submit"]',
+      function(els) {
+        function sig(el) {
+          return ((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('value') || '')).toLowerCase();
+        }
+        return els
+          .filter(function(el) {
+            const rect = el.getBoundingClientRect();
+            const style = window.getComputedStyle(el);
+            const visible = rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+            return visible && /\bsign\s*in\b|\blog\s*in\b|\blogin\b|\bmy\s*account\b|\baccount\b/.test(sig(el));
+          })
+          .slice(0, 3)
+          .map(function(el) {
+            return el.id ? '#' + el.id
+              : el.name ? el.tagName.toLowerCase() + '[name="' + el.name + '"]'
+              : el.getAttribute('aria-label') ? '[aria-label="' + el.getAttribute('aria-label') + '"]'
+              : null;
+          })
+          .filter(Boolean);
+      }
+    ).catch(function() { return []; });
+
+    for (const sel of found) {
+      try {
+        const loc = page.locator(sel);
+        if (await loc.count() > 0) {
+          await loc.click({ timeout: 5000 });
+          console.log('[MCP-Client] Clicked sign-in/account entry point before credential fill');
+          return true;
+        }
+      } catch { /* try next */ }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/**
+ * Build a selector for an element using available attributes (no hardcoded patterns)
+ */
+function buildElementSelector(el) {
+  if (!el) return null;
+  
+  // Priority: id -> name -> combination of attributes
+  if (el.id) {
+    return '#' + el.id.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  }
+  if (el.name) {
+    return 'input[name="' + el.name.replace(/"/g, '\\"') + '"]';
+  }
+  if (el.ariaLabel) {
+    return 'input[aria-label="' + el.ariaLabel.replace(/"/g, '\\"') + '"]';
+  }
+  
+  return null;
 }
 
 /**
@@ -131,6 +328,13 @@ async function extractPageElements(page) {
   
   // Extract buttons
   const buttons = await page.$$eval("button, input[type='submit'], input[type='button'], [role='button']", function(elements) {
+    function isVisible(el) {
+      const style = window.getComputedStyle(el);
+      if (!style) return true;
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      const rect = el.getBoundingClientRect();
+      return !!(rect && rect.width > 0 && rect.height > 0);
+    }
     return elements.map(function(el, idx) {
       return {
         tag: el.tagName.toLowerCase(),
@@ -142,6 +346,8 @@ async function extractPageElements(page) {
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
         role: el.getAttribute('role') || undefined,
+        visible: isVisible(el),
+        disabled: !!el.disabled,
         _domIndex: idx,
       };
     });
@@ -149,6 +355,13 @@ async function extractPageElements(page) {
   
   // Extract links
   const links = await page.$$eval("a[href]", function(elements) {
+    function isVisible(el) {
+      const style = window.getComputedStyle(el);
+      if (!style) return true;
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      const rect = el.getBoundingClientRect();
+      return !!(rect && rect.width > 0 && rect.height > 0);
+    }
     return elements.map(function(el, idx) {
       return {
         tag: 'a',
@@ -157,6 +370,8 @@ async function extractPageElements(page) {
         href: el.getAttribute('href') || undefined,
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
+        visible: isVisible(el),
+        disabled: !!el.disabled,
         _domIndex: idx,
       };
     });
@@ -164,7 +379,25 @@ async function extractPageElements(page) {
   
   // Extract input fields
   const inputs = await page.$$eval("input, textarea, select", function(elements) {
+    function isVisible(el) {
+      const style = window.getComputedStyle(el);
+      if (!style) return true;
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      const rect = el.getBoundingClientRect();
+      return !!(rect && rect.width > 0 && rect.height > 0);
+    }
     return elements.map(function(el, idx) {
+      // Find parent form if this input is inside one
+      let parentForm = null;
+      let parent = el;
+      while (parent && parent !== document) {
+        parent = parent.parentElement;
+        if (parent && parent.tagName === 'FORM') {
+          parentForm = { id: parent.id || undefined, name: parent.name || undefined };
+          break;
+        }
+      }
+      
       return {
         tag: el.tagName.toLowerCase(),
         id: el.id || undefined,
@@ -173,6 +406,9 @@ async function extractPageElements(page) {
         placeholder: el.placeholder || undefined,
         ariaLabel: el.getAttribute('aria-label') || undefined,
         dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
+        visible: isVisible(el),
+        disabled: !!el.disabled,
+        form: parentForm,
         _domIndex: idx,
       };
     });
@@ -190,15 +426,28 @@ async function extractPageElements(page) {
     });
   });
   
-  // Extract forms
-  const forms = await page.$$eval("form", function(elements) {
+  // Extract forms with field inventory (email, password, text, etc.)
+  const forms = await page.$$eval("form", function(elements, typeHints) {
     return elements.map(function(form) {
+      // Scan form for input types
+      const inputs = form.querySelectorAll('input, textarea, select');
+      const hasEmail = Array.from(inputs).some(function(inp) { return inp.type === typeHints.email; });
+      const hasPassword = Array.from(inputs).some(function(inp) { return inp.type === typeHints.password; });
+      const hasText = Array.from(inputs).some(function(inp) { return inp.type === typeHints.text || inp.type === ''; });
+      
       return {
         id: form.id || undefined,
         name: form.name || undefined,
         action: form.action || undefined,
+        hasEmail: hasEmail,
+        hasPassword: hasPassword,
+        hasText: hasText,
       };
     });
+  }, {
+    email: INPUT_TYPE_EMAIL,
+    password: INPUT_TYPE_PASSWORD,
+    text: INPUT_TYPE_TEXT,
   });
   
   // Generate suggested locators for each element (resolved to unique live
@@ -216,13 +465,76 @@ async function extractPageElements(page) {
     return { ...h, _kind: 'heading', suggestedLocator: generateLocator(h), purpose: 'heading' };
   });
 
+  // ── Extract visible text nodes (table cells, labels, spans, paragraphs) ──
+  // These elements are NOT buttons/links/inputs/headings but are needed for
+  // assert_visible steps (e.g., premium amounts, transaction IDs, statuses).
+  const textNodes = await page.$$eval(
+    'td, th, label, caption, [data-testid], p, li, span, div',
+    function(elements) {
+      function isVisible(el) {
+        const style = window.getComputedStyle(el);
+        if (!style) return true;
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+        const rect = el.getBoundingClientRect();
+        return !!(rect && rect.width > 0 && rect.height > 0);
+      }
+      // Only capture elements whose OWN direct text (not all descendants) contains
+      // meaningful content — skip containers that just hold child elements.
+      return elements
+        .filter(function(el) {
+          if (!isVisible(el)) return false;
+          // Direct text content only (children excluded) — prevents huge container matches
+          const directText = Array.from(el.childNodes)
+            .filter(function(n) { return n.nodeType === 3; }) // TEXT_NODE
+            .map(function(n) { return n.textContent.trim(); })
+            .join('');
+          return directText.length > 0 && directText.length < 300;
+        })
+        .map(function(el) {
+          const directText = Array.from(el.childNodes)
+            .filter(function(n) { return n.nodeType === 3; })
+            .map(function(n) { return n.textContent.trim(); })
+            .join(' ')
+            .trim();
+          return {
+            tag: el.tagName.toLowerCase(),
+            text: directText,
+            id: el.id || undefined,
+            dataTestId: el.getAttribute('data-testid') || el.getAttribute('data-test-id') || undefined,
+            ariaLabel: el.getAttribute('aria-label') || undefined,
+            visible: true,
+          };
+        })
+        // Keep only elements that contain monetary amounts, IDs (6+ digits),
+        // or short status phrases — avoids drowning the pool with generic text.
+        .filter(function(el) {
+          const t = el.text;
+          return /[$€£]\s?[\d,]+/.test(t)          // currency amounts
+              || /\b\d{6,}\b/.test(t)               // long numeric IDs
+              || /\b(valid|invalid|error|success|warning|submitted|approved|denied|pending)\b/i.test(t);
+        });
+    }
+  ).catch(function() { return []; });
+
+  const processedTextNodes = textNodes.map(function(n) {
+    // Prefer getByText for text nodes since they have no reliable id/name
+    const locator = n.id
+      ? `page.locator(${JSON.stringify('#' + n.id)})`
+      : n.dataTestId
+        ? `page.getByTestId(${JSON.stringify(n.dataTestId)})`
+        : `page.getByText(${JSON.stringify(n.text)}, { exact: false })`;
+    return { ...n, _kind: 'text', suggestedLocator: locator, purpose: 'text-node' };
+  });
+
   // ── LIVE UNIQUENESS VERIFICATION ────────────────────────────
   // For each element, test candidate locators in this strict order:
   // id -> name -> css -> relative xpath. Never use nth()/index selectors.
   const allCollections = [processedButtons, processedLinks, processedInputs, processedHeadings];
   for (const collection of allCollections) {
-    await ensureUniqueLocators(page, collection);
+    await ensureUniqueLocators(page, collection, forms);
   }
+  // Text nodes use getByText — no uniqueness verification needed (there may be
+  // multiple elements with the same text, which is fine for assert_visible).
 
   return {
     url: url,
@@ -232,6 +544,7 @@ async function extractPageElements(page) {
     links: processedLinks,
     inputs: processedInputs,
     headings: processedHeadings,
+    texts: processedTextNodes,
     interactiveElements: [
       ...processedButtons,
       ...processedInputs,
@@ -248,9 +561,9 @@ async function extractPageElements(page) {
  * Uses Playwright's live `page.locator(...).count()` against the actually
  * loaded DOM — no guesswork.
  */
-async function ensureUniqueLocators(page, elements) {
+async function ensureUniqueLocators(page, elements, forms) {
   for (const el of elements) {
-    const candidates = buildLocatorCandidates(el);
+    const candidates = buildLocatorCandidates(el, forms);
     let selected = null;
 
     for (const candidate of candidates) {
@@ -311,9 +624,11 @@ function resolveLocator(page, expr) {
 
 /**
  * Generate the best Playwright locator for an element
+ * Priority: id > name > type (for auth fields) > aria-label > placeholder
+ * For auth fields (email/password), prefer type-based selectors + form context
  */
 function generateLocator(el) {
-  // Strict priority: id > name > type-css > ariaLabel-css > placeholder-css
+  // Strict priority: id > name > type-css > ariaLabel-css
   // > dataTestId > role+text > link text > bare text.
   // Final unique selection is confirmed in ensureUniqueLocators().
   if (el.id) {
@@ -326,7 +641,8 @@ function generateLocator(el) {
 
   const tag = (el.tag || '').toLowerCase();
 
-  if (el.type && el.type !== 'text' && el.type !== 'submit' && el.type !== 'button') {
+  // For other input types (except text/submit/button which are too generic)
+  if (el.type && el.type !== INPUT_TYPE_TEXT && el.type !== INPUT_TYPE_SUBMIT && el.type !== INPUT_TYPE_BUTTON) {
     return "page.locator('" + (tag || 'input') + "[type=\"" + escapeCssValue(el.type) + "\"]')";
   }
 
@@ -334,16 +650,15 @@ function generateLocator(el) {
     return "page.locator('" + (tag || '*') + "[aria-label=\"" + escapeCssValue(el.ariaLabel) + "\"]')";
   }
 
-  if (el.placeholder) {
-    return "page.locator('" + (tag || 'input') + "[placeholder=\"" + escapeCssValue(el.placeholder) + "\"]')";
-  }
-
   if (el.dataTestId) {
     return "page.getByTestId('" + el.dataTestId + "')";
   }
 
-  if (el.role && el.text) {
-    return "page.getByRole('" + el.role + "', { name: '" + escapeString(el.text) + "' })";
+  // Prefer role+name (getByRole) over bare role CSS — avoids `div[role="button"]` matching multiple elements
+  if (el.role && el.text && el.text.trim()) {
+    const roleMap = { button: 'button', link: 'link', tab: 'tab', checkbox: 'checkbox', radio: 'radio', menuitem: 'menuitem', option: 'option', heading: 'heading', combobox: 'combobox', textbox: 'textbox' };
+    const pw = roleMap[el.role.toLowerCase()] || el.role.toLowerCase();
+    return "page.getByRole('" + pw + "', { name: '" + escapeString(el.text.trim()) + "' })";
   }
 
   if (el.text) {
@@ -363,7 +678,8 @@ function generateLocator(el) {
   return "page.locator('body')";
 }
 
-function buildLocatorCandidates(el) {
+function buildLocatorCandidates(el, forms) {
+  forms = forms || [];
   const candidates = [];
   const push = function (expr, type) {
     if (!expr) return;
@@ -373,37 +689,84 @@ function buildLocatorCandidates(el) {
     }
   };
 
+  // TIER 1: ID (strongest, always unique)
   if (el.id) {
     const idExpr = 'page.locator(' + JSON.stringify('#' + escapeCssIdent(el.id)) + ')';
     push(idExpr, 'id');
   }
 
+  // TIER 2: NAME (strong for form fields)
   if (el.name) {
     const nameExpr = 'page.locator(' + JSON.stringify('[name="' + escapeCssValue(el.name) + '"]') + ')';
     push(nameExpr, 'name');
   }
 
-  // CSS candidates (after id/name)
-  if (el.tag && el.type) {
+  // TIER 3: FORM-CONTEXT AWARE (for ANY field inside forms)
+  // Use form-qualified selectors based on actual element attributes (id/name)
+  // Do NOT hardcode type checks - let element attributes guide selector strategy
+  if (el.form) {
+    // If form has an ID and element has a name, qualify the name selector with form ID
+    if (el.form.id && el.name) {
+      push('page.locator(' + JSON.stringify('#' + escapeCssIdent(el.form.id) + ' [name="' + escapeCssValue(el.name) + '"]') + ')', 'form-id-name');
+    }
+    
+    // If element has ID, form-qualify it
+    if (el.form.id && el.id) {
+      push('page.locator(' + JSON.stringify('#' + escapeCssIdent(el.form.id) + ' #' + escapeCssIdent(el.id)) + ')', 'form-id-element-id');
+    }
+  }
+
+  // TIER 4: TYPE-BASED CSS (only for elements with no id/name)
+  // Use when element has a specific type but no identifying attributes
+  if (el.tag && el.type && el.type !== INPUT_TYPE_TEXT && el.type !== INPUT_TYPE_SUBMIT && el.type !== INPUT_TYPE_BUTTON) {
     push('page.locator(' + JSON.stringify(el.tag + '[type="' + escapeCssValue(el.type) + '"]') + ')', 'css');
   }
+
+  // TIER 5: ARIA-LABEL (good for accessibility)
   if (el.tag && el.ariaLabel) {
-    push('page.locator(' + JSON.stringify(el.tag + '[aria-label="' + escapeCssValue(el.ariaLabel) + '"]') + ')', 'css');
+    push('page.locator(' + JSON.stringify(el.tag + '[aria-label="' + escapeCssValue(el.ariaLabel) + '"]') + ')', 'aria');
   }
-  if (el.tag && el.placeholder) {
-    push('page.locator(' + JSON.stringify(el.tag + '[placeholder="' + escapeCssValue(el.placeholder) + '"]') + ')', 'css');
+
+  // TIER 5.5: ROLE + NAME via Playwright getByRole (best approach for role=button/link/etc. with text)
+  // This avoids `div[role="button"]` CSS which matches ALL such divs — getByRole scopes by visible name.
+  if (el.role && el.text && el.text.trim()) {
+    const roleName = el.role.toLowerCase();
+    // Map common div/span role values to Playwright ARIA role names
+    const ariaRoleMap = { button: 'button', link: 'link', tab: 'tab', checkbox: 'checkbox', radio: 'radio', menuitem: 'menuitem', option: 'option', heading: 'heading', combobox: 'combobox', listbox: 'listbox', textbox: 'textbox' };
+    const playwrightRole = ariaRoleMap[roleName] || roleName;
+    push("page.getByRole('" + playwrightRole + "', { name: " + JSON.stringify(el.text.trim().slice(0, 60)) + " })", 'role-name');
+    // Also add exact-match variant for disambiguation
+    push("page.getByRole('" + playwrightRole + "', { name: " + JSON.stringify(el.text.trim().slice(0, 60)) + ", exact: true })", 'role-name-exact');
   }
+
+  // TIER 6: ROLE CSS (fallback only — much less specific than getByRole+name above)
   if (el.tag && el.role) {
-    push('page.locator(' + JSON.stringify(el.tag + '[role="' + escapeCssValue(el.role) + '"]') + ')', 'css');
+    push('page.locator(' + JSON.stringify(el.tag + '[role="' + escapeCssValue(el.role) + '"]') + ')', 'role');
   }
+
+  // TIER 7: CLASS NAME (less unique but still better than placeholder)
   if (el.tag && el.className) {
     const firstClass = String(el.className).trim().split(/\s+/).filter(Boolean)[0];
     if (firstClass) {
-      push('page.locator(' + JSON.stringify(el.tag + '.' + escapeCssIdent(firstClass)) + ')', 'css');
+      push('page.locator(' + JSON.stringify(el.tag + '.' + escapeCssIdent(firstClass)) + ')', 'class');
     }
   }
+
+  // TIER 7.5: getByText — for clickable elements with visible text (better than bare tag)
+  if (el.text && el.text.trim()) {
+    const trimmedText = el.text.trim().slice(0, 60);
+    if (el.tag === 'button' || el.role === 'button') {
+      push("page.getByRole('button', { name: " + JSON.stringify(trimmedText) + " })", 'role-name');
+    } else if (el.tag === 'a') {
+      push("page.getByRole('link', { name: " + JSON.stringify(trimmedText) + " })", 'role-name');
+    } else {
+      push('page.getByText(' + JSON.stringify(trimmedText) + ', { exact: true })', 'text');
+    }
+  }
+
+  // TIER 8: BARE TAG (very weak, but better than nothing)
   if (el.tag) {
-    push('page.locator(' + JSON.stringify(el.tag) + ')', 'css');
+    push('page.locator(' + JSON.stringify(el.tag) + ')', 'tag');
   }
 
   // Relative xpath candidates (final fallback)
@@ -448,56 +811,101 @@ function escapeString(str) {
 }
 
 /**
- * Infer the purpose of an element from its attributes
+ * Infer the purpose of an element from its actual attributes
+ * PRINCIPLE: Analyze what the page provides (id, name, type, placeholder, aria-label)
+ * without making hardcoded assumptions. Let semantic patterns emerge from real data.
+ * Include unique identifier suffix for disambiguation when multiple similar elements exist.
  */
 function inferPurpose(el) {
-  var text = (el.text || '').toLowerCase();
+  var type = (el.type || '').toLowerCase();
   var name = (el.name || '').toLowerCase();
   var id = (el.id || '').toLowerCase();
   var placeholder = (el.placeholder || '').toLowerCase();
-  var type = (el.type || '').toLowerCase();
+  var ariaLabel = (el.ariaLabel || '').toLowerCase();
+  var className = (el.className || '').toLowerCase();
+  var text = (el.text || '').toLowerCase();
   
-  // Login related
-  if (text.includes('login') || text.includes('sign in') || id.includes('login')) {
-    return 'login-button';
-  }
-  if (type === 'email' || name.includes('email') || placeholder.includes('email')) {
-    return 'email-input';
-  }
-  if (type === 'password' || name.includes('password')) {
-    return 'password-input';
-  }
-  if (name.includes('user') || placeholder.includes('user')) {
-    return 'username-input';
-  }
+  // Combine all text signals to detect purpose
+  var allSignals = type + ' ' + name + ' ' + id + ' ' + placeholder + ' ' + ariaLabel + ' ' + className + ' ' + text;
   
-  // Submit
-  if (type === 'submit' || text.includes('submit')) {
-    return 'submit-button';
-  }
-  
-  // Navigation
-  if (el.tag === 'a') {
-    return 'navigation-link';
+  // Extract unique identifier suffix for disambiguation
+  var uniqueSuffix = '';
+  if (el.id && el.id.match(/\d+$/)) {
+    // ID ends with number: Input2, emailField1, etc.
+    uniqueSuffix = el.id.replace(/^.*?(\d+)$/, '$1');
+  } else if (el.name && el.name.match(/\d+$/)) {
+    // Name ends with number
+    uniqueSuffix = el.name.replace(/^.*?(\d+)$/, '$1');
+  } else if (el.dataTestId && el.dataTestId.match(/\d+$/)) {
+    // DataTestId ends with number
+    uniqueSuffix = el.dataTestId.replace(/^.*?(\d+)$/, '$1');
   }
   
-  // Form fields
-  if (['input', 'textarea', 'select'].indexOf(el.tag) !== -1) {
-    return 'form-field';
+  var purposeBase = '';
+  
+  // TYPE-BASED DETECTION (most reliable - directly from HTML)
+  if (type === INPUT_TYPE_PASSWORD) {
+    purposeBase = 'password-input';
+  } else if (type === INPUT_TYPE_EMAIL) {
+    purposeBase = 'email-input';
+  } else if (type === INPUT_TYPE_CHECKBOX) {
+    purposeBase = 'checkbox-input';
+  } else if (type === INPUT_TYPE_RADIO) {
+    purposeBase = 'radio-input';
+  } else if (type === INPUT_TYPE_SUBMIT || type === INPUT_TYPE_BUTTON) {
+    purposeBase = 'submit-button';
+  } else if (name.includes('password') || id.includes('password')) {
+    purposeBase = 'password-input';
+  } else if (name.includes('email') || id.includes('email')) {
+    purposeBase = 'email-input';
+  } else if (
+    name.includes('username')
+    || id.includes('username')
+    || name.includes('user')
+    || id.includes('user')
+    || name === 'login'
+    || id === 'login'
+    || name.includes('login')
+    || id.includes('login')
+  ) {
+    purposeBase = 'username-input';
+  } else if (placeholder.includes('password')) {
+    purposeBase = 'password-input';
+  } else if (placeholder.includes('email')) {
+    purposeBase = 'email-input';
+  } else if (placeholder.includes('username') || placeholder.includes('user')) {
+    purposeBase = 'username-input';
+  } else if (ariaLabel.includes('password')) {
+    purposeBase = 'password-input';
+  } else if (ariaLabel.includes('email')) {
+    purposeBase = 'email-input';
+  } else if (ariaLabel.includes('username') || ariaLabel.includes('user')) {
+    purposeBase = 'username-input';
+  } else if (el.tag === 'button' || (el.tag === 'input' && (type === INPUT_TYPE_SUBMIT || type === INPUT_TYPE_BUTTON))) {
+    purposeBase = 'button-action';
+  } else if (el.tag === 'a') {
+    purposeBase = 'link-action';
+  } else if (el.tag === 'select') {
+    purposeBase = 'select-dropdown';
+  } else if (el.tag === 'textarea') {
+    purposeBase = 'textarea-input';
+  } else if (el.tag === 'input') {
+    purposeBase = 'text-input';
+  } else if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(el.tag)) {
+    purposeBase = 'heading-text';
+  } else {
+    purposeBase = 'interactive-element';
   }
   
-  // Button
-  if (el.tag === 'button' || el.role === 'button') {
-    return 'action-button';
-  }
-  
-  return 'interactive-element';
+  // Append unique suffix if available (e.g., "email-input" becomes "email-input2")
+  return uniqueSuffix ? purposeBase + uniqueSuffix : purposeBase;
 }
 
 /**
  * Extract locators - uses MCP server if available, otherwise direct Playwright
  */
 async function extractLocators(url, credentials) {
+  const resolvedCredentials = resolveCredentialsForExtraction(credentials);
   // Try MCP server first
   const mcpAvailable = await isMCPAvailable();
   
@@ -506,7 +914,7 @@ async function extractLocators(url, credentials) {
     try {
       const response = await axios.post(MCP_SERVER_URL, {
         tool: 'extract-locators',
-        payload: { url, credentials }
+        payload: { url, credentials: resolvedCredentials }
       }, { timeout: 60000 });
       
       if (response.data && response.data.success) {
@@ -519,7 +927,7 @@ async function extractLocators(url, credentials) {
   
   // Fallback to direct Playwright
   console.log('[MCP-Client] Using direct Playwright for locator extraction');
-  return await extractLocatorsDirect(url, credentials);
+  return await extractLocatorsDirect(url, resolvedCredentials);
 }
 
 /**
@@ -534,18 +942,65 @@ async function extractLocators(url, credentials) {
  * expected by enrichDSLWithLocators().
  */
 async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
+  const resolvedCredentials = resolveCredentialsForExtraction(credentials);
   let browser = null;
   const pageDataByUrl = new Map();
 
+  async function waitForPageSettle(page, opts = {}) {
+    const {
+      timeoutMs = 12000,
+      expectInputs = false,
+      minQuietMs = 400,
+    } = opts;
+
+    const started = Date.now();
+    try {
+      await page.waitForLoadState('domcontentloaded', { timeout: Math.min(timeoutMs, 6000) }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: Math.min(timeoutMs, 8000) }).catch(() => {});
+    } catch {
+      // best-effort
+    }
+
+    if (expectInputs) {
+      await page.waitForSelector("input:not([type='hidden']), textarea, select", { timeout: Math.min(timeoutMs, 5000) }).catch(() => {});
+    }
+
+    await page.evaluate(({ maxWait, quiet }) => {
+      return new Promise((resolve) => {
+        const start = Date.now();
+        let lastMutation = Date.now();
+        const obs = new MutationObserver(() => { lastMutation = Date.now(); });
+        try {
+          obs.observe(document.documentElement || document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+          });
+        } catch {
+          resolve(true);
+          return;
+        }
+
+        const tick = () => {
+          const now = Date.now();
+          if ((now - lastMutation >= quiet && document.readyState === 'complete') || (now - start > maxWait)) {
+            try { obs.disconnect(); } catch {}
+            resolve(true);
+            return;
+          }
+          setTimeout(tick, 120);
+        };
+        tick();
+      });
+    }, { maxWait: Math.max(1000, timeoutMs - 1000), quiet: minQuietMs }).catch(() => {});
+
+    const elapsed = Date.now() - started;
+    if (elapsed < 250) await page.waitForTimeout(250 - elapsed);
+  }
+
   async function captureCurrentPage(page) {
     try {
-      // Try to wait for network idle, but don't fail if timeout.
-      try {
-        await page.waitForLoadState('networkidle', { timeout: 8000 });
-      } catch {
-        // Network might still be loading; wait a bit more just in case.
-        await page.waitForTimeout(1500);
-      }
+      await waitForPageSettle(page, { timeoutMs: 10000, expectInputs: false });
     } catch { /* ignore timeout */ }
     try {
       const data = await extractPageElements(page);
@@ -641,68 +1096,71 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
    */
   function findLocatorForHint(hint, action, captured) {
     if (!hint || !captured || captured.length === 0) return null;
-    
-    const hintTokens = tokeniseHint(hint);
-    const hintLower = String(hint).toLowerCase();
-    
+
+    const hintText = String(hint).trim();
+    const hintTokens = tokeniseHint(hintText);
+    const hintLower = hintText.toLowerCase();
+    const actionable = captured.filter((el) => el && el.visible !== false && !el.disabled);
+    const scope = actionable.length > 0 ? actionable : captured;
+
+    const elSignal = (el) => [
+      el.text,
+      el.ariaLabel,
+      el.placeholder,
+      el.name,
+      el.id,
+      el.purpose,
+      el.href,
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    // Exact quoted/id/currency target first (critical for manual steps like
+    // transaction id "0001890977" and premium "$652.00").
+    const normalizedHintNoSpace = hintText.replace(/\s+/g, '');
+    const exact = scope.find((el) => {
+      const sig = elSignal(el);
+      return sig.includes(hintLower) || sig.replace(/\s+/g, '').includes(normalizedHintNoSpace.toLowerCase());
+    });
+    if (exact) {
+      return exact.suggestedLocator || null;
+    }
+
     let best = null;
     let bestScore = 0;
-    
-    for (const el of captured) {
+
+    for (const el of scope) {
       const score = scoreHintMatch(el, hintTokens, action);
       if (score > bestScore) {
         bestScore = score;
         best = el;
       }
     }
-    
-    // Try to use best match if score >= 1 (lowered from 2)
-    if (bestScore >= 1 && best) {
+
+    // Prefer a stronger threshold for click/assert to avoid generic post-login misclicks.
+    const minScore = (action === 'click' || action === 'assert_visible') ? 3 : 1;
+    if (bestScore >= minScore && best) {
       return best.suggestedLocator || null;
     }
-    
-    // Fallback: pattern-based matching for common cases
+
+    // Fallback: action-based generic matching (no domain-specific keywords).
     if (action === 'type') {
-      // "password" or "pwd" or "passcode" → first input[type="password"]
-      if (/password|pwd|passcode/.test(hintLower)) {
-        const pwd = captured.find((el) => el._kind === 'input' && el.type === 'password');
-        if (pwd) {
-          console.log('[MCP-Client][steps]   → Fallback: found password input via type="password"');
-          return pwd.suggestedLocator || null;
-        }
-      }
-      // "username" or "email" or "userid" → first input[type="email"] or [type="text"] with email-like name
-      if (/username|email|userid|user\s*id|e-?mail/.test(hintLower)) {
-        let match = captured.find((el) => el._kind === 'input' && (el.type === 'email' || (el.name && /email|user/.test(el.name.toLowerCase()))));
-        if (!match) match = captured.find((el) => el._kind === 'input' && el.type === 'text' && (el.name || el.id));
-        if (match) {
-          console.log('[MCP-Client][steps]   → Fallback: found email/username input via type/name pattern');
-          return match.suggestedLocator || null;
-        }
-      }
+      const inputCandidates = scope.filter((el) => el._kind === 'input');
+      const rankedInputs = inputCandidates.filter((el) => el.id || el.name || el.placeholder || el.ariaLabel || el.dataTestId);
+      const pickedInput = (rankedInputs[0] || inputCandidates[0] || null);
+      if (pickedInput) return pickedInput.suggestedLocator || null;
     }
-    
+
     if (action === 'click') {
-      // "signin" or "login" or "logon" → first button/link with sign/login text
-      if (/signin|sign in|login|log in|logon/.test(hintLower)) {
-        let match = captured.find((el) => (el._kind === 'button' || el._kind === 'link') && 
-                                          (el.text && /signin|sign in|login|log in/i.test(el.text)));
-        if (match) {
-          console.log('[MCP-Client][steps]   → Fallback: found signin/login via text pattern');
-          return match.suggestedLocator || null;
-        }
-      }
-      // "cart" → first button/link with cart text
-      if (/^cart$|shopping\s*cart|my\s*cart|basket|trolley/.test(hintLower)) {
-        let match = captured.find((el) => (el._kind === 'button' || el._kind === 'link') && 
-                                          (el.text && /cart|basket|bag|trolley/i.test(el.text)));
-        if (match) {
-          console.log('[MCP-Client][steps]   → Fallback: found cart via text pattern');
-          return match.suggestedLocator || null;
-        }
-      }
+      const clickCandidates = scope.filter((el) => el._kind === 'button' || el._kind === 'link' || el._kind === 'input');
+      const rankedClicks = clickCandidates.filter((el) => el.id || el.name || el.text || el.ariaLabel || el.dataTestId);
+      const pickedClick = (rankedClicks[0] || clickCandidates[0] || null);
+      if (pickedClick) return pickedClick.suggestedLocator || null;
     }
-    
+
+    if (action === 'assert_visible') {
+      const assertCandidates = scope.filter((el) => el.text || el.ariaLabel || el.id || el.name);
+      if (assertCandidates[0]) return assertCandidates[0].suggestedLocator || null;
+    }
+
     return null;
   }
 
@@ -714,9 +1172,20 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
     console.log('[MCP-Client][steps] ✓ Browser launched, navigating to base URL:', baseUrl);
     try {
       await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 30000 });
+      await waitForPageSettle(page, { timeoutMs: 12000, expectInputs: true });
     } catch (navErr) {
       console.warn('[MCP-Client][steps] Initial navigation timed out, continuing with current page:', navErr.message);
     }
+
+    if (resolvedCredentials && resolvedCredentials.username && resolvedCredentials.password) {
+      try {
+        await attemptLogin(page, resolvedCredentials);
+        await waitForPageSettle(page, { timeoutMs: 15000, expectInputs: false });
+      } catch (loginErr) {
+        console.warn('[MCP-Client][steps] Initial login attempt failed:', loginErr.message);
+      }
+    }
+
     await captureCurrentPage(page);
 
     let stepCount = 0;
@@ -741,6 +1210,7 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
         if (step.action === 'navigate' && step.value) {
           console.log('[MCP-Client][steps] navigate →', step.value);
           await page.goto(step.value, { waitUntil: 'networkidle', timeout: 30000 });
+          await waitForPageSettle(page, { timeoutMs: 12000, expectInputs: true });
           await captureCurrentPage(page);
 
         } else if (step.action === 'click') {
@@ -755,11 +1225,28 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
             try {
               const locatorObj = resolveLocator(page, expr);
               if (locatorObj && await locatorObj.count() > 0) {
-                await locatorObj.first().click({ timeout: 8000 });
+                // Do not use .first()/.nth() — if count > 1 the locator is ambiguous
+                // and should be refined. For now, click the single match directly.
+                const matchCount = await locatorObj.count();
+                if (matchCount === 1) {
+                  await locatorObj.click({ timeout: 8000 });
+                } else {
+                  // Multiple matches: use the most visible one via filter
+                  await locatorObj.filter({ visible: true }).click({ timeout: 8000 });
+                }
                 console.log('[MCP-Client][steps]   ✓ click succeeded');
-                // Always recapture after click — URL may or may not change, but DOM will.
-                // This catches modals, overlays, and page transitions.
+                await waitForPageSettle(page, { timeoutMs: 12000, expectInputs: /sign\s*in|login|password|username|email/.test(String(loc || '').toLowerCase()) });
+                // Always recapture after click — URL may or may not change,
+                // but DOM will (modals, overlays, page transitions).
                 await captureCurrentPage(page);
+                // If captureCurrentPage failed for the new URL, retry once so
+                // login-form elements are available for subsequent type steps.
+                const postClickUrl = page.url();
+                if (!pageDataByUrl.has(postClickUrl) ||
+                    !(pageDataByUrl.get(postClickUrl) || {}).success) {
+                  console.log('[MCP-Client][steps]   ↻ retry capture at:', postClickUrl);
+                  await captureCurrentPage(page);
+                }
               } else {
                 console.warn('[MCP-Client][steps]   ✗ locator resolved but found 0 elements on live page');
               }
@@ -782,16 +1269,59 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
 
         } else if (step.action === 'type' && step.value) {
           const loc = step.locator || '';
-          const expr = /^page\./i.test(loc)
+          let typeExpr = /^page\./i.test(loc)
             ? loc
             : findLocatorForHint(loc, 'type', currentPool);
-          
-          if (expr) {
-            console.log('[MCP-Client][steps] type "' + loc + '" ← ' + JSON.stringify(step.value).slice(0, 30) + '... → ' + expr);
+
+          // If no match in the current-URL pool (captureCurrentPage failed or
+          // the login form lives at a page not yet captured), retry capture
+          // once then search across ALL captured pages as a last resort.
+          if (!typeExpr) {
+            if (currentPool.length === 0) {
+              console.log('[MCP-Client][steps] Pool empty for type step — retrying capture...');
+              await captureCurrentPage(page);
+              const retryEntry = pageDataByUrl.get(page.url());
+              if (retryEntry && retryEntry.data) {
+                const rd = retryEntry.data;
+                const retryPool = [
+                  ...(rd.buttons || []).map((e) => ({ ...e, _kind: 'button' })),
+                  ...(rd.links || []).map((e) => ({ ...e, _kind: 'link' })),
+                  ...(rd.inputs || []).map((e) => ({ ...e, _kind: 'input' })),
+                  ...(rd.headings || []).map((e) => ({ ...e, _kind: 'heading' })),
+                ];
+                typeExpr = findLocatorForHint(loc, 'type', retryPool);
+              }
+            }
+            // Still no match — search every page captured so far.
+            if (!typeExpr) {
+              for (const [, entry] of pageDataByUrl) {
+                if (!entry || !entry.data) continue;
+                const pd = entry.data;
+                const crossPool = [
+                  ...(pd.buttons || []).map((e) => ({ ...e, _kind: 'button' })),
+                  ...(pd.links || []).map((e) => ({ ...e, _kind: 'link' })),
+                  ...(pd.inputs || []).map((e) => ({ ...e, _kind: 'input' })),
+                  ...(pd.headings || []).map((e) => ({ ...e, _kind: 'heading' })),
+                ];
+                const candidate = findLocatorForHint(loc, 'type', crossPool);
+                if (candidate) {
+                  typeExpr = candidate;
+                  console.log('[MCP-Client][steps]   → Cross-page fallback matched type "' + loc + '"');
+                  break;
+                }
+              }
+            }
+          }
+
+          if (typeExpr) {
+            console.log('[MCP-Client][steps] type "' + loc + '" ← ' + JSON.stringify(step.value).slice(0, 30) + '... → ' + typeExpr);
             try {
-              const locatorObj = resolveLocator(page, expr);
+              const locatorObj = resolveLocator(page, typeExpr);
               if (locatorObj && await locatorObj.count() > 0) {
-                await locatorObj.first().fill(step.value, { timeout: 5000 });
+                // Avoid index-based access — filter to visible inputs only
+                const visibleLoc = locatorObj.filter({ visible: true });
+                await (await visibleLoc.count() > 0 ? visibleLoc : locatorObj)
+                  .fill(step.value, { timeout: 5000 });
                 console.log('[MCP-Client][steps]   ✓ type succeeded');
               } else {
                 console.warn('[MCP-Client][steps]   ✗ locator resolved but found 0 elements on live page');
@@ -800,8 +1330,8 @@ async function extractLocatorsFollowingSteps(baseUrl, dslSteps, credentials) {
               console.warn('[MCP-Client][steps]   ✗ type exception:', e.message);
             }
           } else {
-            const hintTokens = String(loc || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.]+/g, ' ').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
-            console.warn('[MCP-Client][steps] NO MATCH for type "' + loc + '" (tokens: [' + hintTokens.join(',') + '], pool size: ' + currentPool.length + ')');
+            const dbgTokens = String(loc || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.]+/g, ' ').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
+            console.warn('[MCP-Client][steps] NO MATCH for type "' + loc + '" (tokens: [' + dbgTokens.join(',') + '], pool size: ' + currentPool.length + ')');
             if (currentPool.length > 0 && currentPool.length <= 10) {
               currentPool.forEach((el, i) => {
                 const elType = el.type ? ' type="' + el.type + '"' : '';

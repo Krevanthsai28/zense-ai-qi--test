@@ -40,6 +40,11 @@ const DEFAULTS = {
   // Soft budget: total LLM "act" calls across the whole preview run. Stops
   // walking further tests once exceeded.
   maxLlmCalls: 100,
+  // Enhanced timeout strategies
+  waitForNetworkIdleMs: 3_000,
+  waitForStableElementMs: 1_000,
+  locatorRetryAttempts: 3,
+  locatorRetryDelayMs: 200,
 };
 
 // ── In-process job tracking ──────────────────────────────────
@@ -604,7 +609,11 @@ async function walkStep({ page, step, stepIdx, testDir, cfg, appUrl, highlightLo
   let assertionFailure = null; // structured mismatch info for the UI
   for (const action of actions) {
     try {
-      await executeAction(page, action, cfg.perStepTimeoutMs);
+      await executeActionWithRetry(page, action, {
+        timeoutMs: cfg.perStepTimeoutMs,
+        retries: cfg.locatorRetryAttempts,
+        retryDelayMs: cfg.locatorRetryDelayMs,
+      });
       if (action.locator) lastLocator = action.locator;
     } catch (err) {
       lastError = err.message || String(err);
@@ -737,9 +746,10 @@ Rules:
 - If the step is part of a BDD scenario (Given/When/Then/And/But), strip the keyword when reasoning about the action but otherwise treat it as a normal imperative step.
 - Decompose compound steps. e.g. "Enter valid credentials and click Login" → fill username, fill password, click Login = THREE actions. But do NOT split a single Gherkin step ("And the user clicks the Login button") into multiple actions when it describes a single interaction.
 - "Navigate to the application URL" / "Open the app" / "Launch the site" → one "goto" action with the appUrl as the value. Skip if prior actions already navigated to that URL.
-- Prefer role-based locators: getByRole, getByLabel, getByPlaceholder, getByText, getByTestId.
+- Prefer strong locators in this order: id, name, getByTestId, getByRole, stable CSS, XPath. Avoid placeholder-based locators.
 - "locator" is REQUIRED for click/fill/press/select; OMIT for goto/wait/noop.
 - "value" is REQUIRED for fill/select/press/goto. Use the exact value from the step text when quoted (e.g. username "testuser001" → fill with "testuser001"). Otherwise infer realistic placeholder values.
+- If the step explicitly says email field or password field, locator MUST target that field type/identity (id/name/data-testid/type) and MUST NOT target unrelated fields like firstname/lastname.
 - WHEN THE STEP REFERS TO "VALID CREDENTIALS" / "VALID USERNAME" / "VALID PASSWORD" / "THE USER LOGS IN" without quoting actual values, AND the "Configured demo credentials" block is provided below, fill the username and password fields with those exact configured values. Do NOT invent fake users — the configured creds are the only ones the application accepts.
 - For "press", value is the key name (e.g. "Enter").
 - For "goto", value is the absolute URL.
@@ -1031,35 +1041,105 @@ function pretuneFeatureFiles({ featureFiles, vocab }) {
 
 async function executeAction(page, action, timeoutMs) {
   if (!action || !action.action) throw new Error('Empty action');
-  const t = Math.min(timeoutMs || 15_000, 30_000);
-  const value = action.value;
+  let normalized = normalizeActionPayload(action);
+  // Default 30s for navigation, 15s for other actions; max 60s
+  const t = normalized.action === 'goto' 
+    ? Math.min(timeoutMs || 30_000, 60_000)
+    : Math.min(timeoutMs || 15_000, 45_000);
+  
+  // Second pass: if locator still contains middle-dot separator after normalization,
+  // this means the value was already set but locator still has merged format.
+  // Split it again to be absolutely sure.
+  if (normalized.locator && String(normalized.locator).includes('·')) {
+    const stillMerged = String(normalized.locator).match(/^(.*?)\s*·\s*(.+)$/);
+    if (stillMerged) {
+      console.log(`[flow-preview] Second-pass normalization: "${stillMerged[0]}" → locator="${stillMerged[1].trim()}" value="${stillMerged[2].trim()}"`);
+      normalized.locator = stillMerged[1].trim();
+      if (!normalized.value) normalized.value = stillMerged[2].trim();
+    }
+  }
+  
+  const value = normalized.value;
 
-  switch (action.action) {
-    case 'goto':
+  switch (normalized.action) {
+    case 'goto': {
       if (!value) throw new Error('goto requires value');
-      await page.goto(value, { waitUntil: 'domcontentloaded', timeout: t });
-      return;
+      // For slow enterprise pages, retry navigation with longer timeouts
+      let lastErr;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const attemptTimeoutMs = attempt === 1 ? t : t + 15_000; // Second attempt gets extra time
+          await navigateWithEnhancedWait(page, value, { navTimeoutMs: attemptTimeoutMs });
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 2) {
+            console.log(`[flow-preview] Navigation attempt ${attempt} failed, retrying with longer timeout...`);
+            await page.waitForTimeout(1000); // Brief pause before retry
+          }
+        }
+      }
+      throw lastErr || new Error(`Navigation to ${value} failed after ${2} attempts`);
+    }
     case 'click': {
-      const loc = resolveLocator(page, action.locator);
+      const loc = resolveLocator(page, normalized.locator);
       if (!loc) throw new Error('click requires locator');
+      // Wait for element to be stable before clicking
+      await waitForElementStable(loc.first(), t);
       await loc.first().click({ timeout: t });
       return;
     }
     case 'fill': {
-      const loc = resolveLocator(page, action.locator);
+      const loc = await resolveFillLocator(page, normalized.locator, value, normalized.targetFieldType);
       if (!loc) throw new Error('fill requires locator');
-      await loc.first().fill(String(value ?? ''), { timeout: t });
+      const el = loc.first();
+      await waitForElementStable(el, t);
+      
+      // Ensure element is focused and enabled
+      await el.click({ timeout: t }).catch(() => {});
+      await el.focus().catch(() => {});
+      await page.waitForTimeout(100); // Brief pause for events to settle
+      
+      // Clear field before filling to prevent residual data
+      try {
+        await el.clear({ timeout: t });
+      } catch (err) {
+        // If clear fails, try select-all + delete approach
+        await el.press('Control+A').catch(() => el.press('Meta+A')).catch(() => {});
+        await el.press('Delete').catch(() => {});
+      }
+      
+      // Fill the field with the value
+      try {
+        await el.fill(String(value ?? ''), { timeout: t });
+      } catch (err) {
+        // If fill fails, try typing character by character as fallback
+        console.warn(`[flow-preview] fill() failed, falling back to keyboard input for "${normalized.locator}"`);
+        await el.press('Control+A').catch(() => el.press('Meta+A')).catch(() => {});
+        await el.type(String(value ?? ''), { delay: 50 });
+      }
+      
+      // Verify the value was entered (for debugging)
+      const filledValue = await el.inputValue().catch(() => '');
+      if (filledValue !== String(value ?? '')) {
+        console.warn(`[flow-preview] fill mismatch: expected "${value}", got "${filledValue}" for locator "${normalized.locator}"`);
+      }
       return;
     }
     case 'press': {
-      const loc = resolveLocator(page, action.locator);
-      if (loc) await loc.first().press(String(value || 'Enter'), { timeout: t });
-      else await page.keyboard.press(String(value || 'Enter'));
+      const loc = resolveLocator(page, normalized.locator);
+      if (loc) {
+        await waitForElementStable(loc.first(), t);
+        await loc.first().press(String(value || 'Enter'), { timeout: t });
+      } else {
+        await page.keyboard.press(String(value || 'Enter'));
+      }
       return;
     }
     case 'select': {
-      const loc = resolveLocator(page, action.locator);
+      const loc = resolveLocator(page, normalized.locator);
       if (!loc) throw new Error('select requires locator');
+      await waitForElementStable(loc.first(), t);
       await loc.first().selectOption(String(value ?? ''), { timeout: t });
       return;
     }
@@ -1081,6 +1161,375 @@ async function executeAction(page, action, timeoutMs) {
     default:
       throw new Error(`Unsupported action: ${action.action}`);
   }
+}
+
+/**
+ * For fill actions, strictly prefer auth-modal/form fields when the target looks like
+ * login credentials. This avoids filling similarly-named footer/newsletter inputs.
+ * 
+ * Strategy:
+ * 1. Look for a form or dialog that contains BOTH email and password inputs
+ * 2. Exclude newsletter/footer sections by checking nesting and visibility
+ * 3. Prefer closest match (first in auth-container, not in footer)
+ */
+async function resolveFillLocator(page, locatorExpr, value, targetFieldType = null) {
+  const locatorText = String(locatorExpr || '').toLowerCase();
+  const valueRaw = String(value || '');
+  const valueText = valueRaw.toLowerCase();
+  const valueLooksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueText);
+  const valueLooksPassword = /password|passcode|pwd/.test(valueText)
+    || (valueRaw.length >= 8 && /[A-Z]/.test(valueRaw) && /\d/.test(valueRaw) && /[^a-zA-Z0-9]/.test(valueRaw));
+
+  const explicitType = targetFieldType === 'email' || targetFieldType === 'password' || targetFieldType === 'username'
+    ? targetFieldType
+    : null;
+
+  // PRIORITY 1: If explicit targetFieldType is set, resolve based on type.
+  // For 'username', 'password', 'email': use live-page detection.
+  // DO NOT fall through to LLM locator parsing when explicit type is set.
+  if (explicitType) {
+    // Username fields are often non-email login IDs; prefer the provided locator directly.
+    if (explicitType === 'username') {
+      const loc = resolveLocator(page, locatorExpr);
+      if (loc) return loc;
+      return null;
+    }
+
+    // For email/password: use strict auth-form detection first.
+    const strictMatch = await findAuthFieldStrict(page, explicitType);
+    if (strictMatch) return strictMatch;
+
+    // If strict matching misses but caller provided a concrete locator,
+    // allow a type-compatible fallback so valid locators still work.
+    const direct = resolveLocator(page, locatorExpr);
+    if (direct) {
+      const compatible = await direct.first().evaluate((el, kind) => {
+        const text = `${el.getAttribute('name') || ''} ${el.getAttribute('id') || ''} ${el.getAttribute('autocomplete') || ''} ${el.getAttribute('aria-label') || ''}`.toLowerCase();
+        const type = String(el.getAttribute('type') || '').toLowerCase();
+        if (kind === 'password') {
+          return type === 'password' || /password|passcode|pwd/.test(text);
+        }
+        if (kind === 'email') {
+          return type === 'email' || /email|username|user\s*name|login/.test(text);
+        }
+        return true;
+      }, explicitType).catch(() => false);
+      if (compatible) return direct;
+    }
+
+    return null;
+  }
+
+  // PRIORITY 2: If no explicit type, infer from locator text and value patterns.
+  const isUsernameLike = /username|user\s*name/.test(locatorText) && !/email/.test(locatorText);
+  const isEmailLike = /email/.test(locatorText) || valueLooksEmail;
+  const isPasswordLike = /password|passcode|pwd/.test(locatorText) || (!valueLooksEmail && valueLooksPassword);
+
+  if (isUsernameLike) {
+    const loc = resolveLocator(page, locatorExpr);
+    if (loc) return loc;
+  }
+
+  // For email/password fields, use strict auth-form targeting
+  if (isEmailLike || isPasswordLike) {
+    const fieldType = isPasswordLike && !isEmailLike ? 'password' : (isEmailLike && !isPasswordLike ? 'email' : (/password|passcode|pwd/.test(locatorText) ? 'password' : 'email'));
+    const strictMatch = await findAuthFieldStrict(page, fieldType);
+    if (strictMatch) return strictMatch;
+  }
+
+  // PRIORITY 3: Fallback to generic LLM locator parsing only if no auth field detected.
+  const loc = resolveLocator(page, locatorExpr);
+  return loc;
+}
+
+function escapeCssForFlow(value) {
+  return String(value || '').replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+}
+
+function escapeCssValueForFlow(value) {
+  return String(value || '').replace(/"/g, '\\"');
+}
+
+function buildDynamicFieldSelector(meta) {
+  if (!meta) return null;
+  if (meta.id) return '#' + escapeCssForFlow(meta.id);
+  if (meta.formId && meta.name) {
+    return '#' + escapeCssForFlow(meta.formId) + ' [name="' + escapeCssValueForFlow(meta.name) + '"]';
+  }
+  if (meta.name) return '[name="' + escapeCssValueForFlow(meta.name) + '"]';
+  if (meta.dataTestId) return '[data-testid="' + escapeCssValueForFlow(meta.dataTestId) + '"]';
+  if (meta.dataTestIdAlt) return '[data-test-id="' + escapeCssValueForFlow(meta.dataTestIdAlt) + '"]';
+  if (meta.type) return 'input[type="' + escapeCssValueForFlow(meta.type) + '"]';
+  return 'input';
+}
+
+/**
+ * Find a specific field type (email or password) within an auth form/dialog.
+ * Prioritizes:
+ *   1. Fields inside auth modals/dialogs
+ *   2. Fields in sign-in forms (that have both email + password)
+ *   3. Excludes newsletter/footer sections
+ */
+async function findAuthFieldStrict(page, fieldType) {
+  try {
+    const candidates = await page.$$eval('input, textarea', (elements, targetType) => {
+      function isVisible(el) {
+        const style = window.getComputedStyle(el);
+        if (!style) return true;
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+        const rect = el.getBoundingClientRect();
+        return !!(rect && rect.width > 0 && rect.height > 0);
+      }
+
+      function parentForm(el) {
+        let p = el.parentElement;
+        while (p) {
+          if (p.tagName === 'FORM') return p;
+          p = p.parentElement;
+        }
+        return null;
+      }
+
+      function formHasPassword(form) {
+        return !!(form && form.querySelector('input[type="password"]'));
+      }
+
+      function inDialog(el) {
+        let p = el.parentElement;
+        while (p) {
+          const role = String((p.getAttribute && p.getAttribute('role')) || '').toLowerCase();
+          const cls = String(p.className || '').toLowerCase();
+          if (role === 'dialog' || cls.includes('modal') || cls.includes('dialog')) return true;
+          p = p.parentElement;
+        }
+        return false;
+      }
+
+      function inFooterLike(el) {
+        let p = el.parentElement;
+        while (p) {
+          const tag = String(p.tagName || '').toLowerCase();
+          const cls = String(p.className || '').toLowerCase();
+          const id = String(p.id || '').toLowerCase();
+          const role = String((p.getAttribute && p.getAttribute('role')) || '').toLowerCase();
+          const aria = String((p.getAttribute && p.getAttribute('aria-label')) || '').toLowerCase();
+          const title = String((p.getAttribute && p.getAttribute('title')) || '').toLowerCase();
+          const blob = `${tag} ${cls} ${id} ${role} ${aria} ${title}`;
+          if (tag === 'footer' || /footer|newsletter|subscribe|mailing|promo|marketing/.test(blob)) return true;
+          p = p.parentElement;
+        }
+        return false;
+      }
+
+      function inAuthContext(el) {
+        let p = el.parentElement;
+        while (p) {
+          const tag = String(p.tagName || '').toLowerCase();
+          const id = String(p.id || '').toLowerCase();
+          const cls = String(p.className || '').toLowerCase();
+          const role = String((p.getAttribute && p.getAttribute('role')) || '').toLowerCase();
+          const aria = String((p.getAttribute && p.getAttribute('aria-label')) || '').toLowerCase();
+          const title = String((p.getAttribute && p.getAttribute('title')) || '').toLowerCase();
+          const action = String((p.getAttribute && p.getAttribute('action')) || '').toLowerCase();
+          const blob = `${tag} ${id} ${cls} ${role} ${aria} ${title} ${action}`;
+          if (/sign\s*in|log\s*in|login|account|auth|authenticate/.test(blob)) return true;
+          p = p.parentElement;
+        }
+        return false;
+      }
+
+      function associatedLabelText(el) {
+        const out = [];
+        try {
+          const id = el.id;
+          if (id) {
+            const byFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+            if (byFor && byFor.textContent) out.push(byFor.textContent);
+          }
+          let p = el.parentElement;
+          while (p) {
+            if (p.tagName === 'LABEL' && p.textContent) {
+              out.push(p.textContent);
+              break;
+            }
+            p = p.parentElement;
+          }
+        } catch (_) {}
+        return out.join(' ').toLowerCase();
+      }
+
+      return elements
+        .filter((el) => isVisible(el) && !el.disabled)
+        .map((el) => {
+          const form = parentForm(el);
+          const hasPasswordContext = formHasPassword(form);
+          const dialogContext = inDialog(el);
+          const authContext = inAuthContext(el);
+          const id = el.id || '';
+          const name = el.name || '';
+          const type = String(el.type || '').toLowerCase();
+          const aria = String(el.getAttribute('aria-label') || '').toLowerCase();
+          const autocomplete = String(el.getAttribute('autocomplete') || '').toLowerCase();
+          const labelText = associatedLabelText(el);
+          const dataTestId = el.getAttribute('data-testid') || '';
+          const dataTestIdAlt = el.getAttribute('data-test-id') || '';
+          const signals = (id + ' ' + name + ' ' + aria + ' ' + autocomplete + ' ' + labelText + ' ' + dataTestId + ' ' + dataTestIdAlt).toLowerCase();
+          const isFooterLike = inFooterLike(el);
+          const isAuthContext = authContext;
+
+          // Hard reject known marketing/newsletter zones for credential fields.
+          if (isFooterLike && !isAuthContext) {
+            return null;
+          }
+
+          let score = 0;
+          if (targetType === 'password') {
+            if (type === 'password') score += 80;
+            if (/password|passcode|pwd/.test(signals)) score += 25;
+          } else {
+            if (type === 'email') score += 60;
+            if (/email|user|username|login/.test(signals)) score += 25;
+            if (/current-email|username|email/.test(autocomplete)) score += 18;
+          }
+
+          if (hasPasswordContext) score += 30;
+          if (dialogContext) score += 20;
+          if (isAuthContext) score += 35;
+          if (isFooterLike) score -= 120;
+          if (id) score += 10;
+          if (name) score += 8;
+          if (dataTestId || dataTestIdAlt) score += 8;
+
+          return {
+            id,
+            name,
+            type,
+            formId: form && form.id ? form.id : '',
+            dataTestId,
+            dataTestIdAlt,
+            domIndex: elements.indexOf(el),
+            formHasPassword: hasPasswordContext,
+            inDialog: dialogContext,
+            authContext: isAuthContext,
+            score,
+          };
+        })
+        .filter(Boolean)
+        .filter((c) => c.score > 0);
+
+      const ranked = candidates.sort((a, b) => b.score - a.score);
+      if (targetType !== 'email') return ranked;
+
+      // For duplicate email fields, prefer candidates paired with auth context.
+      const paired = ranked.filter((c) => c.formHasPassword || c.inDialog || c.authContext);
+      if (paired.length > 0) {
+        const withPasswordForm = paired.filter((c) => c.formHasPassword);
+        return withPasswordForm.length > 0 ? withPasswordForm : paired;
+      }
+
+      return ranked;
+    }, fieldType);
+
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    const top = candidates[0];
+    const selector = buildDynamicFieldSelector(top);
+
+    if (selector) {
+      const loc = page.locator(selector);
+      const count = await loc.count().catch(() => 0);
+      if (count === 1) return loc.first();
+    }
+
+    // When selector is ambiguous (duplicate email/password fields),
+    // bind directly to the chosen live DOM element from this page snapshot.
+    if (Number.isInteger(top.domIndex) && top.domIndex >= 0) {
+      const exact = page.locator('input, textarea').nth(top.domIndex);
+      const exactCount = await exact.count().catch(() => 0);
+      if (exactCount > 0) return exact;
+    }
+  } catch (e) {
+    // If any DOM queries fail, silently fall back to generic resolution
+  }
+
+  return null;
+}
+
+/**
+ * Recover malformed action payloads produced by upstream step interpretation.
+ * Example fixed here:
+ *   locator: "input[placeholder='Email address'] · Coke1@yopmail.com"
+ * for a fill action with missing value.
+ *
+ * Also handles cases where value exists but locator is still merged,
+ * or where · separator appears with value already set (prioritize locator).
+ */
+function normalizeActionPayload(action) {
+  if (!action || typeof action !== 'object') return action;
+  const out = { ...action };
+  if (typeof out.locator !== 'string') return out;
+
+  const rawLocator = out.locator.trim();
+  let cleanedLocator = rawLocator
+    .replace(/^\s*\d+\s*[.)]\s*/, '')
+    .replace(/^(?:fill|click|press|select|goto|assert)\s*(?:→|->|:|-)\s*/i, '')
+    .replace(/\s*(?:,\s*)?the\s+step\s+asks[\s\S]*$/i, '')
+    .split('\n')[0]
+    .trim();
+  const isFillLike = out.action === 'fill' || out.action === 'type' || out.action === 'select' || out.action === 'press';
+
+  // Split merged "locator · value" payloads
+  // This regex matches: anything ·/•/->/=> anything
+  if (isFillLike) {
+    const merged = cleanedLocator.match(/^(.*?)\s*(?:[·•]|->|=>)\s*(.+)$/);
+    if (merged) {
+      // Split: first part is locator, second part is value
+      out.locator = merged[1].trim();
+      // Set value from merged part if:
+      // 1. Value is currently missing/empty, OR
+      // 2. The merged value looks like email/password (contains @ or starts with capital)
+      const mergedValue = merged[2].trim();
+      const hasNoValue = out.value == null || String(out.value).trim() === '';
+      const mergedLooksLikeCredential = mergedValue.includes('@') || /^[A-Z]/.test(mergedValue);
+      
+      if (hasNoValue || mergedLooksLikeCredential) {
+        out.value = mergedValue;
+      }
+      console.log(`[flow-preview] normalizeActionPayload — recovered merged: locator="${out.locator}" value="${out.value}"`);
+      return out;
+    }
+  }
+
+  out.locator = cleanedLocator;
+
+  return out;
+}
+
+/**
+ * Execute action with automatic retry logic for transient failures
+ * (element not ready, stale reference, etc.).
+ */
+async function executeActionWithRetry(page, action, opts = {}) {
+  const { timeoutMs = 15_000, retries = 3, retryDelayMs = 200 } = opts;
+  let lastError;
+  
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try {
+      await executeAction(page, action, timeoutMs);
+      return;
+    } catch (err) {
+      lastError = err;
+      // Retry on known transient errors
+      if (attempt < retries - 1) {
+        const msg = (err.message || '').toLowerCase();
+        if (msg.includes('stale') || msg.includes('detached') || msg.includes('element not found')) {
+          await page.waitForTimeout(retryDelayMs * Math.pow(2, attempt));
+          continue;
+        }
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 /**
@@ -1467,6 +1916,11 @@ function sanitizeActions(actions, stepText, priorActions) {
   );
 
   const out = [];
+  let credentialFillOrder = 0;
+  // Detect credential steps: mention of credentials, login, username, password, auth, configured, etc.
+  const isCredentialStep = /credentials|login|sign\s*in|username|password|auth|configured/i.test(lower);
+  const emailValueRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
+  const wrongIdentityRe = /(first\s*name|firstname|last\s*name|lastname|surname|given\s*name|family\s*name)/i;
   for (const action of actions) {
     if (!action || !action.action) continue;
 
@@ -1492,6 +1946,54 @@ function sanitizeActions(actions, stepText, priorActions) {
       action.value = singleQuoted;
     }
 
+    // Credential targeting: infer field type from step/value/locator.
+    // Every credential fill MUST get a targetFieldType for live-page resolution.
+    if (action.action === 'fill' && isCredentialStep) {
+      const locLower = String(action.locator || '').toLowerCase();
+      const stepLower = lower;
+      const valRaw = String(action.value || '');
+      const valLower = valRaw.toLowerCase();
+      const valueLooksEmail = emailValueRe.test(valRaw);
+      const valueLooksPassword = /password|passcode|pwd/.test(valLower)
+        || (valRaw.length >= 8 && /[A-Z]/.test(valRaw) && /\d/.test(valRaw) && /[^a-zA-Z0-9]/.test(valRaw));
+      const looksWrongIdentity = wrongIdentityRe.test(locLower);
+
+      credentialFillOrder += 1;
+      let targetFieldType = null;
+      
+      // Signal 1: Check if step explicitly mentions username/password/email
+      if (/\busername\b/i.test(stepLower) || /\buser\s*name\b/i.test(stepLower)) targetFieldType = 'username';
+      else if (/\bpassword\b/i.test(stepLower)) targetFieldType = 'password';
+      else if (/\bemail\b/i.test(stepLower)) targetFieldType = 'email';
+      
+      // Signal 2: Check value pattern (only if step didn't specify)
+      if (!targetFieldType) {
+        if (valueLooksEmail) targetFieldType = 'email';
+        else if (valueLooksPassword) targetFieldType = 'password';
+      }
+      
+      // Signal 3: Check locator text hints (most specific indicator)
+      if (!targetFieldType) {
+        if (/username|user\s*name/.test(locLower)) targetFieldType = 'username';
+        else if (/password|passcode|pwd|type\s*=\s*["']?password|current-password/.test(locLower)) targetFieldType = 'password';
+        else if (/email|type\s*=\s*["']?email/.test(locLower)) targetFieldType = 'email';
+      }
+      
+      // Signal 4: Final fallback using fill order (first = username/email, second+ = password)
+      if (!targetFieldType) {
+        if (credentialFillOrder === 1) targetFieldType = 'username';
+        else targetFieldType = 'password';
+      }
+
+      // ALWAYS set targetFieldType for credential steps (required for live-page resolution)
+      action.targetFieldType = targetFieldType;
+
+      if (looksWrongIdentity && (valueLooksEmail || valueLooksPassword || credentialFillOrder <= 2)) {
+        action.reasoning = (action.reasoning ? action.reasoning + ' | ' : '')
+          + `[auto] credential field resolved from live page (target=${targetFieldType})`;
+      }
+    }
+
     // Drop exact-duplicate of a previously executed action.
     const key = `${action.action}::${action.locator || ''}::${action.value || ''}`.toLowerCase();
     if (priorKeys.has(key) && action.action !== 'noop') {
@@ -1510,17 +2012,50 @@ function sanitizeActions(actions, stepText, priorActions) {
       reasoning: 'All LLM-suggested actions contradicted the step text or were already executed in a prior step.',
     }];
   }
+
+  // Keep generated actions aligned with manual step intent for non-compound steps.
+  const hasFillIntent = /\b(enter|type|fill|input|provide|set)\b/i.test(lower);
+  const hasClickIntent = /\b(click|tap|press|submit|choose|select)\b/i.test(lower);
+  const hasAssertIntent = /\b(should|verify|ensure|is\s+displayed|appears|visible|redirected|shown|message)\b/i.test(lower);
+  const compoundStep = /\b(and\s+click|and\s+press|and\s+select|and\s+enter|and\s+type|and\s+fill)\b/i.test(lower)
+    || (/\b(click|press|select)\b/.test(lower) && /\b(enter|type|fill|input)\b/.test(lower));
+
+  if (!compoundStep && out.length > 1) {
+    let allowed = null;
+    if (hasAssertIntent && !hasFillIntent && !hasClickIntent) {
+      allowed = new Set(['assert', 'wait', 'noop']);
+    } else if (hasFillIntent && !hasClickIntent) {
+      allowed = new Set(['fill', 'wait', 'noop']);
+    } else if (hasClickIntent && !hasFillIntent) {
+      allowed = new Set(['click', 'press', 'select', 'wait', 'noop']);
+    }
+    if (allowed) {
+      const filtered = out.filter((a) => a && allowed.has(String(a.action || '').toLowerCase()));
+      if (filtered.length > 0) return filtered;
+    }
+  }
+
   return out;
 }
 
 /**
  * Convert an LLM-emitted locator expression into a Playwright Locator.
- * Supports `getByRole("name", { name: "..." })`, `getByText("...")`, etc.
- * Falls back to CSS selectors.
+ * Supports multiple strategies: getByRole, getByText, getByLabel,
+ * getByTestId, CSS selectors, XPath, id, name, and data attributes.
  */
 function resolveLocator(page, expr) {
   if (!expr || typeof expr !== 'string') return null;
-  const trimmed = expr.trim();
+  let trimmed = expr.trim();
+
+  // Tolerate wrapped literal selectors, e.g. "input[name='email']".
+  const wrappedLiteral = trimmed.match(/^(["'`])([\s\S]+)\1$/);
+  if (wrappedLiteral) trimmed = wrappedLiteral[2].trim();
+
+  // Support page.locator("...") and locator("...") expressions directly.
+  const locatorExpr = trimmed.match(/^(?:page\.)?locator\(\s*(["'`])([\s\S]*?)\1\s*\)$/);
+  if (locatorExpr) {
+    return page.locator(locatorExpr[2]);
+  }
 
   // page.getByRole("button", { name: "Login" })
   const role = trimmed.match(/^(?:page\.)?getByRole\(\s*["']([^"']+)["'](?:\s*,\s*\{([^}]*)\})?\s*\)$/);
@@ -1536,13 +2071,40 @@ function resolveLocator(page, expr) {
   const label = trimmed.match(/^(?:page\.)?getByLabel\(\s*["']([^"']+)["']\s*\)$/);
   if (label) return page.getByLabel(label[1]);
 
-  const placeholder = trimmed.match(/^(?:page\.)?getByPlaceholder\(\s*["']([^"']+)["']\s*\)$/);
-  if (placeholder) return page.getByPlaceholder(placeholder[1]);
-
   const testId = trimmed.match(/^(?:page\.)?getByTestId\(\s*["']([^"']+)["']\s*\)$/);
   if (testId) return page.getByTestId(testId[1]);
 
-  // Fall back to CSS / xpath
+  // Support id selector: "#userId" or "id=userId"
+  if (trimmed.startsWith('#')) {
+    return page.locator(`id=${trimmed.slice(1)}`);
+  }
+  if (trimmed.startsWith('id=')) {
+    return page.locator(trimmed);
+  }
+
+  // Support name selector: "[name='username']" or "name=username"
+  if (trimmed.startsWith('name=')) {
+    return page.locator(`[name="${trimmed.slice(5)}"]`);
+  }
+  if (/^\[name/.test(trimmed)) {
+    return page.locator(trimmed);
+  }
+
+  // Support data attributes: "[data-testid='btn']" or "data-testid=btn"
+  if (trimmed.startsWith('data-')) {
+    const match = trimmed.match(/^data-([^=]+)=(.+)$/);
+    if (match) {
+      return page.locator(`[data-${match[1]}="${match[2]}"]`);
+    }
+  }
+
+  // Support relative XPath with unique locators: "//button[@id='submit']"
+  if (trimmed.startsWith('//') || trimmed.startsWith('xpath=')) {
+    const xpath = trimmed.startsWith('xpath=') ? trimmed.slice(6) : trimmed;
+    return page.locator(`xpath=${xpath}`);
+  }
+
+  // Fall back to CSS selector
   return page.locator(trimmed);
 }
 
@@ -1554,6 +2116,148 @@ function parseInlineOpts(raw) {
   const exactMatch = raw.match(/exact\s*:\s*(true|false)/);
   if (exactMatch) opts.exact = exactMatch[1] === 'true';
   return opts;
+}
+
+/**
+ * Wait for an element to be stable (visible and not moving/animating).
+ * Useful for animations or deferred rendering.
+ */
+async function waitForElementStable(locator, timeoutMs = 5000) {
+  const timeout = Math.min(timeoutMs, 5000);
+  
+  try {
+    // First wait for visibility
+    await locator.waitFor({ state: 'visible', timeout });
+    
+    // Then wait for the element to stop moving (simple heuristic)
+    await locator.evaluate((el, delay) => {
+      return new Promise((resolve) => {
+        let prevBox = el.getBoundingClientRect();
+        let stableCount = 0;
+        const checkStability = () => {
+          const currentBox = el.getBoundingClientRect();
+          const moved = Math.abs(prevBox.x - currentBox.x) > 1 || 
+                       Math.abs(prevBox.y - currentBox.y) > 1;
+          if (!moved) {
+            stableCount++;
+            if (stableCount >= 2) return resolve(true);
+          } else {
+            stableCount = 0;
+          }
+          prevBox = currentBox;
+          setTimeout(checkStability, delay);
+        };
+        checkStability();
+        // Timeout after a reasonable period
+        setTimeout(() => resolve(true), 1000);
+      });
+    }, 100);
+  } catch (err) {
+    // If we timeout or error on stability check, continue anyway
+    // The action itself will fail more clearly if the element is truly inaccessible
+  }
+}
+
+/**
+ * Navigate to a URL with enhanced wait strategies.
+ * - Waits for domcontentloaded
+ * - Waits for networkidle (optional)
+ * - Handles redirect chains
+ */
+async function navigateWithEnhancedWait(page, url, opts = {}) {
+  const { navTimeoutMs = 45_000, waitForNetworkIdleMs = 5_000 } = opts;
+  const timeout = Math.min(navTimeoutMs, 90_000); // Increased for enterprise apps
+  
+  try {
+    // Primary navigation
+    await page.goto(url, { 
+      waitUntil: 'domcontentloaded', 
+      timeout 
+    });
+    
+    // Wait for network to settle if configured
+    if (waitForNetworkIdleMs > 0) {
+      try {
+        await page.waitForLoadState('networkidle', { 
+          timeout: waitForNetworkIdleMs 
+        }).catch(() => {
+          // networkidle timeout is acceptable - page is usable even if loading
+        });
+      } catch (err) {
+        // Ignore networkidle timeout, page is still usable
+      }
+    }
+    
+    // Additional stabilization: wait for page to be fully interactive
+    try {
+      await page.evaluate(() => {
+        return new Promise((resolve) => {
+          const maxWait = 5000; // Up to 5 seconds for enterprise app stabilization
+          const startTime = Date.now();
+          let lastCheckTime = startTime;
+          let stableCount = 0;
+          
+          const check = () => {
+            const now = Date.now();
+            
+            // Timeout after maxWait
+            if (now - startTime > maxWait) return resolve(true);
+            
+            // Check if document is ready
+            if (document.readyState === 'complete') {
+              stableCount++;
+              // For enterprise apps, require 2 consecutive checks at complete state
+              if (stableCount >= 2) return resolve(true);
+            } else {
+              stableCount = 0; // Reset if not complete
+            }
+            
+            // For SPA apps (like PolicyCenter), check if mutations have settled
+            // Count DOM mutations and only proceed if quiet for a moment
+            lastCheckTime = now;
+            setTimeout(check, 200);
+          };
+          check();
+        });
+      });
+    } catch {
+      // Ignore errors in stabilization check - page is still usable
+    }
+  } catch (err) {
+    throw new Error(`Navigation to ${url} failed: ${err.message}`);
+  }
+}
+
+/**
+ * Cookie manager for persisting session state across navigation.
+ * Handles cookie persistence so login sessions survive page navigations.
+ */
+class CookieManager {
+  constructor() {
+    this.cookies = [];
+  }
+
+  saveCookies(cookies) {
+    this.cookies = cookies || [];
+  }
+
+  getCookies() {
+    return this.cookies;
+  }
+
+  async applyCookiesToContext(context) {
+    if (this.cookies && this.cookies.length > 0) {
+      try {
+        await context.addCookies(this.cookies);
+      } catch (err) {
+        console.warn('[flow-preview] Failed to apply saved cookies:', err.message);
+      }
+    }
+  }
+
+  clear() {
+    this.cookies = [];
+  }
 }
 
 /**
@@ -1597,40 +2301,42 @@ async function highlightAndScreenshot(page, locatorExpr, outPath) {
 }
 
 async function attemptLogin(page, credentials) {
-  // Best-effort: find a visible username + password field on the current page.
-  const userSelectors = [
-    'input[type="email"]',
-    'input[name="email"]',
-    'input[name="username"]',
-    'input[name="user"]',
-    'input[id*="email" i]',
-    'input[id*="user" i]',
-  ];
-  const passSelectors = ['input[type="password"]', 'input[name="password"]'];
+  // Use runtime live-page resolution for credential fields (no fixed selector lists).
+  const userEl = await findAuthFieldStrict(page, 'email');
+  const passEl = await findAuthFieldStrict(page, 'password');
 
-  let userEl = null;
-  for (const s of userSelectors) {
-    const el = await page.$(s);
-    if (el && (await el.isVisible().catch(() => false))) { userEl = el; break; }
-  }
-  let passEl = null;
-  for (const s of passSelectors) {
-    const el = await page.$(s);
-    if (el && (await el.isVisible().catch(() => false))) { passEl = el; break; }
-  }
   if (!userEl || !passEl) return false;
-  await userEl.fill(credentials.username);
-  await passEl.fill(credentials.password);
+  
+  // Fill credentials with proper timing
+  try {
+    await userEl.fill(credentials.username);
+    await passEl.fill(credentials.password);
+  } catch (err) {
+    return false;
+  }
 
-  const submit = await page.$('button[type="submit"], input[type="submit"]');
-  if (submit && (await submit.isVisible().catch(() => false))) {
-    await Promise.all([
-      page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => null),
-      submit.click({ timeout: 5_000 }).catch(() => null),
-    ]);
+  // Find and click submit button
+  const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+  if (await submit.count().catch(() => 0) > 0 && (await submit.isVisible().catch(() => false))) {
+    try {
+      await Promise.all([
+        page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => null),
+        submit.click({ timeout: 5_000 }).catch(() => null),
+      ]);
+      // Additional wait for any post-login redirects or AJAX
+      await page.waitForTimeout(500);
+    } catch (err) {
+      return false;
+    }
   } else {
-    await passEl.press('Enter').catch(() => null);
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => null);
+    // Fall back to Enter key
+    try {
+      await passEl.press('Enter');
+      await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => null);
+      await page.waitForTimeout(500);
+    } catch (err) {
+      return false;
+    }
   }
   return true;
 }

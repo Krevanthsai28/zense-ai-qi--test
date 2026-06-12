@@ -910,7 +910,7 @@ async function generateAgainstExistingFramework(opts) {
         const urls = collectUniqueUrls(bddDslArray, llmConfig.appUrl);
         console.log('[existing-framework][BDD] URLs to capture via MCP:', urls);
         const credentials = llmConfig.credentials || null;
-        const pageDataMap = await extractLocatorsForUrls(urls, credentials);
+        const pageDataMap = await extractLocatorsForUrls(urls, credentials, bddDslArray);
         const captured = Array.from(pageDataMap.values()).filter((r) => r && r.success).length;
         if (captured === 0) {
           console.warn('[existing-framework][BDD] MCP locator capture failed for ALL ' + urls.length + ' URL(s) — NO Page Objects will be generated.');
@@ -1060,16 +1060,21 @@ async function generateAgainstExistingFramework(opts) {
       // Generate step defs for the consolidated feature file.
       let stepCode;
       try {
-        // Try to attach the matching DSL test case (best effort, first member).
-        const dslMatch = Array.isArray(bddDslArray)
-          ? bddDslArray.find((d) => {
-              const t = slugifyTitle(d.testCaseName || d.testCaseId || '');
-              return members.some((m) => slugifyTitle(m.title) === t);
-            }) || null
-          : null;
+        // Attach ALL matching DSL test cases for this grouped feature so the
+        // LLM has per-scenario locator context instead of a single first match.
+        const dslMatches = Array.isArray(bddDslArray)
+          ? bddDslArray
+              .filter((d) => {
+                const dslTitleSlug = slugifyTitle(d.testCaseName || d.testCaseId || '');
+                return members.some((m) => slugifyTitle(m.title) === dslTitleSlug);
+              })
+              .map((d) => annotateDSLWithPageObjects(d, pageObjectIndex || []))
+          : [];
+        const dslPrimary = dslMatches[0] || null;
         stepCode = await llm.generateStepDefinitions(featureContent, llmConfig, {
           pageObjects: pageObjectIndex,
-          dslTestCase: dslMatch,
+          dslTestCase: dslPrimary,
+          dslTestCases: dslMatches,
         });
       } catch (err) {
         console.warn(`[existing-framework][BDD] step-def generation failed for "${group.featureName}":`, err.message);
@@ -1560,7 +1565,7 @@ async function scaffoldPlaywright(root, opts) {
           const urls = collectUniqueUrls(bddDslArray, llmConfig.appUrl);
           console.log('[scaffoldPlaywright][BDD] URLs to capture via MCP:', urls);
           const credentials = llmConfig.credentials || null;
-          const pageDataMap = await extractLocatorsForUrls(urls, credentials);
+          const pageDataMap = await extractLocatorsForUrls(urls, credentials, bddDslArray);
           const captured = Array.from(pageDataMap.values()).filter((r) => r && r.success).length;
           if (captured === 0) {
             console.warn('[scaffoldPlaywright][BDD] MCP locator capture failed for ALL ' + urls.length + ' URL(s) — NO Page Objects will be generated. Check that the MCP server is running at :4001 OR that Playwright chromium is installed for the direct fallback.');
@@ -1973,19 +1978,17 @@ async function buildPageObjectIndexWithReuse({
 function buildCatalogueFromEnrichedDSL(configId) {
   const catalogue = new Map();
   if (!configId) return catalogue;
-  const ALLOWED_TYPES = new Set(['id', 'name', 'css', 'relative-xpath']);
-  
+
   try {
     const dslFiles = dslManager.listDSLForConfig(configId);
     console.log('[scaffoldPlaywright] Reading ' + dslFiles.length + ' enriched DSL file(s) for catalogue build');
-    
+
     for (const filename of dslFiles) {
       try {
         const dsl = dslManager.readDSLFile(filename);
         if (!dsl || !dsl.steps) continue;
 
-        // Build step index -> active URL map so locator sources can fallback
-        // to the nearest navigate step when source.page is missing.
+        // Build step index → active URL map.
         const stepUrlMap = new Map();
         let activeUrl = null;
         for (let i = 0; i < (dsl.steps || []).length; i++) {
@@ -1994,14 +1997,15 @@ function buildCatalogueFromEnrichedDSL(configId) {
           stepUrlMap.set(i, activeUrl);
         }
 
-        // STRICT MODE: only consume locators resolved by DSL enrichment from
-        // MCP-extracted page elements. Never promote unresolved plain-text hints.
+        // PASS 1: MCP-resolved locators from locatorSources (best quality).
+        // Accept both unique and non-unique — getByRole locators are always
+        // safe even when CSS count > 1, so we never discard them.
         const sources = (dsl._meta && dsl._meta.locatorSources) ? dsl._meta.locatorSources : {};
+        const resolvedStepKeys = new Set();
+
         for (const [stepKey, source] of Object.entries(sources)) {
           if (!source || !source.locator) continue;
           if (source.source && source.source !== 'mcp') continue;
-          if (source.isUnique !== true) continue;
-          if (!ALLOWED_TYPES.has(String(source.locatorType || '').toLowerCase())) continue;
           const locatorExpr = String(source.locator);
           if (!isLiveLocatorExpression(locatorExpr)) continue;
 
@@ -2014,19 +2018,53 @@ function buildCatalogueFromEnrichedDSL(configId) {
 
           if (!catalogue.has(pageUrl)) catalogue.set(pageUrl, []);
           const entries = catalogue.get(pageUrl);
+          if (!entries.find((e) => e.locator === locatorExpr)) {
+            const hint = source.hint || source.purpose || (step && step.locator) || locatorExpr;
+            const semanticHint = semanticNameHint(hint);
+            entries.push({
+              locator: locatorExpr,
+              name: semanticHint,
+              kind: inferElementKind(action),
+              purpose: semanticHint || action,
+              value: step && step.value !== undefined ? step.value : null,
+              locatorType: inferLocatorType(locatorExpr),
+            });
+          }
+          resolvedStepKeys.add(String(stepKey));
+        }
+
+        // PASS 2: For every actionable DSL step NOT resolved by MCP, synthesise
+        // a best-effort locator so every manual test step appears in the automation.
+        for (let i = 0; i < (dsl.steps || []).length; i++) {
+          const step = dsl.steps[i];
+          if (!step || step.action === 'navigate') continue;
+          if (resolvedStepKeys.has('step_' + i)) continue; // already covered
+          const pageUrl = stepUrlMap.get(i) || null;
+          if (!pageUrl) continue;
+          const rawLoc = String(step.locator || '').trim();
+          if (!rawLoc) continue;
+
+          // If already a Playwright expression, use directly; otherwise synthesise.
+          const isResolved = isLiveLocatorExpression(rawLoc);
+          const locatorExpr = isResolved ? rawLoc : coerceToPlaywrightLocator(rawLoc, step.action);
+          if (!locatorExpr) continue;
+
+          if (!catalogue.has(pageUrl)) catalogue.set(pageUrl, []);
+          const entries = catalogue.get(pageUrl);
           if (entries.find((e) => e.locator === locatorExpr)) continue;
 
-          const semanticHint = semanticNameHint(source.hint || source.purpose || step?.locator || locatorExpr);
+          const semanticHint = semanticNameHint(rawLoc);
           entries.push({
             locator: locatorExpr,
             name: semanticHint,
-            kind: inferElementKind(action),
-            purpose: semanticHint || action,
-            value: step && step.value !== undefined ? step.value : null,
+            kind: inferElementKind(step.action),
+            purpose: semanticHint || step.action,
+            value: step.value !== undefined ? step.value : null,
             locatorType: inferLocatorType(locatorExpr),
+            _bestEffort: !isResolved,
           });
         }
-        
+
         // Log coverage per DSL file
         const coverage = dsl._meta && dsl._meta.coverage ? dsl._meta.coverage : null;
         if (coverage) {
@@ -2039,7 +2077,7 @@ function buildCatalogueFromEnrichedDSL(configId) {
   } catch (err) {
     console.warn('[scaffoldPlaywright] DSL catalogue build failed:', err.message);
   }
-  
+
   return catalogue;
 }
 
@@ -2065,12 +2103,42 @@ function isLiveLocatorExpression(locatorExpr) {
 }
 
 function semanticNameHint(rawHint) {
-  const cleaned = String(rawHint || '')
+  const raw = String(rawHint || '').trim();
+  if (!raw) return 'element';
+
+  // Extract the `name` parameter from getByRole/getByLabel/getByPlaceholder/getByText
+  // e.g. page.getByRole('button', { name: 'Login' }) → "Login"
+  // e.g. page.getByLabel('Email address') → "Email address"
+  // e.g. page.getByText('Welcome') → "Welcome"
+  const nameParam = raw.match(/[{,]\s*name\s*:\s*['"]([^'"]+)['"]/i);
+  if (nameParam && nameParam[1]) return nameParam[1].trim();
+
+  const getByLabel = raw.match(/getByLabel\s*\(\s*['"]([^'"]+)['"]/i);
+  if (getByLabel && getByLabel[1]) return getByLabel[1].trim();
+
+  const getByPlaceholder = raw.match(/getByPlaceholder\s*\(\s*['"]([^'"]+)['"]/i);
+  if (getByPlaceholder && getByPlaceholder[1]) return getByPlaceholder[1].trim();
+
+  const getByText = raw.match(/getByText\s*\(\s*['"]([^'"]+)['"]/i);
+  if (getByText && getByText[1]) return getByText[1].trim();
+
+  const getByTestId = raw.match(/getByTestId\s*\(\s*['"]([^'"]+)['"]/i);
+  if (getByTestId && getByTestId[1]) return getByTestId[1].trim();
+
+  // Extract value from id/name CSS selectors: #loginBtn → loginBtn, [name="username"] → username
+  const idSelector = raw.match(/#([a-zA-Z][a-zA-Z0-9_-]*)/);
+  if (idSelector && idSelector[1]) return idSelector[1].trim();
+
+  const nameAttr = raw.match(/\[name\s*=\s*['"]?([^'"'\]]+)['"]?\]/i);
+  if (nameAttr && nameAttr[1]) return nameAttr[1].trim();
+
+  // Fallback: strip Playwright API wrappers and clean the remainder
+  const cleaned = raw
     .replace(/^page\./i, '')
     .replace(/getby(role|label|placeholder|text|testid)\(/gi, ' ')
     .replace(/\blocator\(/gi, ' ')
-    .replace(/['"`()[\]{}]/g, ' ')
-    .replace(/\b(button|link|field|input|textbox|text box|icon|tab)\b/gi, ' ')
+    .replace(/[{},;:[\]()'"]/g, ' ')
+    .replace(/\b(button|link|field|input|textbox|text box|icon|tab|true|false|exact)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned || normalizeLocatorHint(rawHint) || 'element';
@@ -2099,6 +2167,8 @@ function coerceToPlaywrightLocator(rawHint, action) {
 
   const h = semanticNameHint(hint).toLowerCase();
   const token = normalizeLocatorHint(hint).split(/\s+/).find(Boolean) || 'field';
+  // Keep the original hint text for text-based matching (preserves spaces and case).
+  const hintText = hint.replace(/\s+(button|link|tab|icon|element|field|input|textbox)$/i, '').trim();
 
   if (action === 'type' || action === 'select' || action === 'check') {
     if (/password|passcode|pwd/.test(h)) {
@@ -2111,19 +2181,32 @@ function coerceToPlaywrightLocator(rawHint, action) {
   }
 
   if (action === 'click') {
-    if (/signin|sign in|login|log in/.test(h)) {
-      return "page.getByRole('button', { name: /sign\\s*in|log\\s*in|login/i })";
+    // Auth actions: submit buttons — role='button' is definitive
+    if (/signin|sign in|login|log in|log out/.test(h)) {
+      return `page.getByRole('button', { name: ${JSON.stringify(hintText)} })`;
     }
-    const re = escapeRegexText(h || token);
-    return `page.getByRole('button', { name: /${re}/i })`;
+    // Navigation-style items (tabs, menus, sidebar links) — role='link' is definitive
+    if (/submission|account|menu|tab|dashboard|home|policy|claim|billing/.test(h)) {
+      return `page.getByRole('link', { name: ${JSON.stringify(hintText)} })`;
+    }
+    // Transaction IDs, reference numbers, numeric codes — exact text match
+    if (/^\d{6,}$/.test(hintText) || /^[A-Z]{2,}-\d+$/.test(hintText)) {
+      return `page.getByText(${JSON.stringify(hintText)}, { exact: true })`;
+    }
+    // Default: prefer getByRole('button'); if the element turns out to be a link
+    // the test author should update the role — no index fallback.
+    return `page.getByRole('button', { name: ${JSON.stringify(hintText)} })`;
   }
 
   if (action === 'assert_visible') {
-    const re = escapeRegexText(h || token);
-    return `page.getByText(/${re}/i)`;
+    // Money amounts, IDs, specific text — getByText with partial match
+    if (/[$€£]/.test(hint) || /^\d/.test(hint)) {
+      return `page.getByText(${JSON.stringify(hintText)})`;
+    }
+    return `page.getByText(${JSON.stringify(hintText)})`;
   }
 
-  return `page.getByText(${JSON.stringify(hint)})`;
+  return `page.getByText(${JSON.stringify(hintText)})`;
 }
 
 function hasForbiddenLocatorChaining(code) {
@@ -2156,6 +2239,8 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
   const index = [];
   const dir = pagesDir || 'pages';
   let n = 0;
+  const seenCanonicalUrls = new Set();
+  const classNameCounts = new Map();
   
   // Read enriched DSL files from disk to build fallback catalogues keyed by URL.
   // configIdOrDslArray can be either configId string or dslArray for backwards compat.
@@ -2165,6 +2250,19 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
   
   for (const [url, result] of pageDataMap) {
     n += 1;
+    let canonicalUrl = String(url || '');
+    try {
+      const u = new URL(url);
+      canonicalUrl = `${u.origin}${u.pathname}`.replace(/\/+$/, '') || `${u.origin}/`;
+    } catch {
+      // keep raw url if parsing fails
+    }
+    if (seenCanonicalUrls.has(canonicalUrl)) {
+      console.log('[scaffoldPlaywright] Skipping duplicate page capture for:', canonicalUrl);
+      continue;
+    }
+    seenCanonicalUrls.add(canonicalUrl);
+
     let elements = [];
     let fallbackDslCatalogue = [];
     let elementSource = 'unknown';
@@ -2205,7 +2303,11 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
     const inferredTitle = (!result || !result.success || !result.data)
       ? inferFallbackPageTitle(url, fallbackDslCatalogue)
       : '';
-    const className = derivePageClassName(result && result.data ? result.data : { url, title: inferredTitle }, n);
+    const baseClassName = derivePageClassName(result && result.data ? result.data : { url, title: inferredTitle }, n);
+    const classCount = classNameCounts.get(baseClassName) || 0;
+    const className = classCount > 0 ? `${baseClassName}${classCount + 1}` : baseClassName;
+    classNameCounts.set(baseClassName, classCount + 1);
+
     const fileName = className + '.' + ext;
     const relPath = `${dir}/${fileName}`;
 
@@ -2237,6 +2339,7 @@ async function generatePageObjectsForUrls(root, ext, isTs, language, pageDataMap
     // Deterministic post-patch: ensure `goto` accepts an optional URL so the
     // BDD step-definition generator (which calls `pageObject.goto(url)`) compiles.
     code = patchPageObjectGoto(code, url, isTs);
+    code = patchPageObjectMethodParams(code, isTs);
 
     writeFile(root, relPath, code);
     index.push({
@@ -2285,6 +2388,29 @@ function patchPageObjectGoto(code, pageUrl, isTs) {
     );
   }
   return code;
+}
+
+/**
+ * Make generated page-object methods resilient to call-site argument gaps.
+ * Converts common one-arg action methods to optional/default parameters.
+ */
+function patchPageObjectMethodParams(code, isTs) {
+  if (!code || typeof code !== 'string') return code;
+  let out = code;
+
+  if (isTs) {
+    out = out
+      .replace(/(async\s+enter[A-Za-z0-9_$]*\s*\()\s*value\s*:\s*string\s*(\)\s*:\s*Promise<\s*void\s*>\s*\{)/g, '$1value: string = \'\'$2')
+      .replace(/(async\s+select[A-Za-z0-9_$]*\s*\()\s*value\s*:\s*string\s*(\)\s*:\s*Promise<\s*void\s*>\s*\{)/g, '$1value: string = \'\'$2')
+      .replace(/(async\s+type[A-Za-z0-9_$]*\s*\()\s*value\s*:\s*string\s*(\)\s*:\s*Promise<\s*void\s*>\s*\{)/g, '$1value: string = \'\'$2');
+  } else {
+    out = out
+      .replace(/(async\s+enter[A-Za-z0-9_$]*\s*\()\s*value\s*(\)\s*\{)/g, '$1value = \'\'$2')
+      .replace(/(async\s+select[A-Za-z0-9_$]*\s*\()\s*value\s*(\)\s*\{)/g, '$1value = \'\'$2')
+      .replace(/(async\s+type[A-Za-z0-9_$]*\s*\()\s*value\s*(\)\s*\{)/g, '$1value = \'\'$2');
+  }
+
+  return out;
 }
 
 /**
@@ -2413,8 +2539,61 @@ function sanitizeStepDefinitions(code, isTs) {
     out = '// @ts-nocheck\n' + out;
   }
 
+  // Final deterministic cleanup for LLM drift inside step bodies:
+  //   1) collapse accidental consecutive duplicate Page Object calls
+  //   2) if a step callback has parameters, wire them into empty input-like
+  //      method calls (enter*/type*/select*/fill*)
+  out = sanitizeGeneratedStepBodies(out);
+
   if (!out.endsWith('\n')) out += '\n';
   return out;
+}
+
+function sanitizeGeneratedStepBodies(code) {
+  const blocks = parseStepDefinitionBlocks(code);
+  if (!Array.isArray(blocks) || blocks.length === 0) return code;
+
+  let out = code;
+  // Rewrite from the end so range offsets remain stable.
+  const ordered = blocks.slice().sort((a, b) => b.blockStart - a.blockStart);
+
+  for (const b of ordered) {
+    const raw = out.slice(b.blockStart, b.blockEnd);
+    let fixed = raw;
+
+    // Remove immediate duplicate await-calls emitted back-to-back.
+    fixed = fixed.replace(
+      /(^[ \t]*await\s+([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\(([^\n;]*)\)\s*;\s*\n)([ \t]*await\s+\2\.\3\(\4\)\s*;\s*\n)+/gm,
+      '$1',
+    );
+
+    const firstParam = extractFirstStepCallbackParam(fixed);
+    if (firstParam) {
+      fixed = fixed.replace(
+        /(\bawait\s+[A-Za-z_$][\w$]*\.(?:enter|type|select|fill)[A-Z][A-Za-z0-9_]*\()\s*\)(\s*;)/g,
+        `$1${firstParam})$2`,
+      );
+    }
+
+    if (fixed !== raw) {
+      out = out.slice(0, b.blockStart) + fixed + out.slice(b.blockEnd);
+    }
+  }
+
+  return out;
+}
+
+function extractFirstStepCallbackParam(stepBlock) {
+  if (!stepBlock || typeof stepBlock !== 'string') return null;
+
+  // Covers `async function (value) {}` and `(value) => {}` forms.
+  const m = stepBlock.match(/(?:async\s+)?function\s*\(([^)]*)\)|\(([^)]*?)\)\s*=>/);
+  const paramsRaw = (m && (m[1] || m[2]) || '').trim();
+  if (!paramsRaw) return null;
+
+  const first = paramsRaw.split(',')[0].trim();
+  if (!/^[A-Za-z_$][\w$]*$/.test(first)) return null;
+  return first;
 }
 
 /**
@@ -3003,7 +3182,9 @@ function buildElementCatalogue(elements) {
   const seen = new Set();
   const seenLocators = new Set();
   const seenMethods = new Set();
+  const methodToPurpose = new Map(); // Track which purpose led to each method
   const catalogue = [];
+  
   for (const el of elements) {
     const locator = el.suggestedLocator || `page.locator('${(el.tag || 'body')}')`;
     const locatorKey = normalizeLocatorExpression(locator) || normalizeLocatorHint(locator);
@@ -3013,7 +3194,11 @@ function buildElementCatalogue(elements) {
     if (locatorKey) seenLocators.add(locatorKey);
 
     const suffix = locatorSuffixFor(el);
+    const type = String(el.type || '').toLowerCase();
     let baseName = deriveElementBaseName(el);
+    if (el._kind === 'input' && type === 'password') {
+      baseName = 'password';
+    }
     // Avoid redundant suffix doubling (e.g. `loginButton` + `Button` → `loginButtonButton`,
     // `usernameInput` + `Input` → `usernameInputInput`). Strip ANY trailing
     // case-insensitive match for the suffix before appending the canonical one.
@@ -3035,21 +3220,61 @@ function buildElementCatalogue(elements) {
     const methodSubjectAssert = ensureIdentifier(capitalize(stripAnySuffix(name, ['Heading', 'Label', 'Text'])) || capitalize(name));
     const methods = {};
 
+    /**
+     * Smart method name deduplication: prefer semantic suffixes from purpose over numeric ones
+     * e.g., enterUsername, enterPassword instead of enterText, enterText2
+     */
     const reserveMethod = (candidate) => {
       const clean = ensureIdentifier(candidate);
       let out = clean;
+      
+      // Check if this method name is already taken
+      if (!seenMethods.has(out)) {
+        seenMethods.add(out);
+        methodToPurpose.set(out, el.purpose || '');
+        return out;
+      }
+      
+      // If duplicate found and we have semantic purpose info, try to disambiguate
+      const purposeStr = String(el.purpose || '').toLowerCase();
+      if (purposeStr && !isGenericIdentifier(purposeStr)) {
+        // Extract semantic core from purpose (e.g., "username-input" → "username")
+        const semanticPart = purposeStr
+          .replace(/-(input|button|link|heading|text|field|action|element|autocomplete|autocomplete-input)$/i, '')
+          .replace(/[_-]/g, ' ')
+          .trim();
+        
+        if (semanticPart) {
+          const semanticSuffix = capitalize(semanticPart);
+          const semanticName = clean.replace(/(\d+)$/, '') + semanticSuffix; // Remove any existing numeric suffix
+          if (!seenMethods.has(semanticName)) {
+            seenMethods.add(semanticName);
+            methodToPurpose.set(semanticName, el.purpose || '');
+            return semanticName;
+          }
+        }
+      }
+      
+      // Fall back to numeric suffix only if semantic suffix didn't work
       let m = 2;
-      while (seenMethods.has(out)) { out = clean + m; m += 1; }
-      seenMethods.add(out);
-      return out;
+      while (seenMethods.has(clean + m)) { m += 1; }
+      const numericName = clean + m;
+      seenMethods.add(numericName);
+      methodToPurpose.set(numericName, el.purpose || '');
+      return numericName;
     };
 
     if (el._kind === 'input') {
       const tag = String(el.tag || '').toLowerCase();
-      const type = String(el.type || '').toLowerCase();
-      methods.type = reserveMethod(`enter${methodSubjectType}`);
-      if (tag === 'select') methods.select = reserveMethod(`select${methodSubjectType}`);
-      if (type === 'checkbox') methods.check = reserveMethod(`check${methodSubjectCheck}`);
+      if (type === 'submit' || type === 'button') {
+        methods.click = reserveMethod(`click${methodSubjectClick}`);
+      } else {
+        methods.type = type === 'password'
+          ? reserveMethod('enterPassword')
+          : reserveMethod(`enter${methodSubjectType}`);
+        if (tag === 'select') methods.select = reserveMethod(`select${methodSubjectType}`);
+        if (type === 'checkbox') methods.check = reserveMethod(`check${methodSubjectCheck}`);
+      }
     } else if (el._kind === 'button' || el._kind === 'link') {
       methods.click = reserveMethod(`click${methodSubjectClick}`);
     } else if (el._kind === 'heading') {
@@ -3065,51 +3290,118 @@ function buildElementCatalogue(elements) {
       || methods.assert_visible
       || methods.default;
 
+    const purposeContext = [
+      el.purpose,
+      el.text,
+      el.ariaLabel,
+      el.placeholder,
+      el.name,
+      el.id,
+      type,
+    ].filter(Boolean).join(' ');
+
     catalogue.push({
       locator,
       name,
       actionMethod,
       methods,
       kind: el._kind,
-      purpose: el.purpose || el.text || el.placeholder || el.name || '',
+      purpose: el.purpose,
+      purposeContext,
+      visible: el.visible,
+      disabled: el.disabled,
     });
   }
   return catalogue;
 }
 
 function deriveElementBaseName(el) {
-  const locatorText = extractSemanticTextFromLocator(el.suggestedLocator || el.locator);
-  const candidates = [
+  // PRIORITY 1: Concrete field identifiers (id, name, data-testid) — most reliable & user-explicit
+  // These are what the developer actually put in the page HTML
+  const concreteIdCandidates = [
     el.id,
     el.name,
     el.dataTestId,
-    el.text,
-    el.ariaLabel,
-    el.placeholder,
-    locatorText,
-    el.purpose,
-    el._kind,
-    'element',
   ];
 
-  for (const c of candidates) {
+  for (const c of concreteIdCandidates) {
     const raw = String(c || '').trim();
     if (!raw) continue;
     const name = camelCaseName(cleanNameCandidate(raw));
     if (!name) continue;
     if (isGenericIdentifier(name)) continue;
+    if (name.length > 25) continue;
     return name;
   }
+  
+  // PRIORITY 2: Use PURPOSE as semantic fallback when no concrete id/name provided
+  // Purpose comes from detected HTML attributes (username-input, password-input, email-input, etc.)
+  // IMPORTANT: purpose should be a single semantic token (e.g. "username-input"), not a concatenation
+  if (el.purpose) {
+    const purposeStr = String(el.purpose).toLowerCase().trim();
+    
+    // Extract the core semantic part, strip kind suffix if present
+    // e.g., "username-input" → "username", "password-autocomplete-input" → "password-autocomplete"
+    const semanticPart = purposeStr
+      .replace(/-(input|button|link|heading|text|field|action|element|autocomplete-input)$/i, '')
+      .trim();
+    
+    if (semanticPart && !isGenericIdentifier(semanticPart)) {
+      const purposeName = camelCaseName(semanticPart.replace(/[_-]+/g, ' '));
+      if (purposeName && !isGenericIdentifier(purposeName) && purposeName.length <= 20) {
+        return purposeName;
+      }
+    }
+  }
+  
+  // PRIORITY 3: Fallback to other semantic attributes (placeholder, aria-label)
+  const semanticAttributes = [
+    el.ariaLabel,
+    el.placeholder,
+    extractSemanticTextFromLocator(el.suggestedLocator || el.locator),
+  ];
+
+  for (const c of semanticAttributes) {
+    const raw = String(c || '').trim();
+    if (!raw) continue;
+    const name = camelCaseName(cleanNameCandidate(raw));
+    if (!name) continue;
+    if (isGenericIdentifier(name)) continue;
+    if (name.length > 25) continue;
+    return name;
+  }
+  
+  // PRIORITY 4: Last resort - use PURPOSE value directly (even if it looks generic by strict standards)
+  // This ensures username-input fields are named "usernameInput" not "textInput"
+  if (el.purpose) {
+    const purpose = String(el.purpose).toLowerCase().trim();
+    const lastResortName = camelCaseName(purpose.replace(/[_-]+/g, ' '));
+    if (lastResortName && lastResortName !== 'element' && lastResortName !== 'field') {
+      return lastResortName;
+    }
+  }
+  
+  // PRIORITY 5: Use element text/kind as fallback
+  if (el.text && String(el.text).trim()) {
+    const textName = camelCaseName(cleanNameCandidate(el.text));
+    if (textName && !isGenericIdentifier(textName)) {
+      return textName;
+    }
+  }
+  
+  // Ultimate fallback
   return 'element';
 }
 
 function cleanNameCandidate(value) {
-  return String(value || '')
+  const cleaned = String(value || '')
     .replace(/\$\{[^}]+\}/g, ' ')
     .replace(/[_-]+/g, ' ')
     .replace(/\b(btn|button|link|field|input|textbox|txt|icon|lbl|label)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  const firstWord = cleaned.split(/\s+/)[0];
+  return firstWord || cleaned;
 }
 
 function extractSemanticTextFromLocator(locator) {
@@ -3144,7 +3436,7 @@ function extractSemanticTextFromLocator(locator) {
 }
 
 function isGenericIdentifier(name) {
-  return /^(element|field|input|button|link|heading|label|value|item)$/.test(String(name || '').toLowerCase());
+  return /^(element|field|input|button|link|heading|label|value|item|text)$/.test(String(name || '').toLowerCase());
 }
 
 function ensureIdentifier(name) {
@@ -3252,13 +3544,13 @@ function buildPageObjectFallback(className, url, catalogue, isTs) {
 
     if (methods.type) {
       defs.push(isTs
-        ? `  async ${methods.type}(value: string): Promise<void> { await this.${el.name}.clear(); await this.${el.name}.fill(value); }`
-        : `  async ${methods.type}(value) { await this.${el.name}.fill(value); }`);
+        ? `  async ${methods.type}(value: string = ''): Promise<void> { await this.${el.name}.clear(); await this.${el.name}.fill(value); }`
+        : `  async ${methods.type}(value = '') { await this.${el.name}.fill(value); }`);
     }
     if (methods.select) {
       defs.push(isTs
-        ? `  async ${methods.select}(value: string): Promise<void> { await this.${el.name}.selectOption(value); }`
-        : `  async ${methods.select}(value) { await this.${el.name}.selectOption(value); }`);
+        ? `  async ${methods.select}(value: string = ''): Promise<void> { await this.${el.name}.selectOption(value); }`
+        : `  async ${methods.select}(value = '') { await this.${el.name}.selectOption(value); }`);
     }
     if (methods.check) {
       defs.push(isTs
@@ -3292,7 +3584,7 @@ function buildPageObjectFallback(className, url, catalogue, isTs) {
 
   const header = isTs
     ? `import { Page, Locator } from '@playwright/test';\n\nexport class ${className} {\n  readonly page: Page;\n  readonly url: string;\n${locatorFields.length ? '  ' + locatorFields.join('\n  ') + '\n' : ''}\n  constructor(page: Page) {\n    this.page = page;\n    this.url = ${JSON.stringify(url)};\n${ctorAssignments.length ? ctorAssignments.join('\n') + '\n' : ''}  }\n\n  async goto(): Promise<void> { await this.page.goto(this.url); }\n`
-    : `class ${className} {\n  constructor(page) { this.page = page; this.url = ${JSON.stringify(url)}; }\n\n  async goto() { await this.page.goto(this.url); }\n`;
+    : `class ${className} {\n  constructor(page) {\n    this.page = page;\n    this.url = ${JSON.stringify(url)};\n${ctorAssignments.length ? ctorAssignments.join('\n') + '\n' : ''}  }\n\n  async goto() { await this.page.goto(this.url); }\n`;
 
   const footer = isTs ? '}\n\nexport default ' + className + ';\n' : '}\n\nmodule.exports = ' + className + ';\n';
   return header + '\n' + actions.join('\n') + '\n' + footer;
@@ -3306,10 +3598,10 @@ function locatorSuffixFor(el) {
   if (kind === 'link') return 'Link';
   if (kind === 'heading') return 'Heading';
   if (kind === 'input') {
+    if (type === 'submit' || type === 'button') return 'Button';
     if (tag === 'select') return 'Dropdown';
     if (type === 'checkbox') return 'Checkbox';
     if (type === 'radio') return 'Radio';
-    if (type === 'password') return 'Input';
     return 'Input';
   }
   return capitalize(kind || 'Element');
@@ -3363,6 +3655,7 @@ function preservesDslStepOrder(code, annotatedDsl) {
   const src = String(code || '');
   if (!src || !annotatedDsl || !Array.isArray(annotatedDsl.steps)) return false;
 
+  // ── 1. PO-method order check (existing) ────────────────────────────────────
   let cursor = -1;
   for (const step of annotatedDsl.steps) {
     let token = null;
@@ -3378,6 +3671,22 @@ function preservesDslStepOrder(code, annotatedDsl) {
     if (idx === -1 || idx < cursor) return false;
     cursor = idx;
   }
+
+  // ── 2. Total executable-step count check ───────────────────────────────────
+  // The spec MUST have at least as many `await` statements as there are
+  // actionable DSL steps (navigate + type + click + assert_visible + select + check).
+  // If the count is lower, the LLM silently dropped steps and we must reject.
+  const actionableCount = annotatedDsl.steps.filter(
+    (s) => s && s.action && s.action !== 'navigate',
+  ).length + 1; // +1 for goto()
+
+  const awaitCount = (src.match(/\bawait\b/g) || []).length;
+  if (awaitCount < actionableCount) {
+    console.warn('[scaffoldPlaywright] LLM spec has fewer await statements (' +
+      awaitCount + ') than DSL steps (' + actionableCount + ') — rejecting');
+    return false;
+  }
+
   return true;
 }
 
@@ -3392,7 +3701,23 @@ function preservesDslStepOrder(code, annotatedDsl) {
  */
 async function generateSpecForDSL(dsl, dslFilename, language, appUrl, pageObjectIndex) {
   const isTs = (language || 'typescript').toLowerCase() === 'typescript';
+  // Annotate DSL steps with page object mappings.
   const annotated = annotateDSLWithPageObjects(dsl, pageObjectIndex);
+
+  // Pre-enrich: for every step that has no _po AND no resolved page.* locator,
+  // synthesise a best-effort Playwright locator from the hint text and attach it
+  // as `_synthetic`. This guarantees the LLM always has a real expression to use —
+  // no step is ever silently dropped as a TODO comment.
+  for (const step of annotated.steps || []) {
+    if (step.action === 'navigate' || step._po) continue;
+    const loc = String(step.locator || '').trim();
+    const isResolved = /^page\./i.test(loc) || /^(#|\.|\/\/|xpath=|css=|\[)/i.test(loc);
+    if (!isResolved && loc) {
+      step._synthetic = coerceToPlaywrightLocator(loc, step.action);
+    }
+  }
+
+  const specTestData = extractTestData(annotated);
 
   if (llm.isConfigured()) {
     try {
@@ -3401,30 +3726,119 @@ async function generateSpecForDSL(dsl, dslFilename, language, appUrl, pageObject
         appUrl,
         pageObjects: pageObjectIndex,
         dslSource: dslFilename,
+        testData: specTestData,
       });
       if (code && code.trim().length > 0) {
-        if (!preservesDslStepOrder(code, annotated)) {
+        const sanitized = sanitizeGeneratedSpecCode(code);
+
+        // Same guard as page-object generation: if the LLM still emitted
+        // chained/index locators (.or, .first, .nth) after sanitisation,
+        // reject and use the deterministic fallback.
+        if (hasForbiddenLocatorChaining(sanitized)) {
+          console.warn('[scaffoldPlaywright] LLM spec has forbidden locator chaining for ' + dsl.testCaseId + ' — using deterministic fallback');
+          return sanitizeGeneratedSpecCode(buildSpecFallback(annotated, isTs, pageObjectIndex));
+        }
+        if (/\?\.\s*[a-zA-Z_$][\w$]*\s*\(/.test(sanitized)) {
+          console.warn('[scaffoldPlaywright] LLM emitted optional-chaining method calls for ' + dsl.testCaseId + ' — using deterministic fallback');
+          return sanitizeGeneratedSpecCode(buildSpecFallback(annotated, isTs, pageObjectIndex));
+        }
+        if (!preservesDslStepOrder(sanitized, annotated)) {
           console.warn('[scaffoldPlaywright] LLM spec order drift for ' + dsl.testCaseId + ' — using deterministic fallback');
-          return buildSpecFallback(annotated, isTs, pageObjectIndex);
+          return sanitizeGeneratedSpecCode(buildSpecFallback(annotated, isTs, pageObjectIndex));
+        }
+        if (hasMissingStepMethodArgs(sanitized, annotated)) {
+          console.warn('[scaffoldPlaywright] LLM spec has missing method args for type/select steps in ' + dsl.testCaseId + ' — using deterministic fallback');
+          return sanitizeGeneratedSpecCode(buildSpecFallback(annotated, isTs, pageObjectIndex));
         }
         // Optional second LLM pass to catch syntax errors. Off by default
         // because it ~doubles generation time; enable per-run with
         // AUTOPLAYPILOT_VERIFY_FIX=true.
         if (process.env.AUTOPLAYPILOT_VERIFY_FIX === 'true') {
           try {
-            const fixed = await llm.verifyAndFixCode(code, language);
-            return fixed || code;
+            const fixed = await llm.verifyAndFixCode(sanitized, language);
+            return sanitizeGeneratedSpecCode(fixed || sanitized);
           } catch (err) {
             console.warn('[scaffoldPlaywright] verifyAndFixCode failed for ' + dsl.testCaseId + ':', err.message);
           }
         }
-        return code;
+        return sanitized;
       }
     } catch (err) {
       console.warn('[scaffoldPlaywright] LLM spec generation failed for ' + dsl.testCaseId + ':', err.message);
     }
   }
-  return buildSpecFallback(annotated, isTs, pageObjectIndex);
+  return sanitizeGeneratedSpecCode(buildSpecFallback(annotated, isTs, pageObjectIndex));
+}
+
+/**
+ * Remove accidental consecutive duplicate Page Object calls in generated
+ * Playwright spec files.
+ *
+ * Example fixed:
+ *   await loginPage.clickSubmit();
+ *   await loginPage.clickSubmit();
+ */
+/**
+ * Remove Playwright locator chaining patterns that use positional indexes.
+ * - .first()  →  removed (positional — picks element by DOM order)
+ * - .nth(n)   →  removed (positional)
+ * - .or(...)  →  removed (ambiguous multi-locator chain; pick the best single locator instead)
+ *
+ * These are forbidden because they make tests fragile and are explicitly
+ * rejected by hasForbiddenLocatorChaining() in page-object generation.
+ * The same guarantee must hold for specs and all other generated files.
+ */
+function stripForbiddenLocatorChaining(src) {
+  let out = String(src || '');
+
+  // 1. Remove .first() — always a trailing call on a Playwright locator
+  out = out.replace(/\.first\s*\(\s*\)/g, '');
+
+  // 2. Remove .nth(n) — always a trailing call
+  out = out.replace(/\.nth\s*\(\s*\d+\s*\)/g, '');
+
+  // 3. Remove .or(page.something(...)) — find the opening "(" and walk to
+  //    its matching ")" to handle arbitrarily nested expressions.
+  let result = '';
+  let i = 0;
+  while (i < out.length) {
+    const orIdx = out.indexOf('.or(', i);
+    if (orIdx === -1) { result += out.slice(i); break; }
+    result += out.slice(i, orIdx);
+    // Walk past the .or( and find its matching closing paren.
+    let depth = 0;
+    let j = orIdx + 3; // position of '('
+    while (j < out.length) {
+      if (out[j] === '(') depth += 1;
+      else if (out[j] === ')') {
+        if (depth === 0) { j += 1; break; } // closing paren of .or(...)
+        depth -= 1;
+      }
+      j += 1;
+    }
+    // Skip the .or(...) — do not emit it.
+    i = j;
+  }
+  out = result;
+
+  return out;
+}
+
+function sanitizeGeneratedSpecCode(code) {
+  let out = String(code || '');
+  if (!out) return out;
+
+  // Strip index-based and chained fallback locators before any other processing.
+  out = stripForbiddenLocatorChaining(out);
+
+  // Remove accidental consecutive duplicate Page Object calls.
+  out = out.replace(
+    /(^[ \t]*await\s+([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\(([^\n;]*)\)\s*;\s*\n)([ \t]*await\s+\2\.\3\(\4\)\s*;\s*\n)+/gm,
+    '$1',
+  );
+
+  if (!out.endsWith('\n')) out += '\n';
+  return out;
 }
 
 /**
@@ -3459,12 +3873,28 @@ function isResolvedDslLocator(value) {
 }
 
 function normalizeForCompare(value) {
-  return String(value || '')
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+
+  let v = raw;
+  const pageLocatorMatch = v.match(/^page\.locator\((['"`])([\s\S]*?)\1\)$/i);
+  if (pageLocatorMatch) {
+    v = pageLocatorMatch[2];
+  } else {
+    v = v
+      .replace(/^page\./i, '')
+      .replace(/^locator\(/i, '')
+      .replace(/\)$/g, '');
+  }
+
+  v = v
+    .replace(/^xpath=/i, '')
+    .replace(/^css=/i, '')
     .toLowerCase()
     .replace(/\s+/g, '')
-    .replace(/^page\./, '')
-    .replace(/^locator\(/, '')
     .replace(/["'`]/g, '');
+
+  return v;
 }
 
 function overlapScore(tokensA, tokensB) {
@@ -3479,8 +3909,13 @@ function overlapScore(tokensA, tokensB) {
 function scoreElementForStep(step, el, poPriority, context) {
   const hint = String(step.locator || '');
   const hintTokens = tokenizeHint(hint);
+  const hintNorm = normalizeLocatorHint(hint);
+
+  // Split camelCase in element name so `signInRegisterLink` contributes tokens
+  // ['sign','in','register','link'] not one opaque blob 'signinregisterlink'.
+  const camelSplit = (s) => String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2');
   const semantic = [
-    normalizeLocatorHint(el.name),
+    normalizeLocatorHint(camelSplit(el.name)),
     normalizeLocatorHint(el.purpose),
     normalizeLocatorExpression(el.locator),
   ].join(' ');
@@ -3488,34 +3923,114 @@ function scoreElementForStep(step, el, poPriority, context) {
 
   let score = 0;
 
+  // Strongly prefer exact getter-name matches (important for disambiguating
+  // duplicate fields such as fldEmailAddressSmlInput vs fldEmailAddressSmlInput2).
+  const elNameNorm = normalizeLocatorHint(el.name || '');
+  if (hintNorm && elNameNorm && hintNorm === elNameNorm) score += 60;
+
   // Keep active page object preference while still allowing cross-page fallback.
   score += Math.max(0, 10 - poPriority);
+
+  // Prefer actionable elements from MCP extraction metadata.
+  if (el.visible === false) score -= 20;
+  if (el.disabled) score -= 16;
 
   // Strong exact locator hit.
   if (normalizeForCompare(el.locator) === normalizeForCompare(step.locator)) score += 100;
 
-  // General semantic overlap.
-  score += overlapScore(hintTokens, semanticTokens);
+  // Strip generic element-type suffix words from the hint before semantic
+  // overlap scoring. Words like 'button', 'link', 'field', 'input' describe
+  // the element type — already captured by action-affinity bonus — not its
+  // semantic identity. Without stripping, 'Login button' gives a free +2
+  // exact-match bonus to EVERY button-kind element whose camelCase name ends
+  // in 'Button', so a generic 'hereButton' outscores a real login button.
+  const GENERIC_SUFFIX_WORDS = new Set([
+    'button', 'link', 'input', 'field', 'dropdown',
+    'checkbox', 'radio', 'heading', 'element', 'label', 'icon', 'tab',
+  ]);
+  const semanticHintTokens = hintTokens.filter((t) => !GENERIC_SUFFIX_WORDS.has(t));
+  // Fall back to full tokens if stripping leaves nothing.
+  score += overlapScore(semanticHintTokens.length > 0 ? semanticHintTokens : hintTokens, semanticTokens);
 
   // Action compatibility.
   if (step.action === 'type') {
     score += el.kind === 'input' ? 8 : -8;
-    // Keep consecutive type steps on distinct objects when possible.
+    // Penalise reuse of the same locator for consecutive type steps.
     const avoidLocator = context && context.avoidLocatorForType;
     if (avoidLocator && normalizeForCompare(el.locator) === normalizeForCompare(avoidLocator)) {
-      score -= 12;
+      score -= 40;
     }
-
-    // Generic value-shape hinting (no domain hardcoding):
-    // email-like values are usually routed to controls containing type=email.
+    // Penalise reuse of the same Page Object method for consecutive type steps.
+    const avoidMethod = context && context.avoidMethodForType;
+    const elMethod = (el.methods && el.methods.type) ? el.methods.type : el.actionMethod;
+    if (avoidMethod && elMethod && avoidMethod === elMethod) {
+      score -= 35;
+    }
+    // Email-like values route to type=email inputs.
     const value = String(step.value || '');
+    const hintLow = hint.toLowerCase();
+    const elSem = (semantic + ' ' + String(el.locator || '')).toLowerCase();
+    const asksForPassword = /\b(password|passcode|pwd)\b/i.test(hintLow);
+    const asksForUserLike = /\b(username|userid|user\s*id|user\s*name|login\s*id|login|email|e-?mail)\b/i.test(hintLow);
+
+    // Hard penalties to prevent cross-mapping between username/email and password fields.
+    if (asksForPassword && !/password|passcode|passwd|pwd/.test(elSem)) score -= 22;
+    if (asksForUserLike && /password|passcode|passwd|pwd/.test(elSem)) score -= 24;
+
+    // Value-shape hard constraints.
+    if (value && value.includes('@') && /password|passcode|passwd|pwd/.test(elSem)) score -= 26;
+
     if (value && value.includes('@') && /\btype\s*email\b/.test(normalizeLocatorExpression(el.locator))) {
       score += 6;
+    }
+    // Password-like values should prefer password semantics when present.
+    const isPasswordLike = !!value
+      && !value.includes('@')
+      && (
+        /password|passcode|pwd/i.test(value)
+        || /[^a-zA-Z0-9]/.test(value)
+      );
+    if (isPasswordLike) {
+      const elSemForPassword = (semantic + ' ' + String(el.locator || '')).toLowerCase();
+      if (/password|passcode|passwd|pwd/.test(elSemForPassword)) score += 10;
+      if (/email|username|user(?!.*password)/.test(elSemForPassword)) score -= 6;
+      if (!/password|passcode|passwd|pwd/.test(elSemForPassword)) score -= 18;
+    }
+    // Credential semantic equivalence bonuses.
+    if (/\b(username|userid|user\s*id|user\s*name|login\s*id|login|email|e-?mail)\b/i.test(hintLow) &&
+        /email|username|user(?!.*password)/.test(elSem)) {
+      score += 8;
+    }
+    if (/\blogin\b/i.test(hintLow) && /\bname\s*login\b|\[name\s*=\s*login\]|\bid\s*login\b/.test(normalizeLocatorExpression(String(el.locator || '')))) {
+      score += 14;
+    }
+    if (/\bpassword\b/i.test(hintLow) && /password|passwd|pwd/.test(elSem)) {
+      score += 8;
     }
   }
 
   if (step.action === 'click') {
-    score += (el.kind === 'button' || el.kind === 'link') ? 8 : -6;
+    const hintLow = hint.toLowerCase();
+    const elSem = (semantic + ' ' + String(el.locator || '')).toLowerCase();
+
+    // Detect submit/button inputs — valid click targets despite _kind='input'.
+    const isSubmitInput = el.kind === 'input' && (
+      /\[type\s*=\s*['"]?(submit|button)['"]?\]/i.test(String(el.locator || ''))
+      || String(el.purpose || '').toLowerCase().includes('submit')
+    );
+    if (el.kind === 'input' && !isSubmitInput) {
+      score -= 20; // text/password/email inputs must not be click targets
+    } else {
+      score += (el.kind === 'button' || el.kind === 'link' || isSubmitInput) ? 8 : -6;
+    }
+
+    // For login click steps, strongly prefer submit/login controls.
+    if (/signin|sign\s*in|login|log\s*in|logon|submit/.test(hintLow)) {
+      if (isSubmitInput || el.kind === 'button') score += 10;
+      if (/submit|signin|sign\s*in|login|log\s*in/.test(elSem)) score += 8;
+      if (el.kind === 'link' && !/signin|sign\s*in|login|log\s*in/.test(elSem)) score -= 6;
+      if (/cookie|consent|dismiss|close|banner|clear\s*cookie/.test(elSem)) score -= 28;
+    }
   }
 
   if (step.action === 'assert_visible') {
@@ -3539,23 +4054,36 @@ function findPageObjectMatchForStep(step, search, context) {
     return null;
   }
 
-  let best = null;
-  let bestScore = -Infinity;
+  const bestMatch = (preferAlternativeType) => {
+    let best = null;
+    let bestScore = -Infinity;
 
-  for (let i = 0; i < search.length; i += 1) {
-    const po = search[i];
-    for (const el of (po.elements || [])) {
-      const score = scoreElementForStep(step, el, i, context);
-      if (score > bestScore) {
-        bestScore = score;
-        best = { po, el };
+    for (let i = 0; i < search.length; i += 1) {
+      const po = search[i];
+      for (const el of (po.elements || [])) {
+        if (preferAlternativeType && step.action === 'type') {
+          const avoidLocator = context && context.avoidLocatorForType;
+          const avoidMethod = context && context.avoidMethodForType;
+          const elMethod = (el.methods && el.methods.type) ? el.methods.type : el.actionMethod;
+          if (avoidLocator && normalizeForCompare(el.locator) === normalizeForCompare(avoidLocator)) continue;
+          if (avoidMethod && elMethod && avoidMethod === elMethod) continue;
+        }
+        const score = scoreElementForStep(step, el, i, context);
+        if (score > bestScore) {
+          bestScore = score;
+          best = { po, el };
+        }
       }
     }
-  }
+    if (!best || bestScore < 6) return null;
+    return best;
+  };
 
-  // Minimum confidence gate to avoid accidental wrong bindings.
-  if (!best || bestScore < 6) return null;
-  return best;
+  // For consecutive `type` steps, first try a different field/method, then fallback.
+  if (step.action === 'type' && context && (context.avoidLocatorForType || context.avoidMethodForType)) {
+    return bestMatch(true) || bestMatch(false);
+  }
+  return bestMatch(false);
 }
 
 function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
@@ -3563,6 +4091,7 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
   const byUrl = new Map((pageObjectIndex || []).map((po) => [po.url, po]));
   let activePo = null;
   let lastTypeLocator = null;
+  let lastTypeMethod = null;
 
   for (const step of dsl.steps || []) {
     const copy = { ...step };
@@ -3573,6 +4102,7 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
         copy._po = { className: po.className, file: po.file, method: 'goto' };
       }
       lastTypeLocator = null;
+      lastTypeMethod = null;
       out.steps.push(copy);
       continue;
     }
@@ -3582,6 +4112,7 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
       : (pageObjectIndex || []);
     const matched = findPageObjectMatchForStep(step, search, {
       avoidLocatorForType: step.action === 'type' ? lastTypeLocator : null,
+      avoidMethodForType: step.action === 'type' ? lastTypeMethod : null,
     });
     if (matched) {
       const preferredMethod = matched.el.methods && matched.el.methods[step.action]
@@ -3595,9 +4126,13 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
       };
       if (step.action === 'type') {
         lastTypeLocator = matched.el.locator || null;
+        lastTypeMethod = preferredMethod || null;
       }
     }
-    if (step.action !== 'type') lastTypeLocator = null;
+    if (step.action !== 'type') {
+      lastTypeLocator = null;
+      lastTypeMethod = null;
+    }
     out.steps.push(copy);
   }
   return out;
@@ -3609,9 +4144,42 @@ function annotateDSLWithPageObjects(dsl, pageObjectIndex) {
  * falls back to a raw locator (and even then only if the locator was already
  * resolved to a real Playwright expression).
  */
+/**
+ * Scan DSL steps for values that should live in a test-data block rather than
+ * being hardcoded inline. Returns a plain object of { key: value } pairs.
+ * Recognised patterns:
+ *  - Numeric IDs 6+ digits  (e.g. "0001890977")  → testData.transactionId
+ *  - Currency amounts        (e.g. "$652.00")      → testData.expectedAmount
+ *  - Locator hints that look like IDs/amounts used in click / assert_visible
+ */
+function extractTestData(dsl) {
+  const data = {};
+  for (const step of dsl.steps || []) {
+    const loc = String(step.locator || '').trim();
+    const val = String(step.value || '').trim();
+
+    // Numeric ID in a locator (e.g. click "0001890977")
+    if (/^\d{6,}$/.test(loc) && step.action === 'click') {
+      data.transactionId = data.transactionId || loc;
+    }
+    // Currency amount in a locator (e.g. assert_visible "$652.00")
+    if (/^[$€£][\d,.]+$/.test(loc) && step.action === 'assert_visible') {
+      data.expectedAmount = data.expectedAmount || loc;
+    }
+    // Quoted numeric in locator hint
+    const numericInLoc = loc.match(/^["']?(\d{6,})["']?$/);
+    if (numericInLoc && step.action === 'click') {
+      data.transactionId = data.transactionId || numericInLoc[1];
+    }
+  }
+  return data;
+}
+
 function buildSpecFallback(dsl, isTs, pageObjectIndex) {
   const lines = [];
-  lines.push("import { test, expect } from '@playwright/test';");
+  lines.push(isTs
+    ? "import { test, expect } from '@playwright/test';"
+    : "const { test, expect } = require('@playwright/test');");
 
   // Import every page object that appears in the DSL.
   const usedPos = new Map();
@@ -3620,7 +4188,21 @@ function buildSpecFallback(dsl, isTs, pageObjectIndex) {
   }
   for (const [className, file] of usedPos) {
     const importPath = `../pages/${file.replace(/\.(ts|js)$/, '')}`;
-    lines.push(`import ${className} from ${JSON.stringify(importPath)};`);
+    lines.push(isTs
+      ? `import ${className} from ${JSON.stringify(importPath)};`
+      : `const ${className} = require(${JSON.stringify(importPath)});`);
+  }
+
+  // ── Test-data block: externalise literal IDs / amounts ──────────────
+  const testData = extractTestData(dsl);
+  const tdEntries = Object.entries(testData);
+  if (tdEntries.length > 0) {
+    lines.push('');
+    lines.push('// Test data — edit here, not inside the test body.');
+    const tdPairs = tdEntries.map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`).join(',\n');
+    lines.push(isTs
+      ? `const testData = {\n${tdPairs},\n} as const;`
+      : `const testData = {\n${tdPairs},\n};`);
   }
 
   lines.push('');
@@ -3637,14 +4219,14 @@ function buildSpecFallback(dsl, isTs, pageObjectIndex) {
   }
 
   for (const step of dsl.steps || []) {
-    lines.push('    ' + dslStepToPlaywright(step, instances));
+    lines.push('    ' + dslStepToPlaywright(step, instances, testData));
   }
   lines.push('  });');
   lines.push('});');
   return lines.join('\n') + '\n';
 }
 
-function dslStepToPlaywright(step, instances) {
+function dslStepToPlaywright(step, instances, testData) {
   const value = step.value !== undefined ? JSON.stringify(step.value) : '';
 
   // Page-object path (preferred — never hardcodes a locator).
@@ -3663,40 +4245,74 @@ function dslStepToPlaywright(step, instances) {
     return `await ${inst}.${step._po.method}();`;
   }
 
-  // No PO mapping: use ONLY a locator written by MCP into the DSL.
-  // A real MCP locator starts with "page." or is a raw CSS/XPath token.
-  // If the field still holds the original hint text (MCP did not resolve it),
-  // do NOT coerce it — emit a visible marker so the test clearly shows which
-  // locators are missing rather than silently running against wrong elements.
+  // No PO mapping: use a locator from the DSL.
   const loc = String(step.locator || '').trim();
 
   const isMcpResolved = /^page\./i.test(loc)
     || /^(#|\.|\/\/|xpath=|css=)/i.test(loc)
     || /^\[/.test(loc);
 
-  if (!isMcpResolved && loc) {
-    return `// LOCATOR_UNRESOLVED: "${loc}" — MCP did not find a unique match on the live page`;
+  // Replace literal test-data values with testData.* references.
+  // This prevents hardcoding transaction IDs / amounts in the locator expressions.
+  const resolveTestDataRef = (rawLoc) => {
+    if (!testData) return rawLoc;
+    if (testData.transactionId && rawLoc.includes(testData.transactionId)) {
+      return rawLoc.replace(JSON.stringify(testData.transactionId), 'testData.transactionId');
+    }
+    if (testData.expectedAmount && rawLoc.includes(testData.expectedAmount)) {
+      return rawLoc.replace(JSON.stringify(testData.expectedAmount), 'testData.expectedAmount');
+    }
+    return rawLoc;
+  };
+
+  // Determine the actual locator expression to use.
+  let target = null;
+  const bestEffortComment = !isMcpResolved && loc ? ' /* best-effort: verify locator */' : '';
+  if (isMcpResolved) {
+    target = /^page\./i.test(loc) ? loc : `page.locator(${JSON.stringify(loc)})`;
+  } else if (step._synthetic) {
+    target = step._synthetic;
+  } else if (loc) {
+    target = coerceToPlaywrightLocator(loc, step.action) || null;
   }
 
-  const target = isMcpResolved
-    ? (/^page\./i.test(loc) ? loc : `page.locator(${JSON.stringify(loc)})`)
-    : 'page.locator("body")';
+  // Substitute testData references so values aren't hardcoded.
+  if (target) target = resolveTestDataRef(target);
 
   switch (step.action) {
     case 'navigate':
       return `await page.goto(${JSON.stringify(step.value || '/')});`;
     case 'type':
-      return `await ${target}.fill(${value || '""'});`;
+      if (!target) return `// TODO: fill "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
+      return `await ${target}.fill(${value || '""'});${bestEffortComment}`;
     case 'click':
-      return `await ${target}.click();`;
+      if (!target) return `// TODO: click "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
+      return `await ${target}.click();${bestEffortComment}`;
     case 'select':
-      return `await ${target}.selectOption(${value || '""'});`;
+      if (!target) return `// TODO: select "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
+      return `await ${target}.selectOption(${value || '""'});${bestEffortComment}`;
     case 'check':
-      return `await ${target}.check();`;
+      if (!target) return `// TODO: check "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
+      return `await ${target}.check();${bestEffortComment}`;
     case 'assert_visible':
-      return `await expect(${target}).toBeVisible();`;
-    default:               return `// unsupported action: ${step.action}`;
+      if (!target) return `// TODO: assert visible "${String(step.locator || '').replace(/"/g, '\\"')}" — locator could not be resolved`;
+      return `await expect(${target}).toBeVisible();${bestEffortComment}`;
+    default: return `// unsupported action: ${step.action}`;
   }
+}
+
+function hasMissingStepMethodArgs(code, annotatedDsl) {
+  const src = String(code || '');
+  if (!src || !annotatedDsl || !Array.isArray(annotatedDsl.steps)) return false;
+
+  for (const step of annotatedDsl.steps) {
+    if (!step || !step._po || !step._po.method) continue;
+    if (step.action !== 'type' && step.action !== 'select') continue;
+    const method = String(step._po.method);
+    const noArgCall = new RegExp(`\\.${method}\\s*\\(\\s*\\)`, 'm');
+    if (noArgCall.test(src)) return true;
+  }
+  return false;
 }
 
 // ── Cypress ──────────────────────────────────────────────────
@@ -4445,16 +5061,19 @@ async function scaffoldBDDStructure(root, opts, isTs, ext, llmConfig, pageObject
       if (featureContent) {
         try {
           console.log(`[scaffoldBDDStructure] Generating step definitions for group: ${group.featureName}`);
-          const dslMatch = Array.isArray(dslArray)
-            ? dslArray.find((d) => {
-                const t = slugify(d.testCaseName || d.testCaseId || '');
-                return members.some((m) => slugify(m.title) === t);
-              }) || null
-            : null;
+          const dslMatches = Array.isArray(dslArray)
+            ? dslArray
+                .filter((d) => {
+                  const dslTitleSlug = slugify(d.testCaseName || d.testCaseId || '');
+                  return members.some((m) => slugify(m.title) === dslTitleSlug);
+                })
+                .map((d) => annotateDSLWithPageObjects(d, pageObjectIndex || []))
+            : [];
+          const dslPrimary = dslMatches[0] || null;
           const stepCode = await llm.generateStepDefinitions(
             featureContent,
             llmConfig || { framework: opts.framework, language: isTs ? 'typescript' : 'javascript', appUrl: opts.appUrl || opts.locatorAppUrl, temperature: opts.llmTemperature },
-            { pageObjects: pageObjectIndex, dslTestCase: dslMatch, commonStepPatterns }
+            { pageObjects: pageObjectIndex, dslTestCase: dslPrimary, dslTestCases: dslMatches, commonStepPatterns }
           );
           writeFile(root, stepsFilename, sanitizeStepDefinitions(stepCode, isTs));
           files.push(stepsFilename);
@@ -8098,22 +8717,70 @@ function slugify(v) {
 }
 
 function resolveConfiguredCredentials(opts = {}) {
-  const fromNested = (opts.credentials && typeof opts.credentials === 'object') ? opts.credentials : {};
-  const username =
-    opts.locatorUsername ||
-    opts.username ||
-    opts.userName ||
-    opts.loginUsername ||
-    fromNested.username ||
-    null;
-  const password =
-    opts.locatorPassword ||
-    opts.password ||
-    opts.userPassword ||
-    opts.loginPassword ||
-    fromNested.password ||
-    null;
-  return (username && password) ? { username, password } : null;
+  function pickCreds(source) {
+    const fromNested = (source && source.credentials && typeof source.credentials === 'object') ? source.credentials : {};
+    const username =
+      (source && (source.locatorUsername || source.username || source.userName || source.loginUsername)) ||
+      fromNested.username ||
+      null;
+    const password =
+      (source && (source.locatorPassword || source.password || source.userPassword || source.loginPassword)) ||
+      fromNested.password ||
+      null;
+    return (username && password) ? { username: String(username), password: String(password) } : null;
+  }
+
+  function readJsonSafe(filePath) {
+    try {
+      if (!fs.existsSync(filePath)) return null;
+      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  const direct = pickCreds(opts || {});
+  if (direct) return direct;
+
+  // Fallback: use the latest saved config when test cases don't include creds.
+  const configsDir = path.join(__dirname, '..', 'configs');
+  const preferred = [
+    path.join(configsDir, 'new', 'config.json'),
+    path.join(configsDir, 'config.json'),
+  ];
+
+  for (const p of preferred) {
+    const parsed = readJsonSafe(p);
+    const fromFile = pickCreds(parsed || {});
+    if (fromFile) {
+      console.log('[generator] Using credentials from config file:', p);
+      return fromFile;
+    }
+  }
+
+  try {
+    if (fs.existsSync(configsDir)) {
+      const files = fs.readdirSync(configsDir)
+        .filter((f) => /^config-.*\.json$/i.test(f))
+        .map((f) => ({
+          file: path.join(configsDir, f),
+          mtime: fs.statSync(path.join(configsDir, f)).mtimeMs,
+        }))
+        .sort((a, b) => b.mtime - a.mtime);
+      for (const entry of files) {
+        const parsed = readJsonSafe(entry.file);
+        const fromFile = pickCreds(parsed || {});
+        if (fromFile) {
+          console.log('[generator] Using credentials from latest config file:', entry.file);
+          return fromFile;
+        }
+      }
+    }
+  } catch {
+    // best-effort only
+  }
+
+  return null;
 }
 
 // ── CI/CD Pipeline Generation ─────────────────────────────────────────────────
@@ -14300,4 +14967,4 @@ ${'```'}
 `;
 }
 
-module.exports = { saveProjectConfig, generateProject, dedupeStepDefinitionsTree, quoteUnquotedStepParametersTree, unstickPageObjectCachesTree };
+module.exports = { saveProjectConfig, generateProject, dedupeStepDefinitionsTree, quoteUnquotedStepParametersTree, unstickPageObjectCachesTree, stripForbiddenLocatorChaining };

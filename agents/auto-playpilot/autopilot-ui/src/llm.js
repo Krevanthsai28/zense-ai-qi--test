@@ -6,6 +6,14 @@
 const path = require('path');
 const fs = require('fs');
 const mcpClient = require('./mcp-client');
+// Lazy-require to avoid circular dependency (generator requires llm, llm requires generator)
+let _stripForbiddenLocatorChaining = null;
+function stripForbiddenLocatorChaining(code) {
+  if (!_stripForbiddenLocatorChaining) {
+    _stripForbiddenLocatorChaining = require('./generator').stripForbiddenLocatorChaining;
+  }
+  return _stripForbiddenLocatorChaining ? _stripForbiddenLocatorChaining(code) : code;
+}
 
 // Load shared agents/.env first
 require('dotenv').config({ path: path.resolve(__dirname, '../../..', '.env') });
@@ -705,7 +713,9 @@ async function generateTestScript(testCase, config) {
     '- Include proper imports at the top\n' +
     '- Use descriptive test names\n' +
     '- Add proper assertions for each verification point\n' +
-    '- Use robust locator strategies in this order: id, name, css, relative xpath\n' +
+    '- Use robust locator strategies in this strict priority order: id > name > css > relative xpath\n' +
+    '- NEVER invent, guess, or hardcode locators — use only id, name, css attribute selectors, or text-based getByRole/getByLabel with the exact text from the test steps\n' +
+    '- Never use index-based locators such as nth(), :nth-child(), or positional xpath indexes\n' +
     '- Add appropriate waits for elements when needed\n' +
     '- Handle potential errors gracefully with try-catch and logging\n' +
     '- Add helpful inline comments explaining the test logic\n' +
@@ -713,6 +723,7 @@ async function generateTestScript(testCase, config) {
     '- Make the code immediately executable without modifications\n' +
     '- Use the provided Application URL as the base URL for navigation\n' +
     '- If credentials are provided, use them for login/authentication steps\n' +
+    '- CRITICAL: When interacting with multiple fields of similar type (e.g., username vs password, email vs password autocomplete), use DIFFERENT locators or helper functions for each. DO NOT call the same method twice with different values (e.g., await fillAutoComplete(val1); await fillAutoComplete(val2); is WRONG). Instead, distinguish them semantically: await fillUsernameAutoComplete(username); await fillPasswordAutoComplete(password);\n' +
     (requiresAsyncReusableFns
       ? '- Build reusable async helper functions (for login/actions/validation) and call only those helper functions from test steps\n'
       : '') +
@@ -720,9 +731,12 @@ async function generateTestScript(testCase, config) {
     'OUTPUT FORMAT:\n' +
     'Return ONLY the complete test file code. No markdown fences, no explanations, just pure ' + outputLangLabel + ' code.';
 
-  const stepsText = (testCase.steps && testCase.steps.length > 0) 
-    ? testCase.steps.map(function(step, i) { return (i + 1) + '. ' + step; }).join('\n')
-    : '1. Navigate to the application\n2. Verify the page loads correctly';
+  const normalizedSteps = Array.isArray(testCase.steps)
+    ? testCase.steps.map(function(step) { return String(step || '').trim(); }).filter(Boolean)
+    : [];
+  const stepsText = normalizedSteps.length > 0
+    ? normalizedSteps.map(function(step, i) { return (i + 1) + '. ' + step; }).join('\n')
+    : 'No explicit step list was provided. Derive actions only from the title, description, and expected result without inventing concrete locators.';
 
   const userPrompt = 'Generate a complete ' + framework + ' test file for:\n\n' +
     'TEST CASE:\n' +
@@ -746,7 +760,7 @@ async function generateTestScript(testCase, config) {
       cleanCode = cleanCode.replace(/\n?```\s*$/, '');
     }
     
-    return dedupeGeneratedCode(cleanCode);
+    return dedupeGeneratedCode(stripForbiddenLocatorChaining(cleanCode));
   } catch (error) {
     console.error('[LLM] Failed to generate test script:', error.message);
     return generateFallbackTemplate(testCase, config);
@@ -811,21 +825,20 @@ async function generateTestScriptWithMCP(testCase, config) {
     
     const systemPrompt = 'You are an expert Playwright test automation engineer. Generate production-ready test code in ' + language + '.\n\n' +
       'FRAMEWORK SYNTAX:\n' + frameworkGuide + '\n\n' +
-      'CRITICAL - USE THESE EXACT LOCATORS:\n' +
-      'The following locators have been extracted from the actual live page using Playwright MCP.\n' +
-      'You MUST use these exact locators in your test code, do not make up or guess locators.\n\n' +
+      'LOCATOR CATALOGUE (extracted from the live page via MCP — use ONLY these):\n' +
+      'These locators are the ONLY locators you are permitted to use. Do NOT invent, guess, or substitute any selector not present here.\n\n' +
       locatorContext + '\n\n' +
       'REQUIREMENTS:\n' +
-      '- Use ONLY the locators provided above - they are verified on the live page\n' +
-      '- Locator priority order is fixed: id, name, css, relative xpath\n' +
+      '- Use ONLY the locators listed in the catalogue above — they were verified on the live page\n' +
+      '- NEVER invent, guess, or hardcode any CSS selector, XPath, or Playwright expression not already in the catalogue\n' +
+      '- If a test step does not map to a catalogue entry, emit a TODO comment for that step only\n' +
+      '- Locator priority order is fixed: id > name > css > relative xpath\n' +
       '- Never use index-based locators such as nth(), :nth-child, or positional xpath indexes\n' +
       '- Build reusable async helper functions and call only those helpers from test steps\n' +
       '- Include proper imports at the top\n' +
       '- Use descriptive test names\n' +
       '- Add proper assertions for each verification point\n' +
       '- Add appropriate waits using Playwright\'s auto-waiting\n' +
-      '- Handle potential errors gracefully\n' +
-      '- Add helpful inline comments\n' +
       '- Make the code immediately executable\n\n' +
       'OUTPUT FORMAT:\n' +
       'Return ONLY the complete test file code. No markdown fences, no explanations, just pure ' + (isTs ? 'TypeScript' : 'JavaScript') + ' code.';
@@ -854,7 +867,7 @@ async function generateTestScriptWithMCP(testCase, config) {
     }
     
     console.log('[LLM] Successfully generated test with MCP locators');
-    return dedupeGeneratedCode(cleanCode);
+    return dedupeGeneratedCode(stripForbiddenLocatorChaining(cleanCode));
     
   } catch (error) {
     console.error('[LLM] MCP-enhanced generation failed:', error.message);
@@ -1014,7 +1027,8 @@ function generateFallbackTemplate(testCase, config) {
     return "import { test, expect } from '@playwright/test';\n\n" +
       "test.describe('" + testCase.title + "', () => {\n" +
       "  test.beforeEach(async ({ page }) => {\n" +
-      "    await page.goto('" + (appUrl || 'https://example.com') + "');\n" +
+      "    const APPLICATION_URL = " + JSON.stringify(appUrl || '') + ";\n" +
+      "    if (APPLICATION_URL) await page.goto(APPLICATION_URL);\n" +
       "  });\n\n" +
       "  test('" + (testCase.description || testCase.title) + "', async ({ page }) => {\n" +
       "    // Test Steps:\n" + steps + "\n\n" +
@@ -1027,7 +1041,8 @@ function generateFallbackTemplate(testCase, config) {
   if (fw === 'cypress') {
     return "describe('" + testCase.title + "', () => {\n" +
       "  beforeEach(() => {\n" +
-      "    cy.visit('" + (appUrl || 'https://example.com') + "');\n" +
+      "    const APPLICATION_URL = " + JSON.stringify(appUrl || '') + ";\n" +
+      "    if (APPLICATION_URL) cy.visit(APPLICATION_URL);\n" +
       "  });\n\n" +
       "  it('" + (testCase.description || testCase.title) + "', () => {\n" +
       "    // Test Steps:\n" + steps + "\n\n" +
@@ -1092,7 +1107,8 @@ function generateFallbackTemplate(testCase, config) {
       "    await driver.quit();\n" +
       "  });\n\n" +
       "  it('" + (testCase.description || testCase.title) + "', async () => {\n" +
-      "    await driver.get('" + (appUrl || 'https://example.com') + "');\n" +
+      "    const APPLICATION_URL = " + JSON.stringify(appUrl || '') + ";\n" +
+      "    if (APPLICATION_URL) await driver.get(APPLICATION_URL);\n" +
       "    // Test Steps:\n" + steps + "\n\n" +
       "    // TODO: Implement test automation\n" +
       "    const title = await driver.getTitle();\n" +
@@ -1104,7 +1120,8 @@ function generateFallbackTemplate(testCase, config) {
   if (fw === 'webdriverio') {
     return "describe('" + testCase.title + "', () => {\n" +
       "  before(async () => {\n" +
-      "    await browser.url('" + (appUrl || 'https://example.com') + "');\n" +
+      "    const APPLICATION_URL = " + JSON.stringify(appUrl || '') + ";\n" +
+      "    if (APPLICATION_URL) await browser.url(APPLICATION_URL);\n" +
       "  });\n\n" +
       "  it('" + (testCase.description || testCase.title) + "', async () => {\n" +
       "    // Test Steps:\n" + steps + "\n\n" +
@@ -1149,7 +1166,7 @@ async function generatePageObject(pageName, elements, config) {
       cleanCode = cleanCode.replace(/\n?```\s*$/, '');
     }
     
-    return cleanCode;
+    return stripForbiddenLocatorChaining(cleanCode);
   } catch (error) {
     console.error('[LLM] Failed to generate page object:', error.message);
     throw error;
@@ -1711,6 +1728,9 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const appUrl = (config.appUrl && config.appUrl.trim()) ? config.appUrl.trim() : '';
   const pageObjects = Array.isArray(extras.pageObjects) ? extras.pageObjects : [];
   const dslTestCase = extras.dslTestCase || null;
+  const dslTestCases = Array.isArray(extras.dslTestCases)
+    ? extras.dslTestCases.filter(Boolean)
+    : (dslTestCase ? [dslTestCase] : []);
   const commonStepPatterns = Array.isArray(extras.commonStepPatterns) ? extras.commonStepPatterns : [];
 
   const importBlock = pageObjects
@@ -1745,6 +1765,7 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
       '- Every Given/When/Then step body MUST call a Page Object action method. NEVER use `this.page.locator`, `this.page.getByRole`, `this.page.getByText`, `this.page.getByLabel`, `expect(this.page.*)`, or any direct DOM query.\n' +
       '- For navigation steps, call `<varName>.goto()` on the Page Object that owns the URL (typically the first imported Page Object for the home page).\n' +
       '- For input steps (e.g. "I enter X in the Y field"), match the field name to the appropriate `enter<Name>(value)` method and call it on the right Page Object instance.\n' +
+      '- NEVER reuse the same input method for different semantic fields in the same flow (e.g. username/email vs password). Distinct field intent MUST map to distinct Page Object methods.\n' +
       '- For click steps, call the matching `click<Name>Button()` or `open<Name>()` method.\n' +
       '- For visibility/assertion steps, call `expect<Name>Visible()`.\n' +
       '- If a Gherkin step does not map to any Page Object method, add a step body that calls `expect(<varName>.<closestMatchingGetter>).toBeVisible();` instead of inventing a raw locator.'
@@ -1779,10 +1800,15 @@ async function generateStepDefinitions(featureContent, config, extras = {}) {
   const userPrompt = 'Generate step definitions in ' + langLabel + ' for this feature file:\n\n' +
     featureContent +
     (importBlock ? '\n\nPAGE OBJECT IMPORTS (use these EXACTLY):\n' + importBlock : '') +
-    (instanceList ? '\n\nPAGE OBJECT INSTANCES (declare each ONCE at module scope, init in Before):\n' + instanceList : '') +
+    (instanceList ? '\n\nPAGE OBJECT INSTANCES (declare each ONCE at module scope, lazily init inside each step body):\n' + instanceList : '') +
     (methodCatalogue ? '\n\nAVAILABLE PAGE OBJECT METHODS — call these from your step bodies:\n' + methodCatalogue : '') +
-    (dslTestCase ? '\n\nORIGINAL DSL (each step.locator already maps to a Page Object element):\n' + JSON.stringify(dslTestCase, null, 2) : '') +
-    '\n\nGenerate complete, working step definition code using ' + framework + ' + Cucumber.';
+    (dslTestCases.length > 0
+      ? '\n\nORIGINAL DSL CASES (each step has locator and _po mapping where available):\n' + JSON.stringify(dslTestCases, null, 2)
+      : (dslTestCase ? '\n\nORIGINAL DSL (each step.locator already maps to a Page Object element):\n' + JSON.stringify(dslTestCase, null, 2) : '')) +
+    '\n\nSTRICT QUALITY RULES:\n' +
+    '- Never emit duplicate consecutive Page Object calls in the same step body.\n' +
+    '- Any input-like method call (`enter*`, `type*`, `select*`, `fill*`) must receive an argument. If the step has `{string}` use that parameter variable exactly.\n\n' +
+    'Generate complete, working step definition code using ' + framework + ' + Cucumber.';
 
   try {
     const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: config.temperature });
@@ -1808,38 +1834,55 @@ async function parseTestCasesToDSL(rawText, appUrl) {
   if (!isConfigured()) return null;
 
   const systemPrompt =
-    'You are an expert QA engineer. Convert the raw test cases below into a JSON array that strictly matches this schema:\n\n' +
+    'You are an expert QA automation engineer. Your task is to read manual test cases line-by-line and convert each step into a structured DSL JSON array.\n\n' +
+    'OUTPUT SCHEMA (one object per test case):\n' +
     '{\n' +
-    '  "testCaseId": "TC001",                  // preserve the original ID exactly as it appears between [ID:...] markers\n' +
-    '  "testCaseName": "Descriptive name",     // exact title from the source (the text after the ID)\n' +
-    '  "description": "Optional",\n' +
+    '  "testCaseId": "TC001",                  // preserve exact ID from [ID:...] markers or "TC001" header\n' +
+    '  "testCaseName": "Descriptive name",     // exact title from source\n' +
+    '  "description": "optional summary",\n' +
     '  "steps": [\n' +
     '    { "action": "navigate", "value": "https://..." },\n' +
-    '    { "action": "type",    "locator": "<short hint>", "value": "<text>" },\n' +
-    '    { "action": "click",   "locator": "<short hint>" },\n' +
-    '    { "action": "select",  "locator": "<short hint>", "value": "<option>" },\n' +
-    '    { "action": "check",   "locator": "<short hint>" },\n' +
-    '    { "action": "assert_visible", "locator": "<short hint>" }\n' +
+    '    { "action": "type",    "locator": "Email field", "value": "user@example.com" },\n' +
+    '    { "action": "click",   "locator": "Login button" },\n' +
+    '    { "action": "select",  "locator": "Country dropdown", "value": "USA" },\n' +
+    '    { "action": "check",   "locator": "Remember me checkbox" },\n' +
+    '    { "action": "assert_visible", "locator": "Welcome message" }\n' +
     '  ]\n' +
     '}\n\n' +
-    'CRITICAL STEP-SPLITTING RULES:\n' +
-    '- Every numbered line under "Steps:" in the source is ONE atomic DSL step. Do NOT merge multiple steps into one. Do NOT drop any step.\n' +
-    '- If a single source step describes more than one action (e.g. "Enter X into the email field and click Login"), split it into separate DSL steps preserving order.\n' +
-    '- The output `steps` array MUST contain at least as many entries as the numbered source steps (plus the leading navigate).\n' +
-    '- action MUST be one of: navigate, type, click, select, check, assert_visible.\n' +
-    '- Every test case starts with a navigate step. If no URL is present in the source, use the application URL provided.\n' +
-    '- locator is a SHORT human hint copied from the source text (e.g. "Email field", "Login button", "Welcome banner"). Do NOT invent CSS selectors.\n' +
-    '- For type/select steps, the `value` MUST be the exact literal value from the source (preserve quotes, special characters, casing).\n' +
-    '- For assertion-style source steps ("Verify ...", "Check that ...", "is displayed"), emit assert_visible with the element being asserted as the locator.\n' +
-    '- Preserve the original testCaseId and testCaseName verbatim from the source.\n' +
-    '- Output ONLY a JSON array. No markdown fences, no commentary.';
+    'STEP-BY-STEP READING RULES (follow strictly):\n' +
+    '1. Read EVERY numbered/bulleted line under "Steps:" individually — each line is ONE atomic action.\n' +
+    '2. Do NOT merge multiple lines into one step. Do NOT skip any line.\n' +
+    '3. If a single line contains multiple actions joined by "and" / "then", SPLIT into separate DSL steps.\n' +
+    '4. The `steps` array MUST have at least one DSL step per source line (plus the opening navigate step).\n' +
+    '5. `action` MUST be one of: navigate, type, click, select, check, assert_visible.\n' +
+    '6. Every test case begins with a navigate step using the appUrl (or URL in the source if provided).\n\n' +
+    'LOCATOR HINT RULES (critical — MCP will resolve these to real DOM locators):\n' +
+    '- `locator` must be a SHORT semantic label that names the UI element exactly as described in the test step.\n' +
+    '- Use the element\'s descriptive name from the test: "Email field", "Password field", "Login button", "Submit button", "Username input".\n' +
+    '- DO NOT invent CSS selectors, XPaths, or Playwright expressions — write human-readable element names only.\n' +
+    '- DO NOT use generic labels like "button" or "field" alone — always include context: "Login button", "Search input".\n' +
+    '- For buttons that trigger login/submit, use the exact button label text: "Login", "Log In", "Sign In", "Submit" etc.\n' +
+    '- For form fields, name them by their label/placeholder: "Email field", "Password field", "Username field".\n' +
+    '- CRITICAL ANTI-LEAKAGE RULE: The `locator` for a click/assert_visible step MUST be the UI element label visible on screen.\n' +
+    '  It MUST NEVER be the data value typed in a previous step. Example of WRONG output:\n' +
+    '    Step "Enter the Password \'gw\'" → { "action": "type", "locator": "Password field", "value": "gw" }\n' +
+    '    Step "Click the Log In button."  → { "action": "click", "locator": "gw" }  ← WRONG: "gw" is the password, not the button\n' +
+    '  Correct output:\n' +
+    '    Step "Click the Log In button."  → { "action": "click", "locator": "Log In" }  ← CORRECT\n' +
+    '- Each step is INDEPENDENT — never carry over values, text, or identifiers from a previous step.\n\n' +
+    'VALUE RULES:\n' +
+    '- For type/select steps, `value` MUST be the exact literal from the source (preserve case, spaces, special chars).\n' +
+    '- For assertion steps ("Verify...", "Check that...", "should see", "is displayed"), use assert_visible.\n' +
+    '- Preserve exact testCaseId and testCaseName from the source.\n' +
+    '- Output ONLY a valid JSON array. No markdown fences, no explanations.';
 
   const userPrompt =
     'Application URL: ' + (appUrl || '<NOT PROVIDED>') + '\n\n' +
+    'Read each step of the following test cases LINE BY LINE and create DSL entries:\n\n' +
     'TEST CASE CONTENT:\n' + rawText;
 
   try {
-    const text = await generate(systemPrompt, userPrompt, { maxTokens: 8192, temperature: 0.2 });
+    const text = await generate(systemPrompt, userPrompt, { maxTokens: 8192, temperature: 0.1 });
     const json = extractJson(text);
     const parsed = JSON.parse(json);
     if (!Array.isArray(parsed)) throw new Error('LLM returned non-array DSL');
@@ -1893,8 +1936,12 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
     '- FORBIDDEN: chained fallback locators using `.or(...)`, `.first()`, `.nth(...)`, `:nth-child(...)`, wildcard text-only guesses, and generic selectors like `page.locator(\'button\')` unless that exact expression is provided in suggestedLocator.\n' +
     '- Use the EXACT getter/field names from the canonical catalogue below.\n' +
     '- Provide ONE action method per element using the EXACT actionMethod name from the catalogue.\n' +
+    '- CRITICAL — When multiple fields have similar characteristics (e.g., multiple autocomplete inputs), distinguish them by their PURPOSE in the field name:\n' +
+    '    DO: usernameAutoCompleteInput, passwordAutoCompleteInput (different purposes → different names)\n' +
+    '    DO NOT: autoCompleteInput0, autoCompleteInput1 (generic suffixes)\n' +
+    '    DO NOT: call the same method twice with different values (e.g., enterAutoComplete() called twice for username AND password)\n' +
     '- Locator getter naming convention (MANDATORY when no catalogue is provided): camelCase purpose followed by an element-kind suffix.\n' +
-    '    input  → <name>Input         e.g. usernameInput, passwordInput, searchInput\n' +
+    '    input  → <name>Input         e.g. usernameInput, passwordInput, searchInput, emailAutoCompleteInput, passwordAutoCompleteInput\n' +
     '    button → <name>Button        e.g. loginButton, addToCartButton\n' +
     '    link   → <name>Link          e.g. menuLink, logoutLink\n' +
     '    heading→ <name>Heading       e.g. productsHeading, cartHeading\n' +
@@ -1902,7 +1949,7 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
     '    checkbox/radio → <name>Checkbox / <name>Radio\n' +
     '  Names MUST be camelCase, MUST end with the suffix, MUST be unique within the class, and MUST NOT contain abbreviations like "btn" or "txt".\n' +
     '- Action method naming convention (MANDATORY when no catalogue is provided):\n' +
-    '    inputs   → enter<Name>(value)        e.g. enterUsername(value)\n' +
+    '    inputs   → enter<Name>(value)        e.g. enterUsername(value), enterPasswordAutoComplete(value), enterEmailAutoComplete(value)\n' +
     '    buttons  → click<Name>Button()       e.g. clickLoginButton()\n' +
     '    links    → open<Name>()              e.g. openCart()\n' +
     '    headings → expect<Name>Visible()     e.g. expectProductsVisible() — implementation should await visible state\n' +
@@ -1920,7 +1967,7 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
 
   try {
     const code = await generate(systemPrompt, userPrompt, { maxTokens: 4096, temperature: 0.2 });
-    return dedupeGeneratedCode(stripCodeFences(code));
+    return dedupeGeneratedCode(stripForbiddenLocatorChaining(stripCodeFences(code)));
   } catch (err) {
     console.warn('[LLM] generatePageObjectFromExtractedPage failed:', err.message);
     return null;
@@ -1939,7 +1986,7 @@ async function generatePageObjectFromExtractedPage(pageInfo) {
  */
 async function generateSpecFromDSL(dsl, ctx) {
   if (!isConfigured()) return null;
-  const { language, appUrl, pageObjects, dslSource } = ctx;
+  const { language, appUrl, pageObjects, dslSource, testData } = ctx;
   const isTs = (language || 'typescript').toLowerCase() === 'typescript';
   const langLabel = isTs ? 'TypeScript' : 'JavaScript';
 
@@ -1958,23 +2005,38 @@ async function generateSpecFromDSL(dsl, ctx) {
     poInstanceMap[cls] = cls.charAt(0).toLowerCase() + cls.slice(1);
   }
 
+  // Build a testData block for literal IDs / amounts so they aren't hardcoded.
+  const tdEntries = Object.entries(testData || {});
+  const testDataBlock = tdEntries.length > 0
+    ? 'const testData = {\n' + tdEntries.map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`).join(',\n') + ',\n} as const;\n'
+    : '';
+  const testDataRule = tdEntries.length > 0
+    ? '10. A `testData` constant is declared at the top. When a locator or assertion value matches a key in testData (e.g. testData.transactionId, testData.expectedAmount), reference the variable — DO NOT hardcode the literal string.\n'
+    : '';
+
   const systemPrompt =
     'You are an expert Playwright automation engineer. Generate a single ' + langLabel + ' spec file from the annotated DSL below.\n\n' +
     'NON-NEGOTIABLE RULES:\n' +
     '1. Use `import { test, expect } from "@playwright/test";` and the provided Page Object imports.\n' +
     '2. Inside the test, instantiate every Page Object EXACTLY ONCE at the top, using the variable names listed in INSTANCES.\n' +
-    '3. For every DSL step that has `_po`, you MUST call `<instance>.<_po.method>(...)`. NEVER inline the locator.\n' +
+    '3. For every DSL step that has `_po`, you MUST call `<instance>.<_po.method>(...)`. NEVER inline a raw DOM locator for PO-covered steps.\n' +
     '4. Map DSL `value` → first argument of the Page Object method ONLY for `type` and `select` actions.\n' +
-    '5. RAW LOCATORS ARE FORBIDDEN. Do NOT use `page.locator`, `page.getByRole`, `page.getByText`, `page.getByLabel`, `page.locator(...).fill`, `expect(page.*)`, or any direct DOM selector. The spec must rely entirely on the Page Object API.\n' +
-    '6. Emit EXACTLY ONE statement per DSL step, in the same order. Do NOT repeat any step. Do NOT add waits, assertions, or actions beyond what the DSL specifies.\n' +
+    '5. LOCATOR RULES — every step MUST produce exactly one executable statement:\n' +
+    '   a. Steps WITH `_po`: call the Page Object method only — no raw locators.\n' +
+    '   b. Steps WITHOUT `_po` whose `locator` starts with "page.": use that EXACT locator expression verbatim from the DSL.\n' +
+    '   c. Steps WITHOUT `_po` whose `locator` starts with "page." is NOT set but `_synthetic` is set: use the `_synthetic` locator expression verbatim.\n' +
+    '   d. Steps WITHOUT `_po` and without any resolved locator: derive a Playwright locator from the `locator` hint text using `page.getByRole` or `page.getByText` with the EXACT hint string. NEVER emit TODO or comment — every step must produce runnable code.\n' +
+    '   e. NEVER invent, guess, or hardcode selectors not present in the DSL or derivable by role/text from the hint.\n' +
+    '6. Emit EXACTLY ONE statement per DSL step, in the same order. Do NOT skip any step — every element of the `steps` array MUST produce exactly one `await` line. Do NOT add extra waits beyond what the DSL specifies.\n' +
     '7. Test name MUST be the DSL `testCaseName`. Test ID MUST appear in a leading comment.\n' +
     '8. Wrap everything in `test.describe(testCaseName, () => { test(testCaseId, async ({ page }) => { ... }) })`.\n' +
-    '9. If a step lacks `_po`, DO NOT use raw `page.*` locators. Instead, map it to the closest available Page Object method by intent (enter/click/open/expect visible). If no close method exists, emit a TODO comment and continue without adding any raw DOM locator calls.\n' +
-    '10. Output ONLY the source file. No markdown fences, no commentary.';
+    '9. Output ONLY the source file. No markdown fences, no commentary.\n' +
+    testDataRule;
 
   const userPrompt =
     'DSL SOURCE FILE: ' + (dslSource || 'inline') + '\n' +
     'BASE URL: ' + (appUrl || '') + '\n' +
+    (testDataBlock ? 'TEST DATA BLOCK (include verbatim at the top of the file, after imports):\n' + testDataBlock + '\n' : '') +
     (importBlock ? 'PAGE OBJECT IMPORTS (use these):\n' + importBlock + '\n' : '') +
     (Object.keys(poInstanceMap).length
       ? 'INSTANCES (declare each ONCE, then reuse):\n' +
