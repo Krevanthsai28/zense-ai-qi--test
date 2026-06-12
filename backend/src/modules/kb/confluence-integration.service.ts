@@ -4,8 +4,10 @@
  * Handles Confluence API interactions for fetching spaces and pages.
  */
 
+import { decryptSecret } from "../../shared/utils/crypto.util.js";
 import { AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
+import type { TenantSourceConfig } from "../../generated/prisma/client.js";
 import type { ConfluencePageRef, ConfluenceSpaceRef } from "./kb-connector.types.js";
 
 interface ConfluenceV2Space {
@@ -78,6 +80,35 @@ async function fetchJson(url: string, auth: string): Promise<unknown> {
 }
 
 export const confluenceIntegrationService = {
+  async fetchSpaces(sourceConfig: TenantSourceConfig): Promise<ConfluenceSpaceRef[]> {
+    try {
+      if (!sourceConfig.baseUrl) {
+        throw new AppError("Confluence base URL is required", 400);
+      }
+      if (!sourceConfig.email) {
+        throw new AppError("Confluence email is required for authentication", 400);
+      }
+
+      let apiToken: string;
+      try {
+        apiToken = decryptSecret(sourceConfig.apiTokenEncrypted);
+      } catch (err) {
+        logger.error("Failed to decrypt Confluence API token", { error: err });
+        throw new AppError("Failed to decrypt Confluence credentials", 500);
+      }
+
+      return await this.fetchSpacesWithCredentials({
+        baseUrl: sourceConfig.baseUrl,
+        email: sourceConfig.email,
+        apiToken,
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.error("Error fetching Confluence spaces", { error: err });
+      throw new AppError("Failed to fetch Confluence spaces", 502);
+    }
+  },
+
   async fetchSpacesWithCredentials(input: {
     baseUrl: string;
     email: string;
@@ -123,6 +154,42 @@ export const confluenceIntegrationService = {
       if (err instanceof AppError) throw err;
       logger.error("Error fetching Confluence spaces", { error: err });
       throw new AppError("Failed to fetch Confluence spaces", 502);
+    }
+  },
+
+  async fetchPages(
+    sourceConfig: TenantSourceConfig,
+    input: {
+      spaceId?: string;
+      spaceKey?: string;
+    },
+  ): Promise<ConfluencePageRef[]> {
+    try {
+      if (!sourceConfig.baseUrl) {
+        throw new AppError("Confluence base URL is required", 400);
+      }
+      if (!sourceConfig.email) {
+        throw new AppError("Confluence email is required for authentication", 400);
+      }
+
+      let apiToken: string;
+      try {
+        apiToken = decryptSecret(sourceConfig.apiTokenEncrypted);
+      } catch (err) {
+        logger.error("Failed to decrypt Confluence API token", { error: err });
+        throw new AppError("Failed to decrypt Confluence credentials", 500);
+      }
+
+      return await this.fetchPagesWithCredentials({
+        baseUrl: sourceConfig.baseUrl,
+        email: sourceConfig.email,
+        apiToken,
+        ...input,
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.error("Error fetching Confluence pages", { error: err });
+      throw new AppError("Failed to fetch Confluence pages", 502);
     }
   },
 

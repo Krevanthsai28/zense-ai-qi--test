@@ -57,14 +57,14 @@ import {
   syncConnector,
   deleteConnector,
   testConnection,
-  fetchJiraProjectsPreview,
-  fetchJiraSprintsPreview,
-  fetchConfluenceSpacesPreview,
-  fetchConfluencePagesPreview,
+  fetchJiraProjects,
+  fetchJiraSprints,
+  fetchConfluenceSpaces,
+  fetchConfluencePages,
   uploadFile,
   crawlUrls,
 } from '../api';
-import type { Connector, ConnectorType, SyncStatus, CreateConnectorRequest } from '../types';
+import type { Connector, ConnectorType, SyncStatus } from '../types';
 
 // Connector type icons and colors
 const connectorConfig: Record<ConnectorType, { icon: string; label: string; color: string }> = {
@@ -236,16 +236,7 @@ function ConnectorCard({
   // Human-friendly relative time for last sync
   const lastSyncRelative = (() => {
     if (!connector.lastSync) return null;
-    const then = new Date(connector.lastSync).getTime();
-    const diffMs = Date.now() - then;
-    const mins = Math.floor(diffMs / 60_000);
-    if (mins < 1) return 'Just now';
-    if (mins < 60) return `${mins} min ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs} hr ago`;
-    const days = Math.floor(hrs / 24);
-    if (days < 30) return `${days} d ago`;
-    return new Date(connector.lastSync).toLocaleDateString();
+    return new Date(connector.lastSync).toLocaleString();
   })();
 
   return (
@@ -381,7 +372,7 @@ function ConnectorFormDialog({
   const [saving, setSaving] = useState(false);
   // JIRA specific state
   const [loadingIntegrations, setLoadingIntegrations] = useState(false);
-  const [jiraIntegrations, setJiraIntegrations] = useState<Array<{ id: string; providerName: string; email: string; baseUrl: string; apiToken: string }>>([]);
+  const [jiraIntegrations, setJiraIntegrations] = useState<Array<{ id: string; providerName: string; email: string; baseUrl: string; sourceConfigId: string }>>([]);
   const [selectedIntegrationId, setSelectedIntegrationId] = useState<string>('');
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [jiraProjects, setJiraProjects] = useState<Array<{ key: string; name: string }>>([]);
@@ -403,15 +394,15 @@ function ConnectorFormDialog({
       (async () => {
         try {
           setLoadingIntegrations(true);
-          const sources = getConnectedSources();
+          const sources = await getConnectedSources();
           const jiraIntegs = sources
-            .filter((item) => item.id === 'jira' && Boolean(item.email) && Boolean(item.baseUrl) && Boolean(item._rawToken))
-            .map((item, index) => ({
-              id: `${item.id}-${index}`,
+            .filter((item) => item.id === 'jira' && Boolean(item.email) && Boolean(item.baseUrl) && Boolean(item.sourceConfigId))
+            .map((item) => ({
+              id: item.sourceConfigId!,
               providerName: item.name,
               email: item.email,
               baseUrl: item.baseUrl || '',
-              apiToken: item._rawToken || '',
+              sourceConfigId: item.sourceConfigId!,
             }));
           setJiraIntegrations(jiraIntegs);
         } catch (error) {
@@ -444,11 +435,7 @@ function ConnectorFormDialog({
           setSelectedConfluenceSpaceId('');
           return;
         }
-        const spaces = await fetchConfluenceSpacesPreview({
-          baseUrl: selectedIntegration.baseUrl,
-          email: selectedIntegration.email,
-          apiToken: selectedIntegration.apiToken,
-        });
+        const spaces = await fetchConfluenceSpaces(selectedIntegration.sourceConfigId);
         setConfluenceSpaces(spaces);
         setSelectedConfluenceSpaceId(spaces.length > 0 ? spaces[0].id : '');
       } catch (error) {
@@ -475,10 +462,8 @@ function ConnectorFormDialog({
           setSelectedConfluencePageIds([]);
           return;
         }
-        const pages = await fetchConfluencePagesPreview({
-          baseUrl: selectedIntegration.baseUrl,
-          email: selectedIntegration.email,
-          apiToken: selectedIntegration.apiToken,
+        const pages = await fetchConfluencePages({
+          sourceConfigId: selectedIntegration.sourceConfigId,
           spaceId: selectedSpace.id,
           spaceKey: selectedSpace.key,
         });
@@ -506,11 +491,7 @@ function ConnectorFormDialog({
             setJiraProjects([]);
             return;
           }
-          const projects = await fetchJiraProjectsPreview({
-            baseUrl: selectedIntegration.baseUrl,
-            email: selectedIntegration.email,
-            apiToken: selectedIntegration.apiToken,
-          });
+          const projects = await fetchJiraProjects(selectedIntegration.sourceConfigId);
           setJiraProjects(projects.map(p => ({ key: p.key, name: `${p.name} (${p.key})` })));
           setSelectedProjectKey('');
           setJiraSprints([]);
@@ -540,12 +521,7 @@ function ConnectorFormDialog({
           return;
         }
 
-        const sprints = await fetchJiraSprintsPreview({
-          baseUrl: selectedIntegration.baseUrl,
-          email: selectedIntegration.email,
-          apiToken: selectedIntegration.apiToken,
-          projectKey: selectedProjectKey,
-        });
+        const sprints = await fetchJiraSprints(selectedIntegration.sourceConfigId, selectedProjectKey);
 
         setJiraSprints(sprints);
         setSelectedSprintIds([]);
@@ -629,7 +605,6 @@ function ConnectorFormDialog({
             credentials: {
               server: selectedIntegration.baseUrl,
               email: selectedIntegration.email,
-              apiToken: selectedIntegration.apiToken,
             },
             filters: {
               projectKeys: [selectedProjectKey],
@@ -656,7 +631,6 @@ function ConnectorFormDialog({
             credentials: {
               server: selectedIntegration.baseUrl,
               email: selectedIntegration.email,
-              apiToken: selectedIntegration.apiToken,
             },
             filters: {
               spaceKeys: [selectedSpace.key],

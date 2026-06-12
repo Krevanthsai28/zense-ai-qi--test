@@ -139,7 +139,7 @@ class ConfluenceConnector(BaseConnector):
 
                 items.append(page)
 
-                if self.config.filters.get("include_comments", True):
+                if self.config.filters.get("include_comments", False):
                     comments = await self._fetch_comments(page_id)
                     items.extend(comments)
 
@@ -266,7 +266,7 @@ class ConfluenceConnector(BaseConnector):
                 items.append(item)
 
                 # Fetch comments if configured
-                if self.config.filters.get("include_comments", True):
+                if self.config.filters.get("include_comments", False):
                     comments = await self._fetch_comments(content["id"])
                     items.extend(comments)
 
@@ -281,6 +281,8 @@ class ConfluenceConnector(BaseConnector):
 
     def _parse_content(self, content: Dict[str, Any]) -> ContentItem:
         """Parse Confluence content into ContentItem."""
+        title = content.get("title", "Untitled")
+
         # Extract body content
         body = ""
         if "body" in content:
@@ -288,6 +290,13 @@ class ConfluenceConnector(BaseConnector):
             body = body_storage.get("value", "")
             # Convert HTML to plain text (basic)
             body = self._html_to_text(body)
+
+        # Keep title as explicit first heading so downstream extraction logic can
+        # behave similarly to file uploads where filenames/titles are strong signals.
+        if body:
+            body = f"# {title}\n\n{body}"
+        else:
+            body = f"# {title}"
 
         # Determine content type
         content_type_map = {
@@ -312,6 +321,7 @@ class ConfluenceConnector(BaseConnector):
             parent_id = ancestors[-1]["id"]
 
         # Build metadata
+        safe_title = re.sub(r"[^\w\-. ]+", "", title).strip() or "confluence_page"
         metadata = {
             "space_key": content.get("space", {}).get("key"),
             "space_name": content.get("space", {}).get("name"),
@@ -320,6 +330,8 @@ class ConfluenceConnector(BaseConnector):
             "created_date": content.get("version", {}).get("when"),
             "labels": labels,
             "type": content.get("type"),
+            "source": "confluence",
+            "filename": f"{safe_title}.confluence",
         }
 
         # Build URL
@@ -333,7 +345,7 @@ class ConfluenceConnector(BaseConnector):
 
         return ContentItem(
             external_id=content["id"],
-            title=content.get("title", "Untitled"),
+            title=title,
             content=body,
             content_type=content_type,
             external_url=external_url,
@@ -385,14 +397,28 @@ class ConfluenceConnector(BaseConnector):
         """Convert HTML to plain text."""
         # Remove script and style elements
         html = re.sub(r'<(script|style)[^>]*>.*?</\1>', '', html, flags=re.DOTALL | re.IGNORECASE)
+        # Replace heading tags with Markdown-like markers to preserve hierarchy
+        html = re.sub(r'<h1[^>]*>(.*?)</h1>', r'\n# \1\n', html, flags=re.DOTALL | re.IGNORECASE)
+        html = re.sub(r'<h2[^>]*>(.*?)</h2>', r'\n## \1\n', html, flags=re.DOTALL | re.IGNORECASE)
+        html = re.sub(r'<h3[^>]*>(.*?)</h3>', r'\n### \1\n', html, flags=re.DOTALL | re.IGNORECASE)
+        html = re.sub(r'<h[4-6][^>]*>(.*?)</h[4-6]>', r'\n#### \1\n', html, flags=re.DOTALL | re.IGNORECASE)
+
+        # Keep list semantics (bullets/numbers) before removing tags
+        html = re.sub(r'<li[^>]*>', '\n- ', html, flags=re.IGNORECASE)
+        html = re.sub(r'</li>', '', html, flags=re.IGNORECASE)
+        html = re.sub(r'</(ul|ol)>', '\n', html, flags=re.IGNORECASE)
+
         # Replace common block elements with newlines
-        html = re.sub(r'</(p|div|br|h[1-6]|li|tr)>', '\n', html, flags=re.IGNORECASE)
+        html = re.sub(r'</(p|div|br|tr|table|section|article)>', '\n', html, flags=re.IGNORECASE)
         # Remove remaining tags
         html = re.sub(r'<[^>]+>', '', html)
         # Decode HTML entities
         html = unescape(html)
         # Clean up whitespace
+        html = re.sub(r'\r', '', html)
+        html = re.sub(r'\t+', ' ', html)
         html = re.sub(r'\n\s*\n', '\n\n', html)
+        html = re.sub(r' {2,}', ' ', html)
         return html.strip()
 
     async def sync(self) -> SyncResult:

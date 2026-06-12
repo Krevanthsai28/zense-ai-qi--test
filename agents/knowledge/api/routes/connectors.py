@@ -190,7 +190,7 @@ class ConnectorFilters(BaseModel):
     issue_types: Optional[List[str]] = Field(default=None, alias="issueTypes")
     sprint_ids: Optional[List[str]] = Field(default=None, alias="sprintIds")
     jql: Optional[str] = None
-    include_comments: bool = Field(default=True, alias="includeComments")
+    include_comments: bool = Field(default=False, alias="includeComments")
     # Confluence
     space_keys: Optional[List[str]] = Field(default=None, alias="spaceKeys")
     page_ids: Optional[List[str]] = Field(default=None, alias="pageIds")

@@ -283,6 +283,11 @@ For each major knowledge area:
 ## CONCEPT HIERARCHY
 Present the domain hierarchy:
 - Domain → Sub-domain → Entities/Terminology
+- Prefer explicit business software structure whenever present in docs:
+  - Application/Product/System: <name>
+  - Module or Functional Area (treat these as equivalent): <name>
+  - Components/Entities: <comma-separated list>
+- If multiple modules or components are present, list all of them (do not collapse to one).
 
 ## RELATIONSHIP MAP
 List key relationships:
@@ -342,7 +347,8 @@ Numbered list of actionable recommendations for knowledge health and documentati
 
     // Parse structured output
     const summary = parseKnowledgeSummary(analysisText);
-    const concepts = parseConceptHierarchy(analysisText);
+    let concepts = parseConceptHierarchy(analysisText);
+    concepts = enrichConceptHierarchyFromSource(concepts, combinedContent);
     const relationships = parseRelationships(analysisText);
     const gaps = parseKnowledgeGaps(analysisText);
     const personaInsights = parsePersonaInsights(analysisText);
@@ -403,49 +409,213 @@ function parseConceptHierarchy(text: string): ConceptNode[] {
   const lines = section.split('\n').filter(l => l.trim().length > 0);
   let currentDomain: ConceptNode | null = null;
 
+  const splitMulti = (value: string): string[] => {
+    return value
+      .split(/,|\/|;|\||\band\b/gi)
+      .map(v => v.trim())
+      .filter(Boolean);
+  };
+
+  const ensureDomain = (name: string): ConceptNode => {
+    const existing = nodes.find(n => n.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const created: ConceptNode = {
+      id: `domain-${nodes.length + 1}`,
+      name,
+      type: 'domain',
+      description: name,
+      children: []
+    };
+    nodes.push(created);
+    return created;
+  };
+
+  const addChildren = (domain: ConceptNode, values: string[], asEntity = false) => {
+    if (!domain.children) domain.children = [];
+    for (const value of values) {
+      if (!value) continue;
+      const exists = domain.children.some(c => c.name.toLowerCase() === value.toLowerCase());
+      if (exists) continue;
+      domain.children.push({
+        id: `${asEntity ? 'entity' : 'sub'}-${nodes.length}-${domain.children.length + 1}`,
+        name: value,
+        type: asEntity ? 'entity' : 'sub-domain',
+        description: value,
+      });
+    }
+  };
+
   for (const line of lines) {
     const trimmed = line.replace(/^[-*•]+\s*/, '').trim();
     if (!trimmed || trimmed.startsWith('|') || trimmed.startsWith('---')) continue;
 
-    const arrowParts = trimmed.split(/[→→>]/).map(p => p.trim()).filter(Boolean);
+    const kvMatch = trimmed.match(/^(application(?:\s*name)?|app|product|platform|system|domain|module(?:\s*name)?|sub-?module|subdomain|functional\s*area(?:s)?|component(?:s)?|entity|entities|terminology)\s*:\s*(.+)$/i);
+    if (kvMatch) {
+      const key = kvMatch[1].toLowerCase().replace(/\s+/g, '');
+      const rawValue = kvMatch[2].trim();
+      const values = splitMulti(rawValue);
+
+      if (['application', 'applicationname', 'app', 'product', 'platform', 'system', 'domain'].includes(key)) {
+        const rootName = values[0] || rawValue;
+        currentDomain = ensureDomain(rootName);
+        continue;
+      }
+
+      if (!currentDomain) {
+        currentDomain = ensureDomain('General');
+      }
+
+      if (['module', 'modulename', 'sub-module', 'submodule', 'subdomain', 'functionalarea', 'functionalareas'].includes(key)) {
+        addChildren(currentDomain, values.length > 0 ? values : [rawValue], false);
+        continue;
+      }
+
+      if (['component', 'components', 'entity', 'entities', 'terminology'].includes(key)) {
+        addChildren(currentDomain, values.length > 0 ? values : [rawValue], true);
+        continue;
+      }
+    }
+
+    const arrowParts = trimmed.split(/(?:->|=>|→|➜|»|>)/).map(p => p.trim()).filter(Boolean);
 
     if (arrowParts.length >= 2) {
-      currentDomain = {
-        id: `domain-${nodes.length + 1}`,
-        name: arrowParts[0],
-        type: 'domain',
-        description: arrowParts.join(' → '),
-        children: arrowParts.slice(1).map((p, i) => ({
-          id: `sub-${nodes.length + 1}-${i + 1}`,
-          name: p,
-          type: 'sub-domain' as const,
-          description: p,
-        }))
-      };
-      nodes.push(currentDomain);
+      currentDomain = ensureDomain(arrowParts[0]);
+      currentDomain.description = arrowParts.join(' → ');
+      const branch = arrowParts.slice(1);
+      if (branch.length > 0) {
+        const moduleOrArea = splitMulti(branch[0]);
+        addChildren(currentDomain, moduleOrArea.length > 0 ? moduleOrArea : [branch[0]], false);
+      }
+      if (branch.length > 1) {
+        const entities = splitMulti(branch.slice(1).join(', '));
+        addChildren(currentDomain, entities, true);
+      }
     } else if (trimmed.length > 2) {
       const depth = line.search(/\S/);
       if (depth > 4 && currentDomain && currentDomain.children) {
-        currentDomain.children.push({
-          id: `entity-${nodes.length}-${currentDomain.children.length + 1}`,
-          name: trimmed,
-          type: 'entity',
-          description: trimmed,
-        });
+        addChildren(currentDomain, splitMulti(trimmed), true);
       } else {
-        currentDomain = {
-          id: `domain-${nodes.length + 1}`,
-          name: trimmed,
-          type: 'domain',
-          description: trimmed,
-          children: []
-        };
-        nodes.push(currentDomain);
+        currentDomain = ensureDomain(trimmed);
       }
     }
   }
 
   return nodes;
+}
+
+function enrichConceptHierarchyFromSource(concepts: ConceptNode[], sourceText: string): ConceptNode[] {
+  const splitMulti = (value: string): string[] => {
+    return value
+      .split(/,|\/|;|\||\band\b/gi)
+      .map(v => v.trim())
+      .filter(Boolean);
+  };
+
+  const apps = new Set<string>();
+  const modules = new Set<string>();
+  const components = new Set<string>();
+
+  const cleanTerm = (value: string): string => {
+    return value
+      .replace(/^[\s\-•*]+/, '')
+      .replace(/[\s\.,;:]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  const addTerms = (bucket: Set<string>, values: string[]) => {
+    for (const v of values) {
+      const cleaned = cleanTerm(v);
+      if (!cleaned) continue;
+      if (cleaned.length < 2) continue;
+      if (/^(the|and|or|with|that|this|these|those|includes?|include|are|is)$/i.test(cleaned)) continue;
+      bucket.add(cleaned);
+    }
+  };
+
+  const lineRegex = /^\s*(application(?:\s*name)?|app(?:lication)?|product|platform|system|module(?:\s*name)?|functional\s*area(?:s)?|component(?:s)?)\s*:\s*(.+)$/gim;
+  let lineMatch: RegExpExecArray | null;
+  while ((lineMatch = lineRegex.exec(sourceText)) !== null) {
+    const key = (lineMatch[1] || '').toLowerCase().replace(/\s+/g, '');
+    const values = splitMulti(lineMatch[2] || '');
+    for (const value of values) {
+      if (!value) continue;
+      if (['application', 'applicationname', 'app', 'product', 'platform', 'system'].includes(key)) {
+        addTerms(apps, [value]);
+      } else if (['module', 'modulename', 'functionalarea', 'functionalareas'].includes(key)) {
+        addTerms(modules, [value]);
+      } else if (['component', 'components'].includes(key)) {
+        addTerms(components, [value]);
+      }
+    }
+  }
+
+  // Prose-based extraction fallback for natural text (non label:value docs)
+  const prosePatterns: Array<{ regex: RegExp; target: Set<string>; listValue?: boolean }> = [
+    { regex: /\b([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z][A-Za-z0-9_-]*){0,4})\s+(?:application|platform|system)\b/g, target: apps },
+    { regex: /\b([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z][A-Za-z0-9_-]*){0,4})\s+module\b/g, target: modules },
+    { regex: /\bfunctional\s+areas?\s*(?:include|includes|are|:)?\s*([^\.\n]+)/gi, target: modules, listValue: true },
+    { regex: /\bcomponents?\s*(?:include|includes|are|:)?\s*([^\.\n]+)/gi, target: components, listValue: true },
+    { regex: /\bmodules?\s*(?:include|includes|are|:)?\s*([^\.\n]+)/gi, target: modules, listValue: true },
+  ];
+
+  for (const pattern of prosePatterns) {
+    let m: RegExpExecArray | null;
+    while ((m = pattern.regex.exec(sourceText)) !== null) {
+      const raw = (m[1] || '').trim();
+      if (!raw) continue;
+      const values = pattern.listValue ? splitMulti(raw) : [raw];
+      addTerms(pattern.target, values);
+    }
+  }
+
+  // If nothing was explicitly labelled in source, keep original concepts unchanged.
+  if (apps.size === 0 && modules.size === 0 && components.size === 0) {
+    return concepts;
+  }
+
+  const ensureDomain = (name: string): ConceptNode => {
+    const existing = concepts.find(c => c.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const created: ConceptNode = {
+      id: `domain-${concepts.length + 1}`,
+      name,
+      type: 'domain',
+      description: name,
+      children: []
+    };
+    concepts.push(created);
+    return created;
+  };
+
+  const addChild = (parent: ConceptNode, name: string, asEntity = false) => {
+    if (!name) return;
+    if (!parent.children) parent.children = [];
+    const exists = parent.children.some(c => c.name.toLowerCase() === name.toLowerCase());
+    if (exists) return;
+    parent.children.push({
+      id: `${asEntity ? 'entity' : 'sub'}-${concepts.length}-${parent.children.length + 1}`,
+      name,
+      type: asEntity ? 'entity' : 'sub-domain',
+      description: name,
+    });
+  };
+
+  const targets: ConceptNode[] = [];
+  if (apps.size > 0) {
+    for (const app of apps) targets.push(ensureDomain(app));
+  } else if (concepts.length > 0) {
+    targets.push(concepts[0]);
+  } else {
+    targets.push(ensureDomain('General'));
+  }
+
+  for (const target of targets) {
+    for (const m of modules) addChild(target, m, false);
+    for (const c of components) addChild(target, c, true);
+  }
+
+  return concepts;
 }
 
 function parseRelationships(text: string): Relationship[] {

@@ -54,6 +54,8 @@ const router = Router();
 // ── Specialized endpoints (must come first to match before /:connectorId) ──
 router.get("/jira/projects", kbConnectorController.fetchJiraProjects);
 router.get("/jira/sprints", kbConnectorController.fetchJiraSprintsForProject);
+router.get("/confluence/spaces", kbConnectorController.fetchConfluenceSpaces);
+router.get("/confluence/pages", kbConnectorController.fetchConfluencePages);
 router.post(
   "/jira/projects/preview",
   validate(jiraProjectsPreviewSchema),

@@ -31,7 +31,7 @@ import type {
   KnowledgeGraph,
   KnowledgeItem,
 } from './types';
-import { apiPost } from '@/lib/apiClient';
+import { apiGet, apiPost } from '@/lib/apiClient';
 
 type LabelNormalization = {
   module?: string;
@@ -44,6 +44,12 @@ type LLMNormalizationResult = {
     module?: string;
     components?: string[];
   }>;
+};
+
+type ValidatedLLMItem = {
+  id: string;
+  module?: string;
+  components?: string[];
 };
 
 const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
@@ -231,6 +237,10 @@ export async function fetchJiraProjectsPreview(input: {
   return apiPost('/kb/connectors/jira/projects/preview', input);
 }
 
+export async function fetchJiraProjects(sourceConfigId: string): Promise<Array<{ key: string; id: string; name: string; projectTypeKey: string }>> {
+  return apiGet('/kb/connectors/jira/projects', { sourceConfigId });
+}
+
 export async function fetchJiraSprintsPreview(input: {
   baseUrl: string;
   email: string;
@@ -238,6 +248,10 @@ export async function fetchJiraSprintsPreview(input: {
   projectKey: string;
 }): Promise<Array<{ id: string; name: string; state: string }>> {
   return apiPost('/kb/connectors/jira/sprints/preview', input);
+}
+
+export async function fetchJiraSprints(sourceConfigId: string, projectKey: string): Promise<Array<{ id: string; name: string; state: string }>> {
+  return apiGet('/kb/connectors/jira/sprints', { sourceConfigId, projectKey });
 }
 
 export async function fetchConfluenceSpacesPreview(input: {
@@ -248,6 +262,10 @@ export async function fetchConfluenceSpacesPreview(input: {
   return apiPost('/kb/connectors/confluence/spaces/preview', input);
 }
 
+export async function fetchConfluenceSpaces(sourceConfigId: string): Promise<Array<{ id: string; key: string; name: string }>> {
+  return apiGet('/kb/connectors/confluence/spaces', { sourceConfigId });
+}
+
 export async function fetchConfluencePagesPreview(input: {
   baseUrl: string;
   email: string;
@@ -256,6 +274,14 @@ export async function fetchConfluencePagesPreview(input: {
   spaceKey?: string;
 }): Promise<Array<{ id: string; title: string }>> {
   return apiPost('/kb/connectors/confluence/pages/preview', input);
+}
+
+export async function fetchConfluencePages(input: {
+  sourceConfigId: string;
+  spaceId?: string;
+  spaceKey?: string;
+}): Promise<Array<{ id: string; title: string }>> {
+  return apiGet('/kb/connectors/confluence/pages', input);
 }
 
 // ── File Upload ───────────────────────────────────────────────────
@@ -925,15 +951,27 @@ function inferFromHeading(content: string | null | undefined, kind: 'module' | '
 function extractModuleFromContent(content: string | null | undefined): string | null {
   if (!content) return null;
   const text = content.replace(/\s+/g, ' ').trim();
-  const head = text.slice(0, 1600);
+  const head = text.slice(0, 2500); // Increased from 1600 to capture more content
 
-  const explicitSupport =
-    head.match(/This module supports\s+([^\.]{3,120}?)\s+within\s+the\s+policy\s+lifecycle/i)?.[1] ??
-    head.match(/This module supports\s+([^\.]{3,120}?)\./i)?.[1] ??
-    head.match(/Business Purpose\s+This module supports\s+([^\.]{3,120}?)\./i)?.[1];
-  const fromSupport = pickMeaningfulLabel(explicitSupport ?? null);
-  if (fromSupport) return fromSupport;
+  // Try multiple patterns for module extraction - captures full descriptions
+  const patterns = [
+    /This module supports\s+([^\.\n]{3,200}?)(?:\s+within\s+the\s+policy\s+lifecycle|\.|$)/i,
+    /Business Purpose\s+This module supports\s+([^\.\n]{3,200}?)\./i,
+    /^##?\s+(?:Module|Module Overview)\s*[:\-]?\s*([^\n]{3,150})/im,
+    /(?:Module|Functional Area)\s*[:\-]\s*([^\n]{3,150})/i,
+    /Purpose\s*[:\-]\s*([^\n]{5,200})/i,
+    /Description\s*[:\-]\s*([^\n]{5,200})/i,
+  ];
 
+  for (const pattern of patterns) {
+    const match = head.match(pattern);
+    if (match?.[1]) {
+      const candidate = pickMeaningfulLabel(match[1].trim());
+      if (candidate && !isLowQualityLabel(candidate)) return candidate;
+    }
+  }
+
+  // Fallback: extract from heading
   const heading = head.match(/([A-Za-z][A-Za-z\s&\/-]{2,80})\s+Business Purpose/i)?.[1];
   const fromHeading = pickMeaningfulLabel(heading ?? null);
   if (fromHeading) return fromHeading;
@@ -942,6 +980,15 @@ function extractModuleFromContent(content: string | null | undefined): string | 
 }
 
 function cleanComponentCandidate(value: string): string | null {
+  // Filter out status labels - CRITICAL FIX for issue #2
+  const statusKeywords = /\b(In Progress|in progress|pending|draft|todo|completed|success|failed|error|warning|max size|validation|status|active|inactive)\b/i;
+  if (statusKeywords.test(value)) return null;
+
+  // Filter out field names  
+  const fieldKeywords = /\b(id|name|label|value|type|key|count|total|date|time|version|size)\b/i;
+  const wordTokens = value.split(/[\s,\-\/]+/).filter(Boolean);
+  if (wordTokens.length <= 2 && wordTokens.some(t => fieldKeywords.test(t))) return null;
+
   const compact = value
     .replace(/\s{2,}(Workflow|Data Entities|APIs?|Business Purpose).*$/i, '')
     .replace(/\b(Workflow|Data Entities|APIs?|Business Purpose)\b.*$/i, '')
@@ -949,9 +996,13 @@ function cleanComponentCandidate(value: string): string | null {
     .trim();
   if (!compact) return null;
 
-  const semantic = /\b(Service|Engine|Adapter|Portal|Gateway|API|Manager|Controller|Processor|Catalog|Module)\b/i.test(compact);
+  // Check for semantic meaning
+  const semantic = /\b(Service|Engine|Adapter|Portal|Gateway|API|Manager|Controller|Processor|Catalog|Module|Screen|Page|Form|Dashboard|Panel|View|Dialog|Modal|Widget|Handler)\b/i.test(compact);
   const wordCount = compact.split(/\s+/).length;
   if (!semantic && wordCount > 5) return null;
+
+  // Reject single letters or very short candidates
+  if (compact.length < 3 || /^[A-Z]$/.test(compact)) return null;
 
   const label = pickMeaningfulLabel(compact);
   if (!label) return null;
@@ -981,14 +1032,125 @@ function canonicalizeModuleLabel(value: string | null | undefined): string | nul
     .trim();
 
   if (!normalized) return null;
+  const wordCount = normalized.split(/\s+/).length;
+  if (wordCount > 5) return null;
+  if (/\b(supports|guides|allows|enables|provides|handles|manages|through|within)\b/i.test(normalized)) return null;
   const titled = titleCase(normalized);
   if (isLowQualityLabel(titled)) return null;
   return titled;
 }
 
+function splitListLikeValues(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(/\n|,|;|\||\band\b|\/|•|-\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function pickPrimaryModuleCandidate(value: string | null | undefined): string | null {
+  const candidates = splitListLikeValues(value)
+    .map((part) => canonicalizeModuleLabel(part) ?? part)
+    .filter((part): part is string => Boolean(part))
+    .filter((part) => !isAmbiguousModuleLabel(part))
+    .sort((a, b) => a.length - b.length);
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
+function splitCombinedModuleLabel(value: string | null | undefined): string[] {
+  if (!value) return [];
+  const cleaned = value
+    .replace(/\s+/g, ' ')
+    .replace(/\b\d+\s+user\s+opens?.*$/i, ' ')
+    .replace(/\b(lifecycle|workflow|journey|steps?)\b.*$/i, ' ')
+    .trim();
+  if (!cleaned) return [];
+
+  const candidates: string[] = [];
+
+  const explicitModuleMatches = cleaned.match(/([A-Za-z][A-Za-z0-9&/\-\s]{1,80}?\s+module)\b/gi) ?? [];
+  for (const match of explicitModuleMatches) {
+    const canonical = canonicalizeModuleLabel(match) ?? match;
+    if (canonical) candidates.push(canonical);
+  }
+
+  const parts = splitListLikeValues(cleaned)
+    .map((part) => part.replace(/\bmodule\b/gi, '').trim())
+    .map((part) => canonicalizeModuleLabel(part) ?? part)
+    .filter((part): part is string => Boolean(part));
+  candidates.push(...parts);
+
+  // If still a long phrase, split by repeated title-case chunks preceding "module"
+  if (candidates.length <= 1 && /\bmodule\b/i.test(cleaned)) {
+    const coarse = cleaned.split(/\bmodule\b/gi)
+      .map((chunk) => chunk.trim())
+      .filter((chunk) => chunk.length > 1)
+      .map((chunk) => canonicalizeModuleLabel(chunk) ?? chunk)
+      .filter((chunk): chunk is string => Boolean(chunk));
+    candidates.push(...coarse);
+  }
+
+  const deduped = new Map<string, string>();
+  for (const candidate of candidates) {
+    const canonical = canonicalizeModuleLabel(candidate) ?? candidate;
+    if (!canonical) continue;
+    if (isLowQualityLabel(canonical) || isAmbiguousModuleLabel(canonical) || isGenericPlaceholderLabel(canonical)) continue;
+    const key = normalizeCompact(canonical);
+    if (!key) continue;
+    const prev = deduped.get(key);
+    if (!prev || canonical.length < prev.length) deduped.set(key, canonical);
+  }
+
+  const values = Array.from(deduped.values());
+  // Remove redundant supersets/subsets (e.g., "Kyc Processing" vs "Kyc")
+  const filtered = values.filter((candidate) => {
+    const compact = normalizeCompact(candidate);
+    return !values.some((other) => {
+      if (other === candidate) return false;
+      const otherCompact = normalizeCompact(other);
+      return otherCompact.length < compact.length && compact.includes(otherCompact);
+    });
+  });
+
+  return filtered.slice(0, 10);
+}
+
+function extractInScopeModulesFromContent(content: string | null | undefined): string[] {
+  if (!content) return [];
+  const raw = content.slice(0, 7000);
+  const section =
+    raw.match(/(?:^|\n)\s*(?:in\s*scope|scope\s*items|scope)\s*[:\-]?\s*([\s\S]{0,2500}?)(?:\n\s*(?:out\s*of\s*scope|assumptions|dependencies|components|workflow|journey|process|architecture)\b|$)/i)?.[1] ??
+    raw.match(/(?:^|\n)\s*(?:modules?|functional\s*areas?)\s*[:\-]?\s*([\s\S]{0,1800}?)(?:\n\s*(?:components?|workflow|journey|process|architecture)\b|$)/i)?.[1] ??
+    '';
+
+  if (section.length === 0) return [];
+  const rows = section.split(/\r?\n/);
+
+  const modules: string[] = [];
+  for (const row of rows) {
+    const cleaned = row
+      .replace(/^[-*•\d.()\s]+/, '')
+      .replace(/^(module|functional\s*area|feature|capability)\s*[:\-]?\s*/i, '')
+      .trim();
+    if (!cleaned) continue;
+    const parts = splitListLikeValues(cleaned);
+    for (const part of parts) {
+      const candidate = canonicalizeModuleLabel(part) ?? part;
+      if (!candidate) continue;
+      if (isLowQualityLabel(candidate) || isAmbiguousModuleLabel(candidate) || isGenericPlaceholderLabel(candidate)) continue;
+      if (candidate.split(/\s+/).length > 5) continue;
+      if (!modules.some((existing) => normalizeCompact(existing) === normalizeCompact(candidate))) {
+        modules.push(candidate);
+      }
+    }
+  }
+  return modules.slice(0, 12);
+}
+
 function componentDedupKey(value: string): string {
   return normalizeToken(value)
-    .replace(/\b(module|modules|service|services|screen|screens|page|pages|workflow|flow|upload|uploads|portal|app)\b/g, ' ')
+    .replace(/\b(module|modules|service|services|screen|screens|page|pages|workflow|flow|upload|uploads|portal|app|ui|view|panel|widget)\b/g, ' ')
+    .replace(/\b([a-z]{4,})s\b/g, '$1')
     .replace(/\s+/g, '');
 }
 
@@ -1019,18 +1181,38 @@ function dedupeComponentLabels(values: string[]): string[] {
 
 function extractComponentsFromContent(content: string | null | undefined): string[] {
   if (!content) return [];
-  const text = content.replace(/\s+/g, ' ').trim().slice(0, 1600);
+  const text = content.replace(/\s+/g, ' ').trim().slice(0, 2000); // Increased from 1600
 
-  const componentBlock =
-    text.match(/Components?\s*[:\-]?\s*(.+?)(?:\s{2,}(?:Workflow|Data Entities|APIs?|Business Purpose)\b|(?:Workflow|Data Entities|APIs?|Business Purpose)\b|\.|$)/i)?.[1] ??
-    text.match(/Components?\s*[:\-]\s*([^\.\n]{3,220})/i)?.[1];
+  // Try multiple patterns to find component blocks
+  const patterns = [
+    /Components?\s*[:\-]?\s*(.+?)(?:\s{2,}(?:Workflow|Data Entities|APIs?|Business Purpose)\b|(?:Workflow|Data Entities|APIs?|Business Purpose)\b|\.|$)/i,
+    /Components?\s*[:\-]\s*([^\.\n]{3,250})/i,
+  ];
+
+  let componentBlock: string | null = null;
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) {
+      componentBlock = match[1];
+      break;
+    }
+  }
+
   if (!componentBlock) return [];
 
+  // Split by common delimiters
   const pieces = componentBlock
-    .split(/,|\band\b|\//i)
+    .split(/[,;]|\s+and\s+|\s*\/\s*/i)
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => part.replace(/\s+/g, ' '));
+    .map((part) => part.replace(/\s+/g, ' '))
+    .filter(part => {
+      // Skip status keywords, field names, and invalid candidates  
+      if (/\b(In Progress|in progress|Max Size|Validation|status|disabled|enabled)\b/i.test(part)) return false;
+      if (part.length < 3) return false;
+      if (part.split(/\s+/).length > 8) return false;
+      return true;
+    });
 
   const cleaned: string[] = [];
   for (const piece of pieces) {
@@ -1092,9 +1274,31 @@ function inferComponentFromDocumentStem(item: KnowledgeItem): string | null {
   return canonical;
 }
 
+function isConfluenceKnowledgeItem(item: KnowledgeItem): boolean {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const source = asString(metadata.source as unknown)?.toLowerCase() ?? '';
+  const hasConfluenceSpace = Boolean(
+    findFieldValue(metadata, ['space_key', 'spaceKey', 'space_name', 'spaceName']),
+  );
+  const url = (item.externalUrl ?? '').toLowerCase();
+  return source === 'confluence' || hasConfluenceSpace || url.includes('/wiki/spaces/');
+}
+
 function inferModuleName(item: KnowledgeItem): string {
   const metadata = (item.metadata ?? {}) as Record<string, unknown>;
   const metadataTags = findFieldValues(metadata, ['labels', 'tags', 'domains', 'features', 'modules']);
+  const isConfluence = isConfluenceKnowledgeItem(item);
+
+  if (isConfluence) {
+    const fromContentPattern = acceptCandidateForItem(extractModuleFromContent(item.content), item);
+    if (fromContentPattern) return canonicalizeModuleLabel(fromContentPattern) ?? fromContentPattern;
+
+    const fromHeading = acceptCandidateForItem(inferFromHeading(item.content, 'module'), item);
+    if (fromHeading) return canonicalizeModuleLabel(fromHeading) ?? fromHeading;
+
+    const fromTitle = acceptCandidateForItem(deriveModuleFromTitle(item.title), item);
+    if (fromTitle) return canonicalizeModuleLabel(fromTitle) ?? fromTitle;
+  }
 
   const fromMetadataTags = acceptCandidateForItem(
     pickMeaningfulLabel(...metadataTags),
@@ -1260,33 +1464,192 @@ function isAmbiguousComponentLabel(label: string | null | undefined): boolean {
   return ambiguous.has(compact);
 }
 
-function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | null {
-  if (!raw) return null;
+function stripMarkdownCodeFence(raw: string): string {
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
+  if (fenced) return fenced.trim();
+  return raw.trim();
+}
+
+function parseJsonObjectFromText(raw: string): unknown | null {
+  const cleaned = stripMarkdownCodeFence(raw);
   try {
-    return JSON.parse(raw) as LLMNormalizationResult;
+    return JSON.parse(cleaned);
   } catch {
-    const block = raw.match(/\{[\s\S]*\}/)?.[0];
+    const block = cleaned.match(/\{[\s\S]*\}/)?.[0];
     if (!block) return null;
     try {
-      return JSON.parse(block) as LLMNormalizationResult;
+      return JSON.parse(block);
     } catch {
       return null;
     }
   }
 }
 
+function validateLLMNormalizationResult(payload: unknown): ValidatedLLMItem[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const obj = payload as { items?: unknown };
+  if (!Array.isArray(obj.items)) return [];
+
+  const validated: ValidatedLLMItem[] = [];
+
+  for (const row of obj.items) {
+    if (!row || typeof row !== 'object') continue;
+    const entry = row as { id?: unknown; module?: unknown; components?: unknown };
+    if (typeof entry.id !== 'string' || entry.id.trim().length === 0) continue;
+
+    const moduleCandidate = pickPrimaryModuleCandidate(
+      typeof entry.module === 'string' ? entry.module : null,
+    );
+    const componentCandidates = Array.isArray(entry.components)
+      ? dedupeComponentLabels(
+          entry.components
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => canonicalizeComponentLabel(value))
+            .filter((value): value is string => Boolean(value)),
+        )
+      : [];
+
+    const safeModule = moduleCandidate && !isAmbiguousModuleLabel(moduleCandidate)
+      ? moduleCandidate
+      : undefined;
+    const safeComponents = componentCandidates.filter((value) => !isAmbiguousComponentLabel(value));
+
+    if (!safeModule && safeComponents.length === 0) continue;
+
+    validated.push({
+      id: entry.id,
+      module: safeModule,
+      components: safeComponents.length > 0 ? safeComponents : undefined,
+    });
+  }
+
+  return validated;
+}
+
+function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | null {
+  if (!raw) return null;
+  const parsed = parseJsonObjectFromText(raw);
+  if (!parsed) return null;
+  const items = validateLLMNormalizationResult(parsed);
+  if (items.length === 0) return null;
+  return { items };
+}
+
+const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>();
+const graphBuildCache = new Map<string, KnowledgeGraph>();
+
+function buildLLMNormalizationFingerprint(items: KnowledgeItem[]): string {
+  return items
+    .map((item) => {
+      const contentHead = (item.content ?? '').slice(0, 260);
+      const meta = JSON.stringify(item.metadata ?? {});
+      return [
+        item.id,
+        item.title,
+        item.contentType,
+        item.externalId,
+        item.externalUrl,
+        contentHead,
+        meta,
+      ].join('|');
+    })
+    .join('||');
+}
+
+async function runLLMNormalizationBatch(
+  payload: Array<{
+    id: string;
+    title: string;
+    contentType: string;
+    documentTypeHint?: string;
+    moduleCandidate: string;
+    componentCandidates: string[];
+    contentHead: string;
+  }>,
+): Promise<ValidatedLLMItem[]> {
+  const MAX_ATTEMPTS = 2;
+  const lastErrors: string[] = [];
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const result = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 900,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a Senior Enterprise Solution Architect and Knowledge Graph Extraction Specialist. Return STRICT JSON only — no markdown, no prose, no comments.\n\n'
+              + 'Output schema: {"items":[{"id":"string","module":"string","components":["string"]}]}. Include only ids present in input.\n\n'
+              + 'DEFINITIONS:\n'
+              + '- Module = a business capability or functional area that can own workflows and components.\n'
+              + '- Component = a concrete UI/service/sub-process/data-handling part inside a module.\n\n'
+              + 'ALTERNATE TERMS TO TREAT AS MODULE SIGNALS:\n'
+              + '- functional area, domain area, capability, feature area, process area, sub-domain, journey stage.\n\n'
+              + 'ALTERNATE TERMS TO TREAT AS COMPONENT SIGNALS:\n'
+              + '- screen, page, form, panel, widget, service, engine, adapter, API, handler, processor, sub-process, step.\n\n'
+              + 'DOCUMENT-TYPE SCANNING GUIDANCE:\n'
+              + '- For BRD/FRD/Solution Design docs, modules are most likely in: Scope, Functional Overview, Business Capabilities, Feature List, Domain Model, Process Overview.\n'
+              + '- Components are most likely in: Module Details, UI/Screens, Technical Components, Service Design, API/Integration, Data Flow, Sequence/Workflow sections.\n'
+              + '- For User Journey / Process docs, derive modules from major journey phases and derive components from steps/sub-steps/screens/services inside each phase.\n\n'
+              + 'EXTRACTION RULES:\n'
+              + '- Respect scope: if In Scope / Out of Scope exists, include only In Scope entities.\n'
+              + '- Use nearest local context to map components to the correct module.\n'
+              + '- If multiple module names are variants of same concept, canonicalize to one concise business name.\n'
+              + '- Remove status/metadata/noise labels (e.g., In Progress, validation, max size, status values).\n'
+              + '- Use flow/journey context to disambiguate: infer likely module-to-module and component-to-component relationships from upstream/downstream language, then use those relationships only to pick the right module/component names.\n'
+              + '- Do not invent entities not grounded in input text.\n'
+              + '- If uncertain, keep best grounded candidate and avoid generic placeholders like System/Application/Module/Component.\n',
+          },
+          {
+            role: 'user',
+            content: `Normalize module/component labels for these items. Apply scope-aware extraction (In Scope include, Out of Scope exclude), document-type hints, and flow-aware disambiguation for module/component naming. Keep meaning exact and avoid generic terms: ${JSON.stringify(payload)}`,
+          },
+        ],
+      });
+
+      const parsed = parseLLMNormalizationPayload(result.content);
+      const validated = (parsed?.items ?? []).filter((row): row is ValidatedLLMItem => Boolean(row?.id));
+
+      const requestedIds = new Set(payload.map((entry) => entry.id));
+      const relevant = validated.filter((entry) => requestedIds.has(entry.id));
+
+      if (relevant.length > 0) {
+        return relevant;
+      }
+
+      lastErrors.push(`Attempt ${attempt}: valid JSON but no usable rows`);
+    } catch (error) {
+      lastErrors.push(`Attempt ${attempt}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  console.warn('[Knowledge Graph] LLM normalization batch failed after retries.', {
+    attempts: MAX_ATTEMPTS,
+    detail: lastErrors,
+  });
+  return [];
+}
+
 async function normalizeAmbiguousLabelsWithLLM(
+  projectId: string,
   items: KnowledgeItem[],
 ): Promise<Map<string, LabelNormalization>> {
-  const MAX_LLM_ITEMS = 24;
+  const fingerprint = buildLLMNormalizationFingerprint(items);
+  const cacheKey = `${projectId}::${fingerprint}`;
+  const cached = llmNormalizationCache.get(cacheKey);
+  if (cached) return cached;
+
+  const MAX_LLM_ITEMS = 80;
   const BATCH_SIZE = 8;
+  const INCLUDE_ALL_FOR_POC = process.env.NEXT_PUBLIC_KG_LLM_FORCE === 'true';
   const ambiguousItems = items
     .map((item) => {
       const moduleCandidate = inferModuleName(item);
       const componentCandidates = inferComponentNames(item);
       const needsModule = isAmbiguousModuleLabel(moduleCandidate);
       const needsComponent = componentCandidates.some((value) => isAmbiguousComponentLabel(value));
-      const hasUsefulContent = (item.content ?? '').trim().length >= 80;
+      const hasUsefulContent = (item.content ?? '').trim().length >= 40;
       return {
         item,
         moduleCandidate,
@@ -1296,7 +1659,11 @@ async function normalizeAmbiguousLabelsWithLLM(
         hasUsefulContent,
       };
     })
-    .filter((row) => (row.needsModule || row.needsComponent) && row.hasUsefulContent)
+    .filter((row) => {
+      if (!row.hasUsefulContent) return false;
+      if (INCLUDE_ALL_FOR_POC) return true;
+      return row.needsModule || row.needsComponent;
+    })
     .slice(0, MAX_LLM_ITEMS);
 
   if (ambiguousItems.length === 0) return new Map();
@@ -1309,42 +1676,63 @@ async function normalizeAmbiguousLabelsWithLLM(
       id: row.item.id,
       title: row.item.title,
       contentType: row.item.contentType,
+      documentTypeHint: inferDocumentTypeHint(row.item),
       moduleCandidate: row.moduleCandidate,
       componentCandidates: row.componentCandidates,
-      contentHead: (row.item.content ?? '').slice(0, 220),
+      contentHead: (row.item.content ?? '').slice(0, 1200),
     }));
 
-    try {
-      const result = await apiPost<{ content: string }>('/llm/complete', {
-        temperature: 0,
-        maxTokens: 800,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You normalize software QA knowledge graph labels. Return STRICT JSON only with shape: {"items":[{"id":"...","module":"...","components":["..."]}]}. Use concise business-domain module names and concrete component names. Keep original meaning; do not invent.',
-          },
-          {
-            role: 'user',
-            content: `Normalize ambiguous module/component labels for these items: ${JSON.stringify(payload)}`,
-          },
-        ],
+    const entries = await runLLMNormalizationBatch(payload);
+    for (const entry of entries) {
+      normalized.set(entry.id, {
+        module: entry.module,
+        components: entry.components,
       });
-
-      const parsed = parseLLMNormalizationPayload(result.content);
-      for (const entry of parsed?.items ?? []) {
-        if (!entry?.id) continue;
-        normalized.set(entry.id, {
-          module: entry.module,
-          components: Array.isArray(entry.components) ? entry.components : undefined,
-        });
-      }
-    } catch (error) {
-      console.warn('[Knowledge Graph] LLM normalization batch failed, using rule-based labels.', error);
     }
   }
 
+  llmNormalizationCache.set(cacheKey, normalized);
   return normalized;
+}
+
+function buildGraphFingerprint(items: KnowledgeItem[], links: TraceLink[]): string {
+  const itemFingerprint = items
+    .map((item) => [
+      item.id,
+      item.title,
+      item.contentType,
+      item.externalId,
+      item.externalUrl,
+      (item.content ?? '').slice(0, 180),
+      JSON.stringify(item.metadata ?? {}),
+    ].join('|'))
+    .join('||');
+
+  const linkFingerprint = links
+    .map((link) => [
+      link.sourceId,
+      link.targetId,
+      link.relationshipType,
+      link.confidence,
+    ].join('|'))
+    .join('||');
+
+  return `${itemFingerprint}::${linkFingerprint}`;
+}
+
+export function invalidateKnowledgeGraphCaches(projectId?: string): void {
+  if (!projectId) {
+    llmNormalizationCache.clear();
+    graphBuildCache.clear();
+    return;
+  }
+
+  for (const key of Array.from(llmNormalizationCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) llmNormalizationCache.delete(key);
+  }
+  for (const key of Array.from(graphBuildCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
+  }
 }
 
 function pushNodeIfMissing(graph: KnowledgeGraph, node: KnowledgeGraph['nodes'][number]): void {
@@ -1516,14 +1904,27 @@ function addModuleComponentNodes(
     return { moduleId: '', componentIds: [] };
   }
 
-  const moduleId = `module:${slugify(moduleName)}`;
+  const moduleCandidates = splitCombinedModuleLabel(moduleName);
+  const primaryModuleName = moduleCandidates[0] ?? moduleName;
+  const moduleId = `module:${slugify(primaryModuleName)}`;
 
   pushNodeIfMissing(graph, {
     id: moduleId,
-    label: moduleName,
+    label: primaryModuleName,
     type: 'module',
     group: 'module',
   });
+
+  for (const extraModule of moduleCandidates.slice(1)) {
+    const extraModuleId = `module:${slugify(extraModule)}`;
+    pushNodeIfMissing(graph, {
+      id: extraModuleId,
+      label: extraModule,
+      type: 'module',
+      group: 'module',
+    });
+    pushEdgeIfMissing(graph, moduleId, extraModuleId, 'depends_on', 'weak');
+  }
 
   const relationStrength = inferRelationStrength(item);
 
@@ -1532,12 +1933,12 @@ function addModuleComponentNodes(
     // Skip adding component nodes if name is a generic placeholder
     if (isGenericPlaceholderLabel(componentName)) continue;
 
-    const componentId = `component:${slugify(moduleName)}:${slugify(componentName)}`;
+    const componentId = `component:${slugify(componentName)}`;
     pushNodeIfMissing(graph, {
       id: componentId,
       label: componentName,
       type: 'component',
-      group: moduleName,
+      group: primaryModuleName,
     });
 
     pushEdgeIfMissing(graph, moduleId, componentId, 'contains', relationStrength);
@@ -1546,6 +1947,24 @@ function addModuleComponentNodes(
   }
 
   return { moduleId, componentIds };
+}
+
+function inferDocumentTypeHint(item: KnowledgeItem): string {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const explicit = pickMeaningfulLabel(
+    asString(metadata.documentType as unknown),
+    asString(metadata.doc_type as unknown),
+    asString(metadata.type as unknown),
+  );
+  if (explicit) return explicit;
+
+  const title = (item.title ?? '').toLowerCase();
+  if (/(\bbrd\b|business requirement)/.test(title)) return 'BRD';
+  if (/(\bfrd\b|functional requirement)/.test(title)) return 'FRD';
+  if (/(solution design|solution architecture|hld|lld|technical design)/.test(title)) return 'Solution Design';
+  if (/(user journey|journey|workflow|process flow|bpmn)/.test(title)) return 'Journey/Flow';
+  if (/(srs|specification|spec)/.test(title)) return 'SRS/Spec';
+  return 'General Solution Document';
 }
 
 function ensureArtifactNode(graph: KnowledgeGraph, id: string, label: string, type: ContentType): void {
@@ -1578,6 +1997,119 @@ function attachInferredTypeLinks(
   for (const source of sources) {
     for (const target of targets.slice(0, 3)) {
       pushEdgeIfMissing(graph, source.id, target.id, relation);
+    }
+  }
+}
+
+function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]): void {
+  // Extract module relationships from content - CRITICAL FIX for issue #3
+  // Map of module name to item for reference
+  const moduleToItems = new Map<string, KnowledgeItem[]>();
+  
+  for (const item of items) {
+    const moduleName = inferModuleName(item);
+    if (moduleName && !isGenericPlaceholderLabel(moduleName)) {
+      if (!moduleToItems.has(moduleName)) moduleToItems.set(moduleName, []);
+      moduleToItems.get(moduleName)?.push(item);
+    }
+  }
+
+  const modules = Array.from(moduleToItems.keys());
+  if (modules.length < 2) return; // No relationships to extract
+
+  const moduleRegexMap = modules.map((name) => ({
+    name,
+    regex: new RegExp(`\\b${name.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}\\b`, 'i'),
+  }));
+
+  // Extract relationships from item content
+  for (const item of items) {
+    const content = `${item.title ?? ''}\n${(item.content ?? '').slice(0, 2000)}`;
+    const sourceModule = inferModuleName(item);
+    if (!sourceModule || isGenericPlaceholderLabel(sourceModule)) continue;
+
+    // Look for dependency patterns
+    const dependsOnPatterns = [
+      /(?:depends on|requires|uses|consumes|calls|invokes)\s+(?:the\s+)?([A-Za-z][A-Za-z\s&\/-]{2,80})\s+(?:module|service|component)/gi,
+      /(?:relies on|built on|extends)\s+(?:the\s+)?([A-Za-z][A-Za-z\s&\/-]{2,80})\s+(?:module|service)/gi,
+      /([A-Za-z][A-Za-z\s&\/-]{2,80})\s*(?:->|→|=>)\s*([A-Za-z][A-Za-z\s&\/-]{2,80})/gi,
+      /from\s+([A-Za-z][A-Za-z\s&\/-]{2,80})\s+to\s+([A-Za-z][A-Za-z\s&\/-]{2,80})/gi,
+    ];
+
+    // Look for related/feeds patterns
+    const relatedPatterns = [
+      /(?:feeds into|feeds data to|provides data to|outputs to)\s+(?:the\s+)?([A-Za-z][A-Za-z\s&\/-]{2,80})\s+(?:module|service)/gi,
+      /(?:receives input from|uses output from)\s+(?:the\s+)?([A-Za-z][A-Za-z\s&\/-]{2,80})\s+(?:module|service)/gi,
+      /(?:related to|interacts with|communicates with|connected to)\s+(?:the\s+)?([A-Za-z][A-Za-z\s&\/-]{2,80})\s+(?:module|service)/gi,
+    ];
+
+    const inferModuleRelationType = (line: string): 'depends_on' | 'impacts' => {
+      if (/\b(impact|impacts|impacted|affect|affects|influence|influences|blocks|blocked|degrade|degrades)\b/i.test(line)) {
+        return 'impacts';
+      }
+      return 'depends_on';
+    };
+
+    // Extract dependencies
+    for (const pattern of dependsOnPatterns) {
+      let match;
+      while ((match = pattern.exec(content)) !== null) {
+        const targetRaw = match[2] ? match[2] : match[1];
+        const targetModuleName = pickMeaningfulLabel(targetRaw);
+        if (targetModuleName && modules.includes(targetModuleName)) {
+          const sourceModuleId = `module:${slugify(sourceModule)}`;
+          const targetModuleId = `module:${slugify(targetModuleName)}`;
+          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, 'depends_on');
+        }
+      }
+    }
+
+    // Extract related relationships
+    for (const pattern of relatedPatterns) {
+      let match;
+      while ((match = pattern.exec(content)) !== null) {
+        const targetModuleName = pickMeaningfulLabel(match[1]);
+        if (targetModuleName && modules.includes(targetModuleName)) {
+          const sourceModuleId = `module:${slugify(sourceModule)}`;
+          const targetModuleId = `module:${slugify(targetModuleName)}`;
+          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, inferModuleRelationType(match[0]));
+        }
+      }
+    }
+
+    // Fallback relation extraction from flow/journey lines containing two known modules
+    const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (const line of lines) {
+      const matched = moduleRegexMap
+        .filter((entry) => entry.regex.test(line))
+        .map((entry) => entry.name);
+      if (matched.length < 2) continue;
+      const ordered = matched.filter((value, idx) => matched.indexOf(value) === idx).slice(0, 3);
+      for (let idx = 0; idx < ordered.length - 1; idx += 1) {
+        const source = ordered[idx];
+        const target = ordered[idx + 1];
+        if (source === target) continue;
+        const relationship = inferModuleRelationType(line);
+        pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, relationship);
+      }
+    }
+  }
+
+  // Deterministic fallback: if multiple modules are present and no module-module
+  // edge was extracted, link modules by co-occurrence order as related_to.
+  const hasModuleEdges = graph.edges.some((edge) => {
+    if (!edge.source.startsWith('module:') || !edge.target.startsWith('module:')) return false;
+    return edge.relationship === 'depends_on' || edge.relationship === 'impacts';
+  });
+
+  if (!hasModuleEdges) {
+    const orderedModules = modules
+      .slice()
+      .sort((a, b) => a.localeCompare(b));
+    for (let index = 0; index < orderedModules.length - 1; index += 1) {
+      const source = orderedModules[index];
+      const target = orderedModules[index + 1];
+      pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, 'depends_on', 'weak');
     }
   }
 }
@@ -1645,14 +2177,36 @@ function buildKnowledgeGraph(
 
   attachTraceLinks(graph, links);
 
+  // Extract module-to-module relationships - CRITICAL FIX for issue #3
+  attachModuleRelationships(graph, items);
+
   if (graph.edges.length === 0 && items.length > 1) {
     const sorted = [...items].sort((a, b) => a.title.localeCompare(b.title));
     for (let index = 0; index < sorted.length - 1; index += 1) {
       const current = sorted[index];
       const next = sorted[index + 1];
-      pushEdgeIfMissing(graph, current.id, next.id, 'related_to');
+      pushEdgeIfMissing(graph, current.id, next.id, 'depends_on');
     }
   }
+
+  // Enforce deterministic ordering to avoid visual jitter across refreshes
+  graph.nodes.sort((a, b) => {
+    const typeCmp = a.type.localeCompare(b.type);
+    if (typeCmp !== 0) return typeCmp;
+    const labelA = (a.label ?? a.id).toLowerCase();
+    const labelB = (b.label ?? b.id).toLowerCase();
+    const labelCmp = labelA.localeCompare(labelB);
+    if (labelCmp !== 0) return labelCmp;
+    return a.id.localeCompare(b.id);
+  });
+
+  graph.edges.sort((a, b) => {
+    const srcCmp = a.source.localeCompare(b.source);
+    if (srcCmp !== 0) return srcCmp;
+    const tgtCmp = a.target.localeCompare(b.target);
+    if (tgtCmp !== 0) return tgtCmp;
+    return a.relationship.localeCompare(b.relationship);
+  });
 
   return graph;
 }
@@ -1662,11 +2216,19 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     listItems(projectId, { limit: 1000 }),
     getTraceLinks(projectId),
   ]);
+
+  const graphFingerprint = buildGraphFingerprint(itemsResponse.items, links);
+  const graphCacheKey = `${projectId}::${graphFingerprint}`;
+  const cachedGraph = graphBuildCache.get(graphCacheKey);
+  if (cachedGraph) return cachedGraph;
+
   const llmEnabled = process.env.NEXT_PUBLIC_KG_LLM_NORMALIZE !== 'false';
   const llmLabels = llmEnabled
-    ? await normalizeAmbiguousLabelsWithLLM(itemsResponse.items)
+    ? await normalizeAmbiguousLabelsWithLLM(projectId, itemsResponse.items)
     : undefined;
-  return buildKnowledgeGraph(itemsResponse.items, links, llmLabels);
+  const graph = buildKnowledgeGraph(itemsResponse.items, links, llmLabels);
+  graphBuildCache.set(graphCacheKey, graph);
+  return graph;
 }
 
 // ── Export all ────────────────────────────────────────────────────

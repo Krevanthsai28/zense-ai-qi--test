@@ -33,5 +33,6 @@ export interface ConnectedSource extends ExternalSource {
   email: string;
   apiTokenMasked: string;
   baseUrl?: string;
+  sourceConfigId?: string;
   _rawToken?: string;
 }

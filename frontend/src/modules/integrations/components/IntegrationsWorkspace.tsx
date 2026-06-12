@@ -383,13 +383,23 @@ export function IntegrationsWorkspace() {
     if (needsEmail && !sourceEmail) return;
 
     try {
-      // Treat sourceEmail as baseUrl for security tools (no email field there);
-      // for everything else, it's an email per the existing form.
-      const isSecurityTool = selectedSource.category === "security";
-      await upsertSource(selectedSource.id, {
+      // Jira needs both `baseUrl` and `email`. Security tools reuse the
+      // sourceEmail input for their service URL because they don't have a
+      // separate email field in the dialog.
+      const isSecurityTool = selectedSource.category === "Security Tools";
+      const payload = {
         apiToken: sourceToken,
-        ...(isSecurityTool ? { baseUrl: sourceEmail || "" } : { email: sourceEmail || "" }),
-      });
+        ...(selectedSource.id === "jira"
+          ? {
+              baseUrl: sourceBaseUrl.trim(),
+              email: sourceEmail.trim(),
+            }
+          : isSecurityTool
+            ? { baseUrl: sourceEmail.trim() }
+            : { email: sourceEmail.trim() }),
+      };
+
+      await upsertSource(selectedSource.id, payload);
       setConnectedSources(await getConnectedSources());
       toast.success(editingSource ? "Source updated" : "Source connected", {
         description: `${selectedSource.name} configured successfully.`,

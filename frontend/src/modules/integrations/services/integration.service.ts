@@ -790,6 +790,8 @@ function toConnectedSource(p: BackendSourceProviderDTO): ConnectedSource | null 
     category: p.category,
     email: p.config.email ?? p.config.baseUrl ?? "",
     apiTokenMasked: p.config.apiTokenHint,
+    baseUrl: p.config.baseUrl ?? undefined,
+    sourceConfigId: p.config.id,
   };
 }
 

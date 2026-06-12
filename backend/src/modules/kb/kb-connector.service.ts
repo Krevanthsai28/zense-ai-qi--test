@@ -75,6 +75,47 @@ export const kbConnectorService = {
     return confluenceIntegrationService.fetchPagesWithCredentials(input);
   },
 
+  async fetchConfluenceSpaces(
+    tenantId: string,
+    sourceConfigId: string,
+  ): Promise<ConfluenceSpaceRef[]> {
+    try {
+      const sourceConfigs = await sourceIntegrationRepository.listConfigsForTenant(tenantId);
+      const sourceConfig = sourceConfigs.find((c) => c.id === sourceConfigId);
+      if (!sourceConfig) {
+        throw new NotFoundError("Source configuration not found");
+      }
+
+      return await confluenceIntegrationService.fetchSpaces(sourceConfig);
+    } catch (err) {
+      if (err instanceof NotFoundError) throw err;
+      logger.error("Error fetching Confluence spaces for source config", { error: err });
+      throw new AppError("Failed to fetch Confluence spaces", 502);
+    }
+  },
+
+  async fetchConfluencePages(
+    tenantId: string,
+    input: { sourceConfigId: string; spaceId?: string; spaceKey?: string },
+  ): Promise<ConfluencePageRef[]> {
+    try {
+      const sourceConfigs = await sourceIntegrationRepository.listConfigsForTenant(tenantId);
+      const sourceConfig = sourceConfigs.find((c) => c.id === input.sourceConfigId);
+      if (!sourceConfig) {
+        throw new NotFoundError("Source configuration not found");
+      }
+
+      return await confluenceIntegrationService.fetchPages(sourceConfig, {
+        ...(input.spaceId ? { spaceId: input.spaceId } : {}),
+        ...(input.spaceKey ? { spaceKey: input.spaceKey } : {}),
+      });
+    } catch (err) {
+      if (err instanceof NotFoundError) throw err;
+      logger.error("Error fetching Confluence pages for source config", { error: err });
+      throw new AppError("Failed to fetch Confluence pages", 502);
+    }
+  },
+
   /**
    * Create a new KB connector
    */

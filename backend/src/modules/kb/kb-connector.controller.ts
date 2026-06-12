@@ -154,6 +154,23 @@ export const kbConnectorController = {
     }
   },
 
+  async fetchConfluenceSpaces(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sourceConfigId } = req.query;
+      if (!sourceConfigId || typeof sourceConfigId !== "string") {
+        res.status(400).json({ success: false, error: "sourceConfigId is required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchConfluenceSpaces(
+        req.user!.tenantId,
+        sourceConfigId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async fetchConfluencePagesPreview(req: Request, res: Response, next: NextFunction) {
     try {
       const { baseUrl, email, apiToken, spaceId, spaceKey } = req.body as {
@@ -171,6 +188,28 @@ export const kbConnectorController = {
         baseUrl,
         email,
         apiToken,
+        ...(spaceId ? { spaceId } : {}),
+        ...(spaceKey ? { spaceKey } : {}),
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async fetchConfluencePages(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sourceConfigId, spaceId, spaceKey } = req.query as {
+        sourceConfigId?: string;
+        spaceId?: string;
+        spaceKey?: string;
+      };
+      if (!sourceConfigId || (!spaceId && !spaceKey)) {
+        res.status(400).json({ success: false, error: "sourceConfigId and (spaceId or spaceKey) are required" });
+        return;
+      }
+      const data = await kbConnectorService.fetchConfluencePages(req.user!.tenantId, {
+        sourceConfigId,
         ...(spaceId ? { spaceId } : {}),
         ...(spaceKey ? { spaceKey } : {}),
       });

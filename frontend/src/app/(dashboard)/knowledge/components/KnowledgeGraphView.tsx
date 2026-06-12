@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/select';
 import { RefreshCw, RotateCcw, Share2, Columns2, Maximize2, Minimize2, Expand } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getKnowledgeGraph, listItems } from '../api';
+import { getKnowledgeGraph, invalidateKnowledgeGraphCaches, listItems } from '../api';
 import type { GraphNode, KnowledgeGraph } from '../types';
 
 interface KnowledgeGraphViewProps {
@@ -56,6 +56,9 @@ const NODE_COLORS: Record<string, string> = {
 
 const RELATION_LEGEND: Array<{ key: string; description: string }> = [
   { key: 'contains', description: 'Module contains component' },
+  { key: 'depends_on', description: 'Module depends on module' },
+  { key: 'impacts', description: 'Module impacts module' },
+  { key: 'indirect_hop', description: 'Indirect module path (multi-hop)' },
   { key: 'maps_to', description: 'Component maps to artifact' },
   { key: 'refines_to', description: 'Requirement refines to user story' },
   { key: 'trace_link', description: 'Explicit traceability link from KB' },
@@ -142,14 +145,14 @@ function toFlowNodes(
        },
       data: {
         label: (
-          <div className="text-xs leading-5">
+          <div className="text-base leading-6 text-foreground">
              <div
-               className="font-semibold text-[12px] leading-4 break-words text-center"
+               className="font-semibold text-[15px] leading-6 break-words text-center text-foreground"
                title={node.label || node.id}
              >
               {node.label || 'Unnamed Node'}
             </div>
-             <div className="text-[10px] uppercase tracking-wide text-muted-foreground mt-1 opacity-80 text-center">
+             <div className="text-[12px] uppercase tracking-wide text-foreground/90 mt-1 text-center">
               {node.type?.replace('_', ' ') ?? 'artifact'}
             </div>
           </div>
@@ -161,7 +164,7 @@ function toFlowNodes(
   const laneX = expandedSpacing
     ? {
         module: 80,
-        component: 500,
+        component: 660,
         requirement: 980,
         userStory: 1460,
         testCase: 1940,
@@ -170,7 +173,7 @@ function toFlowNodes(
       }
     : {
         module: 80,
-        component: 380,
+        component: 540,
         requirement: 760,
         userStory: 1040,
         testCase: 1320,
@@ -216,32 +219,120 @@ function toFlowEdges(
   graph: KnowledgeGraph,
   selectedNodeId: string | null,
   highlightedEdges: Set<string>,
+  selectedModuleId: string,
+  selectedComponentId: string,
 ): Edge[] {
-  return graph.edges.map((edge, index) => ({
-    id: `edge-${index}-${edge.source}-${edge.target}-${edge.relationship}`,
-    source: edge.source,
-    target: edge.target,
-    type: 'smoothstep',
-    label: edge.relationship,
-    animated: edge.relationship === 'trace_link',
-    style: {
-      stroke: highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`)
-        ? '#f59e0b'
-        : edge.relationship === 'trace_link'
-        ? '#a78bfa'
-        : '#64748b',
-      strokeWidth: highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`)
-        ? 2.2
-        : edge.strength === 'strong'
-        ? 2
-        : edge.relationship === 'trace_link'
-        ? 1.6
-        : 1.2,
-      strokeDasharray: edge.strength === 'weak' ? '5 4' : undefined,
-      opacity: selectedNodeId && !highlightedEdges.has(`${edge.source}|${edge.target}|${edge.relationship}`) ? 0.16 : 1,
-    },
-    labelStyle: { fill: '#94a3b8', fontSize: 10 },
-    labelBgStyle: { fill: '#0f172acc' },
+  const nodeTypeById = new Map(graph.nodes.map((node) => [node.id, node.type]));
+  const hasFilterFocus = selectedModuleId !== 'all' || selectedComponentId !== 'all';
+  const renderedEdges = [...graph.edges];
+
+  // Add indirect module hop edges only when a specific module is selected.
+  if (selectedModuleId !== 'all') {
+    const moduleAdj = new Map<string, Set<string>>();
+    for (const edge of graph.edges) {
+      const sourceType = nodeTypeById.get(edge.source);
+      const targetType = nodeTypeById.get(edge.target);
+      const isModuleToModule = sourceType === 'module' && targetType === 'module';
+      if (!isModuleToModule) continue;
+      if (!moduleAdj.has(edge.source)) moduleAdj.set(edge.source, new Set());
+      moduleAdj.get(edge.source)?.add(edge.target);
+    }
+
+    const directTargets = moduleAdj.get(selectedModuleId) ?? new Set<string>();
+    const visited = new Set<string>([selectedModuleId]);
+    const queue: Array<{ id: string; depth: number }> = [{ id: selectedModuleId, depth: 0 }];
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      for (const next of moduleAdj.get(current.id) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push({ id: next, depth: current.depth + 1 });
+        }
+
+        // Add synthetic indirect hop only for 2+ hops and only if not a direct edge.
+        const hopDepth = current.depth + 1;
+        if (hopDepth >= 2 && !directTargets.has(next)) {
+          const exists = renderedEdges.some(
+            (edge) => edge.source === selectedModuleId && edge.target === next,
+          );
+          if (!exists) {
+            renderedEdges.push({
+              source: selectedModuleId,
+              target: next,
+              relationship: `indirect_${hopDepth}_hop`,
+              strength: 'weak',
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return renderedEdges.map((edge, index) => ({
+    ...(function () {
+      const sourceType = nodeTypeById.get(edge.source);
+      const targetType = nodeTypeById.get(edge.target);
+      const isModuleToModule = sourceType === 'module' && targetType === 'module';
+      const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
+      const isHighlighted = highlightedEdges.has(edgeKey);
+      const isExplorationMode = selectedNodeId === null;
+      const showLabel = !isModuleToModule && (isExplorationMode || hasFilterFocus || isHighlighted);
+      const relationLabel = /^indirect_\d+_hop$/.test(edge.relationship)
+        ? edge.relationship.replace(/^indirect_(\d+)_hop$/, 'indirect $1-hop')
+        : edge.relationship.replace(/_/g, ' ');
+      const isIndirectHop = edge.relationship.startsWith('indirect_');
+      const isDirectModuleRelation = isModuleToModule && (edge.relationship === 'depends_on' || edge.relationship === 'impacts');
+      const isModuleComponent = (sourceType === 'module' && targetType === 'component') || (sourceType === 'component' && targetType === 'module');
+
+      return {
+        id: `edge-${index}-${edge.source}-${edge.target}-${edge.relationship}`,
+        source: edge.source,
+        target: edge.target,
+        type: 'smoothstep',
+        label: showLabel ? relationLabel : undefined,
+        animated: edge.relationship === 'trace_link',
+        style: {
+          stroke: isHighlighted
+            ? '#f59e0b'
+            : edge.relationship === 'trace_link'
+            ? '#a78bfa'
+            : isIndirectHop
+            ? '#94a3b8'
+            : isModuleToModule
+            ? '#0f172a'
+            : '#64748b',
+          strokeWidth: isHighlighted
+            ? 2.4
+            : isDirectModuleRelation
+            ? 3.2
+            : isIndirectHop
+            ? 1.8
+            : edge.strength === 'strong'
+            ? 2
+            : isModuleComponent
+            ? 1
+            : isModuleToModule
+            ? 1.8
+            : edge.relationship === 'trace_link'
+            ? 1.6
+            : 1.2,
+          strokeDasharray: isIndirectHop ? '6 4' : edge.strength === 'weak' ? '5 4' : undefined,
+          opacity: selectedNodeId && !isHighlighted ? 0.16 : 1,
+        },
+        labelStyle: {
+          fill: '#f8fafc',
+          fontSize: 13,
+          fontWeight: isModuleToModule ? 600 : 500,
+        },
+        labelBgStyle: {
+          fill: '#020617f2',
+        },
+        labelBgPadding: [6, 4] as [number, number],
+        labelBgBorderRadius: 4,
+      };
+    })(),
   }));
 }
 
@@ -288,6 +379,19 @@ function moduleNameFromId(moduleId: string): string {
   return moduleId.replace(/^module:/, '');
 }
 
+function componentBelongsToModule(
+  graph: KnowledgeGraph,
+  componentId: string,
+  moduleId: string,
+): boolean {
+  return graph.edges.some(
+    (edge) =>
+      edge.relationship === 'contains' &&
+      edge.source === moduleId &&
+      edge.target === componentId,
+  );
+}
+
 function filterKnowledgeGraph(
   graph: KnowledgeGraph,
   selectedModuleId: string,
@@ -312,10 +416,9 @@ function filterKnowledgeGraph(
   const seedNodes = new Set<string>();
   if (selectedModuleId !== 'all') {
     seedNodes.add(selectedModuleId);
-    const moduleName = moduleNameFromId(selectedModuleId);
     for (const node of graph.nodes) {
       if (node.type !== 'component') continue;
-      if (node.id.startsWith(`component:${moduleName}:`)) {
+      if (componentBelongsToModule(graph, node.id, selectedModuleId)) {
         seedNodes.add(node.id);
       }
     }
@@ -358,8 +461,7 @@ function filterKnowledgeGraph(
         continue;
       }
       if (node.type === 'component') {
-        const moduleName = moduleNameFromId(selectedModuleId);
-        if (node.id.startsWith(`component:${moduleName}:`)) {
+        if (componentBelongsToModule(graph, node.id, selectedModuleId)) {
           retainedNodeIds.add(node.id);
         }
         continue;
@@ -457,9 +559,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const componentNodes = useMemo(() => {
     const components = (graph?.nodes ?? []).filter((node) => node.type === 'component');
     if (selectedModuleId === 'all') return sortByLabel(components);
-    const moduleName = moduleNameFromId(selectedModuleId);
+    if (!graph) return [];
     return sortByLabel(
-      components.filter((node) => node.id.startsWith(`component:${moduleName}:`)),
+      components.filter((node) => componentBelongsToModule(graph, node.id, selectedModuleId)),
     );
   }, [graph, selectedModuleId]);
 
@@ -486,9 +588,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const initialEdges = useMemo(
     () =>
       displayedGraph
-        ? toFlowEdges(displayedGraph, selectedNodeId, highlightedEdges)
+        ? toFlowEdges(
+            displayedGraph,
+            selectedNodeId,
+            highlightedEdges,
+            selectedModuleId,
+            selectedComponentId,
+          )
         : [],
-    [displayedGraph, selectedNodeId, highlightedEdges],
+    [displayedGraph, selectedNodeId, highlightedEdges, selectedModuleId, selectedComponentId],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
@@ -533,6 +641,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       setLoading(false);
     }
   }, [projectId]);
+
+  const refreshGraph = useCallback(async () => {
+    graphCache.delete(projectId);
+    sideInfoCache.delete(projectId);
+    await loadGraph();
+  }, [loadGraph, projectId]);
 
   useEffect(() => {
     void loadGraph();
@@ -579,12 +693,18 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       return {
         id: `${edge.source}-${edge.target}-${edge.relationship}-${index}`,
         source: source?.label ?? edge.source,
-        relationship: edge.relationship,
+        relationship: edge.relationship.replace(/_/g, ' '),
         target: target?.label ?? edge.target,
         strength: edge.strength ?? 'weak',
       };
     });
   }, [displayedGraph]);
+
+  const moduleRelationRows = useMemo(
+    () => relationRows.filter((row) => row.source.startsWith('module:') === false && row.target.startsWith('module:') === false)
+      .filter((row) => row.relationship === 'depends on' || row.relationship === 'impacts' || row.relationship.startsWith('indirect')),
+    [relationRows],
+  );
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
     (_event, node) => {
@@ -610,7 +730,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           <CardDescription>{error}</CardDescription>
         </CardHeader>
         <CardContent>
-          <Button variant="outline" onClick={loadGraph}>
+          <Button variant="outline" onClick={refreshGraph}>
             <RefreshCw className="h-4 w-4 mr-2" />
             Retry
           </Button>
@@ -667,7 +787,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               <Columns2 className="h-4 w-4 mr-1" />
               {viewMode === 'graph' ? 'Mapping' : 'Graph'}
             </Button>
-            <Button variant="outline" size="icon" onClick={loadGraph}>
+            <Button variant="outline" size="icon" onClick={refreshGraph}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -739,6 +859,23 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
              <strong className="ml-2">Interaction:</strong> Click any node to see related items.
              Use filters to focus on specific modules or components.
           </p>
+        </div>
+        <div className="rounded-md border border-violet-200/50 bg-violet-50/40 px-3 py-2 mb-3">
+          <p className="text-[11px] font-medium text-violet-900 mb-1">Module Relations</p>
+          {moduleRelationRows.length === 0 ? (
+            <p className="text-[11px] text-violet-800">No module-to-module relations detected yet.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {moduleRelationRows.slice(0, 12).map((row) => (
+                <Badge key={row.id} variant="outline" className="text-[11px] border-violet-300/70 text-violet-900 bg-white/70">
+                  {row.source} → {row.relationship} → {row.target}
+                </Badge>
+              ))}
+              {moduleRelationRows.length > 12 && (
+                <span className="text-[11px] text-violet-700">+{moduleRelationRows.length - 12} more</span>
+              )}
+            </div>
+          )}
         </div>
         {viewMode === 'list' && (
           <>

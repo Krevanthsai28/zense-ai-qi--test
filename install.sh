@@ -239,11 +239,33 @@ install_node "frontend" "$ROOT/frontend"
 echo ""
 echo "▶ Discovering agents from ecosystem.config.js..."
 DISCOVERED=$(node -e "
+  const fs = require('fs');
+  const path = require('path');
   const config = require('$ROOT/ecosystem.config.js');
+  const ROOT = '$ROOT';
+
+  function resolveCwd(rawCwd) {
+    if (!rawCwd) return rawCwd;
+    if (fs.existsSync(rawCwd)) return rawCwd;
+
+    const prodPrefix = '/opt/zenseai';
+    if (rawCwd.startsWith(prodPrefix)) {
+      const suffix = rawCwd.slice(prodPrefix.length).replace(/^\\/+/, '');
+      const localFromProd = path.join(ROOT, suffix);
+      if (fs.existsSync(localFromProd)) return localFromProd;
+    }
+
+    const localRelative = path.join(ROOT, rawCwd);
+    if (fs.existsSync(localRelative)) return localRelative;
+
+    return rawCwd;
+  }
+
   for (const app of config.apps) {
     if (app.name === 'backend' || app.name === 'frontend') continue;
     const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
-    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + app.cwd);
+    const cwd = resolveCwd(app.cwd);
+    console.log((isPython ? 'python' : 'node') + '|' + app.name + '|' + cwd);
   }
 ")
 if [[ -z "$DISCOVERED" ]]; then
@@ -482,10 +504,46 @@ PY
 
 run_prisma_setup() {
   cd "$BACKEND_DIR"
+  local prisma_log
+  prisma_log="$(mktemp)"
+
+  run_with_tail() {
+    local lines="$1"
+    shift
+    : >"$prisma_log"
+    "$@" >"$prisma_log" 2>&1
+    local status=$?
+    tail -n "$lines" "$prisma_log" | sed 's/^/    /'
+    return $status
+  }
+
+  recover_failed_migration() {
+    local migration_name="$1"
+    if [ -z "$migration_name" ]; then
+      return 1
+    fi
+
+    echo "  ⚠ [backend] Detected failed migration state (P3009) for '$migration_name'"
+    echo "  ▶ [backend] Marking migration as rolled back..."
+    if ! run_with_tail 8 npx prisma migrate resolve --rolled-back "$migration_name"; then
+      echo "  ✗ [backend] prisma migrate resolve --rolled-back failed"
+      return 1
+    fi
+
+    echo "  ▶ [backend] Retrying Prisma deploy..."
+    if ! run_with_tail 10 npx prisma migrate deploy; then
+      echo "  ✗ [backend] prisma migrate deploy failed after recovery"
+      return 1
+    fi
+
+    return 0
+  }
+
   echo ""
   echo "▶ [backend] Generating Prisma client..."
-  if ! npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /'; then
+  if ! run_with_tail 3 npm run prisma:generate --silent; then
     echo "  ✗ [backend] prisma:generate failed"
+    rm -f "$prisma_log"
     cd "$ROOT"
     return 1
   fi
@@ -498,25 +556,38 @@ run_prisma_setup() {
 
   echo "▶ [backend] Applying Prisma migrations..."
   if [ "$has_migrations" = "1" ]; then
-    if ! npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /'; then
-      echo "  ✗ [backend] prisma migrate deploy failed"
-      cd "$ROOT"
-      return 1
+    if ! run_with_tail 10 npx prisma migrate deploy; then
+      if grep -q "Error: P3009" "$prisma_log"; then
+        failed_migration="$(sed -n "s/.*The \`\([^\`]*\)\` migration started.*/\1/p" "$prisma_log" | tail -n 1)"
+        if ! recover_failed_migration "$failed_migration"; then
+          rm -f "$prisma_log"
+          cd "$ROOT"
+          return 1
+        fi
+      else
+        echo "  ✗ [backend] prisma migrate deploy failed"
+        rm -f "$prisma_log"
+        cd "$ROOT"
+        return 1
+      fi
     fi
   else
-    if ! npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /'; then
+    if ! run_with_tail 10 npx prisma migrate dev --name init --skip-seed; then
       echo "  ✗ [backend] prisma migrate dev failed"
+      rm -f "$prisma_log"
       cd "$ROOT"
       return 1
     fi
   fi
 
   echo "▶ [backend] Seeding agents master + bootstrap admin..."
-  if npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /'; then
+  if run_with_tail 10 npm run prisma:seed --silent; then
     echo "  ✓ [backend] Database migrated & seeded"
   else
     echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"
   fi
+
+  rm -f "$prisma_log"
   cd "$ROOT"
 }
 
