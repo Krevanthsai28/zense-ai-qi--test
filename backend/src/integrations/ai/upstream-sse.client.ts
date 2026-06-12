@@ -1,9 +1,25 @@
 import type { Response as ExpressResponse } from "express";
+// Use undici's own fetch (not Node's global fetch) so the Agent dispatcher
+// below shares the same module instance — mixing Node's bundled undici with
+// the npm `undici` package throws "InvalidArgumentError: invalid onRequestStart method".
+import { Agent, fetch } from "undici";
 import { resolveBaseUrl } from "./upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "./ssrf-guard.js";
 import { logger } from "../../core/logger/index.js";
 import { AppError } from "../../core/errors/index.js";
 
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000; // 20 min — cloud device runs (Visual Detector + LambdaTest) can take 15+ min
+
+// undici's default bodyTimeout (5 min) and headersTimeout kill SSE streams
+// during long quiet phases (e.g. CaseGeni A4/A5 running multi-minute LLM calls
+// without emitting events). Disable both so the relay only ends when the
+// upstream closes the stream, the client disconnects, or DEFAULT_TIMEOUT_MS
+// elapses via the AbortController.
+const sseDispatcher = new Agent({
+  bodyTimeout: 0,
+  headersTimeout: 0,
+  keepAliveTimeout: 60_000,
+});
 
 // ─── In-memory progress store for SSE streams ─────────────────────────────
 // Allows the frontend to poll for progress while SSE data is buffered by
@@ -72,6 +88,7 @@ export interface SSERelayOutcome {
 export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
   const baseUrl = resolveBaseUrl(args.baseUrlEnv);
   const url = `${baseUrl}${args.path.startsWith("/") ? args.path : `/${args.path}`}`;
+  assertAllowedUpstreamUrl(url);
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = args.label ?? "sse-upstream";
   const startedAt = Date.now();
@@ -105,6 +122,7 @@ export async function relaySSE(args: SSERelayArgs): Promise<SSERelayOutcome> {
       },
       body: JSON.stringify(args.body),
       signal: controller.signal,
+      dispatcher: sseDispatcher,
     });
     logger.info(`[${label}] upstream responded ${response.status} in ${Date.now() - fetchStarted}ms`);
 

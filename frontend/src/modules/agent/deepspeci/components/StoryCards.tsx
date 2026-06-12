@@ -706,11 +706,11 @@ export function StoryCards({ result, onResultChange, onStoryApprovalChange }: St
         )}
       </div>
 
-      {filteredStories.map((story) => {
+      {filteredStories.map((story, i) => {
         const index = user_stories.findIndex((s) => s.story_id === story.story_id);
         return (
           <StoryCard
-            key={story.story_id}
+            key={`${story.story_id}-${i}`}
             story={story}
             original={originalMap[story.story_id]}
             improvementNotes={notesMap[story.story_id]}

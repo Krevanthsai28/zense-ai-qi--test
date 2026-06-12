@@ -141,10 +141,11 @@ This will:
 - Create Python virtual environments (`.venv/`) for each Python agent and install their packages
 - Install Playwright browser binaries (Chromium)
 - Start the **`zenseai-backend-db` Podman Postgres container** for the Common Backend (port 5432)
-- Scaffold `backend/.env` from `backend/.env.example`, generate fresh
-  `ENCRYPTION_KEY` / `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`, and set
-  `DATABASE_URL` to match the Podman container creds (skipped if
-  `backend/.env` already exists)
+- Scaffold `backend/.env` from `backend/.env.example`, generate a fresh
+  `ENCRYPTION_KEY` / `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` and a
+  16-char `DEFAULT_ADMIN_PASSWORD`, and set `DATABASE_URL` to match the
+  Podman container creds (skipped if `backend/.env` already exists). The
+  admin password is printed in the install summary — save it.
 - Run `prisma migrate` and `prisma seed` on the Common Backend database
 - Start the **`zenseai-knowledge-db` Podman Postgres container** (pgvector) for the Knowledge Base (port 5433) and restore its DB if needed
 
@@ -171,10 +172,31 @@ This launches everything in the foreground with prefixed log streams. Press `Ctr
 | Knowledge Base | http://localhost:8009 |
 | RIA Assistant | http://localhost:8010 |
 | Defect Intelligence | http://localhost:8011 |
+| Payments Rail | http://localhost:8012 |
+| Visual Detector | http://localhost:8013 |
+| PDF Validator (DocuProof) | http://localhost:8014 |
 | Backend Postgres | localhost:5432 (Podman: `zenseai-backend-db`, db `zense_ai_qi`) |
 | KB Postgres (pgvector) | localhost:5433 (Podman: `zenseai-knowledge-db`) |
 
-### 5. Stop all services
+### 5. Sign in
+
+Open **http://localhost:3000**. The seeded admin credentials are:
+
+```
+Email:    admin@local.dev
+Password: see backend/.env  →  DEFAULT_ADMIN_PASSWORD
+```
+
+`install.sh` generates this password and writes it to `backend/.env`, and
+also prints it in the final install summary. If you missed it, open
+`backend/.env` and copy the `DEFAULT_ADMIN_PASSWORD` value.
+
+> **Dev shortcut:** setting `BYPASS_AUTH=true` in `backend/.env` skips JWT
+> verification and auto-attaches the seeded admin to every request. It
+> is silently ignored when `NODE_ENV=production` so a stray flag can
+> never disable auth on a live deployment.
+
+### 6. Stop all services
 
 If anything was left running from a previous session:
 
@@ -182,7 +204,7 @@ If anything was left running from a previous session:
 make kill
 ```
 
-This kills processes on every service port (3000, 3001, 8000–8011) and `tsx watch` workers. Both Podman Postgres containers (`zenseai-backend-db`, `zenseai-knowledge-db`) are left running by design — stop them manually if you need to:
+This kills processes on every service port (3000, 3001, 8000–8014) and `tsx watch` workers. Both Podman Postgres containers (`zenseai-backend-db`, `zenseai-knowledge-db`) are left running by design — stop them manually if you need to:
 
 ```bash
 podman stop zenseai-backend-db zenseai-knowledge-db

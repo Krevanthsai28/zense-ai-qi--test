@@ -37,6 +37,37 @@ warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
 err()  { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 step() { echo -e "\n${BLUE}━━━ $* ━━━${NC}"; }
 
+# Bootstrap an agent's .env on first deploy. install.sh already does this at
+# initial VM provisioning, but agents added to ecosystem.config.js after that
+# would never get their .env created — leaving them to run with empty defaults
+# (e.g. visual-detector silently skipped Postgres because DATABASE_URL was
+# missing). Idempotent: only copies when .env.example exists and .env doesn't.
+#
+# For agents that need backend-derived secrets (DATABASE_URL, ENCRYPTION_KEY),
+# the per-agent block below overlays them via scripts/sync-env-secrets.py.
+ensure_agent_env() {
+  local agent="$1"
+  local agent_dir="$2"
+
+  [[ -f "$agent_dir/.env" ]] && return 0
+  [[ ! -f "$agent_dir/.env.example" ]] && return 0
+
+  log "Bootstrapping $agent/.env from .env.example"
+  cp "$agent_dir/.env.example" "$agent_dir/.env"
+
+  # Agents that share secrets with the Common Backend
+  case "$agent" in
+    visual-detector)
+      if [[ -f "$APP_DIR/backend/.env" && -x "$APP_DIR/scripts/sync-env-secrets.py" ]]; then
+        python3 "$APP_DIR/scripts/sync-env-secrets.py" \
+          "$agent_dir/.env" "$APP_DIR/backend/.env" \
+          DATABASE_URL ENCRYPTION_KEY \
+          || warn "  sync-env-secrets.py failed for $agent (.env left as .env.example copy)"
+      fi
+      ;;
+  esac
+}
+
 # Track what we restart
 declare -a RESTART_SERVICES=()
 ERRORS=0
@@ -62,12 +93,21 @@ BEFORE_COMMIT=$(git rev-parse HEAD)
 git pull origin "$BRANCH" --rebase 2>&1 | tail -5
 AFTER_COMMIT=$(git rev-parse HEAD)
 
-if [[ "$BEFORE_COMMIT" == "$AFTER_COMMIT" && "$FORCE_ALL" == false && ${#SPECIFIC_SERVICES[@]} -eq 0 ]]; then
-  log "Already up-to-date (${BEFORE_COMMIT:0:8}). Nothing to deploy."
-  exit 0
+# If the pull updated this script itself, re-exec so the new version runs.
+# Without this, bash continues reading from the (now-stale) file descriptor
+# opened before the pull, and any logic added in the new commit is skipped.
+# The env guard prevents an infinite loop on the re-exec'd run.
+if [[ "$BEFORE_COMMIT" != "$AFTER_COMMIT" && -z "${ZENSEAI_DEPLOY_REEXEC:-}" ]]; then
+  log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8} (re-execing with new deploy.sh)"
+  export ZENSEAI_DEPLOY_REEXEC=1
+  exec bash "$APP_DIR/deploy.sh" "$@"
 fi
 
-log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8}"
+if [[ "$BEFORE_COMMIT" == "$AFTER_COMMIT" ]]; then
+  log "Already at ${AFTER_COMMIT:0:8} — checking for missing agent envs / forced services..."
+else
+  log "Updated: ${BEFORE_COMMIT:0:8} → ${AFTER_COMMIT:0:8}"
+fi
 
 # ─── Detect changed paths ───────────────────────────────────────────────────
 # Use last deployed commit if available, otherwise compare with the pull
@@ -84,65 +124,115 @@ changed_in() {
   echo "$CHANGED_FILES" | grep -q "^$1" 2>/dev/null
 }
 
+# ─── Discover agents from ecosystem.config.js (single source of truth) ──────
+# Adding a new agent only needs an ecosystem entry + requirements.txt /
+# package.json. This script never has to be edited for new agents.
+#
+# Each agent is classified python (uvicorn) or node, with its absolute cwd
+# (where .venv / node_modules live) and a repo-relative source root for
+# change detection (e.g. agents/visual-detector even when cwd is .../backend).
+
+declare -A AGENT_CWD AGENT_SRC_ROOT AGENT_KIND
+ALL_PYTHON_AGENTS=()
+ALL_NODE_AGENTS=()
+
+while IFS='|' read -r kind name cwd src_root; do
+  [[ -z "$name" ]] && continue
+  AGENT_CWD["$name"]="$cwd"
+  AGENT_SRC_ROOT["$name"]="$src_root"
+  AGENT_KIND["$name"]="$kind"
+  case "$kind" in
+    python) ALL_PYTHON_AGENTS+=("$name") ;;
+    node)   ALL_NODE_AGENTS+=("$name")   ;;
+  esac
+done < <(node -e "
+  const path = require('path');
+  const config = require('$APP_DIR/ecosystem.config.js');
+  // Core services have their own build pipelines further down — skip them.
+  const CORE = new Set(['backend', 'frontend', 'other-agents']);
+  for (const app of config.apps) {
+    if (CORE.has(app.name)) continue;
+    const isPython = app.interpreter === 'none' || (app.script || '').endsWith('uvicorn');
+    const kind = isPython ? 'python' : 'node';
+    const rel = path.relative('$APP_DIR', app.cwd);
+    const srcRoot = rel.split('/').slice(0, 2).join('/');
+    console.log([kind, app.name, app.cwd, srcRoot].join('|'));
+  }
+")
+
+if [[ ${#ALL_PYTHON_AGENTS[@]} -eq 0 && ${#ALL_NODE_AGENTS[@]} -eq 0 ]]; then
+  err "Failed to discover any agents from ecosystem.config.js"
+  exit 1
+fi
+
 # ─── Determine what needs rebuilding ────────────────────────────────────────
 REBUILD_BACKEND=false
 REBUILD_FRONTEND=false
 REBUILD_OTHER_AGENTS=false
 
-# Python agents that need restart (no build step, just restart on code change)
 declare -a PYTHON_AGENTS_CHANGED=()
-
-# Node agents needing restart
 declare -a NODE_AGENTS_CHANGED=()
 
 if [[ "$FORCE_ALL" == true ]]; then
   REBUILD_BACKEND=true
   REBUILD_FRONTEND=true
   REBUILD_OTHER_AGENTS=true
-  PYTHON_AGENTS_CHANGED=(deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector)
-  NODE_AGENTS_CHANGED=(auto-playpilot accessibility)
+  PYTHON_AGENTS_CHANGED=("${ALL_PYTHON_AGENTS[@]}")
+  NODE_AGENTS_CHANGED=("${ALL_NODE_AGENTS[@]}")
 elif [[ ${#SPECIFIC_SERVICES[@]} -gt 0 ]]; then
   for svc in "${SPECIFIC_SERVICES[@]}"; do
     case "$svc" in
       backend) REBUILD_BACKEND=true ;;
       frontend) REBUILD_FRONTEND=true ;;
       other-agents) REBUILD_OTHER_AGENTS=true ;;
-      auto-playpilot|accessibility) NODE_AGENTS_CHANGED+=("$svc") ;;
-      *) PYTHON_AGENTS_CHANGED+=("$svc") ;;
+      *)
+        case "${AGENT_KIND[$svc]:-}" in
+          python) PYTHON_AGENTS_CHANGED+=("$svc") ;;
+          node)   NODE_AGENTS_CHANGED+=("$svc")   ;;
+          *) err "Unknown service: $svc"; exit 1 ;;
+        esac
+        ;;
     esac
   done
 else
   # Auto-detect from changed files
-  if changed_in "backend/"; then
-    REBUILD_BACKEND=true
-  fi
-  if changed_in "frontend/"; then
-    REBUILD_FRONTEND=true
-  fi
-  if changed_in "agents/other-agents/"; then
-    REBUILD_OTHER_AGENTS=true
-  fi
-  if changed_in "agents/auto-playpilot/"; then
-    NODE_AGENTS_CHANGED+=(auto-playpilot)
-  fi
-  if changed_in "agents/Accessibility/"; then
-    NODE_AGENTS_CHANGED+=(accessibility)
-  fi
+  if changed_in "backend/"; then REBUILD_BACKEND=true; fi
+  if changed_in "frontend/"; then REBUILD_FRONTEND=true; fi
+  if changed_in "agents/other-agents/"; then REBUILD_OTHER_AGENTS=true; fi
 
-  # Check each Python agent
-  for agent in deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector; do
-    if changed_in "agents/$agent/"; then
+  for agent in "${ALL_PYTHON_AGENTS[@]}"; do
+    if changed_in "${AGENT_SRC_ROOT[$agent]}/"; then
       PYTHON_AGENTS_CHANGED+=("$agent")
     fi
   done
+  for agent in "${ALL_NODE_AGENTS[@]}"; do
+    if changed_in "${AGENT_SRC_ROOT[$agent]}/"; then
+      NODE_AGENTS_CHANGED+=("$agent")
+    fi
+  done
 
-  # Shared agents/.env or shared code affects all agents
+  # Shared agents/.env affects all agents
   if echo "$CHANGED_FILES" | grep -q "^agents/\.env" 2>/dev/null; then
     warn "agents/.env changed — restarting all agents"
-    PYTHON_AGENTS_CHANGED=(deepspeci casegeni secure-xi game-xi datageni perf-xi knowledge ria defect-intelligence payments-rail visual-detector)
-    NODE_AGENTS_CHANGED=(auto-playpilot accessibility)
+    PYTHON_AGENTS_CHANGED=("${ALL_PYTHON_AGENTS[@]}")
+    NODE_AGENTS_CHANGED=("${ALL_NODE_AGENTS[@]}")
   fi
 fi
+
+# ─── Bootstrap: agents missing their env are auto-installed ─────────────────
+# Picks up agents just added to ecosystem.config.js without any script edits.
+for agent in "${ALL_PYTHON_AGENTS[@]}"; do
+  if [[ ! -d "${AGENT_CWD[$agent]}/.venv" ]]; then
+    log "Bootstrapping new Python agent: $agent (no .venv found)"
+    PYTHON_AGENTS_CHANGED+=("$agent")
+  fi
+done
+for agent in "${ALL_NODE_AGENTS[@]}"; do
+  if [[ ! -d "${AGENT_CWD[$agent]}/node_modules" ]]; then
+    log "Bootstrapping new Node agent: $agent (no node_modules found)"
+    NODE_AGENTS_CHANGED+=("$agent")
+  fi
+done
 
 # ─── Summary of what will be deployed ───────────────────────────────────────
 step "Deployment Plan"
@@ -170,13 +260,19 @@ if [[ "$REBUILD_BACKEND" == true ]]; then
     npm ci 2>&1 | tail -3
   fi
 
+  # Always generate the Prisma client before tsc. The generated client lives
+  # under src/generated/prisma (gitignored), and tsc needs its types — without
+  # this, any schema change since the last deploy fails the build before the
+  # migrate step further down even gets a chance to run.
+  log "Generating Prisma client..."
+  npx prisma generate 2>&1 | tail -2
+
   log "Building..."
   npm run build 2>&1 | tail -5
 
   # Run Prisma migrations if schema changed
   if changed_in "backend/prisma/" || [[ "$FORCE_ALL" == true ]]; then
-    log "Running Prisma generate + migrate..."
-    npx prisma generate 2>&1 | tail -2
+    log "Running Prisma migrate deploy..."
     npx prisma migrate deploy 2>&1 | tail -3
   fi
 
@@ -224,18 +320,17 @@ fi
 for agent in "${NODE_AGENTS_CHANGED[@]}"; do
   step "Updating Node agent: $agent"
 
-  case "$agent" in
-    auto-playpilot) agent_dir="$APP_DIR/agents/auto-playpilot/autopilot-ui" ;;
-    accessibility)  agent_dir="$APP_DIR/agents/Accessibility" ;;
-    *) agent_dir="$APP_DIR/agents/$agent" ;;
-  esac
-
+  agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
 
+  ensure_agent_env "$agent" "$agent_dir"
+
   if [[ -f "package.json" ]]; then
-    # Reinstall if package.json changed
-    pkg_path="${agent_dir#$APP_DIR/}/package"
-    if echo "$CHANGED_FILES" | grep -q "$pkg_path" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
+    pkg_relative="${agent_dir#$APP_DIR/}/package"
+    if [[ ! -d "node_modules" ]]; then
+      log "Installing dependencies for $agent (first run)..."
+      npm ci 2>&1 | tail -3
+    elif echo "$CHANGED_FILES" | grep -q "$pkg_relative" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
       log "Installing dependencies for $agent..."
       npm ci 2>&1 | tail -3
     fi
@@ -249,16 +344,35 @@ done
 for agent in "${PYTHON_AGENTS_CHANGED[@]}"; do
   step "Updating Python agent: $agent"
 
-  agent_dir="$APP_DIR/agents/$agent"
+  agent_dir="${AGENT_CWD[$agent]}"
   cd "$agent_dir"
 
-  # Reinstall if requirements.txt changed
-  req_path="agents/$agent/requirements.txt"
-  if echo "$CHANGED_FILES" | grep -q "$req_path" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
-    if [[ -f "requirements.txt" && -d ".venv" ]]; then
-      log "Installing Python deps for $agent..."
+  ensure_agent_env "$agent" "$agent_dir"
+
+  if [[ ! -d ".venv" ]]; then
+    log "Creating venv for $agent..."
+    python3 -m venv .venv
+    .venv/bin/pip install --upgrade pip --quiet
+    if [[ -f "requirements.txt" ]]; then
       .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3
     fi
+  else
+    req_relative="${agent_dir#$APP_DIR/}/requirements.txt"
+    if echo "$CHANGED_FILES" | grep -q "^${req_relative}\$" 2>/dev/null || [[ "$FORCE_ALL" == true ]]; then
+      if [[ -f "requirements.txt" ]]; then
+        log "Installing Python deps for $agent..."
+        .venv/bin/pip install -r requirements.txt --quiet 2>&1 | tail -3
+      fi
+    fi
+  fi
+
+  # If the agent uses playwright (e.g. perf-xi for HAR capture), make sure the
+  # browser is installed. `playwright install` is idempotent — a no-op when
+  # the binary is already cached at ~/.cache/ms-playwright.
+  if [[ -f "requirements.txt" ]] && grep -q "^playwright" requirements.txt 2>/dev/null \
+     && [[ -x ".venv/bin/playwright" ]]; then
+    log "Ensuring playwright chromium for $agent..."
+    .venv/bin/playwright install chromium 2>&1 | tail -2 || warn "playwright install failed (non-fatal)"
   fi
 
   RESTART_SERVICES+=("$agent")

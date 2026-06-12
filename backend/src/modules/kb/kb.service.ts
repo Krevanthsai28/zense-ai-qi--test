@@ -1,5 +1,6 @@
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
 import { resolveBaseUrl } from "../../integrations/ai/upstream-http.client.js";
+import { assertAllowedUpstreamUrl } from "../../integrations/ai/ssrf-guard.js";
 import { AppError } from "../../core/errors/index.js";
 import { logger } from "../../core/logger/index.js";
 import type {
@@ -64,6 +65,7 @@ async function callKB<T>(
   body?: unknown,
 ): Promise<{ status: number; data: T }> {
   const url = `${resolveBaseUrl(KB_BASE_URL_ENV)}${path}`;
+  assertAllowedUpstreamUrl(url);
   const init: RequestInit = {
     method,
     headers: { "content-type": "application/json", accept: "application/json" },
@@ -197,6 +199,7 @@ export const kbService = {
   ): Promise<unknown> {
     const upstreamPath = normalizePath(rawPath);
     const url = `${resolveBaseUrl(KB_BASE_URL_ENV)}${upstreamPath}`;
+    assertAllowedUpstreamUrl(url);
 
     const form = new FormData();
     for (const [key, raw] of Object.entries(fields)) {

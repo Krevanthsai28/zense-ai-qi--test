@@ -1,5 +1,4 @@
 import type { DefectFile, DefectFileType, AnalysisConfig, AnalysisResult, SSEEvent, TestCaseDetail } from "../types";
-import { getConnectedSources } from "@/modules/integrations/services/integration.service";
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
 
 const BASE_URL =
@@ -8,20 +7,8 @@ const BASE_URL =
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
 
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
-
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored) headers["Authorization"] = `Bearer ${stored}`;
-    } catch { /* ignore */ }
-  }
-  if (!headers["Authorization"] && process.env.NEXT_PUBLIC_API_TOKEN) {
-    headers["Authorization"] = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-  }
-  return headers;
+  return { ...extra };
 }
 
 // ─── File helpers ─────────────────────────────────────────────────────────────
@@ -126,14 +113,14 @@ export function streamAnalyze(
 export async function cancelAnalysis(taskId: string): Promise<void> {
   await fetch(
     `${API_BASE_URL}/agents/defect-intelligence/cancel?task_id=${encodeURIComponent(taskId)}`,
-    { method: "POST" },
+    { method: "POST", credentials: "include" },
   );
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`);
+  const res = await fetch(`${API_BASE_URL}/agents/defect-intelligence/health`, { credentials: "include" });
   if (!res.ok) throw new Error("Defect Intelligence service unreachable");
   return res.json();
 }
@@ -215,6 +202,7 @@ export async function submitKBFeedback(params: {
   try {
     const res = await fetch(`${API_BASE_URL}/kb/proxy/feedback/`, {
       method: "POST",
+      credentials: "include",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ ...params, agent_source: "defect_intelligence" }),
     });
@@ -425,27 +413,8 @@ export function exportAllDefectsAsJSON(
 }
 
 // ─── Jira Integration ────────────────────────────────────────────────────────
-
-export function getJiraConfig(): { baseUrl: string; email: string; apiToken: string; projectKey: string } | null {
-  try {
-    const sources = getConnectedSources();
-    const jira = sources.find(s => s.id === "jira");
-    if (!jira || !jira.email || !jira.apiTokenMasked) return null;
-    // Read actual token from localStorage
-    const raw = localStorage.getItem("zenseai_source_api_tokens");
-    const tokens: Record<string, string> = raw ? JSON.parse(raw) : {};
-    const token = tokens["jira"];
-    if (!token) return null;
-    return {
-      baseUrl: (jira as unknown as Record<string, unknown>).baseUrl as string || "",
-      email: jira.email,
-      apiToken: token,
-      projectKey: (jira as unknown as Record<string, unknown>).projectKey as string || "",
-    };
-  } catch {
-    return null;
-  }
-}
+// Raw Jira credentials live in the backend's encrypted source-integration
+// store; the upstream agent reads them via server-side injection.
 
 export async function pushDefectToJira(
   cluster: Parameters<typeof buildDefectTicket>[0],
@@ -457,6 +426,7 @@ export async function pushDefectToJira(
   try {
     const res = await fetch(`${DEEPSPECI_URL}/jira/push`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: "CREATE",

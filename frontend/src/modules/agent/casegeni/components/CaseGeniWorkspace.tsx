@@ -17,7 +17,7 @@ import type { AgentOutput } from "@/modules/project/services/pipeline-data.servi
 import { cn } from "@/lib/utils";
 import { LLMProviderModelPicker, getDefaultLLMPickerValue } from "@/components/ui/llm-provider-model-picker";
 import { LLMStatusDot } from "@/components/ui/llm-status-dot";
-import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock } from "@/components/knowledge";
+import { KnowledgeBaseMultiSelect, KnowledgePopover, useTemplateKBLock, type SelectedConnectorInfo } from "@/components/knowledge";
 import { SharedSaveToKBPanel } from "@/components/knowledge/SharedSaveToKBPanel";
 import { useSector } from "@/modules/sector";
 import type { KBSaveItem } from "@/components/knowledge/SharedSaveToKBPanel";
@@ -144,7 +144,7 @@ export function CaseGeniWorkspace() {
   // Knowledge Base context
   const [showKnowledgePanel, setShowKnowledgePanel] = useState(false);
   const [showSaveToKB, setShowSaveToKB] = useState(false);
-  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds } = useTemplateKBLock("casegeni", pipelineContext);
+  const { kbLockedByTemplate, kbLockedIds, kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds } = useTemplateKBLock("casegeni", pipelineContext);
 
   // Apply template KB pre-selection
   useEffect(() => {
@@ -152,10 +152,20 @@ export function CaseGeniWorkspace() {
       setConfig({
         ...config,
         kb_project_ids: kbPreSelectedIds,
+        kb_connector_ids: resolvedConnectorIds,
+        required_kb_connector: requiredKBConnectorName,
         kb_enabled: true,
       });
+    } else if (requiredKBConnectorName && !config.required_kb_connector) {
+      // Template requires a connector but the user already had KB selected;
+      // still mirror the name + resolved IDs so the backend prompt hint fires.
+      setConfig(prev => ({
+        ...prev,
+        kb_connector_ids: Array.from(new Set([...(prev.kb_connector_ids ?? []), ...resolvedConnectorIds])),
+        required_kb_connector: requiredKBConnectorName,
+      }));
     }
-  }, [kbPreSelectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kbPreSelectedIds, requiredKBConnectorName, resolvedConnectorIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Seed LLM config from first configured provider on mount
   useEffect(() => {
@@ -362,6 +372,18 @@ export function CaseGeniWorkspace() {
                     kb_enabled: merged.length > 0,
                   });
                 }}
+                onConnectorsChange={(connectors: SelectedConnectorInfo[]) => {
+                  // Detect if any selected connector is Guidewire
+                  const guidewireConn = connectors.find(c => c.name.toLowerCase().includes('guidewire'));
+                  console.log('[CaseGeni] KB connectors selected:', connectors.map(c => c.name));
+                  setConfig(prev => ({
+                    ...prev,
+                    required_kb_connector: guidewireConn ? 'Guidewire' : null,
+                    kb_connector_ids: connectors.map(c => c.id),
+                    // Ensure KB is enabled when connectors are selected
+                    kb_enabled: connectors.length > 0 || prev.kb_enabled,
+                  }));
+                }}
                 fetchProjects={fetchKBProjects}
                 filterDomains={sectorConfig?.kbDomains}
                 disabled={status === "running"}
@@ -552,6 +574,9 @@ export function CaseGeniWorkspace() {
               onGenerate={generate}
               pipelineAvailable={!!pipelineInput && pipelineInput.user_stories?.length > 0}
               onUsePipelineInput={() => setUsePipelineInput(true)}
+              llmConfig={{
+                llm_model: config.llm_model,
+              }}
             />
           )}
         </>

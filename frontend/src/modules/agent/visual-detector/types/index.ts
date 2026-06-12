@@ -57,8 +57,97 @@ export interface VisualDetectorResult {
   status: "completed" | "failed";
   summary?: RunSummary;
   analysis?: AIAnalysis | null;
+  axe?: AxeAuditResult | null;
+  linkHealth?: LinkHealthResult | null;
   run?: VisualDetectorRun | null;
   error?: string;
+}
+
+// ─── Accessibility (axe-core, DOM-based) ─────────────────────────────────────
+
+export type AxeImpact = "critical" | "serious" | "moderate" | "minor" | null;
+
+export interface AxeViolationNode {
+  target: string[];
+  html: string;
+  failureSummary?: string;
+}
+
+export interface AxeViolation {
+  id: string;
+  impact: AxeImpact;
+  description: string;
+  help: string;
+  helpUrl: string;
+  tags: string[];
+  nodes: AxeViolationNode[];
+  nodeCount: number;
+}
+
+export interface AxeIncomplete {
+  id: string;
+  impact: AxeImpact;
+  description: string;
+  /** Backfilled by newer spec runs; older runs only have id/impact/description/nodeCount. */
+  help?: string;
+  helpUrl?: string;
+  tags?: string[];
+  nodeCount: number;
+  sampleTargets?: string[][];
+}
+
+export interface AxePass {
+  id: string;
+  description: string;
+  help: string;
+  helpUrl: string;
+  tags: string[];
+  nodeCount: number;
+  sampleTargets: string[][];
+}
+
+export interface AxeAuditResult {
+  status: "ok" | "error";
+  error?: string;
+  url?: string;
+  timestamp?: string;
+  tags?: string[];
+  totals?: {
+    violations: number;
+    passes: number;
+    incomplete: number;
+    inapplicable: number;
+    byImpact: Partial<Record<NonNullable<AxeImpact>, number>>;
+  };
+  violations?: AxeViolation[];
+  passes?: AxePass[];
+  incomplete?: AxeIncomplete[];
+}
+
+// ─── Broken-link health check ────────────────────────────────────────────────
+
+export interface LinkProbeResult {
+  url: string;
+  status: number;
+  ok: boolean;
+  method: "HEAD" | "GET";
+  error?: string;
+}
+
+export interface LinkHealthResult {
+  status: "ok" | "error";
+  error?: string;
+  pageUrl?: string;
+  pageOrigin?: string;
+  includeExternal?: boolean;
+  totalDiscovered?: number;
+  totals?: {
+    total: number;
+    ok: number;
+    broken: number;
+    byStatus: Record<string, number>;
+  };
+  links?: LinkProbeResult[];
 }
 
 // ─── AI Analysis ─────────────────────────────────────────────────────────────
@@ -89,11 +178,19 @@ export interface NarrationResult {
 
 export interface CssFixResult {
   fixes: Array<{
+    id?: number;
     element: string;
-    property: string;
-    expected: string;
-    actual: string;
-    fix: string;
+    description?: string;
+    priority?: string;
+    currentCss?: string;
+    suggestedCss?: string;
+    selector?: string;
+    explanation?: string;
+    /** @deprecated old field names kept for backwards compat */
+    property?: string;
+    expected?: string;
+    actual?: string;
+    fix?: string;
   }>;
   cssSnippet: string;
   frameworkHints?: {
@@ -108,21 +205,28 @@ export interface ComplianceResult {
   categories: Array<{
     name: string;
     score: number;
-    findings: string[];
+    findings: Array<string | { status: string; rule: string; detail: string }>;
   }>;
-  recommendations: string[];
+  recommendations: Array<string | { status: string; rule: string; detail: string }>;
   standardsApplied: string[];
 }
 
 export interface ComponentResult {
   components: Array<{
     name: string;
+    type?: string;
     status: "match" | "partial" | "missing" | "extra";
-    confidence: number;
+    matchScore?: number;
+    /** @deprecated use matchScore */
+    confidence?: number;
+    deviations?: string[];
     notes?: string;
   }>;
   totalComponents: number;
   matchedCount: number;
+  partialCount?: number;
+  missingCount?: number;
+  extraCount?: number;
   overallComponentScore: number;
 }
 
@@ -144,9 +248,16 @@ export interface DesignTokenResult {
 
 export interface DesignToken {
   name: string;
-  expected: string;
-  actual: string;
-  status: "match" | "drift" | "missing";
+  figmaValue?: string;
+  liveValue?: string;
+  match?: boolean;
+  usage?: string;
+  /** @deprecated use figmaValue */
+  expected?: string;
+  /** @deprecated use liveValue */
+  actual?: string;
+  /** @deprecated use match */
+  status?: "match" | "drift" | "missing";
 }
 
 export interface AccessibilityResult {
@@ -174,5 +285,5 @@ export interface ComparisonResult {
 
 // ─── Wizard State ────────────────────────────────────────────────────────────
 
-export type WizardStep = "configure" | "review" | "running" | "results";
+export type WizardStep = "configure" | "running" | "results";
 export type VisualDetectorStatus = "idle" | "running" | "complete" | "error";

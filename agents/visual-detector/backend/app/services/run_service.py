@@ -6,12 +6,14 @@ tokens from the platform's TenantSourceConfig table.
 """
 import asyncio
 import logging
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import Optional
 
-from app.models.run import Run, RunSummary, RunBaseline, RunArtifacts
+from app.models.run import Run, RunInput, RunSummary, RunBaseline, RunArtifacts
 from app.repositories import run_repository, source_config_repository
-from app.services import baseline_service, env_service, playwright_service, report_service
+from app.services import baseline_service, env_service, playwright_service, report_service, workspace_service
 from app.schemas.run_schemas import RunInputRequest
 from app.core.cloud_devices import get_device
 
@@ -20,8 +22,22 @@ logger = logging.getLogger(__name__)
 # HTTP auth credentials stored in-memory during execution only
 _pending_http_auth: dict[str, tuple[str, str]] = {}
 
-# Thread pool for the blocking Playwright subprocess
-_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="playwright")
+# Thread pool for the blocking Playwright subprocess. Sized to allow parallel
+# runs now that each run has its own isolated workspace.
+_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="playwright")
+
+
+def _ephemeral_marker(run_id: str):
+    """Path to the sentinel file that marks a run's on-disk artifacts as ephemeral."""
+    from app.core.paths import run_dir
+    return run_dir(run_id) / ".ephemeral"
+
+
+def _mark_run_ephemeral(run_id: str) -> None:
+    """Drop a `.ephemeral` sentinel in storage/runs/{run_id}/ so the sweeper cleans it."""
+    marker = _ephemeral_marker(run_id)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
 
 
 async def create_run(
@@ -30,9 +46,19 @@ async def create_run(
     user_id: Optional[str] = None,
     project_id: Optional[str] = None,
     pipeline_run_id: Optional[str] = None,
+    application_id: Optional[str] = None,
+    run_code: Optional[str] = None,
     skip_integration_checks: bool = False,
 ) -> Run:
-    """Persist a new 'queued' run record in Postgres."""
+    """
+    Create a new 'queued' run. Two modes:
+
+    * **Persistent mode** (``pipeline_run_id`` OR ``application_id`` set) —
+      INSERT into Postgres, full audit trail, results visible in the runs list.
+    * **Individual mode** (both None) — held in memory only; mirrors DeepSpec's
+      contract. The run never lands in the runs list and its on-disk artifacts
+      get a ``.ephemeral`` sentinel so the sweeper reclaims them on a short TTL.
+    """
 
     if not skip_integration_checks:
         # Validate Figma token is configured (in tenant_source_configs)
@@ -55,21 +81,49 @@ async def create_run(
         if not device:
             raise ValueError(f"CLOUD_DEVICE_NOT_FOUND: {req.cloudPlatform}/{req.cloudDeviceId}")
 
-    run = await run_repository.create_run(
-        tenant_id=tenant_id,
-        figma_file_key=req.figmaFileKey,
-        figma_node_id=req.figmaNodeId,
-        target_url=req.targetUrl,
-        label=req.label or None,
-        device_profile=req.deviceProfile,
-        mobile_mode=req.mobileMode,
-        cloud_platform=req.cloudPlatform,
-        cloud_device_id=req.cloudDeviceId,
-        cloud_browser=req.cloudBrowser,
-        user_id=user_id,
-        project_id=project_id,
-        pipeline_run_id=pipeline_run_id,
-    )
+    if pipeline_run_id is None and application_id is None:
+        # Individual mode — no DB row, state lives in the ephemeral store
+        now_iso = datetime.now(timezone.utc).isoformat()
+        run = Run(
+            id=str(uuid.uuid4()),
+            label=req.label or None,
+            createdAt=now_iso,
+            updatedAt=now_iso,
+            status="queued",
+            input=RunInput(
+                figmaFileKey=req.figmaFileKey,
+                figmaTokenMasked="",
+                figmaNodeId=req.figmaNodeId,
+                targetUrl=req.targetUrl,
+                deviceProfile=req.deviceProfile,
+                mobileMode=req.mobileMode,
+                cloudPlatform=req.cloudPlatform,
+                cloudDeviceId=req.cloudDeviceId,
+                cloudBrowser=req.cloudBrowser,
+            ),
+        )
+        run_repository.register_ephemeral(run)
+        _mark_run_ephemeral(run.id)
+        logger.info("Created ephemeral run %s (no DB row)", run.id)
+    else:
+        run = await run_repository.create_run(
+            tenant_id=tenant_id,
+            figma_file_key=req.figmaFileKey,
+            figma_node_id=req.figmaNodeId,
+            target_url=req.targetUrl,
+            label=req.label or None,
+            device_profile=req.deviceProfile,
+            mobile_mode=req.mobileMode,
+            cloud_platform=req.cloudPlatform,
+            cloud_device_id=req.cloudDeviceId,
+            cloud_browser=req.cloudBrowser,
+            user_id=user_id,
+            project_id=project_id,
+            pipeline_run_id=pipeline_run_id,
+            application_id=application_id,
+            run_code=run_code,
+        )
+
     if req.httpAuth:
         _pending_http_auth[run.id] = (req.httpAuth.username, req.httpAuth.password)
     return run
@@ -122,11 +176,23 @@ async def execute_run(
     await run_repository.set_running(run_id)
     logger.info("Run %s started (profile=%s)", run_id, run.input.deviceProfile)
 
+    # Reset the per-task LLM token accumulator. Every LLM call made during
+    # this run (code-gen + AI analysis) is auto-recorded into it; we read the
+    # aggregate at the end and persist on the run row.
+    from app.services import llm_service
+    llm_service.start_usage_capture()
+
     async def _progress(stage: str, message: str, percent: int):
         if on_progress:
             await on_progress(stage, message, percent)
 
+    workspace_dir = None
     try:
+        # ── Step 0: Build per-run isolated workspace ─────────────────────
+        # All file generation (codegen) + subprocess output lands inside this
+        # dir so parallel runs cannot clobber each other.
+        workspace_dir = workspace_service.build_run_workspace(run_id)
+
         # ── Step 1: Figma baseline ────────────────────────────────────────
         await _progress("baseline", "Fetching Figma baseline...", 10)
         from app.core.device_profiles import get_profile
@@ -148,6 +214,7 @@ async def execute_run(
         json_path = run_baseline_dir(run_id) / "figma-element-properties.json"
         codegen_result = await code_generation_service.generate_code_artifacts(
             run_id=run_id,
+            workspace_dir=workspace_dir,
             baseline_json_path=json_path,
             target_url=run.input.targetUrl,
             llm_config=llm_config,
@@ -173,8 +240,8 @@ async def execute_run(
                     lt_username = lt_config.username
                     lt_access_key = lt_config.access_key
             if not lt_username or not lt_access_key:
-                logger.error("Run %s: cloud-device mode but LambdaTest credentials missing", run_id)
-                await run_repository.set_failed(run_id, "LambdaTest credentials not configured. Re-save LambdaTest on the Integrations page.")
+                logger.error("Run %s: cloud-device mode but TestMu AI credentials missing", run_id)
+                await run_repository.set_failed(run_id, "TestMu AI credentials not configured. Re-save TestMu AI on the Integrations page.")
                 return {"run_id": run_id, "status": "failed", "error": "LAMBDATEST_CREDENTIALS_MISSING"}
 
         playwright_env = env_service.build_playwright_env(
@@ -202,6 +269,7 @@ async def execute_run(
             _executor,
             playwright_service.run_playwright,
             run_id,
+            workspace_dir,
             playwright_env,
         )
 
@@ -209,6 +277,11 @@ async def execute_run(
         await _progress("parsing", "Parsing test results...", 70)
         summary = report_service.parse_results(run_id, result.exit_code)
         artifacts = report_service.collect_artifacts(run_id)
+        # Demo-day add-ons (MK BAU): DOM-based accessibility audit + broken-link
+        # health check. Both are produced by the Playwright spec and read here
+        # so they flow through the standard SSE/sync response.
+        axe_results = report_service.read_axe_results(run_id)
+        link_health = report_service.read_link_health(run_id)
 
         # ── Step 5: AI Analysis ──────────────────────────────────────────
         await _progress("analysis", "Running AI-powered design analysis...", 80)
@@ -241,13 +314,36 @@ async def execute_run(
 
         # ── Step 6: Persist final state ──────────────────────────────────
         await _progress("completed", "Analysis complete", 100)
+        # Bundle axe + link-health into the persisted analysis blob so the
+        # application run-detail page can render them after the SSE stream has
+        # closed. The live SSE result event still carries them as separate
+        # top-level fields (for individual-mode compatibility).
+        persisted_analysis = dict(analysis_results or {})
+        if axe_results is not None:
+            persisted_analysis["axe"] = axe_results
+        if link_health is not None:
+            persisted_analysis["linkHealth"] = link_health
+        # Pull aggregate LLM token usage + model captured across all calls.
+        token_usage, used_model = llm_service.get_captured_usage()
+        if token_usage.total_tokens > 0:
+            persisted_analysis["tokens"] = {
+                "input": token_usage.input_tokens,
+                "output": token_usage.output_tokens,
+                "total": token_usage.total_tokens,
+            }
+            if used_model:
+                persisted_analysis["llmModel"] = used_model
         await run_repository.set_completed(
             run_id=run_id,
             exit_code=result.exit_code,
             summary=summary,
             baseline=baseline,
             artifacts=artifacts,
-            analysis_result=analysis_results,
+            analysis_result=persisted_analysis if persisted_analysis else None,
+            tokens_input=token_usage.input_tokens if token_usage.total_tokens > 0 else None,
+            tokens_output=token_usage.output_tokens if token_usage.total_tokens > 0 else None,
+            tokens_total=token_usage.total_tokens if token_usage.total_tokens > 0 else None,
+            llm_model=used_model if token_usage.total_tokens > 0 else None,
         )
         logger.info(
             "Run %s COMPLETED — %s (%d/%d passed)",
@@ -261,6 +357,17 @@ async def execute_run(
             "status": "completed",
             "summary": summary.model_dump(),
             "analysis": analysis_results,
+            "axe": axe_results,
+            "linkHealth": link_health,
+            "tokens": (
+                {
+                    "input": token_usage.input_tokens,
+                    "output": token_usage.output_tokens,
+                    "total": token_usage.total_tokens,
+                }
+                if token_usage.total_tokens > 0 else None
+            ),
+            "llmModel": used_model if token_usage.total_tokens > 0 else None,
             "run": updated_run.model_dump() if updated_run else None,
         }
 
@@ -268,3 +375,67 @@ async def execute_run(
         logger.exception("Run %s FAILED: %s", run_id, exc)
         await run_repository.set_failed(run_id, str(exc))
         return {"run_id": run_id, "status": "failed", "error": str(exc)}
+    finally:
+        if workspace_dir is not None:
+            workspace_service.destroy_run_workspace(run_id)
+
+
+async def execute_batch(
+    run_ids: list[str],
+    tenant_id: str,
+    llm_config: Optional[dict] = None,
+    on_run_progress: Optional[callable] = None,
+    on_run_complete: Optional[callable] = None,
+    figma_token: Optional[str] = None,
+    lambdatest_creds: Optional[dict] = None,
+    max_parallel: Optional[int] = None,
+) -> list[dict]:
+    """
+    Execute multiple runs in parallel with bounded concurrency.
+
+    Each run executes independently in its own isolated Playwright workspace
+    (built/destroyed inside ``execute_run``). A semaphore caps the number of
+    concurrent executions so a 10-run batch on a small VM doesn't OOM.
+
+    Callbacks (when provided) emit per-run events tagged with ``run_id``:
+    ``on_run_progress(run_id, stage, message, percent)`` fires during execution
+    and ``on_run_complete(run_id, result)`` fires once a run terminates. The
+    batch as a whole resolves when *every* run terminates — failures in one
+    run never abort the others.
+    """
+    from app.core.settings import settings
+    cap = max_parallel or settings.MAX_PARALLEL_RUNS
+    sem = asyncio.Semaphore(cap)
+    logger.info("Batch starting: %d run(s), max_parallel=%d", len(run_ids), cap)
+
+    async def _bounded(run_id: str) -> dict:
+        async with sem:
+            async def _progress(stage: str, message: str, percent: int) -> None:
+                if on_run_progress is not None:
+                    await on_run_progress(run_id, stage, message, percent)
+            try:
+                result = await execute_run(
+                    run_id=run_id,
+                    tenant_id=tenant_id,
+                    llm_config=llm_config,
+                    on_progress=_progress,
+                    figma_token=figma_token,
+                    lambdatest_creds=lambdatest_creds,
+                )
+            except Exception as exc:
+                # execute_run already catches its own exceptions and converts
+                # them to {status: "failed"} dicts, so this branch should only
+                # fire for truly unexpected errors (e.g. cancelled).
+                logger.exception("Batch member %s raised unexpectedly", run_id)
+                result = {"run_id": run_id, "status": "failed", "error": str(exc)}
+            if on_run_complete is not None:
+                await on_run_complete(run_id, result)
+            return result
+
+    results = await asyncio.gather(*[_bounded(rid) for rid in run_ids])
+    logger.info(
+        "Batch complete: %d succeeded, %d failed",
+        sum(1 for r in results if r.get("status") == "completed"),
+        sum(1 for r in results if r.get("status") == "failed"),
+    )
+    return results

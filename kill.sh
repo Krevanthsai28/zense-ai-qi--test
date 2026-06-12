@@ -37,6 +37,7 @@ kill_port 8010 "RIA Assistant"
 kill_port 8011 "Defect Intelligence"
 kill_port 8012 "Payments Rail QE"
 kill_port 8013 "Visual Detector"
+kill_port 8014 "DocuProof (PDF Validator)"
 kill_port 8007 "DataGeni"
 
 # Both PostgreSQL Podman containers are persistent infrastructure — leave

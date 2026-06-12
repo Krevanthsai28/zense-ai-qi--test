@@ -28,6 +28,16 @@ export type Tenant = Prisma.TenantModel
  */
 export type User = Prisma.UserModel
 /**
+ * Model UserPreferences
+ * 
+ */
+export type UserPreferences = Prisma.UserPreferencesModel
+/**
+ * Model CustomPrompt
+ * 
+ */
+export type CustomPrompt = Prisma.CustomPromptModel
+/**
  * Model Session
  * 
  */

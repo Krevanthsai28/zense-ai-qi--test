@@ -8,25 +8,10 @@
  * Auth: bearer token from `apiClient` (env var or localStorage).
  */
 
-const TOKEN_STORAGE_KEY = "zenseai_api_token";
 const DEFAULT_API_BASE_URL = "http://localhost:3001/api";
 
 function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
-}
-
-function getAuthToken(): string | null {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (stored && stored.length > 0) return stored;
-    } catch {
-      // ignore
-    }
-  }
-  const envToken = process.env.NEXT_PUBLIC_API_TOKEN;
-  if (envToken && envToken.length > 0) return envToken;
-  return null;
 }
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
@@ -86,12 +71,11 @@ export async function streamRiaChat(
   onRAGMetadata?: (meta: RiaRAGMetadata) => void,
 ): Promise<void> {
   try {
-    const token = getAuthToken();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
 
     const resp = await fetch(`${getApiBaseUrl()}/ria/chat/stream`, {
       method: "POST",
+      credentials: "include",
       headers,
       body: JSON.stringify(req),
     });

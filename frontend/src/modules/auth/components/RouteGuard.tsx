@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import loadingGif from "@/assets/loading-zensar-ai.gif";
 import { useAuth } from "../hooks/use-auth";
@@ -17,20 +19,20 @@ export function RouteGuard({
   fallback,
 }: RouteGuardProps) {
   const { isAuthenticated, isLoading, hasRole } = useAuth();
+  const router = useRouter();
+  const [, startTransition] = useTransition();
 
-  if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <Image src={loadingGif} alt="Loading…" width={160} height={160} unoptimized />
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      startTransition(() => router.replace("/login"));
+    }
+  }, [isLoading, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!isAuthenticated) {
+  if (isLoading || !isAuthenticated) {
     return (
       fallback ?? (
         <div className="flex h-screen items-center justify-center bg-background">
-          <p className="text-muted-foreground">Please log in to continue.</p>
+          <Image src={loadingGif} alt="Loading…" width={160} height={160} unoptimized loading="eager" />
         </div>
       )
     );

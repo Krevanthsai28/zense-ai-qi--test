@@ -43,6 +43,9 @@ export const kbController = {
   async proxyJson(req: Request, res: Response, next: NextFunction) {
     try {
       const sub = (req.params as { 0?: string })[0] ?? "";
+      if (sub.includes("..") || sub.startsWith("admin") || sub.startsWith("internal") || sub.startsWith("/")) {
+        throw new BadRequestError("Disallowed proxy path");
+      }
       const qs = req.originalUrl.includes("?")
         ? req.originalUrl.slice(req.originalUrl.indexOf("?"))
         : "";
@@ -66,6 +69,9 @@ export const kbController = {
   async proxyMultipart(req: Request, res: Response, next: NextFunction) {
     try {
       const sub = (req.params as { 0?: string })[0] ?? "";
+      if (sub.includes("..") || sub.startsWith("admin") || sub.startsWith("internal") || sub.startsWith("/")) {
+        throw new BadRequestError("Disallowed proxy path");
+      }
       const path = `/${sub}`;
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       const data = await kbService.forwardMultipart(

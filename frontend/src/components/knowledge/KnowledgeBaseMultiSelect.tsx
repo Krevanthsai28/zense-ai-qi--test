@@ -42,6 +42,13 @@ interface KBConnector {
   name: string;
   enabled: boolean;
   sync_status?: string;
+  items_count?: number;
+}
+
+export interface SelectedConnectorInfo {
+  id: string;
+  name: string;
+  connector_type: string;
 }
 
 interface KnowledgeBaseMultiSelectProps {
@@ -49,6 +56,9 @@ interface KnowledgeBaseMultiSelectProps {
   selectedIds: string[];
   /** Callback when selection changes */
   onChange: (ids: string[]) => void;
+  /** Optional callback fired with metadata for all currently-selected connectors.
+   *  Use this to detect named connectors (e.g. Guidewire) and update required_kb_connector. */
+  onConnectorsChange?: (connectors: SelectedConnectorInfo[]) => void;
   /** Whether the component is disabled */
   disabled?: boolean;
   /** IDs that cannot be deselected (template-locked) */
@@ -66,6 +76,7 @@ interface KnowledgeBaseMultiSelectProps {
 export function KnowledgeBaseMultiSelect({
   selectedIds,
   onChange,
+  onConnectorsChange,
   disabled = false,
   lockedIds = [],
   className,
@@ -80,7 +91,6 @@ export function KnowledgeBaseMultiSelect({
   const kbKey = (kb: KnowledgeBase): string => kb.external_id || kb.id;
 
   const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
-  const TOKEN_STORAGE_KEY = 'zenseai_api_token';
 
   const connectorTypeLabels: Record<string, string> = {
     jira: 'Jira',
@@ -92,26 +102,10 @@ export function KnowledgeBaseMultiSelect({
     agent_output: 'Agent Output',
   };
 
-  const authHeaders = (): HeadersInit => {
-    const headers: Record<string, string> = {};
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (stored) headers.Authorization = `Bearer ${stored}`;
-      } catch {
-        // ignore localStorage failures
-      }
-    }
-    if (!headers.Authorization && process.env.NEXT_PUBLIC_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.NEXT_PUBLIC_API_TOKEN}`;
-    }
-    return headers;
-  };
-
   const fetchConnectorsForKB = async (projectId: string): Promise<KBConnector[]> => {
     try {
       const r = await fetch(`${API_BASE_URL}/kb/proxy/connectors/${encodeURIComponent(projectId)}`, {
-        headers: authHeaders(),
+        credentials: 'include',
       });
       if (!r.ok) return [];
       const data = await r.json();
@@ -178,16 +172,30 @@ export function KnowledgeBaseMultiSelect({
       .finally(() => setLoading(false));
   }, [fetchProjects, showGlobal, filterDomains]);
 
+  const notifyConnectorsChange = (nextIds: string[]) => {
+    if (!onConnectorsChange) return;
+    const allConnectors = Object.values(connectorsByKB).flat();
+    const selected = nextIds
+      .filter(id => id.startsWith('connector::'))
+      .map(id => {
+        const uuid = id.replace('connector::', '');
+        const conn = allConnectors.find(c => c.id === uuid);
+        return conn ? { id: uuid, name: conn.name, connector_type: conn.connector_type } : null;
+      })
+      .filter((c): c is SelectedConnectorInfo => c !== null);
+    onConnectorsChange(selected);
+  };
+
   const toggleSelection = (kbId: string) => {
     if (disabled) return;
     // Prevent deselecting locked items
     if (lockedIds.includes(kbId)) return;
-    
-    if (selectedIds.includes(kbId)) {
-      onChange(selectedIds.filter(id => id !== kbId));
-    } else {
-      onChange([...selectedIds, kbId]);
-    }
+
+    const nextIds = selectedIds.includes(kbId)
+      ? selectedIds.filter(id => id !== kbId)
+      : [...selectedIds, kbId];
+    onChange(nextIds);
+    notifyConnectorsChange(nextIds);
   };
 
   // Group KBs by domain
@@ -233,8 +241,14 @@ export function KnowledgeBaseMultiSelect({
                   const connId = `connector::${connector.id}`;
                   const isSelected = selectedIds.includes(connId);
                   const isLocked = lockedIds.includes(connId);
-                  const displayStatus = connector.sync_status === 'completed' ? 'active' : connector.sync_status;
-                  const statusColor = displayStatus === 'active' ? 'text-green-500' : connector.sync_status === 'failed' ? 'text-red-500' : 'text-amber-500';
+                  const isFailed = connector.sync_status === 'failed';
+                  const isReady = connector.sync_status === 'completed';
+                  const itemsCount = connector.items_count ?? 0;
+                  const statusColor = isFailed
+                    ? 'text-red-500'
+                    : isReady
+                    ? 'text-green-500'
+                    : 'text-amber-500';
                   return (
                     <div
                       key={connId}
@@ -268,11 +282,22 @@ export function KnowledgeBaseMultiSelect({
                           ({connectorTypeLabels[connector.connector_type] || connector.connector_type})
                         </div>
                       </div>
-                      {displayStatus && (
-                        <span className={cn("text-[10px] font-medium", statusColor)}>
-                          [{displayStatus}]
+                      {isFailed ? (
+                        <span className={cn('text-[10px] font-medium', statusColor)}>
+                          [failed]
                         </span>
-                      )}
+                      ) : itemsCount > 0 ? (
+                        <span
+                          className={cn('text-[10px] font-medium tabular-nums', statusColor)}
+                          title={`${itemsCount.toLocaleString()} indexed documents / retrieval units`}
+                        >
+                          {itemsCount.toLocaleString()} docs
+                        </span>
+                      ) : connector.sync_status ? (
+                        <span className={cn('text-[10px] font-medium', statusColor)}>
+                          [{connector.sync_status}]
+                        </span>
+                      ) : null}
                     </div>
                   );
                 })}

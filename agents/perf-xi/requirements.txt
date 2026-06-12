@@ -22,3 +22,7 @@ json-repair>=0.28.0
 # ── Brownfield deps ─────────────────────────────────────────────────────
 elasticsearch>=8.10.0
 pyyaml>=6.0
+
+# ── HAR capture (WebApp script automation) ──────────────────────────────
+# After pip install, run once: .venv/bin/playwright install chromium
+playwright>=1.40.0

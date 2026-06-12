@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { FileText, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste } from "lucide-react";
+import { FileText, FileSpreadsheet, FileJson, FileCode, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste, CheckCircle2 } from "lucide-react";
+import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,8 @@ interface InputPanelProps {
   disabled?: boolean;
   pipelineAvailable?: boolean;
   onUsePipelineInput?: () => void;
+  /** LLM config forwarded so Excel analysis can use the configured provider */
+  llmConfig?: { llm_provider?: string; llm_api_key?: string; llm_model?: string; llm_endpoint?: string };
 }
 
 type Tab = "text" | "file";
@@ -26,11 +29,12 @@ const ALL_TEST_TYPES = ["Functional", "Non-Functional"];
 const ALL_NF_SUBTYPES = ["Security", "Performance", "Compatibility"];
 const ALL_EXECUTION_TAGS = ["Smoke", "E2E", "Integration", "Regression", "UAT", "Parity", "Migration"];
 
-export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipelineAvailable, onUsePipelineInput }: InputPanelProps) {
+export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipelineAvailable, onUsePipelineInput, llmConfig }: InputPanelProps) {
   const [activeTab, setActiveTab] = useState<Tab>("text");
   const { sectorConfig } = useSector();
   const [textInput, setTextInput] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [fileSize, setFileSize] = useState<number | null>(null);
   const [fileText, setFileText] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
@@ -43,9 +47,190 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
   // ── File handling ─────────────────────────────────────────────────────────
   const readFile = (file: File) => {
     setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (e) => setFileText((e.target?.result as string) ?? "");
-    reader.readAsText(file);
+    setFileSize(file.size);
+    // Excel files need proper parsing — readAsText produces binary garbage
+    if (/\.xlsx?$/i.test(file.name)) {
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const arrayBuf = e.target?.result as ArrayBuffer;
+          const wb = new ExcelJS.Workbook();
+          await wb.xlsx.load(arrayBuf);
+          const lines: string[] = [];
+          // Collect sheet analyses first so we can pick the best sheet(s)
+          type SheetAnalysis = {
+            sheetName: string;
+            rows: Record<string, unknown>[];
+            headers: string[];
+            useSheet: boolean;
+            groupCol: string | null;
+            titleCol: string | null;
+            acCol: string | null;
+            acCols: string[];
+            formattedText: string | null;
+          };
+          const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001/api";
+          const sheetAnalyses: SheetAnalysis[] = [];
+          for (const sheet of wb.worksheets) {
+            const sheetName = sheet.name;
+            const headers: string[] = [];
+            sheet.getRow(1).eachCell({ includeEmpty: true }, (cell, col) => {
+              headers[col - 1] = String(cell.value ?? "").trim();
+            });
+            const rows: Record<string, unknown>[] = [];
+            sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+              if (rowNumber === 1) return;
+              const obj: Record<string, unknown> = {};
+              for (let i = 0; i < headers.length; i++) {
+                const key = headers[i];
+                if (!key) continue;
+                obj[key] = "";
+              }
+              row.eachCell({ includeEmpty: true }, (cell, col) => {
+                const key = headers[col - 1];
+                if (!key) return;
+                let val: unknown = cell.value;
+                if (val && typeof val === "object" && "text" in (val as object)) {
+                  val = (val as { text: string }).text;
+                } else if (val && typeof val === "object" && "result" in (val as object)) {
+                  val = (val as { result: unknown }).result;
+                }
+                obj[key] = val ?? "";
+              });
+              rows.push(obj);
+            });
+            // Skip sheets with ≤ 2 data rows (summary/config sheets)
+            if (rows.length <= 2) continue;
+            let useSheet = true;
+            let groupCol: string | null = null;
+            let titleCol: string | null = null;
+            let acCol: string | null = null;
+            let acCols: string[] = [];
+            const findCol = (name: string | null): string | null => {
+              if (!name) return null;
+              const exact = headers.find((h) => h === name);
+              if (exact) return exact;
+              const norm = name.toLowerCase().replace(/[\s_-]+/g, " ").trim();
+              return headers.find((h) => h.toLowerCase().replace(/[\s_-]+/g, " ").trim() === norm) ?? null;
+            };
+            // Send all rows (≤200) so LLM can format the text directly; fall back to column-detection only
+            const sendAllRows = rows.length <= 200;
+            let formattedText: string | null = null;
+            try {
+              const resp = await fetch(`${apiBase}/agents/casegeni/excel/analyze`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  headers,
+                  sample_rows: rows.slice(0, 5),
+                  ...(sendAllRows ? { all_rows: rows, sheet_name: sheetName } : {}),
+                  ...(llmConfig ?? {}),
+                }),
+              });
+              if (resp.ok) {
+                const mapping = await resp.json();
+                useSheet = mapping.use_sheet !== false;
+                // If LLM returned fully formatted text, use it directly
+                if (mapping.formatted_text) {
+                  formattedText = mapping.formatted_text;
+                  console.debug("[Excel LLM] formatted_text received", { sheet: sheetName, storyCount: mapping.story_count, acCount: mapping.ac_count });
+                } else {
+                  groupCol = findCol(mapping.group_col);
+                  titleCol = findCol(mapping.title_col);
+                  acCol    = findCol(mapping.ac_col);
+                  acCols   = Array.isArray(mapping.ac_cols)
+                    ? (mapping.ac_cols as string[]).map((c: string) => findCol(c)).filter((c): c is string => c !== null)
+                    : (acCol ? [acCol] : []);
+                  console.debug("[Excel LLM]", { sheet: sheetName, useSheet, returned: mapping, resolved: { groupCol, titleCol, acCol, acCols }, headers });
+                }
+              }
+            } catch { /* use heuristic */ }
+            if (!useSheet) continue;
+            // Heuristic fallback
+            if (!groupCol) {
+              const categoryHeaders = headers.filter((h) =>
+                /screen|module|feature|function|page|area|section|requirement|req|story|use case/i.test(h)
+              );
+              const uniqueCount = (col: string) => new Set(rows.map((r) => String(r[col] ?? "").trim())).size;
+              groupCol = categoryHeaders.length
+                ? categoryHeaders.reduce((a, b) => uniqueCount(a) <= uniqueCount(b) ? a : b)
+                : null;
+            }
+            if (!acCol) acCol = headers.find((h) => /acceptance|criteria|\bac\b|validation rule|expected result|given|when|then/i.test(h)) ?? null;
+            if (!acCols.length) {
+              // Check for GWT pattern
+              const gwtCols = ["Given", "When", "Then"].map((g) => headers.find((h) => h.toLowerCase() === g.toLowerCase()) ?? null).filter((c): c is string => c !== null);
+              acCols = gwtCols.length >= 2 ? gwtCols : (acCol ? [acCol] : []);
+            }
+            if (!acCol && acCols.length) acCol = acCols[0];
+            if (!titleCol) titleCol = headers.find((h) => h !== groupCol && /title|name|description|summary|field|element|label|scenario/i.test(h) && h !== acCol) ?? groupCol;
+            sheetAnalyses.push({ sheetName, rows, headers, useSheet, groupCol, titleCol, acCol, acCols, formattedText });
+          }
+          // Pick only the single best sheet: the one with an AC column and the most rows.
+          // This prevents duplicate processing when a workbook has both a requirements sheet
+          // and a separate GWT/AC sheet covering the same requirements.
+          const acSheets = sheetAnalyses.filter((s) => s.acCol !== null);
+          const candidates = acSheets.length > 0 ? acSheets : sheetAnalyses;
+          const bestSheet = candidates.reduce((best, s) => s.rows.length > best.rows.length ? s : best, candidates[0]);
+          const sheetsToProcess = bestSheet ? [bestSheet] : [];
+          for (const { sheetName: _sn, rows, headers, groupCol: _gCol, titleCol: _tCol, acCol: _aCol, acCols, formattedText } of sheetsToProcess) {
+            let groupCol = _gCol, titleCol = _tCol, acCol = _aCol;
+
+            // If LLM returned fully formatted text, use it directly
+            if (formattedText) {
+              lines.push(formattedText);
+              continue;
+            }
+
+            // Group rows by groupCol so multi-row ACs merge into one story
+            const groups = new Map<string, { title: string; acs: string[]; extra: Record<string, string> }>();
+            const order: string[] = [];
+            rows.forEach((row) => {
+              const rawKey = groupCol ? String(row[groupCol] ?? "").trim() : "";
+              const key    = rawKey || `__row_${order.length}`;
+              const title  = titleCol ? String(row[titleCol] ?? "").trim() : rawKey;
+              // Stitch multi-column AC (e.g. Given/When/Then) into one sentence
+              const ac = acCols.length > 1
+                ? acCols.map((c) => String(row[c] ?? "").trim()).filter(Boolean).join(" | ")
+                : (acCol ? String(row[acCol] ?? "").trim() : "");
+              if (!groups.has(key)) {
+                groups.set(key, { title, acs: [], extra: {} });
+                order.push(key);
+                headers.filter((h) => h !== groupCol && h !== titleCol && !acCols.includes(h)).forEach((h) => {
+                  const v = String(row[h] ?? "").trim();
+                  if (v) groups.get(key)!.extra[h] = v;
+                });
+              }
+              if (ac) {
+                ac.split(/\n/).map((s) => s.trim()).filter(Boolean).forEach((l) => {
+                  groups.get(key)!.acs.push(l);
+                });
+              }
+            });
+
+            order.forEach((key, i) => {
+              const g = groups.get(key)!;
+              lines.push(`User Story ${i + 1}: ${key !== `__row_${i}` ? `[${key}] ` : ""}${g.title || "Requirement " + (i + 1)}`);
+              if (g.acs.length) {
+                lines.push("Acceptance Criteria:");
+                g.acs.forEach((l, j) => lines.push(`  ${j + 1}. ${l}`));
+              } else {
+                Object.entries(g.extra).forEach(([h, v]) => lines.push(`  ${h}: ${v}`));
+              }
+              lines.push("");
+            });
+          }
+          setFileText(lines.join("\n"));
+        } catch {
+          setFileText("");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      const reader = new FileReader();
+      reader.onload = (e) => setFileText((e.target?.result as string) ?? "");
+      reader.readAsText(file);
+    }
   };
 
   const handleDrop = useCallback((e: React.DragEvent) => {
@@ -211,45 +396,68 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".txt,.md,.json,.docx"
+                accept=".txt,.md,.json,.docx,.xlsx,.xls"
                 className="hidden"
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }}
               />
-              {fileName ? (
-                <div className="flex flex-col items-center gap-3">
-                  <FileText className="w-10 h-10 text-primary" />
-                  <p className="text-sm font-medium">{fileName}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {fileText.length.toLocaleString()} characters extracted
-                  </p>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFileName(null);
-                      setFileText("");
-                      if (fileInputRef.current) fileInputRef.current.value = "";
-                    }}
-                    className="text-muted-foreground"
-                  >
-                    <X className="w-3 h-3 mr-1" />
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center gap-3 text-center px-8">
+              <div className="flex flex-col items-center gap-3 text-center px-8">
                   <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
                     <Upload className="w-6 h-6 text-primary" />
                   </div>
                   <div>
                     <p className="text-sm font-medium">Drop a file or click to browse</p>
-                    <p className="text-xs text-muted-foreground mt-1">TXT, MD, JSON, DOCX</p>
+                    <p className="text-xs text-muted-foreground mt-1">TXT, MD, JSON, DOCX, XLSX</p>
                   </div>
                 </div>
-              )}
             </div>
           )}
+
+          {/* File card — shown below drop zone after upload */}
+          {!filePathMode && fileName && (
+              <div
+                className="flex items-center gap-3 mt-3 px-4 py-3 rounded-xl border border-border bg-card"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* File-type icon */}
+                <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                  {/\.xlsx?$/i.test(fileName) ? (
+                    <FileSpreadsheet className="w-5 h-5 text-emerald-500" />
+                  ) : /\.json$/i.test(fileName) ? (
+                    <FileJson className="w-5 h-5 text-yellow-500" />
+                  ) : /\.(md|txt)$/i.test(fileName) ? (
+                    <FileCode className="w-5 h-5 text-blue-400" />
+                  ) : (
+                    <FileText className="w-5 h-5 text-primary" />
+                  )}
+                </div>
+
+                {/* Name + meta */}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{fileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {fileSize != null ? `${(fileSize / 1024).toFixed(1)} KB` : ""}
+                    {fileText ? ` · ${fileText.length.toLocaleString()} chars extracted` : " · processing…"}
+                  </p>
+                </div>
+
+                {/* Ready indicator */}
+                {fileText && <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />}
+
+                {/* Remove */}
+                <button
+                  type="button"
+                  className="flex-shrink-0 p-1 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground transition-colors"
+                  onClick={() => {
+                    setFileName(null);
+                    setFileSize(null);
+                    setFileText("");
+                    if (fileInputRef.current) fileInputRef.current.value = "";
+                  }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
         </div>
       )}
 

@@ -78,7 +78,8 @@ def _setup_greenfield_imports():
 
 @app.post("/greenfield/run")
 async def greenfield_run(
-    brd: UploadFile = File(...),
+    brd: Optional[UploadFile] = File(None),
+    brd_path: Optional[str] = Form(None),
     reset_vector_store: str = Form("false"),
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
@@ -102,12 +103,18 @@ async def greenfield_run(
     """Run the full greenfield pipeline (Layers 1-5) on an uploaded BRD."""
     _setup_greenfield_imports()
 
+    # Validate that at least one BRD source is provided
+    if not brd and not brd_path:
+        raise HTTPException(status_code=422, detail="Either 'brd' (uploaded file) or 'brd_path' (server file path) is required")
+
+    brd_filename = (brd.filename if brd else None) or (Path(brd_path).name if brd_path else "brd.pdf")
+
     # Log received config similar to DeepSpeci
     _supp_names = ", ".join(
         f.filename for f in [frd, api_specs, architecture, user_stories, screen_flows, nfr_strategy]
         if f is not None and f.filename
     )
-    print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd.filename}, supplementary: [{_supp_names}]")
+    print(f"[Perf-Xi] Received config (greenfield) - llm_provider: {llm_provider or 'env'}, llm_model: {llm_model or 'env'}, brd_file: {brd_filename}, supplementary: [{_supp_names}]")
 
     # ── KB Retrieval (RAG) ──
     kb_context = ""
@@ -119,7 +126,7 @@ async def greenfield_run(
             kb_context = retrieve_knowledge_context(
                 domain="other",
                 project_ids=kb_pids,
-                query=brd.filename or "performance testing BRD",
+                query=brd_filename or "performance testing BRD",
                 enabled=True,
             )
             if kb_context:
@@ -135,18 +142,28 @@ async def greenfield_run(
     if llm_cfg:
         _apply_llm_env(llm_cfg)
 
-    # Save uploaded file to a temp location.
-    # Use mkstemp + explicit os.write/os.close for reliable Windows behaviour —
-    # NamedTemporaryFile can leave a kernel handle open that blocks python-docx.
-    suffix = Path(brd.filename or "brd.pdf").suffix
+    # Resolve BRD content: either from uploaded file or from server-side path.
+    suffix = Path(brd_filename).suffix or ".pdf"
     fd, tmp_path = tempfile.mkstemp(suffix=suffix)
     tmp_path = str(tmp_path)   # ensure plain str, not bytes
     try:
-        content = await brd.read()
-        if not content:
-            raise HTTPException(status_code=400, detail="Uploaded BRD file is empty")
-        os.write(fd, content)
-        os.close(fd)
+        if brd is not None:
+            # Upload mode — save uploaded file to a temp location.
+            # Use mkstemp + explicit os.write/os.close for reliable Windows behaviour —
+            # NamedTemporaryFile can leave a kernel handle open that blocks python-docx.
+            content = await brd.read()
+            if not content:
+                raise HTTPException(status_code=400, detail="Uploaded BRD file is empty")
+            os.write(fd, content)
+            os.close(fd)
+        else:
+            # File path mode — read from a trusted server-side path.
+            os.close(fd)  # close the empty temp fd; we'll overwrite via shutil
+            resolved = Path(brd_path).resolve()  # type: ignore[arg-type]
+            if not resolved.exists():
+                raise HTTPException(status_code=400, detail=f"BRD file path not found: {brd_path}")
+            import shutil
+            shutil.copy2(str(resolved), tmp_path)
 
         reset = reset_vector_store.lower() in ("true", "1", "yes")
 
@@ -924,6 +941,45 @@ class ScriptCrawlRequest(BaseModel):
     llm_endpoint: Optional[str] = None
 
 
+class HarCaptureRequest(BaseModel):
+    journey_id: str
+    app_url: str
+    username: Optional[str] = None
+    password: Optional[str] = None
+    timeout_ms: Optional[int] = 60000
+
+
+@app.post("/script-automation/capture-har")
+async def capture_har_endpoint(req: HarCaptureRequest):
+    """
+    Launch headless Chromium, navigate to app_url, optionally perform a login,
+    and record a HAR file into the journey workspace.
+
+    The saved HAR is automatically loaded by Agent 2 on the next
+    POST /script-automation/logic call for this journey_id — no manual upload needed.
+    """
+    logging.info(
+        ">>> /script-automation/capture-har HIT  journey_id=%s  app_url=%s",
+        req.journey_id, req.app_url,
+    )
+    from script_automation_engine import capture_har  # noqa: PLC0415
+    try:
+        result = capture_har(
+            journey_id=req.journey_id,
+            app_url=req.app_url,
+            username=req.username or "",
+            password=req.password or "",
+            timeout_ms=req.timeout_ms or 30000,
+        )
+        logging.info("    capture_har done  entries=%s", result.get("entry_count"))
+        return JSONResponse(content=result)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.post("/script-automation/crawl")
 async def script_crawl(req: ScriptCrawlRequest):
     """
@@ -969,13 +1025,19 @@ async def script_logic(
     input_kind: str = Form("api"),
     file: Optional[UploadFile] = File(None),
     file_path: Optional[str] = Form(None),
+    har_file: Optional[UploadFile] = File(None),
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
     llm_api_key: Optional[str] = Form(None),
     llm_temperature: Optional[str] = Form(None),
     llm_endpoint: Optional[str] = Form(None),
 ):
-    """Agent 2: Parse uploaded journey file (or server-side file path) and produce the full script logic JSON."""
+    """Agent 2: Parse uploaded journey file (or server-side file path) and produce the full script logic JSON.
+
+    For input_kind='webapp', an optional har_file (.har) can be uploaded alongside the journey JSON.
+    The HAR is pre-parsed into a structured request manifest and injected into the Agent 2 prompt so
+    body parameters and headers are grounded in real recorded traffic rather than inferred.
+    """
     logging.info(">>> /script-automation/logic HIT  journey_id=%s  input_kind=%s", journey_id, input_kind)
 
     from script_automation_engine import generate_logic, validate_file_extension  # noqa: PLC0415
@@ -1010,6 +1072,17 @@ async def script_logic(
     else:
         raise HTTPException(status_code=422, detail="Either a file upload or file_path is required")
 
+    # ── Optional HAR file (WebApp only) ────────────────────────────────────
+    har_content: Optional[bytes] = None
+    har_file_name: Optional[str] = None
+    if har_file is not None and har_file.filename:
+        if input_kind != "webapp":
+            logging.warning("    har_file supplied but input_kind=%s (not webapp) — ignoring HAR", input_kind)
+        else:
+            har_file_name = har_file.filename
+            har_content = await har_file.read()
+            logging.info("    HAR file received: %s  (%d bytes)", har_file_name, len(har_content))
+
     llm_cfg = _build_llm_cfg(
         llm_provider, llm_model, llm_api_key, llm_temperature, llm_endpoint,
     )
@@ -1020,7 +1093,10 @@ async def script_logic(
     try:
         prev_cwd = os.getcwd()
         logging.info("    calling generate_logic() ...")
-        result = generate_logic(journey_id, input_kind, file_content, file_name, llm_cfg)
+        result = generate_logic(
+            journey_id, input_kind, file_content, file_name, llm_cfg,
+            har_content=har_content, har_file_name=har_file_name,
+        )
         os.chdir(prev_cwd)
         logging.info("    generate_logic() returned OK  step_count=%s", result.get("step_count"))
         return JSONResponse(content=result)
@@ -1135,6 +1211,19 @@ async def download_logic_json(journey_id: str):
         path=str(path),
         media_type="application/json",
         filename=f"{journey_id}_script_logic.json",
+    )
+
+
+@app.get("/script-automation/download/{journey_id}/har")
+async def download_captured_har(journey_id: str):
+    """Download the Playwright-captured HAR file for a given journey."""
+    path = ROOT / "workspace" / "script_automation" / journey_id / f"{journey_id}_crawl.har"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Captured HAR not found — run /capture-har first")
+    return FileResponse(
+        path=str(path),
+        media_type="application/json",
+        filename=f"{journey_id}_crawl.har",
     )
 
 
@@ -1349,6 +1438,113 @@ def bulk_save_kb_items(request: _KBBulkSaveRequest):
         return resp.json()
     except Exception as e:
         return {"error": str(e)}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EDGE API  —  POST /edge-api/run
+# Drives the greenfield pipeline from an OpenAPI 3.x contract by synthesising
+# a BRD-shaped .docx and feeding it through the existing Layer 1-5 flow.
+# ─────────────────────────────────────────────────────────────────────────────
+
+class EdgeApiRunRequest(BaseModel):
+    openapi_url: Optional[str] = None
+    openapi_path: Optional[str] = None
+    openapi_spec: Optional[Dict[str, Any]] = None
+    application_name: Optional[str] = None
+    reset_vector_store: bool = False
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    llm_temperature: Optional[str] = None
+    llm_endpoint: Optional[str] = None
+    kb_enabled: bool = True
+    kb_project_ids: str = "global"
+
+
+@app.post("/edge-api/run")
+async def edge_api_run(body: EdgeApiRunRequest):
+    """Edge API mode — synthesise a BRD from an OpenAPI spec and run greenfield."""
+    from edge_api_loader import load_openapi_spec, openapi_to_brd_docx
+
+    if not (body.openapi_url or body.openapi_path or body.openapi_spec):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide one of: openapi_url, openapi_path, openapi_spec",
+        )
+
+    _setup_greenfield_imports()
+
+    try:
+        if body.openapi_spec is not None:
+            spec = body.openapi_spec
+        else:
+            spec = load_openapi_spec(body.openapi_url or body.openapi_path or "")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to load OpenAPI spec: {e}")
+
+    # Override the spec title when an explicit application_name is supplied
+    # so the existing app-name detector in _run_greenfield_pipeline picks it up.
+    if body.application_name:
+        spec.setdefault("info", {})["title"] = body.application_name
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".docx")
+    os.close(fd)
+    try:
+        openapi_to_brd_docx(spec, tmp_path)
+
+        # ── KB Retrieval (same pattern as /greenfield/run) ──
+        kb_context = ""
+        kb_pids = [p.strip() for p in body.kb_project_ids.split(",") if p.strip()] if body.kb_project_ids else ["global"]
+        if body.kb_enabled and kb_pids:
+            try:
+                from knowledge_client import retrieve_knowledge_context
+                kb_context = retrieve_knowledge_context(
+                    domain="other",
+                    project_ids=kb_pids,
+                    query=spec.get("info", {}).get("title", "edge api performance"),
+                    enabled=True,
+                )
+            except Exception as e:
+                print(f"[Perf-Xi] KB retrieval failed (non-fatal): {e}")
+
+        llm_cfg = _build_llm_cfg(
+            body.llm_provider, body.llm_model, body.llm_api_key,
+            body.llm_temperature, body.llm_endpoint,
+        )
+        if llm_cfg:
+            _apply_llm_env(llm_cfg)
+
+        prev_cwd = os.getcwd()
+        os.chdir(str(GREENFIELD_DIR))
+        try:
+            result = _run_greenfield_pipeline(
+                tmp_path, body.reset_vector_store, llm_cfg, kb_context=kb_context,
+            )
+        finally:
+            os.chdir(prev_cwd)
+
+        result["input_source"] = {
+            "type":             "openapi",
+            "application_name": spec.get("info", {}).get("title", ""),
+            "operation_count":  sum(
+                1
+                for _path, item in (spec.get("paths") or {}).items()
+                if isinstance(item, dict)
+                for method in item
+                if method.lower() in {"get", "post", "put", "patch", "delete", "head", "options"}
+            ),
+        }
+        return JSONResponse(content=result)
+    except HTTPException:
+        raise
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

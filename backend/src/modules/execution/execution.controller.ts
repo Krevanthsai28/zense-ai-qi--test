@@ -6,6 +6,10 @@ import { relaySSE } from "../../integrations/ai/upstream-sse.client.js";
 import { forwardMultipartUpstream } from "../../integrations/ai/upstream-multipart.client.js";
 import { llmIntegrationService } from "../llm-integration/llm-integration.service.js";
 import { mergeLLMConfigIntoBody } from "../../integrations/ai/llm-injection.js";
+import {
+  agentNeedsSources,
+  resolveAndMergeSourceCreds,
+} from "../../integrations/ai/source-injection.js";
 
 export const executionController = {
   async executeAgent(req: Request, res: Response, next: NextFunction) {
@@ -64,7 +68,10 @@ export const executionController = {
         typeof body.input === "object" && body.input !== null
           ? (body.input as Record<string, unknown>)
           : { input: body.input };
-      const merged = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+      let merged = llm ? mergeLLMConfigIntoBody(baseBody, llm, evalLlm) : baseBody;
+      if (agentNeedsSources(agentCode)) {
+        merged = await resolveAndMergeSourceCreds(agentCode, tenantId, merged);
+      }
 
       await relaySSE({
         baseUrlEnv: routing.baseUrlEnv,
@@ -103,7 +110,10 @@ export const executionController = {
 
       const { tenantId } = req.user!;
       const llm = await llmIntegrationService.getDefaultConfigWithKey(tenantId);
-      const fields = (req.body as Record<string, unknown>) ?? {};
+      let fields = (req.body as Record<string, unknown>) ?? {};
+      if (agentNeedsSources(agentCode)) {
+        fields = await resolveAndMergeSourceCreds(agentCode, tenantId, fields);
+      }
       const files = ((req.files as Express.Multer.File[] | undefined) ?? []).map((f) => ({
         fieldname: f.fieldname,
         originalname: f.originalname,

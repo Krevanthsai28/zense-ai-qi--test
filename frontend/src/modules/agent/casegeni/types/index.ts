@@ -26,6 +26,23 @@ export type ExecutionTag =
 
 export type ApprovalStatus = "approved" | "rejected" | "pending";
 
+/**
+ * Guidewire-specific metadata emitted on every test case when the active KB
+ * connector is Guidewire. Populated by CaseGeni's A5 generator; absent for
+ * non-Guidewire runs.
+ */
+export interface GuidewireMetadata {
+  product: string;            // PolicyCenter | BillingCenter | ClaimCenter | ContactManager
+  functional_area: string;    // Screen/section under test (e.g. "Policy Info")
+  level: string;              // Submission | Policy | Quote | Account | Claim | Invoice | Contact
+  transaction_type: string;   // New Submission | Renewal | Rewrite | Cancellation | ...
+  state: string;              // Full jurisdiction name (e.g. "California", "United Kingdom")
+  test_type: string;          // Mirrors scenario_type (Positive / Negative / Edge Case / Exception Handling / NF subtype)
+  lob?: string;               // Line of business (e.g. "Commercial Auto", "Homeowners")
+  scenario_prefix?: string;   // Scenario ID in docx format: "PC-SUB-001"
+  requirement_ids?: string[]; // All AC IDs covered when one test case consolidates multiple ACs
+}
+
 export interface TestCase {
   test_case_id: string;
   story_id: string;
@@ -62,6 +79,10 @@ export interface TestCase {
   approved_by?: string;
   approved_at?: string;
   edited?: boolean;
+  // Domain-specific metadata. Present when the pipeline ran with a matching
+  // KB connector (currently Guidewire). Other domains may add their own
+  // optional metadata objects following the same naming pattern.
+  guidewire_metadata?: GuidewireMetadata;
 }
 
 // ─── Domain analysis ──────────────────────────────────────────────────────────
@@ -284,6 +305,11 @@ export interface GenerateConfig {
   // Knowledge Base settings
   kb_enabled: boolean;
   kb_project_ids: string[];
+  /** External connector data-source IDs (e.g. Azure AI Search). */
+  kb_connector_ids?: string[];
+  /** Template-required connector name (e.g. "Guidewire") — enables the
+   *  domain-pack prompt hint on the backend. */
+  required_kb_connector?: string | null;
 }
 
 export const DEFAULT_CONFIG: GenerateConfig = {
@@ -302,4 +328,6 @@ export const DEFAULT_CONFIG: GenerateConfig = {
   // KB defaults
   kb_enabled: false,
   kb_project_ids: [],
+  kb_connector_ids: [],
+  required_kb_connector: null,
 };

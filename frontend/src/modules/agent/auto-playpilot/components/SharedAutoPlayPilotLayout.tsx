@@ -77,6 +77,13 @@ const MODE_LABELS: Record<Mode, string> = {
   "test-execution": "Test Execution",
 };
 
+const MODE_DESCRIPTIONS: Record<Mode, string> = {
+  framework: "Scaffold a complete, production-ready test automation framework from scratch — configured for your stack, language, and CI/CD pipeline.",
+  "test-script": "Generate automation test scripts — create a new framework or use an existing one (upload your project or connect a Git repository).",
+  "code-conversion": "Convert existing test scripts from one language or framework to another — preserving test logic and structure.",
+  "test-execution": "Run generated Playwright tests against a live application, capture canonical HTML reports + execution logs, and feed results downstream to Defect Intelligence.",
+};
+
 /* ── CaseGeni types ───────────────────────────────────────────────────────── */
 export interface CaseGeniTestCase {
   tc_id?: string;
@@ -139,6 +146,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
     context: pipelineContext,
     backUrl,
     getInputFromPreviousAgent,
+    saveOutput,
     getOwnOutput,
     getRunHistory,
     selectRun,
@@ -307,8 +315,8 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       setRunHistory(history);
       const targetRunId = pipelineContext.selectedRunId;
       const target = targetRunId
-        ? history.find((r) => r.runId === targetRunId) ?? null
-        : getOwnOutput(pipelineAgentId);
+        ? history.find((r) => r.runId === targetRunId) ?? getOwnOutput(pipelineAgentId) ?? history[0] ?? null
+        : getOwnOutput(pipelineAgentId) ?? history[0] ?? null;
       if (target?.data) {
         setResult(target.data as GenerationResultType);
         setSelectedRunId(target.runId || null);
@@ -333,6 +341,25 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
   useEffect(() => {
     if (status === "complete") incrementModeCount(mode);
   }, [status, mode]);
+
+  // ── Persist result to pipeline output store on completion ───────────────
+  // Must run after every fresh generation (not when replaying a previous run).
+  const savedRunIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      status === "complete" &&
+      result &&
+      !isViewingPreviousResults.current &&
+      pipelineContext?.projectId
+    ) {
+      // Only save once per result object — guard against double-effect fires.
+      const resultKey = result.projectPath ?? JSON.stringify(result).slice(0, 80);
+      if (savedRunIdRef.current === resultKey) return;
+      savedRunIdRef.current = resultKey;
+      const runId = saveOutput(pipelineAgentId, result);
+      if (runId) setSelectedRunId(runId);
+    }
+  }, [status, result, pipelineAgentId, saveOutput, pipelineContext?.projectId]);
 
   // ── Handlers ────────────────────────────────────────────────────────────
   const handleBackToProject = () => {
@@ -377,17 +404,19 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
-            <button
-              onClick={() => router.push("/agents/auto-playpilot")}
-              className="hover:text-foreground transition-colors"
-            >
-              Auto-PlayPilot
-            </button>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-foreground font-medium">{MODE_LABELS[mode]}</span>
-          </div>
+          {/* Breadcrumb — only shown outside pipeline context */}
+          {!pipelineContext && (
+            <div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-2">
+              <button
+                onClick={() => router.push("/agents/auto-playpilot")}
+                className="hover:text-foreground transition-colors"
+              >
+                Auto-PlayPilot
+              </button>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="text-foreground font-medium">{MODE_LABELS[mode]}</span>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 mb-1">
             <div className={cn("w-10 h-10 rounded-xl bg-gradient-to-br flex items-center justify-center", gradient)}>
@@ -395,6 +424,7 @@ export function SharedAutoPlayPilotLayout({ mode, children }: SharedLayoutProps)
             </div>
             <h1 className="text-2xl font-semibold">{MODE_LABELS[mode]}</h1>
           </div>
+          <p className="text-sm text-muted-foreground max-w-xl mt-1">{MODE_DESCRIPTIONS[mode]}</p>
         </div>
 
         <div className="flex items-center gap-2">

@@ -1,0 +1,123 @@
+{
+  "$schema": "./schema.md",
+  "vendor": "Guidewire",
+  "platform": "InsuranceSuite (ClaimCenter, PolicyCenter, BillingCenter, ContactManager)",
+  "notes": [
+    "Guidewire renders PCF widgets with a deterministic id pattern, generally exposed on the DOM as data-gw-id or via a stable element id derived from the PCF widget id.",
+    "Locator priority for Guidewire pages: data-gw-id > stable element id > role+name > visible text > index.",
+    "Always prefer 'Tab' / 'TitleBar' / 'MenuItem' PCF widget ids over CSS classes — class names in InsuranceSuite are obfuscated across versions."
+  ],
+  "locatorStrategy": {
+    "preferredOrder": [
+      "[data-gw-id='<pcfWidgetId>']",
+      "#<pcfWidgetId>",
+      "getByRole(<role>, { name: '<label>' })",
+      "getByLabel('<label>')",
+      "getByText('<label>', { exact: true })"
+    ],
+    "avoid": [
+      "Brittle css class selectors (.gw-* class names change between hotfixes)",
+      "nth-child / nth-of-type indexing on PCF grids — row order changes with sort/filter",
+      "Absolute XPath — Guidewire renders tab structures dynamically"
+    ]
+  },
+  "commonChrome": {
+    "login": {
+      "username": { "label": "User Name", "pcfId": "Login-LoginScreen:LoginDV:Username", "playwright": "page.getByLabel('User Name')" },
+      "password": { "label": "Password", "pcfId": "Login-LoginScreen:LoginDV:Password", "playwright": "page.getByLabel('Password')" },
+      "submit":   { "label": "Log In",   "pcfId": "Login-LoginScreen:LoginDV:Login",    "playwright": "page.getByRole('button', { name: 'Log In' })" }
+    },
+    "topNav": {
+      "tabBar":     { "pcfId": "TabBar",            "playwright": "page.locator('[data-gw-id=\"TabBar\"]')" },
+      "accountTab": { "pcfId": "TabBar:AccountTab", "playwright": "page.getByRole('link', { name: 'Account' })" },
+      "policyTab":  { "pcfId": "TabBar:PolicyTab",  "playwright": "page.getByRole('link', { name: 'Policy' })" },
+      "claimTab":   { "pcfId": "TabBar:ClaimTab",   "playwright": "page.getByRole('link', { name: 'Claim' })" },
+      "searchTab":  { "pcfId": "TabBar:SearchTab",  "playwright": "page.getByRole('link', { name: 'Search' })" },
+      "logout":     { "pcfId": "TabBar:LogoutLink", "playwright": "page.getByRole('link', { name: 'Logout' })" }
+    },
+    "messageBar": {
+      "errorBar":   { "pcfId": "MessagesLV:ErrorMessages",   "playwright": "page.locator('[data-gw-id=\"ErrorMessages\"]')" },
+      "warningBar": { "pcfId": "MessagesLV:WarningMessages", "playwright": "page.locator('[data-gw-id=\"WarningMessages\"]')" }
+    }
+  },
+  "claimCenter": {
+    "fnol": {
+      "newClaimEntry":  { "pcfId": "NewClaim-NewClaimWizard", "playwright": "page.getByRole('link', { name: 'New Claim' })" },
+      "policySearch":   { "pcfId": "NewClaim-PolicySearch:SearchCriteria:PolicyNumberInput", "playwright": "page.getByLabel('Policy #')" },
+      "lossDate":       { "pcfId": "NewClaim-LossDetails:LossDateInput", "playwright": "page.getByLabel('Loss Date')" },
+      "lossLocation":   { "pcfId": "NewClaim-LossDetails:LossLocationDV:AddressInput", "playwright": "page.getByLabel('Loss Location')" },
+      "lossDescription":{ "pcfId": "NewClaim-LossDetails:DescriptionInput", "playwright": "page.getByLabel('Description of Loss')" },
+      "finishWizard":   { "pcfId": "NewClaim-Finish:FinishButton", "playwright": "page.getByRole('button', { name: 'Finish' })" }
+    },
+    "claimSnapshot": {
+      "claimNumber":    { "pcfId": "ClaimSnapshot:ClaimNumberLabel", "playwright": "page.locator('[data-gw-id=\"ClaimNumberLabel\"]')" },
+      "statusBadge":    { "pcfId": "ClaimSnapshot:ClaimStatusLabel", "playwright": "page.locator('[data-gw-id=\"ClaimStatusLabel\"]')" },
+      "adjusterField":  { "pcfId": "ClaimSnapshot:AssignedToInput",  "playwright": "page.getByLabel('Assigned To')" }
+    },
+    "exposures": {
+      "exposureLV":     { "pcfId": "ExposuresLV", "playwright": "page.locator('[data-gw-id=\"ExposuresLV\"]')" },
+      "newExposureBtn": { "pcfId": "ExposuresLV:NewExposure", "playwright": "page.getByRole('button', { name: 'New Exposure' })" }
+    },
+    "reserves": {
+      "newTransaction": { "pcfId": "FinancialsLV:NewTransaction", "playwright": "page.getByRole('button', { name: 'New Transaction' })" },
+      "amountInput":    { "pcfId": "NewTransaction-Wizard:AmountInput", "playwright": "page.getByLabel('Amount')" }
+    }
+  },
+  "policyCenter": {
+    "submission": {
+      "newSubmission":  { "pcfId": "NewSubmissionWizard", "playwright": "page.getByRole('link', { name: 'New Submission' })" },
+      "productSelect":  { "pcfId": "NewSubmission-ProductSelect:ProductGrid", "playwright": "page.getByRole('cell', { name: '<ProductName>' })" },
+      "effectiveDate":  { "pcfId": "NewSubmission-PolicyInfo:EffectiveDate", "playwright": "page.getByLabel('Effective Date')" },
+      "quoteButton":    { "pcfId": "PolicyWizardButtons:QuoteButton", "playwright": "page.getByRole('button', { name: 'Quote' })" },
+      "bindButton":     { "pcfId": "PolicyWizardButtons:BindButton",  "playwright": "page.getByRole('button', { name: 'Issue Policy' })" }
+    },
+    "renewal": {
+      "renewalEntry":   { "pcfId": "PolicyFile-RenewalTab", "playwright": "page.getByRole('link', { name: 'Renewal' })" },
+      "premiumGrid":    { "pcfId": "RenewalDetails:PremiumLV", "playwright": "page.locator('[data-gw-id=\"PremiumLV\"]')" }
+    },
+    "endorsement": {
+      "newEndorsement": { "pcfId": "PolicyFile-NewPolicyChange", "playwright": "page.getByRole('link', { name: 'Policy Change' })" }
+    }
+  },
+  "billingCenter": {
+    "payment": {
+      "newPayment":      { "pcfId": "AccountSummary:NewPayment", "playwright": "page.getByRole('button', { name: 'Make Payment' })" },
+      "paymentMethod":   { "pcfId": "PaymentWizard-MethodSelect", "playwright": "page.getByLabel('Payment Method')" },
+      "amountInput":     { "pcfId": "PaymentWizard:AmountInput", "playwright": "page.getByLabel('Amount')" },
+      "submitPayment":   { "pcfId": "PaymentWizard:SubmitButton", "playwright": "page.getByRole('button', { name: 'Submit Payment' })" }
+    },
+    "delinquency": {
+      "delinquencyLV":   { "pcfId": "DelinquencyProcessesLV", "playwright": "page.locator('[data-gw-id=\"DelinquencyProcessesLV\"]')" }
+    }
+  },
+  "contactManager": {
+    "search": {
+      "contactSearch":   { "pcfId": "ContactSearch", "playwright": "page.getByRole('link', { name: 'Contact Search' })" },
+      "nameInput":       { "pcfId": "ContactSearch-Criteria:NameInput", "playwright": "page.getByLabel('Name')" },
+      "searchButton":    { "pcfId": "ContactSearch-Criteria:SearchButton", "playwright": "page.getByRole('button', { name: 'Search' })" }
+    },
+    "create": {
+      "newContact":      { "pcfId": "NewContactMenuItem", "playwright": "page.getByRole('link', { name: 'New Contact' })" },
+      "personType":      { "pcfId": "NewContact-PersonSelect", "playwright": "page.getByRole('radio', { name: 'Person' })" },
+      "companyType":     { "pcfId": "NewContact-CompanySelect","playwright": "page.getByRole('radio', { name: 'Company' })" }
+    },
+    "merge": {
+      "mergeBtn":        { "pcfId": "ContactDetail:MergeContactButton", "playwright": "page.getByRole('button', { name: 'Merge' })" }
+    }
+  },
+  "wizardPatterns": {
+    "nextStep":   { "pcfId": "WizardButtons:NextButton",   "playwright": "page.getByRole('button', { name: 'Next' })" },
+    "prevStep":   { "pcfId": "WizardButtons:PreviousButton","playwright": "page.getByRole('button', { name: 'Previous' })" },
+    "saveDraft":  { "pcfId": "WizardButtons:SaveDraftButton","playwright": "page.getByRole('button', { name: 'Save Draft' })" },
+    "cancel":     { "pcfId": "WizardButtons:CancelButton",  "playwright": "page.getByRole('button', { name: 'Cancel' })" }
+  },
+  "waitStrategies": [
+    "After every navigation, wait for [data-gw-id=\"DesktopBusyIndicator\"] to be hidden",
+    "Grid (LV / ListView) row counts settle after Guidewire's AJAX 'pcf-update' event — prefer page.waitForResponse(/PCFHandler/) over arbitrary timeouts",
+    "Modal close: wait for [data-gw-id=\"ModalDialog\"] to detach before continuing"
+  ],
+  "auth": {
+    "default": "Form login at /<context>/login.do — su/gw username and password from environment.",
+    "sso":     "Customer deployments often use SAML — instruct generator to externalise login as a fixture (loginViaSSO()) rather than recording form steps."
+  }
+}

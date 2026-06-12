@@ -10,6 +10,8 @@ import type {
   CrawlResult,
   GreenfieldConfig,
   GreenfieldResult,
+  HarCaptureConfig,
+  HarCaptureResult,
   LoadProfile,
   LoadProfileConfig,
   ScriptAutomationConfig,
@@ -160,7 +162,8 @@ export async function generateLoadProfile(config: LoadProfileConfig): Promise<Lo
   });
 
   if (!res.ok) {
-    throw new Error(await parseError(res, `Load profile generation failed: ${res.status}`));
+    const detail = (await res.text().catch(() => "")) || `Load profile generation failed: ${res.status}`;
+    throw new Error(detail);
   }
 
   return res.json() as Promise<LoadProfile>;
@@ -185,6 +188,9 @@ export async function generateScriptLogic(
   }
   if (config.testDataFile) form.append("test_data_file", config.testDataFile);
   if (config.baseUrl) form.append("base_url", config.baseUrl);
+  // HAR file (WebApp only) — manually uploaded by the user
+  if (config.inputKind === "webapp" && config.harFile)
+    form.append("har_file", config.harFile);
   if (config.llmModel) form.append("llm_model", config.llmModel);
   if (config.llmTemperature !== undefined)
     form.append("llm_temperature", String(config.llmTemperature));
@@ -196,6 +202,32 @@ export async function generateScriptLogic(
     formData: form,
   });
   return normaliseLogic(result.data);
+}
+
+// ─── Script Automation — HAR capture via Playwright ─────────────────────────
+
+/**
+ * Launch headless Chromium on the backend, navigate to appUrl, optionally log in,
+ * and record a .har file into the journey workspace.
+ * The captured HAR is auto-loaded by Agent 2 on the next generateScriptLogic() call.
+ * Credentials are sent over HTTPS and never stored by the frontend.
+ */
+export async function captureHar(config: HarCaptureConfig): Promise<HarCaptureResult> {
+  const body: Record<string, unknown> = {
+    journey_id: config.journeyId,
+    app_url: config.appUrl,
+  };
+  if (config.username) body.username = config.username;
+  if (config.password) body.password = config.password;
+  if (config.timeoutMs) body.timeout_ms = config.timeoutMs;
+
+  const result = await executeAgent<HarCaptureResult>({
+    agentCode: "perf-xi",
+    subPath: "script-capture-har",
+    runId: getOptionalRunId(),
+    input: body,
+  });
+  return result.data;
 }
 
 // ─── Script Automation — Step 1.5: crawl enrichment ──────────────────────────

@@ -3,7 +3,7 @@
  * (`/api/pipeline-runs/:runId/agents/datageni/stream`). Mirrors CaseGeni.
  */
 import { streamAgent, getCurrentPipelineRunId } from "@/lib/agentClient";
-import { apiClient, getAuthToken } from "@/lib/apiClient";
+import { apiClient } from "@/lib/apiClient";
 import type { TestCase } from "@/modules/agent/casegeni/types";
 import type {
   CompliancePackInfo,
@@ -37,7 +37,7 @@ export interface DataGeniBackendConfig {
 
 export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | null> {
   try {
-    const r = await fetch(`${BASE_URL}/config`);
+    const r = await fetch(`${BASE_URL}/config`, { credentials: "include" });
     if (!r.ok) return null;
     return (await r.json()) as DataGeniBackendConfig;
   } catch {
@@ -47,7 +47,7 @@ export async function fetchDataGeniConfig(): Promise<DataGeniBackendConfig | nul
 
 export async function checkDataGeniHealth(): Promise<boolean> {
   try {
-    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`);
+    const r = await fetch(`${API_BASE_URL}/agents/datageni/health`, { credentials: "include" });
     return r.ok;
   } catch {
     return false;
@@ -71,11 +71,8 @@ export interface KBProject {
 export async function fetchKBProjects(): Promise<KBProject[]> {
   try {
     const baseUrl = apiClient.baseUrl().replace(/\/$/, "");
-    const token = getAuthToken();
     const r = await fetch(`${baseUrl}/kb/proxy/projects`, {
-      headers: {
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
+      credentials: "include",
     });
     if (!r.ok) return [];
     const data = await r.json();
@@ -213,6 +210,7 @@ export async function cancelGenerate(taskId: string): Promise<void> {
   try {
     await fetch(`${API_BASE_URL}/agents/datageni/cancel?task_id=${encodeURIComponent(taskId)}`, {
       method: "POST",
+      credentials: "include",
     });
   } catch {
     /* swallow — cancellation is best-effort */

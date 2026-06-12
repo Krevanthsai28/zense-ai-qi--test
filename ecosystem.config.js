@@ -125,6 +125,14 @@ module.exports = {
       interpreter: 'none',
       env: { PYTHONUNBUFFERED: '1' },
     },
+    {
+      name: 'pdf-validator',
+      cwd: `${AGENTS}/pdf-validator/backend`,
+      script: `${AGENTS}/pdf-validator/backend/.venv/bin/uvicorn`,
+      args: 'main:app --host 0.0.0.0 --port 8014 --workers 2',
+      interpreter: 'none',
+      env: { PYTHONUNBUFFERED: '1' },
+    },
 
     // ─── Node Agents ────────────────────────────────────────────────────
 

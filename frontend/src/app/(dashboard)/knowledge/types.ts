@@ -209,6 +209,9 @@ export interface Connector {
   lastSync?: string;
   syncStatus?: SyncStatus;
   itemsCount: number;
+  /** Saved credential fields. Secret values are masked (e.g. "••••abcd"). */
+  credentials?: Record<string, unknown>;
+  filters?: Record<string, unknown>;
 }
 
 export interface ConnectorCredentials {
@@ -263,6 +266,14 @@ export interface CreateConnectorRequest {
   connectorType: ConnectorType;
   name: string;
   credentials: ConnectorCredentials;
+  filters?: ConnectorFilters;
+  syncSchedule?: string;
+  enabled?: boolean;
+}
+
+export interface UpdateConnectorRequest {
+  name?: string;
+  credentials?: ConnectorCredentials;
   filters?: ConnectorFilters;
   syncSchedule?: string;
   enabled?: boolean;

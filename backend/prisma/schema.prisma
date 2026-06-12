@@ -60,9 +60,42 @@ model User {
   activities        ProjectActivity[]
   configuredLLMs    TenantLLMConfig[]
   configuredSources TenantSourceConfig[]
+  preferences       UserPreferences?
+  customPrompts     CustomPrompt[]
 
   @@index([tenantId])
   @@map("users")
+}
+
+model UserPreferences {
+  userId       String   @id @map("user_id")
+  sector       String?
+  riaConfig    Json?    @map("ria_config")
+  riaRagMode   String?  @map("ria_rag_mode")
+  riaChat      Json?    @map("ria_chat")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model CustomPrompt {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  userId    String   @map("user_id")
+  name      String
+  content   String
+  agentCode String?  @map("agent_code")
+  isShared  Boolean  @default(false) @map("is_shared")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("custom_prompts")
 }
 
 // ─── Session ──────────────────────────────────────────────
@@ -118,6 +151,7 @@ model Agent {
   baseUrlEnv  String?        @map("base_url_env") // env var holding upstream URL
   transport   AgentTransport @default(HTTP)
   isActive    Boolean        @default(true) @map("is_active")
+  isDummy     Boolean        @default(false) @map("is_dummy")
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
@@ -480,6 +514,7 @@ model VisualDetectorRun {
   pipelineRunId   String?                   @map("pipeline_run_id")
   userId          String?                   @map("user_id")
   label           String?
+  runCode         String?                   @map("run_code")
   status          VisualDetectorRunStatus   @default(QUEUED)
 
   // Input
@@ -515,6 +550,13 @@ model VisualDetectorRun {
 
   // AI Analysis (full JSON result)
   analysisResult  Json?     @map("analysis_result")
+
+  // Token usage captured from LLM provider responses (aggregated across all
+  // calls in the run: code-gen + AI analysis sub-calls). Null on older rows.
+  tokensInput     Int?      @map("tokens_input")
+  tokensOutput    Int?      @map("tokens_output")
+  tokensTotal     Int?      @map("tokens_total")
+  llmModel        String?   @map("llm_model")
 
   error           String?
 
