@@ -1651,8 +1651,8 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
-const EXTRACTION_PROMPT_VERSION = 'v8';
-const GRAPH_BUILD_VERSION = 'v3';
+const EXTRACTION_PROMPT_VERSION = 'v11';
+const GRAPH_BUILD_VERSION = 'v8';
 
 function buildLLMNormalizationFingerprint(items: KnowledgeItem[]): string {
   return items
@@ -1887,7 +1887,52 @@ async function runLLMEnterpriseExtractionBatch(
         },
         {
           role: 'user',
-          content: `Analyze each document chunk and extract enterprise ontology nodes and relations with high precision.\n\nRules for each type:\n- BusinessCapability: business features/outcomes only (not component names, engine names, or screen names)\n- BusinessProcess: extract only when an end-to-end sequence of steps is explicitly described\n- BusinessRule: concrete constraints (authentication, format, approval, validation) stated with must/shall/only if/required\n- Entity: core domain objects the business tracks (not technical fields like DOB, JSON, payload)\n- State: status values clearly tied to a state change in the text — do NOT add assumed lifecycle states\n- SystemOperation: system-performed actions as verb phrases (Validate, Route, Extract, Assign) — nouns are invalid\n- API: only when HTTP verb + path explicitly appears in text\n- Role: only named/clearly implied actors\n\nDocument chunks:\n${JSON.stringify(payload)}\n\nReturn only JSON matching the output schema. Each item id must match input.`,
+          content: [
+            'STEP 1 — CLASSIFY EACH ITEM BEFORE EXTRACTING.',
+            'For every item in the input, determine its document class using BOTH contentType AND content patterns:',
+            '  • USER_STORY_DOCUMENT if ANY of these are true:',
+            '      - contentType is "user_story" or "userstory"',
+            '      - content contains "As a [role], I want" pattern',
+            '      - content contains multiple Given/When/Then blocks',
+            '      - content has an "Acceptance Criteria" or "User Story" heading with story-format text',
+            '  • TEST_CASE_DOCUMENT if contentType is "test_case" or content looks like test case/scenario (TC-xxx, Steps, Expected Result)',
+            '  • DEFECT_DOCUMENT if contentType is "bug"/"defect" or content has defect/bug issue pattern (BUG-xxx / DEFECT-xxx)',
+            '  • ALL_OTHER_DOCUMENT for everything else (BRD, solution design, requirements, etc.).',
+            '',
+            'STEP 2 — APPLY EXTRACTION RULES BY CLASS.',
+            '',
+            'For USER_STORY_DOCUMENT items:',
+            '  ALLOWED node types  : UserStory, AcceptanceCriteria ONLY.',
+            '  FORBIDDEN node types: BusinessCapability, BusinessRule, Entity, Role, State, SystemOperation, API, BusinessProcess, Configuration.',
+            '  ALLOWED edges       : HAS_AC (UserStory → AcceptanceCriteria) ONLY.',
+            '  DO NOT extract, infer, or create any other node type even if mentioned in the text.',
+
+            'For TEST_CASE_DOCUMENT items:',
+            '  ALLOWED node types  : TestCase ONLY (plus references to existing UserStory/AcceptanceCriteria/BusinessRule/SystemOperation by label).',
+            '  ALLOWED edges       : TESTS, VALIDATES, PROVES_PROTECTION_OF, TESTS_OPERATION ONLY.',
+            '  FORBIDDEN node types: BusinessCapability, BusinessRule(new), Entity, Role, State, API, BusinessProcess, Configuration.',
+            '  DO NOT create new enterprise nodes from test-case text.',
+
+            'For DEFECT_DOCUMENT items:',
+            '  ALLOWED node types  : Defect ONLY (plus references to existing UserStory/BusinessRule/SystemOperation/TestCase by label).',
+            '  ALLOWED edges       : FOUND_IN, VIOLATES, BROKE, REVEALED_BY ONLY.',
+            '  FORBIDDEN node types: BusinessCapability, BusinessRule(new), Entity, Role, State, API, BusinessProcess, Configuration.',
+            '  DO NOT create new enterprise nodes from defect text.',
+            '',
+            'For ALL_OTHER_DOCUMENT items apply full extraction rules:',
+            '  - BusinessCapability: business features/outcomes only (not component/screen/engine names)',
+            '  - BusinessProcess: only when an ordered sequence of steps is explicitly described',
+            '  - BusinessRule: constraints stated with must/shall/only if/required/cannot',
+            '  - Entity: core domain business objects the system tracks',
+            '  - State: status values explicitly tied to a state change in the text',
+            '  - SystemOperation: system-performed verb phrases (Validate, Route, Assign — nouns invalid)',
+            '  - API: only when HTTP verb + path explicitly appears',
+            '  - Role: only named/clearly implied actors',
+            '',
+            `Document chunks:\n${JSON.stringify(payload)}`,
+            '',
+            'Return only JSON matching the output schema. Each item id must match input.',
+          ].join('\n'),
         },
       ],
     });
@@ -1928,9 +1973,29 @@ async function runLLMEnterpriseExtractionBatch(
   return [];
 }
 
+// Node types that are NEVER allowed in LLM results for user-story items.
+const USER_STORY_DISALLOWED_NODE_TYPES = new Set<string>([
+  'business_capability',
+  'business_process',
+  'business_rule',
+  'role',
+  'entity',
+  'state',
+  'system_operation',
+  'api',
+  'configuration',
+]);
+
 async function getLLMExtractionForItems(items: KnowledgeItem[]): Promise<LLMExtractionResult[]> {
   const BATCH_SIZE = 2;
   const allResults: LLMExtractionResult[] = [];
+
+  // Build a set of item ids that are user stories (by inferred type).
+  const userStoryItemIds = new Set(
+    items
+      .filter((item) => inferContentTypeFromItem(item) === 'user_story')
+      .map((item) => item.id),
+  );
 
   for (let idx = 0; idx < items.length; idx += BATCH_SIZE) {
     const batch = items.slice(idx, idx + BATCH_SIZE);
@@ -1939,14 +2004,35 @@ async function getLLMExtractionForItems(items: KnowledgeItem[]): Promise<LLMExtr
       .map((item) => ({
         id: item.id,
         title: item.title ?? '',
-        contentType: item.contentType ?? 'unknown',
+        contentType: inferContentTypeFromItem(item) ?? item.contentType ?? 'unknown',
         content: (item.content ?? '').slice(0, 1600),
       }));
 
     if (payload.length === 0) continue;
 
     const batchResults = await runLLMEnterpriseExtractionBatch(payload);
-    allResults.push(...batchResults);
+
+    // Post-filter: for user-story items, strip any node types that are not
+    // UserStory or AcceptanceCriteria, and strip any edges that reference those nodes.
+    const filtered = batchResults.map((result) => {
+      if (!userStoryItemIds.has(result.id)) return result;
+
+      const allowedNodeIds = new Set<string>();
+      const filteredNodes = result.nodes.filter((node) => {
+        const normalizedType = (normalizeNodeTypeFromLLM(node.type) ?? '').toLowerCase();
+        if (USER_STORY_DISALLOWED_NODE_TYPES.has(normalizedType)) return false;
+        allowedNodeIds.add(asString(node.id as unknown) ?? '');
+        return true;
+      });
+      const filteredEdges = result.edges.filter(
+        (edge) =>
+          allowedNodeIds.has(asString(edge.source as unknown) ?? '') &&
+          allowedNodeIds.has(asString(edge.target as unknown) ?? ''),
+      );
+      return { ...result, nodes: filteredNodes, edges: filteredEdges };
+    });
+
+    allResults.push(...filtered);
   }
 
   return allResults;
@@ -2277,7 +2363,7 @@ function attachDocumentLevelEnterpriseEdges(graph: KnowledgeGraph, items: Knowle
       for (let index = 0; index < pairCount; index += 1) {
         const sourceId = sources[index % sources.length];
         const targetId = targets[index % targets.length];
-        const confidence = rule.relation === 'BINDS_TO' ? 0.8 : 0.84;
+        const confidence = rule.relation === 'BINDS_TO' ? 0.85 : 0.84;
         const score = calculateRelationScore(confidence, 0.82, 1, true);
         pushEdgeIfMissing(
           graph,
@@ -2477,7 +2563,8 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
 
   const title = normalizeToken(item.title ?? '');
   const external = normalizeToken(item.externalId ?? '');
-  const content = normalizeToken((item.content ?? '').slice(0, 600));
+  const rawContent = (item.content ?? '').slice(0, 1200);
+  const content = normalizeToken(rawContent);
   const blob = `${title} ${external} ${content}`;
 
   if (/\b(tc\s*\d+|test\s*case|test\s*scenario|qa\s*test|uat\s*test|test\s*suite)\b/.test(blob)) {
@@ -2486,7 +2573,217 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
   if (/\b(bug\s*\d+|defect\s*\d+|defect|bug|issue\s*id|production\s*issue|jira\s*bug)\b/.test(blob)) {
     return 'bug';
   }
+
+  // Content-based user-story detection for uploaded PDFs / docs without Jira metadata.
+  // Detects documents whose BODY follows classic user-story / AC patterns.
+  const asAUserPattern = /\bas\s+a\s+\w[\w\s]{0,40},?\s+i\s+want\b/i;
+  const givenWhenThen = (rawContent.match(/\b(given|when|then)\b/gi) ?? []).length;
+  const userStoryHeading = /\b(user\s+stor(?:y|ies)|acceptance\s+criteria)\b/i.test(rawContent);
+  const multipleAcLines = (rawContent.match(/\bgiven\b/gi) ?? []).length >= 2;
+
+  if (
+    asAUserPattern.test(rawContent) ||
+    (givenWhenThen >= 4 && userStoryHeading) ||
+    (multipleAcLines && userStoryHeading)
+  ) {
+    return 'user_story';
+  }
+
   return normalized;
+}
+
+type ExtractionClass =
+  | 'enterprise_spec'
+  | 'user_story'
+  | 'test_case'
+  | 'defect'
+  | 'other';
+
+const ENTERPRISE_DOC_HINT_PATTERNS: RegExp[] = [
+  /\bbrd\b/i,
+  /\bbusiness\s+requirements?\b/i,
+  /\bfunctional\s+spec(?:ification)?\b/i,
+  /\bfsr\b/i,
+  /\b(?:^|\W)fs(?:$|\W)/i,
+  /\bsolution\s+document\b/i,
+  /\bsolution\s+design(?:\s+document)?\b/i,
+  /\btechnical\s+spec(?:ification)?(?:\s+document)?\b/i,
+  /\btsd\b/i,
+  /\bsrs\b/i,
+  /\bfrd\b/i,
+  /\bprd\b/i,
+  /\bhld\b/i,
+  /\blld\b/i,
+  /\barchitecture\s+design\b/i,
+  /\bdesign\s+spec(?:ification)?\b/i,
+];
+
+function isHighLevelBusinessCapability(label: string): boolean {
+  // Filter out low-level technical/implementation capabilities
+  // Keep only strategic business-level capabilities
+
+  const lowerLabel = label.toLowerCase();
+  const normalizedLabel = normalizeCompact(label).toLowerCase();
+
+  // TECHNICAL OPERATIONS — Filter out
+  const technicalKeywords = [
+    'caching', 'cache', 'filtering', 'filter', 'encryption', 'decrypt', 'compression', 'compress',
+    'serialization', 'serialize', 'deserialization', 'deserialize', 'marshalling', 'marshaling',
+    'validation', 'validate', 'parsing', 'parse', 'formatting', 'format', 'conversion', 'convert',
+    'transformation', 'transform', 'encoding', 'encode', 'decoding', 'decode',
+    'hashing', 'hash', 'tokenization', 'tokenize', 'normalization', 'normalize',
+    'truncate', 'truncation', 'concatenation', 'concatenate', 'logging', 'log',
+  ];
+
+  // INFRASTRUCTURE OPERATIONS — Filter out
+  const infrastructureKeywords = [
+    'deployment', 'deploy', 'scaling', 'scale', 'provisioning', 'provision', 'monitoring', 'monitor',
+    'alert', 'alerting', 'health check', 'failover', 'backup', 'restore', 'replication',
+    'load balancing', 'load balance', 'rate limiting', 'rate limit', 'throttling', 'throttle',
+    'queuing', 'queue', 'batching', 'batch', 'connection pooling', 'pool',
+  ];
+
+  // LOW-LEVEL DATA OPERATIONS — Filter out
+  const lowLevelDataOps = [
+    'reading data', 'writing data', 'storing data', 'retrieving data', 'fetching data',
+    'persisting data', 'crudoperation', 'crud', 'data access', 'database access',
+    'cache lookup', 'index lookup', 'query execution', 'joining',
+  ];
+
+  // LIBRARY/FRAMEWORK OPERATIONS — Filter out
+  const libraryKeywords = [
+    'dependency injection', 'plugin', 'module loading', 'reflection', 'annotation processing',
+    'aspect weaving', 'proxy creation', 'servlet', 'filter chain', 'middleware',
+  ];
+
+  // REST/API TECHNICAL — Filter out
+  const apiTechnicalKeywords = [
+    'rest endpoint', 'http endpoint', 'soap endpoint', 'graphql endpoint',
+    'request handling', 'response handling', 'header management', 'cors',
+    'content negotiation', 'media type', 'status code',
+  ];
+
+  // SECURITY TECHNICAL — Filter out (when clearly technical)
+  const securityTechnicalKeywords = [
+    'token validation', 'jwt', 'oauth', 'openid', 'saml', 'ldap', 'x509',
+    'ssl handshake', 'certificate', 'cryptographic', 'cipher',
+  ];
+
+  // Check if label contains any technical keyword
+  const allTechnicalKeywords = [
+    ...technicalKeywords,
+    ...infrastructureKeywords,
+    ...lowLevelDataOps,
+    ...libraryKeywords,
+    ...apiTechnicalKeywords,
+    ...securityTechnicalKeywords,
+  ];
+
+  for (const keyword of allTechnicalKeywords) {
+    const keywordNorm = normalizeCompact(keyword);
+    if (lowerLabel.includes(keyword) || normalizedLabel.includes(keywordNorm)) {
+      return false;
+    }
+  }
+
+  // HIGH-LEVEL BUSINESS INDICATORS — Positive signals
+  const businessLevelIndicators = [
+    'order', 'payment', 'invoice', 'billing', 'account', 'customer', 'product', 'inventory',
+    'claim', 'policy', 'underwriting', 'enrollment', 'onboarding', 'compliance',
+    'risk', 'fraud', 'settlement', 'reconciliation', 'reporting', 'analysis',
+    'workflow', 'lifecycle', 'management', 'processing', 'administration',
+    'approval', 'validation', 'verification', 'certification',
+  ];
+
+  // Check if label has at least one business indicator (positive signal)
+  for (const indicator of businessLevelIndicators) {
+    if (lowerLabel.includes(indicator)) return true;
+  }
+
+  // If no technical keywords found AND label seems substantial, assume high-level
+  return label.length >= 8;
+}
+
+function hasEnterpriseDocumentHints(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return ENTERPRISE_DOC_HINT_PATTERNS.some((pattern) => pattern.test(value));
+}
+
+function inferExtractionClass(item: KnowledgeItem): ExtractionClass {
+  const inferredType = inferContentTypeFromItem(item);
+  if (inferredType === 'user_story') return 'user_story';
+  if (inferredType === 'test_case') return 'test_case';
+  if (inferredType === 'bug') return 'defect';
+
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const title = item.title ?? '';
+  const externalId = item.externalId ?? '';
+  const docStem = getDocumentStem(item) ?? '';
+  const sourceFile = asString(metadata.source_file as unknown) ?? '';
+  const fileName = asString(metadata.file_name as unknown) ?? '';
+  const docName = asString(metadata.doc_name as unknown) ?? '';
+  const pageTitle = asString(metadata.page_title as unknown) ?? '';
+
+  const hintBlob = [title, externalId, docStem, sourceFile, fileName, docName, pageTitle]
+    .filter(Boolean)
+    .join(' | ');
+
+  if (hasEnterpriseDocumentHints(hintBlob)) {
+    return 'enterprise_spec';
+  }
+
+  const contentHead = (item.content ?? '').slice(0, 2400);
+  if (
+    /\b(business\s+capabilit(?:y|ies)|business\s+rule(?:s)?|business\s+entit(?:y|ies)|roles?)\b/i.test(contentHead)
+    && /\b(scope|requirements?|functional|solution|architecture|spec(?:ification)?)\b/i.test(contentHead)
+  ) {
+    return 'enterprise_spec';
+  }
+
+  return 'other';
+}
+
+function normalizeMatchToken(value: string | null | undefined): string {
+  return normalizeToken(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function findExistingNodeIdsByType(
+  graph: KnowledgeGraph,
+  type: EnterpriseNodeKind,
+  candidates: string[],
+): string[] {
+  const targetNodes = graph.nodes.filter((node) => node.type === type);
+  const matched = new Set<string>();
+
+  for (const candidate of candidates) {
+    const normalizedCandidate = normalizeMatchToken(candidate);
+    if (!normalizedCandidate) continue;
+
+    const compactCandidate = normalizeCompact(normalizedCandidate);
+    for (const node of targetNodes) {
+      const normalizedNode = normalizeMatchToken(node.label);
+      if (!normalizedNode) continue;
+
+      if (type === 'business_capability') {
+        if (areBusinessCapabilityLabelsEquivalent(normalizedCandidate, normalizedNode)) {
+          matched.add(node.id);
+        }
+        continue;
+      }
+
+      const compactNode = normalizeCompact(normalizedNode);
+      if (!compactNode || !compactCandidate) continue;
+      if (
+        compactNode === compactCandidate ||
+        compactNode.includes(compactCandidate) ||
+        compactCandidate.includes(compactNode)
+      ) {
+        matched.add(node.id);
+      }
+    }
+  }
+
+  return Array.from(matched);
 }
 
 /**
@@ -2710,22 +3007,37 @@ type EnterpriseEdgeRule = {
 };
 
 const ENTERPRISE_EDGE_RULES: EnterpriseEdgeRule[] = [
+  // Business Capability Relations
   { sourceType: 'business_capability', relation: 'HAS_PROCESS', targetType: 'business_process' },
   { sourceType: 'business_capability', relation: 'CONSTRAINED_BY', targetType: 'business_rule' },
+
+  // Rule Enforcement
   { sourceType: 'business_rule', relation: 'APPLIES_TO', targetType: 'role' },
   { sourceType: 'business_rule', relation: 'AFFECTS', targetType: 'entity' },
   { sourceType: 'business_rule', relation: 'ENFORCED_VIA', targetType: 'system_operation' },
   { sourceType: 'business_rule', relation: 'CONFIGURED_BY', targetType: 'configuration' },
+
+  // API Exposure
   { sourceType: 'system_operation', relation: 'EXPOSED_AS', targetType: 'api' },
+
+  // Entity States
   { sourceType: 'entity', relation: 'HAS_STATE', targetType: 'state' },
+
+  // Story Structure
   { sourceType: 'user_story', relation: 'HAS_AC', targetType: 'acceptance_criteria' },
   { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_capability' },
+
+  // AC Binding (with confidence score)
   { sourceType: 'acceptance_criteria', relation: 'BINDS_TO', targetType: 'business_rule' },
   { sourceType: 'acceptance_criteria', relation: 'TRIGGERS', targetType: 'system_operation' },
+
+  // Test Coverage
   { sourceType: 'test_case', relation: 'TESTS', targetType: 'user_story' },
   { sourceType: 'test_case', relation: 'VALIDATES', targetType: 'acceptance_criteria' },
   { sourceType: 'test_case', relation: 'PROVES_PROTECTION_OF', targetType: 'business_rule' },
   { sourceType: 'test_case', relation: 'TESTS_OPERATION', targetType: 'system_operation' },
+
+  // Defect Tracking
   { sourceType: 'bug', relation: 'FOUND_IN', targetType: 'user_story' },
   { sourceType: 'bug', relation: 'VIOLATES', targetType: 'business_rule' },
   { sourceType: 'bug', relation: 'BROKE', targetType: 'system_operation' },
@@ -2853,7 +3165,7 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
     /\bbusiness\s+capability\s*[:\-]\s*([^\n]{2,220})/gi,
     /\bcapability\s*[:\-]\s*([^\n]{2,220})/gi,
     /\bsupports?\s+(?:the\s+)?([\w][^\n,;.]{2,120})\s+capability\b/gi,
-  ]));
+  ]).filter((label) => isHighLevelBusinessCapability(label)));
 
   put('business_process', extractPrefixed([
     /\bbusiness\s+process\s*[:\-]\s*([^\n]{2,220})/gi,
@@ -2904,12 +3216,41 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
   ]).map((value) => value.toUpperCase());
   put('api', Array.from(new Set([...apiPrefixed, ...httpApis])));
 
+  const extractUserStoryStatements = (source: string): string[] => {
+    const normalizedSource = source.replace(/\s+/g, ' ').trim();
+    if (!normalizedSource) return [];
+
+    const patterns: RegExp[] = [
+      /\b(as\s+a\s+[^,.;:\n]{2,80},\s*i\s+want\s+[^.;:\n]{6,220}(?:\s+so\s+that\s+[^.;:\n]{4,220})?)/gi,
+      /\b(as\s+an\s+[^,.;:\n]{2,80},\s*i\s+want\s+[^.;:\n]{6,220}(?:\s+so\s+that\s+[^.;:\n]{4,220})?)/gi,
+      /\b(as\s+a\s+[^,.;:\n]{2,80}\s+i\s+want\s+[^.;:\n]{6,220}(?:\s+so\s+that\s+[^.;:\n]{4,220})?)/gi,
+      /\b(as\s+an\s+[^,.;:\n]{2,80}\s+i\s+want\s+[^.;:\n]{6,220}(?:\s+so\s+that\s+[^.;:\n]{4,220})?)/gi,
+    ];
+
+    const matches: string[] = [];
+    for (const pattern of patterns) {
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(normalizedSource)) !== null) {
+        const raw = asString(match[1]);
+        if (!raw) continue;
+        const cleaned = raw.replace(/^[-*•\d.()\s]+/, '').trim();
+        if (cleaned.length < 16 || cleaned.length > 360) continue;
+        const normalized = titleCase(normalizeToken(cleaned));
+        if (!normalized || isLowQualityLabel(normalized)) continue;
+        matches.push(normalized);
+      }
+    }
+
+    return Array.from(new Set(matches)).slice(0, 12);
+  };
+
   put('user_story', [
     ...extractIds(/\b(US[-_\s]*\d{1,8})\b/gi),
     ...extractPrefixed([
       /\buser\s+stor(?:y|ies)\s*[:\-]\s*([^\n]{2,280})/gi,
       /\bstory\s*[:\-]\s*([^\n]{2,280})/gi,
     ]),
+    ...extractUserStoryStatements(text),
   ]);
 
   put('acceptance_criteria', [
@@ -2955,14 +3296,32 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
   return byType;
 }
 
+// Node extraction types that should be skipped for user-story items when a
+// baseline capability/rule/entity already exists in the graph.
+const USER_STORY_ONTOLOGY_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
+  'business_capability',
+  'business_process',
+  'business_rule',
+  'role',
+  'entity',
+  'state',
+  'system_operation',
+  'api',
+  'configuration',
+]);
+
 function appendEnterpriseOntology(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
+  options?: { userStoryMappingOnly?: boolean },
 ): void {
   const extracted = extractEnterpriseNodesFromItem(item);
   const nodeIdsByType = new Map<EnterpriseNodeKind, string[]>();
 
   for (const [type, names] of extracted.entries()) {
+    // In mapping-only mode, skip disallowed node types entirely.
+    if (options?.userStoryMappingOnly && USER_STORY_ONTOLOGY_BLOCKED_TYPES.has(type)) continue;
+
     for (const name of names) {
       const idPrefix = nodeTypeToPrefix(type);
       const nodeId = `${idPrefix}:${slugify(name)}`;
@@ -2997,7 +3356,7 @@ function appendEnterpriseOntology(
     for (let idx = 0; idx < pairCount; idx += 1) {
       const sourceId = sources[idx % sources.length];
       const targetId = targets[idx % targets.length];
-      const confidence = rule.relation === 'BINDS_TO' ? 0.85 : 0.9;
+      const confidence = rule.relation === 'BINDS_TO' ? 0.85 : 0.7;
       const score = calculateRelationScore(confidence, 0.9, 1, false);
       pushEdgeIfMissing(
         graph,
@@ -3013,6 +3372,411 @@ function appendEnterpriseOntology(
       );
     }
   }
+}
+
+function appendUserStoryMappingOnly(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): void {
+  const extracted = extractEnterpriseNodesFromItem(item);
+
+  const storyNames = extracted.get('user_story') ?? [];
+  const acceptanceCriteriaNames = extracted.get('acceptance_criteria') ?? [];
+  const capabilityNames = extracted.get('business_capability') ?? [];
+
+  const extractAcceptanceCriteriaFromStory = (content: string): string[] => {
+    const text = content ?? '';
+    if (!text.trim()) return [];
+
+    const lines = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 220);
+
+    const results: string[] = [];
+
+    // 1) Given/When/Then style lines
+    for (const line of lines) {
+      if (!/^(given|when|then|and)\b/i.test(line)) continue;
+      const cleaned = line.replace(/^[-*•\d.()\s]+/, '').trim();
+      if (cleaned.length < 8 || cleaned.length > 220) continue;
+      const normalized = titleCase(normalizeToken(cleaned));
+      if (!normalized || isLowQualityLabel(normalized)) continue;
+      results.push(normalized);
+    }
+
+    // 2) Bullet points under acceptance criteria section
+    const sectionMatch = text.match(/acceptance\s+criteri(?:a|on)\s*[:\-]?([\s\S]{20,1400})/i)?.[1];
+    if (sectionMatch) {
+      const parts = sectionMatch
+        .split(/\r?\n|(?<=\.)\s+|\s*;\s*/)
+        .map((part) => part.replace(/^[-*•\d.()\s]+/, '').trim())
+        .filter(Boolean)
+        .slice(0, 18);
+
+      for (const part of parts) {
+        if (part.length < 8 || part.length > 240) continue;
+        const normalized = titleCase(normalizeToken(part));
+        if (!normalized || isLowQualityLabel(normalized)) continue;
+        results.push(normalized);
+      }
+    }
+
+    return Array.from(new Set(results)).slice(0, 14);
+  };
+
+  const inferCapabilityCandidatesFromStory = (): string[] => {
+    const existingCapabilityNodes = graph.nodes.filter((node) => node.type === 'business_capability');
+    if (existingCapabilityNodes.length === 0) return [];
+
+    const contextText = [
+      ...storyNames,
+      item.title ?? '',
+      (item.content ?? '').slice(0, 900),
+    ].join(' ');
+
+    const contextTokens = businessCapabilityTokenSet(contextText);
+    if (contextTokens.size === 0) return [];
+
+    const scored = existingCapabilityNodes
+      .map((node) => {
+        const nodeTokens = businessCapabilityTokenSet(node.label);
+        if (nodeTokens.size === 0) return { id: node.id, score: 0 };
+        let overlap = 0;
+        nodeTokens.forEach((token) => {
+          if (contextTokens.has(token)) overlap += 1;
+        });
+        const score = overlap / nodeTokens.size;
+        return { id: node.id, score };
+      })
+      .filter((entry) => entry.score >= 0.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((entry) => entry.id);
+
+    if (scored.length > 0) return scored;
+
+    // If there is exactly one capability in graph, use it as deterministic fallback.
+    if (existingCapabilityNodes.length === 1) {
+      return [existingCapabilityNodes[0].id];
+    }
+
+    return [];
+  };
+
+  const normalizeUserStoryId = (raw: string | null | undefined): string | null => {
+    const value = asString(raw);
+    if (!value) return null;
+    const token = value.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+    if (/^US-?\d+$/i.test(token)) return token.replace(/^US/, 'US-').replace(/^US--/, 'US-');
+    if (/^STORY-?\d+$/i.test(token)) return token.replace(/^STORY/, 'US-').replace(/^US--/, 'US-');
+    return null;
+  };
+
+  const toShortStorySummary = (...sources: Array<string | null | undefined>): string => {
+    const stop = new Set(['as', 'a', 'an', 'i', 'want', 'to', 'the', 'and', 'or', 'so', 'that', 'for', 'of', 'in', 'on', 'with']);
+    for (const source of sources) {
+      const raw = asString(source);
+      if (!raw) continue;
+      let text = raw;
+      const wantMatch = text.match(/\bi\s+want\s+to\s+([^.;:\n]{6,220})/i) ?? text.match(/\bi\s+want\s+([^.;:\n]{6,220})/i);
+      if (wantMatch?.[1]) text = wantMatch[1];
+      text = text.replace(/\bso\s+that\b[\s\S]*/i, ' ');
+      const tokens = normalizeToken(text)
+        .split(/\s+/)
+        .map((token) => token.trim())
+        .filter((token) => token.length > 1 && !stop.has(token));
+      if (tokens.length === 0) continue;
+      const picked = tokens.slice(0, Math.min(5, Math.max(2, tokens.length)));
+      if (picked.length >= 2) {
+        return picked.map((token) => token.charAt(0).toUpperCase() + token.slice(1)).join(' ');
+      }
+    }
+    return 'Story Summary';
+  };
+
+  const explicitStoryId =
+    storyNames.map((name) => normalizeUserStoryId(name)).find((value): value is string => Boolean(value)) ??
+    normalizeUserStoryId(item.externalId) ??
+    `US-${(item.id || 'item').slice(-6).toUpperCase()}`;
+
+  const storyDescription = toShortStorySummary(
+    storyNames.find((name) => !normalizeUserStoryId(name)),
+    item.title,
+    (item.content ?? '').slice(0, 500),
+  );
+
+  const resolvedStoryNames = [`${explicitStoryId} - ${storyDescription}`];
+
+  const userStoryNodeIds: string[] = [];
+  for (const storyName of resolvedStoryNames) {
+    const storyId = `${nodeTypeToPrefix('user_story')}:${slugify(explicitStoryId)}`;
+    userStoryNodeIds.push(storyId);
+    pushNodeIfMissing(graph, {
+      id: storyId,
+      label: storyName,
+      type: 'user_story',
+      group: ENTERPRISE_NODE_LABELS.user_story,
+      score: 0.86,
+      evidence: ['user-story-mapping-only'],
+    });
+  }
+
+  const resolvedAcceptanceCriteria = acceptanceCriteriaNames.length > 0
+    ? acceptanceCriteriaNames
+    : extractAcceptanceCriteriaFromStory(item.content ?? '');
+
+  const acceptanceNodeIds: string[] = [];
+  for (const acName of resolvedAcceptanceCriteria) {
+    const acId = `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(acName)}`;
+    acceptanceNodeIds.push(acId);
+    pushNodeIfMissing(graph, {
+      id: acId,
+      label: acName,
+      type: 'acceptance_criteria',
+      group: ENTERPRISE_NODE_LABELS.acceptance_criteria,
+      score: 0.84,
+      evidence: ['user-story-mapping-only'],
+    });
+  }
+
+  // Ensure at least one AC node exists so HAS_AC relation is always represented.
+  if (acceptanceNodeIds.length === 0) {
+    const fallbackAcLabel = `Acceptance Criteria For ${resolvedStoryNames[0]}`;
+    const fallbackAcId = `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(fallbackAcLabel)}`;
+    acceptanceNodeIds.push(fallbackAcId);
+    pushNodeIfMissing(graph, {
+      id: fallbackAcId,
+      label: fallbackAcLabel,
+      type: 'acceptance_criteria',
+      group: ENTERPRISE_NODE_LABELS.acceptance_criteria,
+      score: 0.72,
+      evidence: ['user-story-fallback-acceptance-criteria'],
+    });
+  }
+
+  for (const storyId of userStoryNodeIds) {
+    for (const acId of acceptanceNodeIds) {
+      const score = calculateRelationScore(0.9, 0.9, 1, false);
+      pushEdgeIfMissing(
+        graph,
+        storyId,
+        acId,
+        'HAS_AC',
+        'strong',
+        score,
+        0.9,
+        1,
+        false,
+        ['user-story-mapping-only'],
+      );
+    }
+  }
+
+  const existingCapabilityNodes = graph.nodes.filter(
+    (node) => node.type === 'business_capability',
+  );
+  const mappedCapabilityIds = new Set<string>();
+
+  for (const capabilityName of capabilityNames) {
+    const matched = existingCapabilityNodes.find((node) =>
+      areBusinessCapabilityLabelsEquivalent(node.label, capabilityName),
+    );
+    if (matched) mappedCapabilityIds.add(matched.id);
+  }
+
+  if (mappedCapabilityIds.size === 0) {
+    inferCapabilityCandidatesFromStory().forEach((id) => mappedCapabilityIds.add(id));
+  }
+
+  for (const storyId of userStoryNodeIds) {
+    for (const capabilityId of mappedCapabilityIds) {
+      const score = calculateRelationScore(0.88, 0.86, 1, false);
+      pushEdgeIfMissing(
+        graph,
+        storyId,
+        capabilityId,
+        'IMPLEMENTS',
+        'strong',
+        score,
+        0.88,
+        1,
+        false,
+        ['user-story-mapping-only'],
+      );
+    }
+  }
+}
+
+function appendTestCaseMappingOnly(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): void {
+  const extracted = extractEnterpriseNodesFromItem(item);
+  const testCaseNames = extracted.get('test_case') ?? [];
+  const userStoryNames = extracted.get('user_story') ?? [];
+  const acceptanceNames = extracted.get('acceptance_criteria') ?? [];
+  const businessRuleNames = extracted.get('business_rule') ?? [];
+  const operationNames = extracted.get('system_operation') ?? [];
+
+  const fallbackTestCase =
+    pickMeaningfulLabel(item.externalId, item.title) ??
+    `Test Case ${(item.id || 'item').slice(-6).toUpperCase()}`;
+  const resolvedTestCases = testCaseNames.length > 0 ? testCaseNames : [fallbackTestCase];
+
+  const testCaseNodeIds: string[] = [];
+  for (const tcName of resolvedTestCases) {
+    const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+    testCaseNodeIds.push(tcId);
+    pushNodeIfMissing(graph, {
+      id: tcId,
+      label: tcName,
+      type: 'test_case',
+      group: ENTERPRISE_NODE_LABELS.test_case,
+      score: 0.86,
+      evidence: ['test-case-mapping-only'],
+    });
+  }
+
+  const userStoryIds = findExistingNodeIdsByType(graph, 'user_story', userStoryNames);
+  const acceptanceIds = findExistingNodeIdsByType(graph, 'acceptance_criteria', acceptanceNames);
+  const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
+  const operationIds = findExistingNodeIdsByType(graph, 'system_operation', operationNames);
+
+  for (const tcId of testCaseNodeIds) {
+    for (const usId of userStoryIds) {
+      const score = calculateRelationScore(0.9, 0.88, 1, false);
+      pushEdgeIfMissing(graph, tcId, usId, 'TESTS', 'strong', score, 0.9, 1, false, ['test-case-mapping-only']);
+    }
+    for (const acId of acceptanceIds) {
+      const score = calculateRelationScore(0.9, 0.88, 1, false);
+      pushEdgeIfMissing(graph, tcId, acId, 'VALIDATES', 'strong', score, 0.9, 1, false, ['test-case-mapping-only']);
+    }
+    for (const brId of businessRuleIds) {
+      const score = calculateRelationScore(0.88, 0.86, 1, false);
+      pushEdgeIfMissing(graph, tcId, brId, 'PROVES_PROTECTION_OF', 'strong', score, 0.88, 1, false, ['test-case-mapping-only']);
+    }
+    for (const opId of operationIds) {
+      const score = calculateRelationScore(0.86, 0.84, 1, false);
+      pushEdgeIfMissing(graph, tcId, opId, 'TESTS_OPERATION', 'strong', score, 0.86, 1, false, ['test-case-mapping-only']);
+    }
+  }
+}
+
+function appendDefectMappingOnly(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): void {
+  const extracted = extractEnterpriseNodesFromItem(item);
+  const defectNames = extracted.get('bug') ?? [];
+  const userStoryNames = extracted.get('user_story') ?? [];
+  const businessRuleNames = extracted.get('business_rule') ?? [];
+  const operationNames = extracted.get('system_operation') ?? [];
+  const testCaseNames = extracted.get('test_case') ?? [];
+
+  const fallbackDefect =
+    pickMeaningfulLabel(item.externalId, item.title) ??
+    `Defect ${(item.id || 'item').slice(-6).toUpperCase()}`;
+  const resolvedDefects = defectNames.length > 0 ? defectNames : [fallbackDefect];
+
+  const defectNodeIds: string[] = [];
+  for (const defectName of resolvedDefects) {
+    const defectId = `${nodeTypeToPrefix('bug')}:${slugify(defectName)}`;
+    defectNodeIds.push(defectId);
+    pushNodeIfMissing(graph, {
+      id: defectId,
+      label: defectName,
+      type: 'bug',
+      group: ENTERPRISE_NODE_LABELS.bug,
+      score: 0.86,
+      evidence: ['defect-mapping-only'],
+    });
+  }
+
+  const userStoryIds = findExistingNodeIdsByType(graph, 'user_story', userStoryNames);
+  const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
+  const operationIds = findExistingNodeIdsByType(graph, 'system_operation', operationNames);
+  const testCaseIds = findExistingNodeIdsByType(graph, 'test_case', testCaseNames);
+
+  for (const defectId of defectNodeIds) {
+    for (const usId of userStoryIds) {
+      const score = calculateRelationScore(0.9, 0.88, 1, false);
+      pushEdgeIfMissing(graph, defectId, usId, 'FOUND_IN', 'strong', score, 0.9, 1, false, ['defect-mapping-only']);
+    }
+    for (const brId of businessRuleIds) {
+      const score = calculateRelationScore(0.88, 0.86, 1, false);
+      pushEdgeIfMissing(graph, defectId, brId, 'VIOLATES', 'strong', score, 0.88, 1, false, ['defect-mapping-only']);
+    }
+    for (const opId of operationIds) {
+      const score = calculateRelationScore(0.86, 0.84, 1, false);
+      pushEdgeIfMissing(graph, defectId, opId, 'BROKE', 'strong', score, 0.86, 1, false, ['defect-mapping-only']);
+    }
+    for (const tcId of testCaseIds) {
+      const score = calculateRelationScore(0.86, 0.84, 1, false);
+      pushEdgeIfMissing(graph, defectId, tcId, 'REVEALED_BY', 'strong', score, 0.86, 1, false, ['defect-mapping-only']);
+    }
+  }
+}
+
+function processConstrainedItemClass(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): void {
+  const cls = inferExtractionClass(item);
+  if (cls === 'user_story') {
+    appendUserStoryMappingOnly(graph, item);
+    return;
+  }
+  if (cls === 'test_case') {
+    appendTestCaseMappingOnly(graph, item);
+    return;
+  }
+  if (cls === 'defect') {
+    appendDefectMappingOnly(graph, item);
+    return;
+  }
+}
+
+async function appendEnterpriseExtractionForItems(
+  graph: KnowledgeGraph,
+  items: KnowledgeItem[],
+  projectId: string,
+  scope: string,
+): Promise<void> {
+  if (items.length === 0) return;
+
+  const llmEligibleItems = items.filter(
+    (item) => normalizeContentType(item.contentType) !== 'test_case',
+  );
+  const llmFingerprint = buildGraphFingerprint(llmEligibleItems, []);
+  const extractionCacheKey = `${projectId}::extraction::${EXTRACTION_PROMPT_VERSION}::${scope}::${llmFingerprint}`;
+  let llmResults = llmExtractionCache.get(extractionCacheKey);
+
+  if (!llmResults) {
+    llmResults = llmEligibleItems.length > 0
+      ? await getLLMExtractionForItems(llmEligibleItems)
+      : [];
+    llmExtractionCache.set(extractionCacheKey, llmResults);
+  }
+
+  if (llmResults.length > 0) {
+    for (const llmResult of llmResults) {
+      appendLLMOntologyToGraph(graph, llmResult);
+    }
+  } else {
+    console.warn('[Knowledge Graph] LLM extraction returned no results for scope; relying on deterministic extraction.', {
+      scope,
+      projectId,
+      itemCount: items.length,
+    });
+  }
+
+  for (const item of items) {
+    appendEnterpriseOntology(graph, item);
+  }
+
+  attachDocumentLevelEnterpriseEdges(graph, items);
 }
 
 function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]): void {
@@ -3388,48 +4152,56 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     getTraceLinks(projectId),
   ]);
   const items = itemsResponse.items;
-  const llmEligibleItems = items.filter((item) => normalizeContentType(item.contentType) !== 'test_case');
+  const enterpriseSpecItems = items.filter(
+    (item) => inferExtractionClass(item) === 'enterprise_spec',
+  );
+  const constrainedItems = items.filter((item) => {
+    const cls = inferExtractionClass(item);
+    return cls === 'user_story' || cls === 'test_case' || cls === 'defect';
+  });
 
   const graphFingerprint = buildGraphFingerprint(items, links);
   const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
   const cachedGraph = graphBuildCache.get(graphCacheKey);
   if (cachedGraph) return cachedGraph;
 
-  // ── LLM-based enterprise ontology extraction ─────────────────────────────
-  // Cache key includes EXTRACTION_PROMPT_VERSION so any prompt change automatically
-  // bypasses old cached results without requiring a manual cache wipe.
-  const llmFingerprint = buildGraphFingerprint(llmEligibleItems, links);
-  const extractionCacheKey = `${projectId}::extraction::${EXTRACTION_PROMPT_VERSION}::${llmFingerprint}`;
-  let llmResults = llmExtractionCache.get(extractionCacheKey);
-
-  if (!llmResults) {
-    llmResults = llmEligibleItems.length > 0 ? await getLLMExtractionForItems(llmEligibleItems) : [];
-    llmExtractionCache.set(extractionCacheKey, llmResults);
-  }
-
   const graph: KnowledgeGraph = { nodes: [], edges: [] };
 
-  if (llmResults.length > 0) {
-    // Use LLM-extracted nodes and edges
-    for (const llmResult of llmResults) {
-      appendLLMOntologyToGraph(graph, llmResult);
-    }
+  // Stage 1: Build baseline enterprise ontology ONLY from enterprise specification documents.
+  await appendEnterpriseExtractionForItems(
+    graph,
+    enterpriseSpecItems,
+    projectId,
+    'base-enterprise-spec',
+  );
 
-    // Always supplement with deterministic enterprise regex extraction to recover
-    // any node types the LLM omitted in a given run.
-    for (const item of items) {
-      appendEnterpriseOntology(graph, item);
-    }
+  const hasEnterpriseBaseline = graph.nodes.some(
+    (node) =>
+      node.type === 'business_capability' ||
+      node.type === 'business_rule' ||
+      node.type === 'entity' ||
+      node.type === 'role',
+  );
 
-    attachDocumentLevelEnterpriseEdges(graph, items);
-  } else {
-    // Fallback to regex-based extraction if LLM is unavailable
-    console.warn('[Knowledge Graph] LLM extraction returned no results, falling back to regex extraction.');
-    for (const item of items) {
-      appendEnterpriseOntology(graph, item);
-    }
+  console.info('[KnowledgeGraph] constrained-item processing mode', {
+    projectId,
+    enterpriseSpecCount: enterpriseSpecItems.length,
+    constrainedCount: constrainedItems.length,
+    hasEnterpriseBaseline,
+  });
 
-    attachDocumentLevelEnterpriseEdges(graph, items);
+  if (constrainedItems.length > 0) {
+    // Stage 2: Constrained classes must only map within their allowed relation families.
+    // If no enterprise baseline exists, constrained classes can only contribute their own nodes.
+    for (const item of constrainedItems) {
+      const cls = inferExtractionClass(item);
+      if (!hasEnterpriseBaseline && cls !== 'user_story') {
+        // Without baseline, test case/defect can only materialize their own node identity.
+        processConstrainedItemClass(graph, item);
+        continue;
+      }
+      processConstrainedItemClass(graph, item);
+    }
   }
 
   attachTraceLinks(graph, links);
