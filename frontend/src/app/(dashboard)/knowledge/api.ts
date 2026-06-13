@@ -3,10 +3,8 @@
  *
  * All KB operations go through the ZenseAI.QI backend proxy
  * (`/api/kb/proxy/...` for JSON, `/api/kb/upload-proxy/...` for multipart).
- * The backend injects the tenant's embedding integration server-side, so the
- * browser never sends raw embedding API keys.
+ * The backend injects tenant-scoped integration credentials server-side.
  */
-
 import type {
   Project,
   ProjectStats,
@@ -127,7 +125,6 @@ function deriveFallbackLabelsFromEntityModel(entityModel: unknown): {
       if (!isAmbiguousModuleLabel(moduleLabel)) moduleCandidates.push(moduleLabel);
       continue;
     }
-
     if (
       type === 'system_operation' ||
       type === 'systemoperation' ||
@@ -211,8 +208,7 @@ async function fetchApi<T>(
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
-      throw new Error(error.detail || error.message || `HTTP ${response.status}`);
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
 
     const data = await response.json();
@@ -1651,8 +1647,8 @@ const graphBuildCache = new Map<string, KnowledgeGraph>();
 
 // Bump this string whenever the LLM extraction prompt changes significantly.
 // This automatically invalidates all cached extraction results from older prompt versions.
-const EXTRACTION_PROMPT_VERSION = 'v11';
-const GRAPH_BUILD_VERSION = 'v8';
+const EXTRACTION_PROMPT_VERSION = 'v18';
+const GRAPH_BUILD_VERSION = 'v15';
 
 function buildLLMNormalizationFingerprint(items: KnowledgeItem[]): string {
   return items
@@ -1738,7 +1734,7 @@ async function runLLMNormalizationBatch(
               + '- (SystemOperation)-[:EXPOSED_AS]->(API): operation consumed via API\n'
               + '- (Entity)-[:HAS_STATE]->(State): entity has lifecycle state\n'
               + '- (UserStory)-[:HAS_AC]->(AcceptanceCriterion): story has acceptance criteria\n'
-              + '- (UserStory)-[:IMPLEMENTS]->(BusinessCapability): story realizes capability\n'
+              + '- (UserStory)-[:IMPLEMENTS]->(BusinessRule): story is governed by business rule\n'
               + '- (AcceptanceCriterion)-[:BINDS_TO {confidence:X}]->(BusinessRule): criterion validates rule (0..1 confidence)\n'
               + '- (AcceptanceCriterion)-[:TRIGGERS]->(SystemOperation): criterion exercises operation\n'
               + '- (TestCase)-[:TESTS]->(UserStory): test validates story\n'
@@ -1859,7 +1855,7 @@ async function runLLMEnterpriseExtractionBatch(
             + '  SystemOperation -[EXPOSED_AS]-> API\n'
             + '  Entity -[HAS_STATE]-> State\n'
             + '  UserStory -[HAS_AC]-> AcceptanceCriteria\n'
-            + '  UserStory -[IMPLEMENTS]-> BusinessCapability\n'
+            + '  UserStory -[IMPLEMENTS]-> BusinessRule\n'
             + '  AcceptanceCriteria -[BINDS_TO]-> BusinessRule\n'
             + '  AcceptanceCriteria -[TRIGGERS]-> SystemOperation\n'
             + '  TestCase -[TESTS]-> UserStory\n'
@@ -1906,6 +1902,8 @@ async function runLLMEnterpriseExtractionBatch(
             '  FORBIDDEN node types: BusinessCapability, BusinessRule, Entity, Role, State, SystemOperation, API, BusinessProcess, Configuration.',
             '  ALLOWED edges       : HAS_AC (UserStory → AcceptanceCriteria) ONLY.',
             '  DO NOT extract, infer, or create any other node type even if mentioned in the text.',
+            '  IMPORTANT: Extract ALL distinct User Stories from the full document chunk, not just the first one.',
+            '  IMPORTANT: For each extracted User Story, extract ALL relevant Acceptance Criteria and emit complete HAS_AC edges.',
 
             'For TEST_CASE_DOCUMENT items:',
             '  ALLOWED node types  : TestCase ONLY (plus references to existing UserStory/AcceptanceCriteria/BusinessRule/SystemOperation by label).',
@@ -2036,6 +2034,205 @@ async function getLLMExtractionForItems(items: KnowledgeItem[]): Promise<LLMExtr
   }
 
   return allResults;
+}
+
+type LLMUserStoryAcExtraction = {
+  stories: string[];
+  acceptanceCriteria: string[];
+  hasAcPairs: Array<{ storyLabel: string; acLabel: string }>;
+};
+
+async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUserStoryAcExtraction> {
+  const content = (item.content ?? '').trim();
+  if (content.length < 30) {
+    return { stories: [], acceptanceCriteria: [], hasAcPairs: [] };
+  }
+
+  try {
+    const makeChunks = (text: string): string[] => {
+      const MAX_CHUNK = 7000;
+      const OVERLAP = 900;
+      const MAX_CHUNKS = 6;
+      if (text.length <= MAX_CHUNK) return [text];
+
+      const chunks: string[] = [];
+      let start = 0;
+      while (start < text.length && chunks.length < MAX_CHUNKS) {
+        const end = Math.min(text.length, start + MAX_CHUNK);
+        chunks.push(text.slice(start, end));
+        if (end >= text.length) break;
+        start = Math.max(0, end - OVERLAP);
+      }
+      return chunks;
+    };
+
+    const chunkPayloads = makeChunks(content);
+    const stories: string[] = [];
+    const acceptanceCriteria: string[] = [];
+    const hasAcPairs: Array<{ storyLabel: string; acLabel: string }> = [];
+
+    for (let idx = 0; idx < chunkPayloads.length; idx += 1) {
+      const response = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 4096,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Return STRICT JSON only. No markdown. No prose.\n'
+              + 'Extract ALL distinct User Stories and ALL Acceptance Criteria from the provided chunk.\n'
+              + 'Do not stop at first story.\n'
+              + 'Schema: {"stories":[{"story":"string","acceptanceCriteria":["string"]}]}.\n'
+              + 'Every acceptance criterion must be attached to its parent story.\n'
+              + 'Do not invent content not present in input.',
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              id: item.id,
+              title: item.title ?? '',
+              chunkIndex: idx + 1,
+              totalChunks: chunkPayloads.length,
+              content: chunkPayloads[idx],
+            }),
+          },
+        ],
+      });
+
+      const parsed = parseJsonObjectFromText(response.content) as {
+        stories?: Array<{ story?: string; acceptanceCriteria?: string[] }>;
+      } | null;
+
+      if (!parsed || !Array.isArray(parsed.stories)) continue;
+
+      console.info('[KG][US-LLM] chunk parse', {
+        itemId: item.id,
+        chunkIndex: idx + 1,
+        totalChunks: chunkPayloads.length,
+        extractedStories: parsed.stories.length,
+      });
+
+      for (const row of parsed.stories) {
+        const storyRaw = sanitizeLabelCandidate(asString(row?.story));
+        const storyLabel = storyRaw ? titleCase(normalizeToken(storyRaw)) : '';
+        if (!storyLabel || isGenericLabel(storyLabel)) continue;
+        stories.push(storyLabel);
+
+        const acList = Array.isArray(row?.acceptanceCriteria)
+          ? row.acceptanceCriteria
+          : [];
+
+        for (const ac of acList) {
+          const acRaw = sanitizeLabelCandidate(asString(ac));
+          const acLabel = acRaw ? titleCase(normalizeToken(acRaw)) : '';
+          if (!acLabel || isGenericLabel(acLabel)) continue;
+          acceptanceCriteria.push(acLabel);
+          hasAcPairs.push({ storyLabel, acLabel });
+        }
+      }
+    }
+
+    return {
+      stories: Array.from(new Set(stories)).slice(0, 40),
+      acceptanceCriteria: Array.from(new Set(acceptanceCriteria)).slice(0, 120),
+      hasAcPairs,
+    };
+  } catch (error) {
+    console.warn('[Knowledge Graph] User-story LLM extraction failed.', {
+      itemId: item.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { stories: [], acceptanceCriteria: [], hasAcPairs: [] };
+  }
+}
+
+function mergeUserStoryChunkItems(items: KnowledgeItem[]): KnowledgeItem[] {
+  const merged: KnowledgeItem[] = [];
+  const grouped = new Map<string, { seed: KnowledgeItem; contentParts: string[]; count: number }>();
+  const passthrough: KnowledgeItem[] = [];
+
+  const isChunkedTitle = (title: string | null | undefined): boolean => {
+    const value = title ?? '';
+    return /\[\s*\d+\s*\/\s*\d+\s*\]\s*$/i.test(value);
+  };
+
+  const looksLikeUserStoryDoc = (item: KnowledgeItem): boolean => {
+    const cls = inferExtractionClass(item);
+    if (cls === 'user_story') return true;
+    const title = normalizeToken(item.title ?? '');
+    const external = normalizeToken(item.externalId ?? '');
+    const meta = normalizeToken(JSON.stringify(item.metadata ?? {}));
+    const blob = `${title} ${external} ${meta}`;
+    return /\buser\s*story\b|\bus[-_\s]?\d+\b|\bstory[-_\s]?\d+\b/i.test(blob);
+  };
+
+  for (const item of items) {
+    const shouldMerge = looksLikeUserStoryDoc(item) || isChunkedTitle(item.title);
+    if (!shouldMerge) {
+      passthrough.push(item);
+      continue;
+    }
+
+    const stem = getDocumentStem(item);
+    const groupKey = normalizeCompact(stem ?? item.externalId ?? item.title ?? item.id);
+    if (!groupKey) {
+      passthrough.push(item);
+      continue;
+    }
+
+    const current = grouped.get(groupKey);
+    if (!current) {
+      grouped.set(groupKey, {
+        seed: item,
+        contentParts: [(item.content ?? '').trim()].filter(Boolean),
+        count: 1,
+      });
+      continue;
+    }
+
+    const part = (item.content ?? '').trim();
+    if (part) current.contentParts.push(part);
+    current.count += 1;
+  }
+
+  for (const group of grouped.values()) {
+    if (group.count <= 1) {
+      merged.push(group.seed);
+      continue;
+    }
+
+    const dedupedParts: string[] = [];
+    const seen = new Set<string>();
+    for (const part of group.contentParts) {
+      const key = normalizeCompact(part);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      dedupedParts.push(part);
+    }
+
+    const mergedContent = dedupedParts.join('\n\n');
+    const mergedTitle = simplifyDocName(group.seed.title) ?? group.seed.title;
+    const mergedMetadata = {
+      ...(group.seed.metadata ?? {}),
+      mergedChunkCount: group.count,
+    };
+
+    merged.push({
+      ...group.seed,
+      title: mergedTitle,
+      content: mergedContent,
+      metadata: mergedMetadata,
+    });
+
+    console.info('[KnowledgeGraph] merged user-story chunks', {
+      itemId: group.seed.id,
+      title: mergedTitle,
+      chunkCount: group.count,
+      mergedContentLength: mergedContent.length,
+    });
+  }
+
+  return [...passthrough, ...merged];
 }
 
 async function normalizeAmbiguousLabelsWithLLM(
@@ -2563,7 +2760,7 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
 
   const title = normalizeToken(item.title ?? '');
   const external = normalizeToken(item.externalId ?? '');
-  const rawContent = (item.content ?? '').slice(0, 1200);
+  const rawContent = (item.content ?? '').slice(0, 12000);
   const content = normalizeToken(rawContent);
   const blob = `${title} ${external} ${content}`;
 
@@ -2580,11 +2777,15 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
   const givenWhenThen = (rawContent.match(/\b(given|when|then)\b/gi) ?? []).length;
   const userStoryHeading = /\b(user\s+stor(?:y|ies)|acceptance\s+criteria)\b/i.test(rawContent);
   const multipleAcLines = (rawContent.match(/\bgiven\b/gi) ?? []).length >= 2;
+  const userStoryIdCount = (rawContent.match(/\b(?:US|STORY)[-_\s]?\d{1,8}\b/gi) ?? []).length;
+  const storyHeadingCount = (rawContent.match(/\buser\s*story\s*[:#\-]?\s*\d*\b/gi) ?? []).length;
 
   if (
     asAUserPattern.test(rawContent) ||
     (givenWhenThen >= 4 && userStoryHeading) ||
-    (multipleAcLines && userStoryHeading)
+    (multipleAcLines && userStoryHeading) ||
+    userStoryIdCount >= 2 ||
+    (storyHeadingCount >= 2 && userStoryHeading)
   ) {
     return 'user_story';
   }
@@ -3025,7 +3226,7 @@ const ENTERPRISE_EDGE_RULES: EnterpriseEdgeRule[] = [
 
   // Story Structure
   { sourceType: 'user_story', relation: 'HAS_AC', targetType: 'acceptance_criteria' },
-  { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_capability' },
+  { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_rule' },
 
   // AC Binding (with confidence score)
   { sourceType: 'acceptance_criteria', relation: 'BINDS_TO', targetType: 'business_rule' },
@@ -3236,7 +3437,7 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
         const cleaned = raw.replace(/^[-*•\d.()\s]+/, '').trim();
         if (cleaned.length < 16 || cleaned.length > 360) continue;
         const normalized = titleCase(normalizeToken(cleaned));
-        if (!normalized || isLowQualityLabel(normalized)) continue;
+        if (!normalized || isGenericLabel(normalized)) continue;
         matches.push(normalized);
       }
     }
@@ -3374,15 +3575,29 @@ function appendEnterpriseOntology(
   }
 }
 
-function appendUserStoryMappingOnly(
+async function appendUserStoryMappingOnly(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
-): void {
-  const extracted = extractEnterpriseNodesFromItem(item);
+): Promise<void> {
+  console.warn('🔴 [US-MAPPING] START EXTRACT FOR ITEM:', item.id, item.title);
+  const llmStoryAc = await extractUserStoryAndAcWithLLM(item);
+  console.warn('🔴 [US-MAPPING] EXTRACTED STORIES:', llmStoryAc.stories);
+  console.warn('🔴 [US-MAPPING] EXTRACTED ACS:', llmStoryAc.acceptanceCriteria);
 
-  const storyNames = extracted.get('user_story') ?? [];
-  const acceptanceCriteriaNames = extracted.get('acceptance_criteria') ?? [];
-  const capabilityNames = extracted.get('business_capability') ?? [];
+  console.info('[KG][US-MAP] extraction summary', {
+    itemId: item.id,
+    title: item.title,
+    storyCount: llmStoryAc.stories.length,
+    acCount: llmStoryAc.acceptanceCriteria.length,
+    hasAcPairCount: llmStoryAc.hasAcPairs.length,
+    storyPreview: llmStoryAc.stories.slice(0, 4),
+  });
+
+  const businessRuleNames: string[] = [];
+
+  const storyNames = Array.from(new Set(llmStoryAc.stories)).filter(Boolean);
+
+  const acceptanceCriteriaNames = Array.from(new Set(llmStoryAc.acceptanceCriteria)).filter(Boolean);
 
   const extractAcceptanceCriteriaFromStory = (content: string): string[] => {
     const text = content ?? '';
@@ -3426,9 +3641,9 @@ function appendUserStoryMappingOnly(
     return Array.from(new Set(results)).slice(0, 14);
   };
 
-  const inferCapabilityCandidatesFromStory = (): string[] => {
-    const existingCapabilityNodes = graph.nodes.filter((node) => node.type === 'business_capability');
-    if (existingCapabilityNodes.length === 0) return [];
+  const inferBusinessRuleCandidatesFromStory = (): string[] => {
+    const existingBusinessRuleNodes = graph.nodes.filter((node) => node.type === 'business_rule');
+    if (existingBusinessRuleNodes.length === 0) return [];
 
     const contextText = [
       ...storyNames,
@@ -3439,7 +3654,7 @@ function appendUserStoryMappingOnly(
     const contextTokens = businessCapabilityTokenSet(contextText);
     if (contextTokens.size === 0) return [];
 
-    const scored = existingCapabilityNodes
+    const scored = existingBusinessRuleNodes
       .map((node) => {
         const nodeTokens = businessCapabilityTokenSet(node.label);
         if (nodeTokens.size === 0) return { id: node.id, score: 0 };
@@ -3457,9 +3672,9 @@ function appendUserStoryMappingOnly(
 
     if (scored.length > 0) return scored;
 
-    // If there is exactly one capability in graph, use it as deterministic fallback.
-    if (existingCapabilityNodes.length === 1) {
-      return [existingCapabilityNodes[0].id];
+    // If there is exactly one business rule in graph, use it as deterministic fallback.
+    if (existingBusinessRuleNodes.length === 1) {
+      return [existingBusinessRuleNodes[0].id];
     }
 
     return [];
@@ -3468,6 +3683,12 @@ function appendUserStoryMappingOnly(
   const normalizeUserStoryId = (raw: string | null | undefined): string | null => {
     const value = asString(raw);
     if (!value) return null;
+    const embedded = value.match(/\b(US|STORY)[-_\s]?\d{1,8}\b/i)?.[0];
+    if (embedded) {
+      const token = embedded.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+      if (/^US-?\d+$/i.test(token)) return token.replace(/^US/, 'US-').replace(/^US--/, 'US-');
+      if (/^STORY-?\d+$/i.test(token)) return token.replace(/^STORY/, 'US-').replace(/^US--/, 'US-');
+    }
     const token = value.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
     if (/^US-?\d+$/i.test(token)) return token.replace(/^US/, 'US-').replace(/^US--/, 'US-');
     if (/^STORY-?\d+$/i.test(token)) return token.replace(/^STORY/, 'US-').replace(/^US--/, 'US-');
@@ -3492,30 +3713,56 @@ function appendUserStoryMappingOnly(
       if (picked.length >= 2) {
         return picked.map((token) => token.charAt(0).toUpperCase() + token.slice(1)).join(' ');
       }
+
+      const normalizedRaw = titleCase(normalizeToken(raw));
+      if (normalizedRaw) {
+        return normalizedRaw.split(/\s+/).slice(0, 6).join(' ');
+      }
     }
     return 'Story Summary';
   };
 
-  const explicitStoryId =
-    storyNames.map((name) => normalizeUserStoryId(name)).find((value): value is string => Boolean(value)) ??
-    normalizeUserStoryId(item.externalId) ??
-    `US-${(item.id || 'item').slice(-6).toUpperCase()}`;
+  const storySeedsRaw = storyNames;
 
-  const storyDescription = toShortStorySummary(
-    storyNames.find((name) => !normalizeUserStoryId(name)),
-    item.title,
-    (item.content ?? '').slice(0, 500),
-  );
+  const storySeeds: string[] = [];
+  const seenStorySeedKeys = new Set<string>();
+  for (const seed of storySeedsRaw) {
+    const normalizedSeed = titleCase(normalizeToken(seed));
+    if (!normalizedSeed || isGenericLabel(normalizedSeed)) continue;
+    const key = normalizeCompact(normalizedSeed);
+    if (!key || seenStorySeedKeys.has(key)) continue;
+    seenStorySeedKeys.add(key);
+    storySeeds.push(normalizedSeed);
+  }
 
-  const resolvedStoryNames = [`${explicitStoryId} - ${storyDescription}`];
+  type StoryRecord = {
+    ordinalId: string;
+    label: string;
+    nodeId: string;
+    seed: string;
+    summary: string;
+  };
+
+  const storyRecords: StoryRecord[] = storySeeds.map((seed, index) => {
+    const ordinalId = `US${index + 1}`;
+    const summary = toShortStorySummary(
+      seed,
+      item.title,
+      (item.content ?? '').slice(0, 500),
+    );
+    const label = `${ordinalId} - ${summary}`;
+    const nodeId = `${nodeTypeToPrefix('user_story')}:${slugify(`${item.id}-us-${index + 1}`)}`;
+    return { ordinalId, label, nodeId, seed, summary };
+  });
+
+  const resolvedStoryNames = storyRecords.map((record) => record.label);
 
   const userStoryNodeIds: string[] = [];
-  for (const storyName of resolvedStoryNames) {
-    const storyId = `${nodeTypeToPrefix('user_story')}:${slugify(explicitStoryId)}`;
-    userStoryNodeIds.push(storyId);
+  for (const record of storyRecords) {
+    userStoryNodeIds.push(record.nodeId);
     pushNodeIfMissing(graph, {
-      id: storyId,
-      label: storyName,
+      id: record.nodeId,
+      label: record.label,
       type: 'user_story',
       group: ENTERPRISE_NODE_LABELS.user_story,
       score: 0.86,
@@ -3523,9 +3770,7 @@ function appendUserStoryMappingOnly(
     });
   }
 
-  const resolvedAcceptanceCriteria = acceptanceCriteriaNames.length > 0
-    ? acceptanceCriteriaNames
-    : extractAcceptanceCriteriaFromStory(item.content ?? '');
+  const resolvedAcceptanceCriteria = Array.from(new Set(acceptanceCriteriaNames));
 
   const acceptanceNodeIds: string[] = [];
   for (const acName of resolvedAcceptanceCriteria) {
@@ -3541,62 +3786,96 @@ function appendUserStoryMappingOnly(
     });
   }
 
-  // Ensure at least one AC node exists so HAS_AC relation is always represented.
-  if (acceptanceNodeIds.length === 0) {
-    const fallbackAcLabel = `Acceptance Criteria For ${resolvedStoryNames[0]}`;
-    const fallbackAcId = `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(fallbackAcLabel)}`;
-    acceptanceNodeIds.push(fallbackAcId);
-    pushNodeIfMissing(graph, {
-      id: fallbackAcId,
-      label: fallbackAcLabel,
-      type: 'acceptance_criteria',
-      group: ENTERPRISE_NODE_LABELS.acceptance_criteria,
-      score: 0.72,
-      evidence: ['user-story-fallback-acceptance-criteria'],
-    });
-  }
+  // No synthetic fallback AC node: only show LLM-extracted acceptance criteria.
 
-  for (const storyId of userStoryNodeIds) {
-    for (const acId of acceptanceNodeIds) {
+  const storyNodeByLabel = new Map<string, string>();
+  storyRecords.forEach((record) => {
+    const fullLabelKey = normalizeCompact(record.label);
+    const seedKey = normalizeCompact(record.seed);
+    const summaryKey = normalizeCompact(record.summary);
+    if (fullLabelKey) storyNodeByLabel.set(fullLabelKey, record.nodeId);
+    if (seedKey) storyNodeByLabel.set(seedKey, record.nodeId);
+    if (summaryKey) storyNodeByLabel.set(summaryKey, record.nodeId);
+  });
+
+  const acNodeByLabel = new Map<string, string>();
+  resolvedAcceptanceCriteria.forEach((acLabel, idx) => {
+    const key = normalizeCompact(acLabel);
+    if (!key) return;
+    acNodeByLabel.set(key, acceptanceNodeIds[idx]);
+  });
+
+  const llmHasAcLinks = llmStoryAc.hasAcPairs
+    .map((pair) => {
+      const storyKey = normalizeCompact(pair.storyLabel);
+      const acKey = normalizeCompact(pair.acLabel);
+      if (!storyKey || !acKey) return null;
+      const storyId = storyNodeByLabel.get(storyKey);
+      const acId = acNodeByLabel.get(acKey);
+      if (!storyId || !acId) return null;
+      return { storyId, acId };
+    })
+    .filter((value): value is { storyId: string; acId: string } => Boolean(value));
+
+  if (llmHasAcLinks.length > 0) {
+    for (const link of llmHasAcLinks) {
       const score = calculateRelationScore(0.9, 0.9, 1, false);
       pushEdgeIfMissing(
         graph,
-        storyId,
-        acId,
+        link.storyId,
+        link.acId,
         'HAS_AC',
         'strong',
         score,
         0.9,
         1,
         false,
-        ['user-story-mapping-only'],
+        ['user-story-mapping-only', 'llm-has-ac-link'],
       );
+    }
+  } else {
+    for (const storyId of userStoryNodeIds) {
+      for (const acId of acceptanceNodeIds) {
+        const score = calculateRelationScore(0.9, 0.9, 1, false);
+        pushEdgeIfMissing(
+          graph,
+          storyId,
+          acId,
+          'HAS_AC',
+          'strong',
+          score,
+          0.9,
+          1,
+          false,
+          ['user-story-mapping-only'],
+        );
+      }
     }
   }
 
-  const existingCapabilityNodes = graph.nodes.filter(
-    (node) => node.type === 'business_capability',
+  const existingBusinessRuleNodes = graph.nodes.filter(
+    (node) => node.type === 'business_rule',
   );
-  const mappedCapabilityIds = new Set<string>();
+  const mappedBusinessRuleIds = new Set<string>();
 
-  for (const capabilityName of capabilityNames) {
-    const matched = existingCapabilityNodes.find((node) =>
-      areBusinessCapabilityLabelsEquivalent(node.label, capabilityName),
+  for (const businessRuleName of businessRuleNames) {
+    const matched = existingBusinessRuleNodes.find((node) =>
+      areBusinessCapabilityLabelsEquivalent(node.label, businessRuleName),
     );
-    if (matched) mappedCapabilityIds.add(matched.id);
+    if (matched) mappedBusinessRuleIds.add(matched.id);
   }
 
-  if (mappedCapabilityIds.size === 0) {
-    inferCapabilityCandidatesFromStory().forEach((id) => mappedCapabilityIds.add(id));
+  if (mappedBusinessRuleIds.size === 0) {
+    inferBusinessRuleCandidatesFromStory().forEach((id) => mappedBusinessRuleIds.add(id));
   }
 
   for (const storyId of userStoryNodeIds) {
-    for (const capabilityId of mappedCapabilityIds) {
+    for (const businessRuleId of mappedBusinessRuleIds) {
       const score = calculateRelationScore(0.88, 0.86, 1, false);
       pushEdgeIfMissing(
         graph,
         storyId,
-        capabilityId,
+        businessRuleId,
         'IMPLEMENTS',
         'strong',
         score,
@@ -3719,13 +3998,13 @@ function appendDefectMappingOnly(
   }
 }
 
-function processConstrainedItemClass(
+async function processConstrainedItemClass(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
-): void {
+): Promise<void> {
   const cls = inferExtractionClass(item);
   if (cls === 'user_story') {
-    appendUserStoryMappingOnly(graph, item);
+    await appendUserStoryMappingOnly(graph, item);
     return;
   }
   if (cls === 'test_case') {
@@ -4155,10 +4434,12 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   const enterpriseSpecItems = items.filter(
     (item) => inferExtractionClass(item) === 'enterprise_spec',
   );
-  const constrainedItems = items.filter((item) => {
+  const preMergedForConstrained = mergeUserStoryChunkItems(items);
+  const constrainedItemsRaw = preMergedForConstrained.filter((item) => {
     const cls = inferExtractionClass(item);
     return cls === 'user_story' || cls === 'test_case' || cls === 'defect';
   });
+  const constrainedItems = constrainedItemsRaw;
 
   const graphFingerprint = buildGraphFingerprint(items, links);
   const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
@@ -4186,6 +4467,7 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   console.info('[KnowledgeGraph] constrained-item processing mode', {
     projectId,
     enterpriseSpecCount: enterpriseSpecItems.length,
+    preMergedCount: preMergedForConstrained.length,
     constrainedCount: constrainedItems.length,
     hasEnterpriseBaseline,
   });
@@ -4197,10 +4479,10 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
       const cls = inferExtractionClass(item);
       if (!hasEnterpriseBaseline && cls !== 'user_story') {
         // Without baseline, test case/defect can only materialize their own node identity.
-        processConstrainedItemClass(graph, item);
+        await processConstrainedItemClass(graph, item);
         continue;
       }
-      processConstrainedItemClass(graph, item);
+      await processConstrainedItemClass(graph, item);
     }
   }
 
