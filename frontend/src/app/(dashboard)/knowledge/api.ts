@@ -52,6 +52,105 @@ type ValidatedLLMItem = {
   components?: string[];
 };
 
+// ── LLM Enterprise Extraction Types ──────────────────────────────────────────
+type LLMEntityNode = {
+  id: string;
+  type: string;
+  label: string;
+  confidence?: number;
+  isInferred?: boolean;
+  evidence?: string[];
+};
+
+type LLMEntityEdge = {
+  source: string;
+  target: string;
+  relation: string;
+  confidence?: number;
+  isInferred?: boolean;
+  evidence?: string[];
+};
+
+type LLMExtractionResult = {
+  id: string;
+  nodes: LLMEntityNode[];
+  edges: LLMEntityEdge[];
+};
+
+type LLMExtractionResponse = {
+  items?: Array<{
+    id: string;
+    nodes?: LLMEntityNode[];
+    edges?: LLMEntityEdge[];
+    entityModel?: {
+      nodes?: LLMEntityNode[];
+      edges?: LLMEntityEdge[];
+    };
+  }>;
+};
+
+function normalizeEntityTypeToken(value: string | null | undefined): string {
+  return normalizeToken(value ?? '').replace(/\s+/g, '_');
+}
+
+function deriveFallbackLabelsFromEntityModel(entityModel: unknown): {
+  module?: string;
+  components?: string[];
+} {
+  if (!entityModel || typeof entityModel !== 'object') return {};
+  const nodes = (entityModel as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) return {};
+
+  const moduleCandidates: string[] = [];
+  const componentCandidates: string[] = [];
+
+  for (const rawNode of nodes) {
+    if (!rawNode || typeof rawNode !== 'object') continue;
+    const node = rawNode as Record<string, unknown>;
+    const type = normalizeEntityTypeToken(asString(node.type as unknown));
+    const label = pickMeaningfulLabel(
+      asString(node.label as unknown),
+      asString(node.name as unknown),
+      asString(node.id as unknown),
+    );
+    if (!label) continue;
+
+    if (
+      type === 'business_capability' ||
+      type === 'businesscapability' ||
+      type === 'business_process' ||
+      type === 'businessprocess' ||
+      type === 'user_story' ||
+      type === 'userstory'
+    ) {
+      const moduleLabel = canonicalizeModuleLabel(label) ?? label;
+      if (!isAmbiguousModuleLabel(moduleLabel)) moduleCandidates.push(moduleLabel);
+      continue;
+    }
+
+    if (
+      type === 'system_operation' ||
+      type === 'systemoperation' ||
+      type === 'api' ||
+      type === 'entity' ||
+      type === 'configuration' ||
+      type === 'acceptance_criteria' ||
+      type === 'acceptancecriterion' ||
+      type === 'acceptance_criterion'
+    ) {
+      const componentLabel = canonicalizeComponentLabel(label) ?? label;
+      if (!isAmbiguousComponentLabel(componentLabel)) componentCandidates.push(componentLabel);
+    }
+  }
+
+  const module = pickPrimaryModuleCandidate(moduleCandidates[0] ?? null) ?? undefined;
+  const components = dedupeComponentLabels(componentCandidates).slice(0, 8);
+  return {
+    module,
+    components: components.length > 0 ? components : undefined,
+  };
+}
+
 const DEFAULT_API_BASE_URL = 'http://localhost:3001/api';
 
 function getApiBaseUrl(): string {
@@ -776,7 +875,7 @@ const NOISE_PATTERNS: RegExp[] = [
   /\b(page|pg|p)\s*[-_:]?\s*\d+\b/gi,
   /\bchunk\s*[-_:]?\s*\d+\b/gi,
   /\bsection\s*[-_:]?\s*\d+(?:\.\d+)?\b/gi,
-  /\b(?:doc|document|pdf|specification|requirements?)\b/gi,
+  /\b(?:pdf|specification)\b/gi,
   /\.(pdf|docx?|xlsx?|pptx?|txt|md)$/gi,
 ];
 
@@ -1494,20 +1593,31 @@ function validateLLMNormalizationResult(payload: unknown): ValidatedLLMItem[] {
 
   for (const row of obj.items) {
     if (!row || typeof row !== 'object') continue;
-    const entry = row as { id?: unknown; module?: unknown; components?: unknown };
+    const entry = row as {
+      id?: unknown;
+      module?: unknown;
+      components?: unknown;
+      entityModel?: unknown;
+      entity_model?: unknown;
+    };
     if (typeof entry.id !== 'string' || entry.id.trim().length === 0) continue;
 
+    const entityFallback = deriveFallbackLabelsFromEntityModel(entry.entityModel ?? entry.entity_model);
+
     const moduleCandidate = pickPrimaryModuleCandidate(
-      typeof entry.module === 'string' ? entry.module : null,
+      typeof entry.module === 'string' ? entry.module : (entityFallback.module ?? null),
     );
-    const componentCandidates = Array.isArray(entry.components)
-      ? dedupeComponentLabels(
-          entry.components
-            .filter((value): value is string => typeof value === 'string')
-            .map((value) => canonicalizeComponentLabel(value))
-            .filter((value): value is string => Boolean(value)),
-        )
-      : [];
+    const componentCandidates = dedupeComponentLabels(
+      [
+        ...(Array.isArray(entry.components)
+          ? entry.components
+              .filter((value): value is string => typeof value === 'string')
+              .map((value) => canonicalizeComponentLabel(value))
+              .filter((value): value is string => Boolean(value))
+          : []),
+        ...(entityFallback.components ?? []),
+      ],
+    );
 
     const safeModule = moduleCandidate && !isAmbiguousModuleLabel(moduleCandidate)
       ? moduleCandidate
@@ -1536,7 +1646,13 @@ function parseLLMNormalizationPayload(raw: string): LLMNormalizationResult | nul
 }
 
 const llmNormalizationCache = new Map<string, Map<string, LabelNormalization>>();
+const llmExtractionCache = new Map<string, LLMExtractionResult[]>();
 const graphBuildCache = new Map<string, KnowledgeGraph>();
+
+// Bump this string whenever the LLM extraction prompt changes significantly.
+// This automatically invalidates all cached extraction results from older prompt versions.
+const EXTRACTION_PROMPT_VERSION = 'v8';
+const GRAPH_BUILD_VERSION = 'v3';
 
 function buildLLMNormalizationFingerprint(items: KnowledgeItem[]): string {
   return items
@@ -1567,43 +1683,87 @@ async function runLLMNormalizationBatch(
     contentHead: string;
   }>,
 ): Promise<ValidatedLLMItem[]> {
-  const MAX_ATTEMPTS = 2;
+  const MAX_ATTEMPTS = 1;
   const lastErrors: string[] = [];
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const result = await apiPost<{ content: string }>('/llm/complete', {
         temperature: 0,
-        maxTokens: 900,
+        maxTokens: 3200,
         messages: [
           {
             role: 'system',
             content:
-              'You are a Senior Enterprise Solution Architect and Knowledge Graph Extraction Specialist. Return STRICT JSON only — no markdown, no prose, no comments.\n\n'
-              + 'Output schema: {"items":[{"id":"string","module":"string","components":["string"]}]}. Include only ids present in input.\n\n'
-              + 'DEFINITIONS:\n'
-              + '- Module = a business capability or functional area that can own workflows and components.\n'
-              + '- Component = a concrete UI/service/sub-process/data-handling part inside a module.\n\n'
-              + 'ALTERNATE TERMS TO TREAT AS MODULE SIGNALS:\n'
-              + '- functional area, domain area, capability, feature area, process area, sub-domain, journey stage.\n\n'
-              + 'ALTERNATE TERMS TO TREAT AS COMPONENT SIGNALS:\n'
-              + '- screen, page, form, panel, widget, service, engine, adapter, API, handler, processor, sub-process, step.\n\n'
-              + 'DOCUMENT-TYPE SCANNING GUIDANCE:\n'
-              + '- For BRD/FRD/Solution Design docs, modules are most likely in: Scope, Functional Overview, Business Capabilities, Feature List, Domain Model, Process Overview.\n'
-              + '- Components are most likely in: Module Details, UI/Screens, Technical Components, Service Design, API/Integration, Data Flow, Sequence/Workflow sections.\n'
-              + '- For User Journey / Process docs, derive modules from major journey phases and derive components from steps/sub-steps/screens/services inside each phase.\n\n'
+              'You are a Knowledge Architect specializing in enterprise knowledge modeling and structured understanding. Return STRICT JSON only — no markdown, no prose, no comments.\n\n'
+              + 'OUTPUT SCHEMA: {"items":[{"id":"string","module":"string","components":["string"],"entityModel":{"nodes":[],"edges":[],"evidence":[],"scores":{}}}]}\n\n'
+              + 'SPECIALIZATION:\n'
+              + '- Converting unstructured documentation into structured, navigable knowledge\n'
+              + '- Enterprise knowledge modeling with Business Capability, Business Rule, Entity, State, Role, SystemOperation, API taxonomies\n'
+              + '- Visual knowledge representation (mind maps, flows, dependencies, BPMN traceability)\n'
+              + '- Help humans understand complex systems, relationships, flows, and dependencies\n\n'
+              + 'TRANSFORM LIKE A KNOWLEDGE ARCHITECT:\n'
+              + '- Do NOT summarize pages blindly — extract and structure meaning\n'
+              + '- Separate facts from inferred relationships\n'
+              + '- Highlight ambiguity, conflicts, missing clarity\n'
+              + '- Prefer clarity, hierarchy, flow over raw detail\n\n'
+              + 'KNOWLEDGE TYPE CLASSIFICATION:\n'
+              + '- Conceptual (what/why): Business Capability, Entity, Business Rule, State, Role\n'
+              + '- Procedural (how/steps): SystemOperation, BusinessProcess, API\n'
+              + '- Decision-oriented (rules/conditions): BusinessRule\n'
+              + '- Requirement (user need): UserStory, AcceptanceCriteria\n'
+              + '- Validation (testing/quality): TestCase, Defect\n'
+              + '- Reference (definitions/links): Configuration, Documentation\n\n'
+              + 'ENTITY TAXONOMY & DEFINITIONS:\n'
+              + '- BusinessCapability: High-level business function (what the business does)\n'
+              + '- BusinessRule: Condition or constraint governing business logic\n'
+              + '- Entity: Core business object / data element (e.g., Customer, Policy, Order)\n'
+              + '- State: Lifecycle status of an entity (e.g., Active, Pending, Closed)\n'
+              + '- Role: Actor/user type interacting with system (e.g., Agent, Admin, Customer)\n'
+              + '- SystemOperation: System action/function performed internally (e.g., Validate, Calculate, Notify)\n'
+              + '- API: Interface enabling system-to-system communication\n'
+              + '- UserStory: Requirement from user perspective describing need\n'
+              + '- AcceptanceCriteria: Condition validating completion of a user story\n'
+              + '- TestCase: Defined validation scenario with unique identifier\n'
+              + '- Defect: Logged issue/bug identified during testing\n'
+              + '- BusinessProcess: Ordered sequence of activities achieving a business goal\n'
+              + '- Configuration: System setting or parameter controlling behavior\n\n'
+              + 'RELATION TYPES & SEMANTICS (directed):\n'
+              + '- (BusinessCapability)-[:HAS_PROCESS]->(BusinessProcess): capability composed of concrete processes\n'
+              + '- (BusinessCapability)-[:CONSTRAINED_BY]->(BusinessRule): rule limits how capability executes\n'
+              + '- (BusinessRule)-[:APPLIES_TO]->(Role): rule applies to specific role\n'
+              + '- (BusinessRule)-[:AFFECTS]->(Entity): rule modifies entity lifecycle/validation\n'
+              + '- (BusinessRule)-[:ENFORCED_VIA]->(SystemOperation): operation implements rule\n'
+              + '- (BusinessRule)-[:CONFIGURED_BY]->(Configuration): config parameter enables/disables rule\n'
+              + '- (SystemOperation)-[:EXPOSED_AS]->(API): operation consumed via API\n'
+              + '- (Entity)-[:HAS_STATE]->(State): entity has lifecycle state\n'
+              + '- (UserStory)-[:HAS_AC]->(AcceptanceCriterion): story has acceptance criteria\n'
+              + '- (UserStory)-[:IMPLEMENTS]->(BusinessCapability): story realizes capability\n'
+              + '- (AcceptanceCriterion)-[:BINDS_TO {confidence:X}]->(BusinessRule): criterion validates rule (0..1 confidence)\n'
+              + '- (AcceptanceCriterion)-[:TRIGGERS]->(SystemOperation): criterion exercises operation\n'
+              + '- (TestCase)-[:TESTS]->(UserStory): test validates story\n'
+              + '- (TestCase)-[:VALIDATES]->(AcceptanceCriterion): test proves criterion met\n'
+              + '- (TestCase)-[:PROVES_PROTECTION_OF]->(BusinessRule): test shows rule is enforced\n'
+              + '- (TestCase)-[:TESTS_OPERATION]->(SystemOperation): test exercises operation\n'
+              + '- (Defect)-[:FOUND_IN]->(UserStory): defect discovered while testing story\n'
+              + '- (Defect)-[:VIOLATES]->(BusinessRule): defect shows rule breach\n'
+              + '- (Defect)-[:BROKE]->(SystemOperation): operation failed / produced wrong result\n'
+              + '- (Defect)-[:REVEALED_BY]->(TestCase): test exposed defect\n\n'
               + 'EXTRACTION RULES:\n'
               + '- Respect scope: if In Scope / Out of Scope exists, include only In Scope entities.\n'
-              + '- Use nearest local context to map components to the correct module.\n'
-              + '- If multiple module names are variants of same concept, canonicalize to one concise business name.\n'
-              + '- Remove status/metadata/noise labels (e.g., In Progress, validation, max size, status values).\n'
-              + '- Use flow/journey context to disambiguate: infer likely module-to-module and component-to-component relationships from upstream/downstream language, then use those relationships only to pick the right module/component names.\n'
+              + '- Use nearest local context to map entities to correct module/component.\n'
+              + '- Look for explicit listings (e.g., "Business Rules:" section) first before inferring from text.\n'
+              + '- Extract IDs where present (e.g., "BR-001", "OP-123", "TC-456") and normalize to uppercase.\n'
+              + '- Calculate confidence (0..1) based on: explicit mention (1.0) > pattern+context (0.7) > inference (0.4).\n'
+              + '- Record hop count: direct extract=0, inferred from one level=1, inferred from two+ levels=2+.\n'
+              + '- Capture evidence sources (section name, keyword match, pattern type) in evidence array.\n'
               + '- Do not invent entities not grounded in input text.\n'
-              + '- If uncertain, keep best grounded candidate and avoid generic placeholders like System/Application/Module/Component.\n',
+              + '- Avoid generic placeholders (System, Application, Module, Component). Use precise business/technical names.\n'
+              + '- If uncertain, mark as isInferred=true and lower confidence. Include uncertainty in evidence.\n',
           },
           {
             role: 'user',
-            content: `Normalize module/component labels for these items. Apply scope-aware extraction (In Scope include, Out of Scope exclude), document-type hints, and flow-aware disambiguation for module/component naming. Keep meaning exact and avoid generic terms: ${JSON.stringify(payload)}`,
+            content: `Extract enterprise knowledge entities and relationships. For each item, identify business capabilities, rules, entities, states, roles, operations, APIs, user stories, acceptance criteria, test cases, defects, processes, and configurations. Map relations between them. Score confidence (0..1), track hops (inference depth), and provide evidence.\n\nItems to extract:\n${JSON.stringify(payload)}\n\nReturn only JSON matching schema.`,
           },
         ],
       });
@@ -1624,11 +1784,172 @@ async function runLLMNormalizationBatch(
     }
   }
 
-  console.warn('[Knowledge Graph] LLM normalization batch failed after retries.', {
+  const hasOnlyNoUsableRows =
+    lastErrors.length > 0 &&
+    lastErrors.every((entry) => entry.includes('valid JSON but no usable rows'));
+
+  if (!hasOnlyNoUsableRows) {
+    console.warn('[Knowledge Graph] LLM normalization batch failed after retries.', {
+      attempts: MAX_ATTEMPTS,
+      detail: lastErrors,
+    });
+  }
+  return [];
+}
+
+async function runLLMEnterpriseExtractionBatch(
+  payload: Array<{
+    id: string;
+    title: string;
+    contentType: string;
+    content: string;
+  }>,
+): Promise<LLMExtractionResult[]> {
+  const MAX_ATTEMPTS = 2;
+  const lastErrors: string[] = [];
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  try {
+    const result = await apiPost<{ content: string }>('/llm/complete', {
+      temperature: 0,
+      maxTokens: 4096,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a Knowledge Architect specializing in enterprise knowledge modeling. Return STRICT JSON only — no markdown, no prose, no comments.\n\n'
+            + 'OUTPUT SCHEMA: {"items":[{"id":"string","nodes":[{"id":"string","type":"string","label":"string","confidence":1.0,"isInferred":false,"evidence":["string"]}],"edges":[{"source":"node-id","target":"node-id","relation":"string","confidence":1.0,"isInferred":false,"evidence":["string"]}]}]}\n\n'
+            + 'NODE TYPES (use exact strings):\n'
+            + '  BusinessCapability — A distinct business function or feature the system enables for end users (what the business does or offers). Must represent a user-visible outcome, not a component, engine, service, or screen.\n'
+            + '  BusinessProcess    — An end-to-end flow or sequence of steps described in the document (e.g., a numbered list of activities, an onboarding journey, a workflow). Only extract if an ordered sequence is explicitly described.\n'
+            + '  BusinessRule       — Explicit or strongly implied condition, constraint, or policy (format requirements, authentication requirements, validation criteria, approval conditions, data rules stated with "must", "shall", "only if", "required").\n'
+            + '  Role               — Named domain actors that interact with the system or its lifecycle (e.g., Customer, Reviewer, Admin, Agent). Only actors explicitly named or clearly implied.\n'
+            + '  Entity             — Business Entities (nouns representing core business objects): foundational person/place/object/concept the business tracks, stores, or acts on (e.g., Customer, Account, Application, Document, KYC Record). Must be a recognisable business noun, not a technical field or format.\n'
+            + '  State              — Status value reflecting a change in state based on an action described in the document (e.g., Submitted, Under Review, Approved, Rejected). DO NOT invent states not mentioned (e.g., Cancelled, Shipped, Failed) unless explicitly present.\n'
+            + '  SystemOperation    — Action the SYSTEM performs, expressed as a verb phrase (e.g., Validate KYC, Route For Review, Send Notification, Extract Document Data, Verify Identity, Assign Score). Labels must start with a verb. Do NOT use noun-only labels or names of UI screens/dashboards.\n'
+            + '  API                — Endpoint interface ONLY when explicit endpoint is present (HTTP verb + path or clear endpoint declaration). Zero API nodes if no endpoints are mentioned.\n'
+            + '  UserStory          — Requirement from user perspective\n'
+            + '  AcceptanceCriteria — Condition validating completion of a user story\n'
+            + '  TestCase           — Defined validation scenario (look for TC-xxx identifiers)\n'
+            + '  Defect             — Logged issue/bug (look for BUG-xxx, DEFECT-xxx identifiers)\n'
+            + '  Configuration      — System setting or parameter controlling behavior\n\n'
+            + 'DOCUMENT VOCABULARY MAPPING (important for solution design docs):\n'
+            + '  "Module Objective" heading → extract BusinessCapability from the feature-outcome sentence (e.g., "enable customer onboarding"), NOT from the module/component name itself\n'
+            + '  Numbered steps, flow descriptions ("Step 1: ...", "Phase 1:", "then", "followed by") → BusinessProcess nodes\n'
+            + '  "Responsibilities" bullet items, verbs in Sub-Components → SystemOperation nodes (verb phrase only)\n'
+            + '  "Validation Rules", "Rules-based", "must", "shall", "only if", "required" → BusinessRule nodes\n'
+            + '  "APIs" section with POST/GET/PUT/PATCH/DELETE paths → API nodes; if no endpoints exist, produce zero API nodes\n'
+            + '  "Role-based access (X, Y)", named user types in context → Role nodes\n'
+            + '  Status words clearly tied to actions in text (e.g., "changes to Approved after review") → State nodes; do NOT add lifecycle states not explicitly referenced\n'
+            + '  Named data entities, records, forms, and objects the business tracks → Entity nodes\n'
+            + '  "Dependencies: A → B", "feeds into", ordered flow diagrams → BusinessProcess + HAS_PROCESS edges\n\n'
+            + 'CLASSIFICATION EXCLUSION RULES (strict):\n'
+            + '  - Do NOT classify UI screens/pages/components as BusinessCapability, Entity, or SystemOperation (e.g., Dashboard, Portal Screen, Widget)\n'
+            + '  - Do NOT classify engines/services/modules/layers as BusinessCapability (e.g., OCR Engine, Credit Bureau Connector, Rules Engine)\n'
+            + '  - Do NOT classify raw technical fields/formats/properties as Entity (e.g., DOB, JSON, XML, CSV, request body, payload) unless explicitly defined as domain object\n'
+            + '  - SystemOperation labels must start with a verb or verb phrase; nouns-only labels are invalid for SystemOperation\n'
+            + '  - API nodes must not be inferred from operations; only from explicit endpoint text\n\n'
+            + 'RELATION TYPES (directed, use exact strings):\n'
+            + '  BusinessCapability -[HAS_PROCESS]-> BusinessProcess\n'
+            + '  BusinessCapability -[CONSTRAINED_BY]-> BusinessRule\n'
+            + '  BusinessRule -[APPLIES_TO]-> Role\n'
+            + '  BusinessRule -[AFFECTS]-> Entity\n'
+            + '  BusinessRule -[ENFORCED_VIA]-> SystemOperation\n'
+            + '  BusinessRule -[CONFIGURED_BY]-> Configuration\n'
+            + '  SystemOperation -[EXPOSED_AS]-> API\n'
+            + '  Entity -[HAS_STATE]-> State\n'
+            + '  UserStory -[HAS_AC]-> AcceptanceCriteria\n'
+            + '  UserStory -[IMPLEMENTS]-> BusinessCapability\n'
+            + '  AcceptanceCriteria -[BINDS_TO]-> BusinessRule\n'
+            + '  AcceptanceCriteria -[TRIGGERS]-> SystemOperation\n'
+            + '  TestCase -[TESTS]-> UserStory\n'
+            + '  TestCase -[VALIDATES]-> AcceptanceCriteria\n'
+            + '  TestCase -[PROVES_PROTECTION_OF]-> BusinessRule\n'
+            + '  TestCase -[TESTS_OPERATION]-> SystemOperation\n'
+            + '  Defect -[FOUND_IN]-> UserStory\n'
+            + '  Defect -[VIOLATES]-> BusinessRule\n'
+            + '  Defect -[BROKE]-> SystemOperation\n'
+            + '  Defect -[REVEALED_BY]-> TestCase\n\n'
+            + 'EXTRACTION RULES:\n'
+            + '  - Prefer explicit extractions (confidence 0.9-1.0) over inferences (confidence 0.4-0.7)\n'
+            + '  - Extract IDs where present (BR-001, TC-456, US-123) and use as node id\n'
+            + '  - For nodes without IDs, generate short stable ids (BC-1, OP-2, API-3, etc.) — use same id if same concept recurs across chunks\n'
+            + '  - Edge source/target must reference node ids defined in the same item nodes array\n'
+            + '  - evidence array: list the section name or keyword that justified this extraction\n'
+            + '  - Do NOT invent entities, states, or operations not grounded in the input text\n'
+            + '  - Do NOT use generic labels like "System", "Module", "Component" — use precise business/domain names\n'
+            + '  - State labels must reflect documented status changes only — do NOT assume lifecycle completeness\n'
+            + '  - SystemOperation labels must be verb phrases — if the verb is unclear, skip the node\n'
+            + '  - BusinessProcess nodes must be backed by a sequence or flow described in the text\n'
+            + '  - Keep node labels concise and canonical (deduplicate near-synonyms in same item)\n'
+            + '  - Do not output isolated Entity nodes without at least one relation when relation evidence exists in same chunk\n'
+            + '  - Maximum 20 nodes and 30 edges per item\n',
+        },
+        {
+          role: 'user',
+          content: `Analyze each document chunk and extract enterprise ontology nodes and relations with high precision.\n\nRules for each type:\n- BusinessCapability: business features/outcomes only (not component names, engine names, or screen names)\n- BusinessProcess: extract only when an end-to-end sequence of steps is explicitly described\n- BusinessRule: concrete constraints (authentication, format, approval, validation) stated with must/shall/only if/required\n- Entity: core domain objects the business tracks (not technical fields like DOB, JSON, payload)\n- State: status values clearly tied to a state change in the text — do NOT add assumed lifecycle states\n- SystemOperation: system-performed actions as verb phrases (Validate, Route, Extract, Assign) — nouns are invalid\n- API: only when HTTP verb + path explicitly appears in text\n- Role: only named/clearly implied actors\n\nDocument chunks:\n${JSON.stringify(payload)}\n\nReturn only JSON matching the output schema. Each item id must match input.`,
+        },
+      ],
+    });
+
+    const parsed = parseJsonObjectFromText(result.content) as LLMExtractionResponse | null;
+    if (!parsed || !Array.isArray(parsed.items)) {
+      lastErrors.push(`Attempt ${attempt}: parsed payload missing items[]`);
+      continue;
+    }
+
+    const requestedIds = new Set(payload.map((entry) => entry.id));
+    return parsed.items
+      .filter((item): item is { id: string; nodes?: LLMEntityNode[]; edges?: LLMEntityEdge[]; entityModel?: { nodes?: LLMEntityNode[]; edges?: LLMEntityEdge[] } } =>
+        Boolean(item?.id) && requestedIds.has(item.id)
+      )
+      .map((item) => ({
+        id: item.id,
+        nodes: Array.isArray(item.nodes)
+          ? item.nodes
+          : Array.isArray(item.entityModel?.nodes)
+          ? item.entityModel.nodes
+          : [],
+        edges: Array.isArray(item.edges)
+          ? item.edges
+          : Array.isArray(item.entityModel?.edges)
+          ? item.entityModel.edges
+          : [],
+      }));
+  } catch (error) {
+    lastErrors.push(`Attempt ${attempt}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  }
+
+  console.warn('[Knowledge Graph] LLM enterprise extraction batch failed after retries.', {
     attempts: MAX_ATTEMPTS,
     detail: lastErrors,
   });
   return [];
+}
+
+async function getLLMExtractionForItems(items: KnowledgeItem[]): Promise<LLMExtractionResult[]> {
+  const BATCH_SIZE = 2;
+  const allResults: LLMExtractionResult[] = [];
+
+  for (let idx = 0; idx < items.length; idx += BATCH_SIZE) {
+    const batch = items.slice(idx, idx + BATCH_SIZE);
+    const payload = batch
+      .filter((item) => (item.content ?? '').trim().length >= 30)
+      .map((item) => ({
+        id: item.id,
+        title: item.title ?? '',
+        contentType: item.contentType ?? 'unknown',
+        content: (item.content ?? '').slice(0, 1600),
+      }));
+
+    if (payload.length === 0) continue;
+
+    const batchResults = await runLLMEnterpriseExtractionBatch(payload);
+    allResults.push(...batchResults);
+  }
+
+  return allResults;
 }
 
 async function normalizeAmbiguousLabelsWithLLM(
@@ -1712,7 +2033,7 @@ function buildGraphFingerprint(items: KnowledgeItem[], links: TraceLink[]): stri
     .map((link) => [
       link.sourceId,
       link.targetId,
-      link.relationshipType,
+      link.relationship,
       link.confidence,
     ].join('|'))
     .join('||');
@@ -1723,12 +2044,31 @@ function buildGraphFingerprint(items: KnowledgeItem[], links: TraceLink[]): stri
 export function invalidateKnowledgeGraphCaches(projectId?: string): void {
   if (!projectId) {
     llmNormalizationCache.clear();
+    llmExtractionCache.clear();
     graphBuildCache.clear();
     return;
   }
 
   for (const key of Array.from(llmNormalizationCache.keys())) {
     if (key.startsWith(`${projectId}::`)) llmNormalizationCache.delete(key);
+  }
+  for (const key of Array.from(llmExtractionCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) llmExtractionCache.delete(key);
+  }
+  for (const key of Array.from(graphBuildCache.keys())) {
+    if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
+  }
+}
+
+/**
+ * Soft refresh — only clears the assembled graph cache, NOT the LLM extraction results.
+ * Use this for the UI refresh button so the graph stays stable when documents haven't changed.
+ * Use invalidateKnowledgeGraphCaches() only when new documents are ingested.
+ */
+export function invalidateGraphBuildOnly(projectId?: string): void {
+  if (!projectId) {
+    graphBuildCache.clear();
+    return;
   }
   for (const key of Array.from(graphBuildCache.keys())) {
     if (key.startsWith(`${projectId}::`)) graphBuildCache.delete(key);
@@ -1737,7 +2077,223 @@ export function invalidateKnowledgeGraphCaches(projectId?: string): void {
 
 function pushNodeIfMissing(graph: KnowledgeGraph, node: KnowledgeGraph['nodes'][number]): void {
   if (graph.nodes.some((existing) => existing.id === node.id)) return;
+
+  if (node.type === 'business_capability') {
+    const hasEquivalentCapability = graph.nodes.some((existing) => {
+      if (existing.type !== 'business_capability') return false;
+      return areBusinessCapabilityLabelsEquivalent(existing.label, node.label);
+    });
+    if (hasEquivalentCapability) return;
+  }
+
   graph.nodes.push(node);
+}
+
+function normalizeBusinessCapabilityToken(value: string): string {
+  return normalizeToken(value)
+    .replace(/\b(business|capability|capabilities|module|modules|feature|features|system|platform|application|workflow|journey|process|management)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function businessCapabilityTokenSet(value: string): Set<string> {
+  return new Set(
+    normalizeBusinessCapabilityToken(value)
+      .split(/\s+/)
+      .map((token) => token.trim())
+      .filter((token) => token.length > 1),
+  );
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  a.forEach((token) => {
+    if (b.has(token)) intersection += 1;
+  });
+  const union = a.size + b.size - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+function areBusinessCapabilityLabelsEquivalent(a: string, b: string): boolean {
+  const left = titleCase(normalizeToken(a));
+  const right = titleCase(normalizeToken(b));
+  if (!left || !right) return false;
+  if (left === right) return true;
+
+  const leftCompact = normalizeCompact(left);
+  const rightCompact = normalizeCompact(right);
+  if (!leftCompact || !rightCompact) return false;
+  if (leftCompact.includes(rightCompact) || rightCompact.includes(leftCompact)) return true;
+
+  const leftTokens = businessCapabilityTokenSet(left);
+  const rightTokens = businessCapabilityTokenSet(right);
+  return jaccardSimilarity(leftTokens, rightTokens) >= 0.8;
+}
+
+function extractRuleLikeStatements(text: string): string[] {
+  const normalizedText = text.replace(/\s+/g, ' ').trim();
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 120);
+
+  const sentenceLikeParts = normalizedText
+    .split(/(?<=[.;:])\s+|\s+-\s+|\s+•\s+|\s{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 180);
+
+  const candidates = Array.from(new Set([...lines, ...sentenceLikeParts]));
+
+  const matches: string[] = [];
+  for (const candidate of candidates) {
+    if (!/\b(must|shall|required|only if|cannot|may not|should not|mandatory|validated? by|subject to)\b/i.test(candidate)) continue;
+    const cleaned = candidate
+      .replace(/^[-*•\d.()\s]+/, '')
+      .replace(/^(rule|business rule|validation rule)\s*[:\-]\s*/i, '')
+      .replace(/^business\s+rules?\s*[:\-]\s*/i, '')
+      .trim();
+    if (cleaned.length < 12 || cleaned.length > 420) continue;
+    const normalized = titleCase(normalizeToken(cleaned));
+    if (!normalized || isLowQualityLabel(normalized)) continue;
+    matches.push(normalized);
+  }
+
+  // Fallback for flattened PDF/DOCX text where line boundaries are lost.
+  // Capture compact clauses around modal rule keywords.
+  const modalClauseRegex = /([^.!?;:\n]{0,120}\b(?:must|shall|required|only if|cannot|may not|should not|mandatory|validated? by|subject to)\b[^.!?;:\n]{0,220})/gi;
+  let modalMatch: RegExpExecArray | null;
+  while ((modalMatch = modalClauseRegex.exec(normalizedText)) !== null) {
+    const raw = asString(modalMatch[1]);
+    if (!raw) continue;
+    const cleaned = raw
+      .replace(/^[-*•\d.()\s]+/, '')
+      .replace(/^(rule|business rule|validation rule)\s*[:\-]\s*/i, '')
+      .trim();
+    if (cleaned.length < 18 || cleaned.length > 420) continue;
+    const normalized = titleCase(normalizeToken(cleaned));
+    if (!normalized || isLowQualityLabel(normalized)) continue;
+    matches.push(normalized);
+  }
+
+  return Array.from(new Set(matches)).slice(0, 12);
+}
+
+function extractBusinessRuleSectionItems(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const matches: string[] = [];
+
+  const inlineSection = text.match(/business\s+rules?\s*[:\-]\s*([\s\S]{20,1200})/i)?.[1];
+  if (inlineSection) {
+    const inlineCandidates = inlineSection
+      .split(/(?<=[.;])\s+|\s*;\s*|\s*\|\s*|\s{2,}/)
+      .map((part) => part.replace(/^[-*•\d.()\s]+/, '').trim())
+      .filter(Boolean)
+      .slice(0, 20);
+
+    for (const candidate of inlineCandidates) {
+      if (candidate.length < 8 || candidate.length > 260) continue;
+      const normalized = titleCase(normalizeToken(candidate));
+      if (!normalized || isLowQualityLabel(normalized)) continue;
+      matches.push(normalized);
+    }
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trim();
+    if (!/^(?:#+\s*)?(business\s+rules?|validation\s+rules?|rules?)\s*:?$/i.test(line)) {
+      continue;
+    }
+
+    for (let cursor = index + 1; cursor < Math.min(lines.length, index + 18); cursor += 1) {
+      const next = lines[cursor].trim();
+      if (!next) continue;
+      if (/^(?:#+\s*)?[A-Z][A-Za-z\s/&-]{2,40}\s*:?$/.test(next) && !/\b(must|shall|required|only if|cannot|may not)\b/i.test(next)) {
+        break;
+      }
+
+      const bullet = next.replace(/^[-*•\d.()\s]+/, '').trim();
+      if (bullet.length < 8 || bullet.length > 220) continue;
+      const normalized = titleCase(normalizeToken(bullet));
+      if (!normalized || isLowQualityLabel(normalized)) continue;
+      matches.push(normalized);
+    }
+  }
+
+  return Array.from(new Set(matches)).slice(0, 12);
+}
+
+function getEnterpriseDocumentKey(item: KnowledgeItem): string {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  return (
+    asString(metadata.source_file as unknown) ??
+    asString(metadata.file_name as unknown) ??
+    asString(metadata.filename as unknown) ??
+    asString(metadata.doc_name as unknown) ??
+    item.externalUrl ??
+    getDocumentStem(item) ??
+    item.externalId ??
+    item.title ??
+    item.id
+  );
+}
+
+function attachDocumentLevelEnterpriseEdges(graph: KnowledgeGraph, items: KnowledgeItem[]): void {
+  const grouped = new Map<string, Map<EnterpriseNodeKind, Set<string>>>();
+
+  for (const item of items) {
+    const documentKey = getEnterpriseDocumentKey(item);
+    if (!documentKey) continue;
+
+    let byType = grouped.get(documentKey);
+    if (!byType) {
+      byType = new Map<EnterpriseNodeKind, Set<string>>();
+      grouped.set(documentKey, byType);
+    }
+
+    const extracted = extractEnterpriseNodesFromItem(item);
+    extracted.forEach((names, type) => {
+      let ids = byType.get(type);
+      if (!ids) {
+        ids = new Set<string>();
+        byType.set(type, ids);
+      }
+
+      for (const name of names) {
+        ids.add(`${nodeTypeToPrefix(type)}:${slugify(name)}`);
+      }
+    });
+  }
+
+  grouped.forEach((byType) => {
+    ENTERPRISE_EDGE_RULES.forEach((rule) => {
+      const sources = Array.from(byType.get(rule.sourceType) ?? []);
+      const targets = Array.from(byType.get(rule.targetType) ?? []);
+      if (sources.length === 0 || targets.length === 0) return;
+
+      const pairCount = Math.min(6, Math.max(sources.length, targets.length));
+      for (let index = 0; index < pairCount; index += 1) {
+        const sourceId = sources[index % sources.length];
+        const targetId = targets[index % targets.length];
+        const confidence = rule.relation === 'BINDS_TO' ? 0.8 : 0.84;
+        const score = calculateRelationScore(confidence, 0.82, 1, true);
+        pushEdgeIfMissing(
+          graph,
+          sourceId,
+          targetId,
+          rule.relation,
+          score >= 0.7 ? 'strong' : 'weak',
+          score,
+          confidence,
+          1,
+          true,
+          ['co-extracted-same-source-document'],
+        );
+      }
+    });
+  });
 }
 
 function pushEdgeIfMissing(
@@ -1746,6 +2302,11 @@ function pushEdgeIfMissing(
   target: string,
   relationship: string,
   strength?: 'strong' | 'weak',
+  score?: number,
+  confidence?: number,
+  hops?: number,
+  isInferred?: boolean,
+  evidence?: string[],
 ): void {
   if (
     graph.edges.some(
@@ -1757,7 +2318,21 @@ function pushEdgeIfMissing(
   ) {
     return;
   }
-  graph.edges.push({ source, target, relationship, strength });
+  
+  // Calculate score if not provided
+  const finalScore = score !== undefined ? score : calculateRelationScore(confidence, strength === 'strong' ? 0.8 : 0.4, hops, isInferred);
+  
+  graph.edges.push({ 
+    source, 
+    target, 
+    relationship, 
+    strength,
+    score: finalScore,
+    confidence: confidence !== undefined ? confidence : (strength === 'strong' ? 0.85 : 0.5),
+    hops: hops ?? 1,
+    isInferred: isInferred ?? false,
+    evidence: evidence ?? [],
+  });
 }
 
 function normalizeContentType(value: string | null | undefined): ContentType {
@@ -1782,6 +2357,7 @@ function normalizeContentType(value: string | null | undefined): ContentType {
     case 'user_story':
     case 'user_stories':
     case 'story':
+    case 'userstory':
       return 'user_story';
     case 'documentation':
     case 'document':
@@ -1800,9 +2376,63 @@ function normalizeContentType(value: string | null | undefined): ContentType {
     case 'template':
       return 'template';
     case 'test_scenario':
+    case 'test_scenarios':
       return 'test_scenario';
     case 'test_data':
       return 'test_data';
+    // Enterprise Knowledge Model types
+    case 'business_capability':
+    case 'businesscapability':
+    case 'capability':
+      return 'business_capability';
+    case 'business_rule':
+    case 'businessrule':
+    case 'businessrules':
+    case 'rule':
+      return 'business_rule';
+    case 'entity':
+    case 'entities':
+    case 'business_entity':
+    case 'businessentity':
+      return 'entity';
+    case 'state':
+    case 'states':
+    case 'entity_state':
+    case 'entitystate':
+      return 'state';
+    case 'role':
+    case 'roles':
+    case 'actor':
+    case 'actors':
+      return 'role';
+    case 'system_operation':
+    case 'systemoperation':
+    case 'operation':
+    case 'operations':
+    case 'system_function':
+    case 'systemfunction':
+      return 'system_operation';
+    case 'api':
+    case 'apis':
+    case 'interface':
+    case 'interfaces':
+      return 'api';
+    case 'acceptance_criteria':
+    case 'acceptancecriteria':
+    case 'acceptance_criterion':
+    case 'acceptancecriterion':
+    case 'ac':
+      return 'acceptance_criteria';
+    case 'business_process':
+    case 'businessprocess':
+    case 'process':
+    case 'processes':
+      return 'business_process';
+    case 'configuration':
+    case 'configurations':
+    case 'config':
+    case 'configs':
+      return 'configuration';
     default:
       return 'documentation';
   }
@@ -1831,8 +2461,12 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
   if (/(story|user story)/.test(issueType)) {
     return 'user_story';
   }
-  if (/(epic|feature|requirement)/.test(issueType)) {
+  if (/(epic|feature|requirement|business capability)/.test(issueType)) {
+    if (/\b(capability|capabilities)\b/i.test(issueType)) return 'business_capability';
     return 'requirement';
+  }
+  if (/(rule|constraint|business rule)/.test(issueType)) {
+    return 'business_rule';
   }
 
   const externalToken = normalizeToken(item.externalId ?? '').replace(/\s+/g, '');
@@ -1853,6 +2487,29 @@ function inferContentTypeFromItem(item: KnowledgeItem): ContentType {
     return 'bug';
   }
   return normalized;
+}
+
+/**
+ * Calculate numeric relation strength score (0..1) based on
+ * confidence, evidence quality, and hop distance.
+ */
+function calculateRelationScore(
+  confidence: number = 0.5,
+  evidenceStrength: number = 0.5,
+  hops: number = 1,
+  isInferred: boolean = false,
+): number {
+  const hopPenalty = Math.max(0.2, 1 / Math.max(1, hops));
+  const inferredPenalty = isInferred ? 0.85 : 1.0;
+  const score = (0.55 * confidence + 0.30 * evidenceStrength + 0.15 * hopPenalty) * inferredPenalty;
+  return Math.max(0.15, Math.min(1.0, score));
+}
+
+/**
+ * Map numeric score to visual edge thickness (1.2 to 5.0 px).
+ */
+function scoreToStrokeWidth(score: number): number {
+  return 1.2 + (score * 3.8);
 }
 
 function inferRelationStrength(item: KnowledgeItem): 'strong' | 'weak' {
@@ -1913,6 +2570,7 @@ function addModuleComponentNodes(
     label: primaryModuleName,
     type: 'module',
     group: 'module',
+    score: 0.8, // module score from extraction
   });
 
   for (const extraModule of moduleCandidates.slice(1)) {
@@ -1922,11 +2580,13 @@ function addModuleComponentNodes(
       label: extraModule,
       type: 'module',
       group: 'module',
+      score: 0.7,
     });
-    pushEdgeIfMissing(graph, moduleId, extraModuleId, 'depends_on', 'weak');
+    pushEdgeIfMissing(graph, moduleId, extraModuleId, 'depends_on', 'weak', 0.5, 0.6, 1, false, ['module-module-co-occurrence']);
   }
 
   const relationStrength = inferRelationStrength(item);
+  const confidence = relationStrength === 'strong' ? 0.85 : 0.55;
 
   const componentIds: string[] = [];
   for (const componentName of componentNames) {
@@ -1939,10 +2599,12 @@ function addModuleComponentNodes(
       label: componentName,
       type: 'component',
       group: primaryModuleName,
+      score: 0.75,
     });
 
-    pushEdgeIfMissing(graph, moduleId, componentId, 'contains', relationStrength);
-    pushEdgeIfMissing(graph, componentId, item.id, 'maps_to', relationStrength);
+    const score = calculateRelationScore(confidence, relationStrength === 'strong' ? 0.85 : 0.6, 1, false);
+    pushEdgeIfMissing(graph, moduleId, componentId, 'contains', relationStrength, score, confidence, 1, false, ['content-extraction']);
+    pushEdgeIfMissing(graph, componentId, item.id, 'maps_to', relationStrength, score * 0.9, confidence * 0.95, 1, false, ['component-item-mapping']);
     componentIds.push(componentId);
   }
 
@@ -1979,7 +2641,20 @@ function attachTraceLinks(graph: KnowledgeGraph, links: TraceLink[]): void {
   for (const link of links) {
     ensureArtifactNode(graph, link.sourceId, link.sourceTitle, link.sourceType);
     ensureArtifactNode(graph, link.targetId, link.targetTitle, link.targetType);
-    pushEdgeIfMissing(graph, link.sourceId, link.targetId, 'trace_link');
+    const confidence = typeof link.confidence === 'number' ? Math.max(0, Math.min(1, link.confidence)) : 0.85;
+    const score = calculateRelationScore(confidence, 0.9, 1, false);
+    pushEdgeIfMissing(
+      graph,
+      link.sourceId,
+      link.targetId,
+      'trace_link',
+      score >= 0.7 ? 'strong' : 'weak',
+      score,
+      confidence,
+      1,
+      false,
+      ['traceability-link'],
+    );
   }
 }
 
@@ -1996,7 +2671,346 @@ function attachInferredTypeLinks(
 
   for (const source of sources) {
     for (const target of targets.slice(0, 3)) {
-      pushEdgeIfMissing(graph, source.id, target.id, relation);
+      const score = calculateRelationScore(0.72, 0.65, 1, true);
+      pushEdgeIfMissing(
+        graph,
+        source.id,
+        target.id,
+        relation,
+        score >= 0.7 ? 'strong' : 'weak',
+        score,
+        0.72,
+        1,
+        true,
+        ['inferred-type-link'],
+      );
+    }
+  }
+}
+
+type EnterpriseNodeKind =
+  | 'business_capability'
+  | 'business_process'
+  | 'business_rule'
+  | 'role'
+  | 'entity'
+  | 'state'
+  | 'system_operation'
+  | 'api'
+  | 'user_story'
+  | 'acceptance_criteria'
+  | 'test_case'
+  | 'bug'
+  | 'configuration';
+
+type EnterpriseEdgeRule = {
+  sourceType: EnterpriseNodeKind;
+  relation: string;
+  targetType: EnterpriseNodeKind;
+};
+
+const ENTERPRISE_EDGE_RULES: EnterpriseEdgeRule[] = [
+  { sourceType: 'business_capability', relation: 'HAS_PROCESS', targetType: 'business_process' },
+  { sourceType: 'business_capability', relation: 'CONSTRAINED_BY', targetType: 'business_rule' },
+  { sourceType: 'business_rule', relation: 'APPLIES_TO', targetType: 'role' },
+  { sourceType: 'business_rule', relation: 'AFFECTS', targetType: 'entity' },
+  { sourceType: 'business_rule', relation: 'ENFORCED_VIA', targetType: 'system_operation' },
+  { sourceType: 'business_rule', relation: 'CONFIGURED_BY', targetType: 'configuration' },
+  { sourceType: 'system_operation', relation: 'EXPOSED_AS', targetType: 'api' },
+  { sourceType: 'entity', relation: 'HAS_STATE', targetType: 'state' },
+  { sourceType: 'user_story', relation: 'HAS_AC', targetType: 'acceptance_criteria' },
+  { sourceType: 'user_story', relation: 'IMPLEMENTS', targetType: 'business_capability' },
+  { sourceType: 'acceptance_criteria', relation: 'BINDS_TO', targetType: 'business_rule' },
+  { sourceType: 'acceptance_criteria', relation: 'TRIGGERS', targetType: 'system_operation' },
+  { sourceType: 'test_case', relation: 'TESTS', targetType: 'user_story' },
+  { sourceType: 'test_case', relation: 'VALIDATES', targetType: 'acceptance_criteria' },
+  { sourceType: 'test_case', relation: 'PROVES_PROTECTION_OF', targetType: 'business_rule' },
+  { sourceType: 'test_case', relation: 'TESTS_OPERATION', targetType: 'system_operation' },
+  { sourceType: 'bug', relation: 'FOUND_IN', targetType: 'user_story' },
+  { sourceType: 'bug', relation: 'VIOLATES', targetType: 'business_rule' },
+  { sourceType: 'bug', relation: 'BROKE', targetType: 'system_operation' },
+  { sourceType: 'bug', relation: 'REVEALED_BY', targetType: 'test_case' },
+];
+
+const ENTERPRISE_NODE_LABELS: Record<EnterpriseNodeKind, string> = {
+  business_capability: 'Business Capability',
+  business_process: 'Business Process',
+  business_rule: 'Business Rule',
+  role: 'Role',
+  entity: 'Entity',
+  state: 'State',
+  system_operation: 'System Operation',
+  api: 'API',
+  user_story: 'User Story',
+  acceptance_criteria: 'Acceptance Criteria',
+  test_case: 'Test Case',
+  bug: 'Defect',
+  configuration: 'Configuration',
+};
+
+function nodeTypeToPrefix(type: EnterpriseNodeKind): string {
+  switch (type) {
+    case 'business_capability':
+      return 'BusinessCapability';
+    case 'business_process':
+      return 'BusinessProcess';
+    case 'business_rule':
+      return 'BusinessRule';
+    case 'role':
+      return 'Role';
+    case 'entity':
+      return 'Entity';
+    case 'state':
+      return 'State';
+    case 'system_operation':
+      return 'SystemOperation';
+    case 'api':
+      return 'API';
+    case 'user_story':
+      return 'UserStory';
+    case 'acceptance_criteria':
+      return 'AcceptanceCriterion';
+    case 'test_case':
+      return 'TestCase';
+    case 'bug':
+      return 'Defect';
+    case 'configuration':
+      return 'Configuration';
+  }
+}
+
+function captureMatches(text: string, patterns: RegExp[]): string[] {
+  const results: string[] = [];
+  for (const pattern of patterns) {
+    const regex = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      const value = sanitizeLabelCandidate((match[1] ?? '').trim());
+      if (!value) continue;
+      const normalized = titleCase(normalizeToken(value));
+      if (!normalized || isLowQualityLabel(normalized)) continue;
+      results.push(normalized);
+    }
+  }
+  return Array.from(new Set(results));
+}
+
+function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNodeKind, string[]> {
+  const text = `${item.title ?? ''}\n${item.externalId ?? ''}\n${(item.content ?? '').slice(0, 7000)}`;
+  const byType = new Map<EnterpriseNodeKind, string[]>();
+  const normalizedItemType = normalizeContentType(item.contentType);
+
+  // DEBUG: log first 300 chars of the text this item exposes
+  console.debug('[KG] Processing item:', item.id, '| type:', item.contentType, '| title:', item.title, '| text preview:', text.slice(0, 300));
+
+  const put = (type: EnterpriseNodeKind, values: string[]) => {
+    if (values.length === 0) return;
+    const existing = byType.get(type) ?? [];
+    const merged = Array.from(new Set([...existing, ...values]));
+    byType.set(type, merged.slice(0, 16));
+  };
+
+  const normalizeId = (value: string): string =>
+    value.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+
+  const extractPrefixed = (patterns: RegExp[]): string[] => {
+    const results: string[] = [];
+    for (const pattern of patterns) {
+      const regex = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        const raw = asString(match[1]);
+        if (!raw) continue;
+        const pieces = splitListLikeValues(raw)
+          .map((piece) => sanitizeLabelCandidate(piece))
+          .filter((piece): piece is string => Boolean(piece))
+          .map((piece) => titleCase(normalizeToken(piece)))
+          .filter((piece) => !isLowQualityLabel(piece));
+        results.push(...pieces);
+      }
+    }
+    return Array.from(new Set(results));
+  };
+
+  const extractIds = (regex: RegExp): string[] => {
+    const results: string[] = [];
+    const re = new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`);
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const value = asString(match[1]);
+      if (!value) continue;
+      results.push(normalizeId(value));
+    }
+    return Array.from(new Set(results));
+  };
+
+  // ── Extraction note ──────────────────────────────────────────────────────────
+  // Each pattern requires the EXPLICIT keyword prefix anywhere in the text
+  // (not anchored to line start) so inline prose also matches.
+  // Structured "Keyword: Value" AND prose "The business rule states..." both fire.
+
+  put('business_capability', extractPrefixed([
+    /\bbusiness\s+capability\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bcapability\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bsupports?\s+(?:the\s+)?([\w][^\n,;.]{2,120})\s+capability\b/gi,
+  ]));
+
+  put('business_process', extractPrefixed([
+    /\bbusiness\s+process\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bprocess\s*[:\-]\s*([^\n]{2,220})/gi,
+  ]));
+
+  put('business_rule', [
+    ...extractIds(/\b(BR[-_\s]*\d{1,8})\b/gi),
+    ...extractIds(/\bRULE[-_\s]*(\d{1,8})\b/gi),
+    ...extractPrefixed([
+      /\bbusiness\s+rule\s*[:\-]\s*([^\n]{2,260})/gi,
+      /\brule\s*[:\-]\s*([^\n]{2,260})/gi,
+    ]),
+    ...extractBusinessRuleSectionItems(text),
+    ...extractRuleLikeStatements(text),
+  ]);
+
+  put('role', extractPrefixed([
+    /\brole\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\broles\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bactor\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\buser\s+role\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bpersona\s*[:\-]\s*([^\n]{2,220})/gi,
+  ]));
+
+  put('entity', extractPrefixed([
+    /\bentit(?:y|ies)\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bdata\s+(?:object|entity)\s*[:\-]\s*([^\n]{2,220})/gi,
+  ]));
+
+  put('state', extractPrefixed([
+    /\blifecycle\s+state\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bentity\s+state\s*[:\-]\s*([^\n]{2,220})/gi,
+    /\bstate\s*[:\-]\s*([^\n]{2,220})/gi,
+  ]));
+
+  put('system_operation', extractPrefixed([
+    /\bsystem\s+operation\s*[:\-]\s*([^\n]{2,240})/gi,
+    /\boperation\s*[:\-]\s*([^\n]{2,240})/gi,
+  ]));
+
+  const apiPrefixed = extractPrefixed([
+    /\bapi\s*[:\-]\s*([^\n]{2,240})/gi,
+    /\bendpoint\s*[:\-]\s*([^\n]{2,240})/gi,
+  ]);
+  const httpApis = captureMatches(text, [
+    /\b((?:GET|POST|PUT|PATCH|DELETE)\s+\/[^\s,;]+)/g,
+  ]).map((value) => value.toUpperCase());
+  put('api', Array.from(new Set([...apiPrefixed, ...httpApis])));
+
+  put('user_story', [
+    ...extractIds(/\b(US[-_\s]*\d{1,8})\b/gi),
+    ...extractPrefixed([
+      /\buser\s+stor(?:y|ies)\s*[:\-]\s*([^\n]{2,280})/gi,
+      /\bstory\s*[:\-]\s*([^\n]{2,280})/gi,
+    ]),
+  ]);
+
+  put('acceptance_criteria', [
+    ...extractIds(/\b(AC[-_\s]*\d{1,8})\b/gi),
+    ...extractPrefixed([
+      /\bacceptance\s+criteri(?:a|on)\s*[:\-]\s*([^\n]{2,280})/gi,
+    ]),
+  ]);
+
+  put('test_case', [
+    ...extractIds(/\b(TC[-_\s]*\d{1,10})\b/gi),
+    ...extractPrefixed([
+      /\btest\s+case\s*[:\-]\s*([^\n]{2,280})/gi,
+      /\btest\s+scenario\s*[:\-]\s*([^\n]{2,280})/gi,
+    ]),
+  ]);
+
+  if (normalizedItemType === 'test_case' && !(byType.get('test_case')?.length)) {
+    const fallbackTestCase =
+      pickMeaningfulLabel(item.externalId, item.title) ??
+      `Test Case ${(item.id || 'item').slice(-6).toUpperCase()}`;
+    put('test_case', [fallbackTestCase]);
+  }
+
+  put('bug', [
+    ...extractIds(/\b((?:BUG|DEFECT)[-_\s]*\d{1,10})\b/gi),
+    ...extractPrefixed([
+      /\bdefect\s*[:\-]\s*([^\n]{2,280})/gi,
+      /\bbug\s*[:\-]\s*([^\n]{2,280})/gi,
+    ]),
+  ]);
+
+  put('configuration', extractPrefixed([
+    /\bconfiguration\s*[:\-]\s*([^\n]{2,240})/gi,
+    /\bconfig(?:uration)?\s+(?:parameter|setting)\s*[:\-]\s*([^\n]{2,240})/gi,
+    /\bparameter\s*[:\-]\s*([^\n]{2,240})/gi,
+  ]));
+
+  console.debug('[KG] Extraction result for item:', item.title, '→', Object.fromEntries(
+    Array.from(byType.entries()).map(([k, v]) => [k, v.slice(0, 3)])
+  ));
+
+  return byType;
+}
+
+function appendEnterpriseOntology(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): void {
+  const extracted = extractEnterpriseNodesFromItem(item);
+  const nodeIdsByType = new Map<EnterpriseNodeKind, string[]>();
+
+  for (const [type, names] of extracted.entries()) {
+    for (const name of names) {
+      const idPrefix = nodeTypeToPrefix(type);
+      const nodeId = `${idPrefix}:${slugify(name)}`;
+      pushNodeIfMissing(graph, {
+        id: nodeId,
+        label: name,
+        type,
+        group: ENTERPRISE_NODE_LABELS[type],
+        score: 0.8,
+        evidence: ['explicit-keyword-match'],
+      });
+
+      if (!nodeIdsByType.has(type)) nodeIdsByType.set(type, []);
+      nodeIdsByType.get(type)?.push(nodeId);
+    }
+  }
+
+  if (nodeIdsByType.size > 0) {
+    console.debug('[KG] Extracted nodes from item:', item.title, Object.fromEntries(
+      Array.from(nodeIdsByType.entries()).map(([type, ids]) => [type, ids])
+    ));
+  }
+
+  // Create edges automatically for every rule where BOTH node types
+  // were explicitly extracted from this same document chunk.
+  for (const rule of ENTERPRISE_EDGE_RULES) {
+    const sources = nodeIdsByType.get(rule.sourceType) ?? [];
+    const targets = nodeIdsByType.get(rule.targetType) ?? [];
+    if (sources.length === 0 || targets.length === 0) continue;
+
+    const pairCount = Math.min(4, Math.max(sources.length, targets.length));
+    for (let idx = 0; idx < pairCount; idx += 1) {
+      const sourceId = sources[idx % sources.length];
+      const targetId = targets[idx % targets.length];
+      const confidence = rule.relation === 'BINDS_TO' ? 0.85 : 0.9;
+      const score = calculateRelationScore(confidence, 0.9, 1, false);
+      pushEdgeIfMissing(
+        graph,
+        sourceId,
+        targetId,
+        rule.relation,
+        'strong',
+        score,
+        confidence,
+        1,
+        false,
+        ['co-extracted-same-document'],
+      );
     }
   }
 }
@@ -2059,7 +3073,8 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
         if (targetModuleName && modules.includes(targetModuleName)) {
           const sourceModuleId = `module:${slugify(sourceModule)}`;
           const targetModuleId = `module:${slugify(targetModuleName)}`;
-          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, 'depends_on');
+          const score = calculateRelationScore(0.76, 0.72, 1, true);
+          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, 'depends_on', 'strong', score, 0.76, 1, true, ['text-pattern:depends_on']);
         }
       }
     }
@@ -2072,7 +3087,9 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
         if (targetModuleName && modules.includes(targetModuleName)) {
           const sourceModuleId = `module:${slugify(sourceModule)}`;
           const targetModuleId = `module:${slugify(targetModuleName)}`;
-          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, inferModuleRelationType(match[0]));
+          const relationType = inferModuleRelationType(match[0]);
+          const score = calculateRelationScore(0.74, 0.7, 1, true);
+          pushEdgeIfMissing(graph, sourceModuleId, targetModuleId, relationType, 'strong', score, 0.74, 1, true, ['text-pattern:related']);
         }
       }
     }
@@ -2090,7 +3107,8 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
         const target = ordered[idx + 1];
         if (source === target) continue;
         const relationship = inferModuleRelationType(line);
-        pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, relationship);
+        const score = calculateRelationScore(0.68, 0.62, 2, true);
+        pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, relationship, 'weak', score, 0.68, 2, true, ['line-cooccurrence']);
       }
     }
   }
@@ -2109,84 +3127,237 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
     for (let index = 0; index < orderedModules.length - 1; index += 1) {
       const source = orderedModules[index];
       const target = orderedModules[index + 1];
-      pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, 'depends_on', 'weak');
+      const score = calculateRelationScore(0.52, 0.45, 2, true);
+      pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, 'depends_on', 'weak', score, 0.52, 2, true, ['deterministic-fallback']);
     }
   }
 }
 
-function buildKnowledgeGraph(
-  items: KnowledgeItem[],
-  links: TraceLink[],
-  llmLabels?: Map<string, LabelNormalization>,
-): KnowledgeGraph {
+function normalizeNodeTypeFromLLM(raw: string): EnterpriseNodeKind | null {
+  const t = (raw ?? '').toLowerCase().replace(/[\s_\-]/g, '');
+  const map: Record<string, EnterpriseNodeKind> = {
+    businesscapability: 'business_capability',
+    businesscapabilities: 'business_capability',
+    businessprocess: 'business_process',
+    businessprocesses: 'business_process',
+    businessrule: 'business_rule',
+    businessrules: 'business_rule',
+    role: 'role',
+    roles: 'role',
+    actor: 'role',
+    actors: 'role',
+    persona: 'role',
+    personas: 'role',
+    entity: 'entity',
+    entities: 'entity',
+    dataobject: 'entity',
+    dataentity: 'entity',
+    state: 'state',
+    states: 'state',
+    lifecyclestate: 'state',
+    lifecyclestates: 'state',
+    status: 'state',
+    statuses: 'state',
+    systemoperation: 'system_operation',
+    systemoperations: 'system_operation',
+    operation: 'system_operation',
+    operations: 'system_operation',
+    function: 'system_operation',
+    functions: 'system_operation',
+    api: 'api',
+    apis: 'api',
+    endpoint: 'api',
+    endpoints: 'api',
+    restapi: 'api',
+    userstory: 'user_story',
+    userstories: 'user_story',
+    story: 'user_story',
+    stories: 'user_story',
+    acceptancecriteria: 'acceptance_criteria',
+    acceptancecriterion: 'acceptance_criteria',
+    testcase: 'test_case',
+    testcases: 'test_case',
+    test: 'test_case',
+    defect: 'bug',
+    defects: 'bug',
+    bug: 'bug',
+    bugs: 'bug',
+    issue: 'bug',
+    issues: 'bug',
+    configuration: 'configuration',
+    configurations: 'configuration',
+    config: 'configuration',
+    parameter: 'configuration',
+    setting: 'configuration',
+  };
+  const direct = map[t];
+  if (direct) return direct;
+
+  // Fuzzy fallback: tolerate model variations like "business_process_node",
+  // "system operation action", "lifecycle status", etc.
+  if (t.includes('businesscapabilit')) return 'business_capability';
+  if (t.includes('businessprocess') || t.includes('workflow') || t.includes('journey')) return 'business_process';
+  if (t.includes('businessrule') || t.includes('rule')) return 'business_rule';
+  if (t.includes('systemoperation') || t.includes('operation') || t.includes('action')) return 'system_operation';
+  if (t.includes('lifecyclestate') || t.includes('status') || t === 'state' || t === 'states') return 'state';
+  if (t.includes('entity') || t.includes('dataobject') || t.includes('domainobject')) return 'entity';
+  if (t.includes('role') || t.includes('actor') || t.includes('persona')) return 'role';
+  if (t.includes('acceptancecriteria') || t.includes('acceptancecriterion')) return 'acceptance_criteria';
+  if (t.includes('userstory')) return 'user_story';
+  if (t.includes('testcase')) return 'test_case';
+  if (t.includes('defect') || t.includes('bug') || t.includes('issue')) return 'bug';
+  if (t.includes('config') || t.includes('setting') || t.includes('parameter')) return 'configuration';
+  if (t.includes('endpoint') || t === 'api' || t === 'apis') return 'api';
+
+  return null;
+}
+
+function isVerbLikeSystemOperationLabel(value: string): boolean {
+  const normalized = normalizeToken(value).toLowerCase();
+  const first = normalized.split(/\s+/).filter(Boolean)[0] ?? '';
+  const strongVerbs = new Set([
+    'validate', 'verify', 'extract', 'route', 'approve', 'reject', 'create', 'update',
+    'delete', 'submit', 'calculate', 'generate', 'sync', 'notify', 'check', 'match',
+    'score', 'classify', 'assign', 'store', 'retrieve', 'process', 'trigger', 'enforce',
+    'detect', 'capture', 'transform', 'publish', 'fetch', 'authenticate', 'authorize',
+    'review', 'assess', 'screen', 'monitor', 'handle', 'send', 'receive', 'resolve',
+    'escalate', 'flag', 'log', 'record', 'register', 'schedule', 'parse', 'map',
+    'merge', 'split', 'filter', 'aggregate', 'compute', 'analyse', 'analyze',
+    'compare', 'lookup', 'search', 'index', 'cache', 'invoke', 'dispatch',
+    'enrich', 'deduplicate', 'redact', 'mask', 'encrypt', 'decrypt',
+  ]);
+  if (strongVerbs.has(first)) return true;
+  // Also accept action-noun forms anywhere in the label (e.g. "KYC Validation", "Risk Assessment")
+  if (/\b(validat|verif|extract|calculat|generat|process|authenticat|authoriz|assign|route|notif|submit|approv|reject|detect|match|classif|enforc|review|assess|monitor|screen|resolv|escalat|analys|analyz|retriev|dispatch|aggregat|comput|schedul|encrypt|decrypt)/i.test(normalized)) {
+    return true;
+  }
+  return false;
+}
+
+function isLikelyImplementationLabel(value: string): boolean {
+  return /\b(screen|page|dashboard|widget|portal|ui)\b/i.test(value);
+}
+
+function isLowQualityEntityLabel(value: string): boolean {
+  return /\b(dob|json|xml|csv|yaml|payload|request\s*body|response\s*body|field|attribute|property|token|header|param|parameter)\b/i.test(value);
+}
+
+function normalizeRelationLabel(raw: string | null | undefined): string {
+  return (asString(raw as unknown) ?? 'RELATES_TO').toUpperCase().replace(/\s+/g, '_');
+}
+
+function appendLLMOntologyToGraph(
+  graph: KnowledgeGraph,
+  llmResult: LLMExtractionResult,
+): void {
+  const nodeIdMap = new Map<string, string>(); // LLM local id → graph node id
+  const nodeTypeMap = new Map<string, EnterpriseNodeKind>(); // graph node id -> type
+  const createdNodeIds = new Set<string>();
+
+  for (const llmNode of llmResult.nodes) {
+    const type = normalizeNodeTypeFromLLM(llmNode.type);
+    if (!type) continue;
+    const rawLabel = asString(llmNode.label as unknown);
+    const label = sanitizeLabelCandidate(rawLabel);
+    if (!label || isLowQualityLabel(label)) continue;
+    const normalizedLabel = titleCase(normalizeToken(label));
+    if (!normalizedLabel) continue;
+
+    if (type === 'business_capability' && isLikelyImplementationLabel(normalizedLabel)) continue;
+    if (type === 'entity' && isLowQualityEntityLabel(normalizedLabel)) continue;
+    // Keep broader SystemOperation coverage; regex supplementation and relation rules
+    // will provide additional structure even for non-verb phrasing.
+
+    const graphNodeId = `${nodeTypeToPrefix(type)}:${slugify(normalizedLabel)}`;
+    nodeIdMap.set(asString(llmNode.id as unknown) ?? '', graphNodeId);
+    nodeTypeMap.set(graphNodeId, type);
+    createdNodeIds.add(graphNodeId);
+    const confidence = typeof llmNode.confidence === 'number' ? Math.max(0, Math.min(1, llmNode.confidence)) : 0.85;
+    pushNodeIfMissing(graph, {
+      id: graphNodeId,
+      label: normalizedLabel,
+      type,
+      group: ENTERPRISE_NODE_LABELS[type],
+      score: confidence,
+      evidence: Array.isArray(llmNode.evidence) ? llmNode.evidence : ['llm-extraction'],
+    });
+  }
+
+  for (const llmEdge of llmResult.edges) {
+    const sourceId = nodeIdMap.get(asString(llmEdge.source as unknown) ?? '');
+    const targetId = nodeIdMap.get(asString(llmEdge.target as unknown) ?? '');
+    if (!sourceId || !targetId || sourceId === targetId) continue;
+    const sourceType = nodeTypeMap.get(sourceId);
+    const targetType = nodeTypeMap.get(targetId);
+
+    // Never force API if no explicit endpoint evidence exists.
+    if (sourceType === 'api' || targetType === 'api') {
+      const endpointLike = /^\s*(GET|POST|PUT|PATCH|DELETE)\s+\//i.test(graph.nodes.find((n) => n.id === sourceId)?.label ?? '')
+        || /^\s*(GET|POST|PUT|PATCH|DELETE)\s+\//i.test(graph.nodes.find((n) => n.id === targetId)?.label ?? '');
+      if (!endpointLike) continue;
+    }
+
+    const confidence = typeof llmEdge.confidence === 'number' ? Math.max(0, Math.min(1, llmEdge.confidence)) : 0.8;
+    const isInferred = llmEdge.isInferred === true;
+    const score = calculateRelationScore(confidence, 0.9, 1, isInferred);
+    pushEdgeIfMissing(
+      graph,
+      sourceId,
+      targetId,
+      normalizeRelationLabel(llmEdge.relation),
+      score >= 0.7 ? 'strong' : 'weak',
+      score,
+      confidence,
+      1,
+      isInferred,
+      Array.isArray(llmEdge.evidence) ? llmEdge.evidence : ['llm-extraction'],
+    );
+  }
+
+  // Do not remove dangling entities here; deterministic supplementation pass can
+  // still attach them via co-extracted enterprise rules.
+
+  // Supplemental edge pass: apply ENTERPRISE_EDGE_RULES for any co-present node pairs
+  // extracted in this LLM result that the LLM didn't explicitly connect with an edge.
+  // This ensures SystemOperation, BusinessProcess and State are always wired when present.
+  const nodeIdsByType = new Map<EnterpriseNodeKind, string[]>();
+  for (const [graphNodeId, type] of nodeTypeMap.entries()) {
+    if (!createdNodeIds.has(graphNodeId)) continue;
+    if (!nodeIdsByType.has(type)) nodeIdsByType.set(type, []);
+    nodeIdsByType.get(type)?.push(graphNodeId);
+  }
+
+  for (const rule of ENTERPRISE_EDGE_RULES) {
+    const sources = nodeIdsByType.get(rule.sourceType) ?? [];
+    const targets = nodeIdsByType.get(rule.targetType) ?? [];
+    if (sources.length === 0 || targets.length === 0) continue;
+    const pairCount = Math.min(4, Math.max(sources.length, targets.length));
+    for (let idx = 0; idx < pairCount; idx += 1) {
+      const sourceId = sources[idx % sources.length];
+      const targetId = targets[idx % targets.length];
+      const confidence = 0.8;
+      const score = calculateRelationScore(confidence, 0.8, 1, true);
+      pushEdgeIfMissing(
+        graph,
+        sourceId,
+        targetId,
+        rule.relation,
+        score >= 0.7 ? 'strong' : 'weak',
+        score,
+        confidence,
+        1,
+        true,
+        ['supplemental-rule-co-present'],
+      );
+    }
+  }
+}
+
+function buildKnowledgeGraph(items: KnowledgeItem[]): KnowledgeGraph {
   const graph: KnowledgeGraph = { nodes: [], edges: [] };
 
-  const groupedByComponent = new Map<string, KnowledgeItem[]>();
-
   for (const item of items) {
-    const normalizedContentType = inferContentTypeFromItem(item);
-    ensureArtifactNode(graph, item.id, resolveArtifactLabel(item), normalizedContentType);
-    const graphNode = graph.nodes.find((node) => node.id === item.id);
-    if (graphNode) {
-      graphNode.group = typeof item.agentSource === 'string' ? item.agentSource : 'unknown';
-    }
-
-    const inferredModuleName = inferModuleName(item);
-    const inferredComponentNames = inferComponentNames(item);
-    const llmLabel = llmLabels?.get(item.id);
-    const moduleName =
-      acceptCandidateForItem(llmLabel?.module ?? null, item) ?? inferredModuleName;
-    const llmComponents = (
-      (llmLabel?.components ?? [])
-        .map((value) => acceptCandidateForItem(value, item))
-        .map((value) => canonicalizeComponentLabel(value ?? null))
-        .filter((value): value is string => Boolean(value))
-    );
-    const resolvedComponents = dedupeComponentLabels(
-      llmComponents.length > 0 ? llmComponents : inferredComponentNames,
-    );
-    const { componentIds } = addModuleComponentNodes(graph, item, moduleName, resolvedComponents);
-
-    for (const componentId of componentIds) {
-      if (!groupedByComponent.has(componentId)) groupedByComponent.set(componentId, []);
-      groupedByComponent.get(componentId)?.push(item);
-    }
-  }
-
-  for (const groupItems of groupedByComponent.values()) {
-    attachInferredTypeLinks(graph, groupItems, 'requirement', 'user_story', 'refines_to');
-    // Test case and defect links removed from FE display (retained in backend traceability)
-  }
-
-  for (const item of items) {
-    const content = `${item.title ?? ''}\n${(item.content ?? '').slice(0, 1200)}`;
-    const refs = content.match(/(?:REQ|US|TC|BUG)[-_\s]*\d{1,6}/gi) ?? [];
-    if (refs.length === 0) continue;
-    const normalizedRefs = new Set(refs.map((ref) => normalizeToken(ref).replace(/\s+/g, '')));
-    for (const targetItem of items) {
-      if (targetItem.id === item.id) continue;
-      const candidateIds = [targetItem.externalId, targetItem.title]
-        .filter((value): value is string => Boolean(value))
-        .map((value) => normalizeToken(value).replace(/\s+/g, ''));
-      const hasMatch = candidateIds.some((candidate) => normalizedRefs.has(candidate));
-      if (hasMatch) {
-        pushEdgeIfMissing(graph, item.id, targetItem.id, 'referenced_in');
-      }
-    }
-  }
-
-  attachTraceLinks(graph, links);
-
-  // Extract module-to-module relationships - CRITICAL FIX for issue #3
-  attachModuleRelationships(graph, items);
-
-  if (graph.edges.length === 0 && items.length > 1) {
-    const sorted = [...items].sort((a, b) => a.title.localeCompare(b.title));
-    for (let index = 0; index < sorted.length - 1; index += 1) {
-      const current = sorted[index];
-      const next = sorted[index + 1];
-      pushEdgeIfMissing(graph, current.id, next.id, 'depends_on');
-    }
+    appendEnterpriseOntology(graph, item);
   }
 
   // Enforce deterministic ordering to avoid visual jitter across refreshes
@@ -2216,17 +3387,87 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     listItems(projectId, { limit: 1000 }),
     getTraceLinks(projectId),
   ]);
+  const items = itemsResponse.items;
+  const llmEligibleItems = items.filter((item) => normalizeContentType(item.contentType) !== 'test_case');
 
-  const graphFingerprint = buildGraphFingerprint(itemsResponse.items, links);
-  const graphCacheKey = `${projectId}::${graphFingerprint}`;
+  const graphFingerprint = buildGraphFingerprint(items, links);
+  const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
   const cachedGraph = graphBuildCache.get(graphCacheKey);
   if (cachedGraph) return cachedGraph;
 
-  const llmEnabled = process.env.NEXT_PUBLIC_KG_LLM_NORMALIZE !== 'false';
-  const llmLabels = llmEnabled
-    ? await normalizeAmbiguousLabelsWithLLM(projectId, itemsResponse.items)
-    : undefined;
-  const graph = buildKnowledgeGraph(itemsResponse.items, links, llmLabels);
+  // ── LLM-based enterprise ontology extraction ─────────────────────────────
+  // Cache key includes EXTRACTION_PROMPT_VERSION so any prompt change automatically
+  // bypasses old cached results without requiring a manual cache wipe.
+  const llmFingerprint = buildGraphFingerprint(llmEligibleItems, links);
+  const extractionCacheKey = `${projectId}::extraction::${EXTRACTION_PROMPT_VERSION}::${llmFingerprint}`;
+  let llmResults = llmExtractionCache.get(extractionCacheKey);
+
+  if (!llmResults) {
+    llmResults = llmEligibleItems.length > 0 ? await getLLMExtractionForItems(llmEligibleItems) : [];
+    llmExtractionCache.set(extractionCacheKey, llmResults);
+  }
+
+  const graph: KnowledgeGraph = { nodes: [], edges: [] };
+
+  if (llmResults.length > 0) {
+    // Use LLM-extracted nodes and edges
+    for (const llmResult of llmResults) {
+      appendLLMOntologyToGraph(graph, llmResult);
+    }
+
+    // Always supplement with deterministic enterprise regex extraction to recover
+    // any node types the LLM omitted in a given run.
+    for (const item of items) {
+      appendEnterpriseOntology(graph, item);
+    }
+
+    attachDocumentLevelEnterpriseEdges(graph, items);
+  } else {
+    // Fallback to regex-based extraction if LLM is unavailable
+    console.warn('[Knowledge Graph] LLM extraction returned no results, falling back to regex extraction.');
+    for (const item of items) {
+      appendEnterpriseOntology(graph, item);
+    }
+
+    attachDocumentLevelEnterpriseEdges(graph, items);
+  }
+
+  attachTraceLinks(graph, links);
+
+  // Deterministic ordering
+  graph.nodes.sort((a, b) => {
+    const typeCmp = a.type.localeCompare(b.type);
+    if (typeCmp !== 0) return typeCmp;
+    return (a.label ?? a.id).toLowerCase().localeCompare((b.label ?? b.id).toLowerCase());
+  });
+  graph.edges.sort((a, b) => {
+    const srcCmp = a.source.localeCompare(b.source);
+    if (srcCmp !== 0) return srcCmp;
+    const tgtCmp = a.target.localeCompare(b.target);
+    if (tgtCmp !== 0) return tgtCmp;
+    return a.relationship.localeCompare(b.relationship);
+  });
+
+  const nodeCounts = graph.nodes.reduce<Record<string, number>>((acc, node) => {
+    acc[node.type] = (acc[node.type] ?? 0) + 1;
+    return acc;
+  }, {});
+  const relationCounts = graph.edges.reduce<Record<string, number>>((acc, edge) => {
+    acc[edge.relationship] = (acc[edge.relationship] ?? 0) + 1;
+    return acc;
+  }, {});
+  console.info('[KnowledgeGraph] assembled counts', {
+    projectId,
+    nodeCounts,
+    ruleNodeCount: nodeCounts.business_rule ?? 0,
+    relationCounts,
+    constrainedBy: relationCounts.CONSTRAINED_BY ?? 0,
+    appliesTo: relationCounts.APPLIES_TO ?? 0,
+    affects: relationCounts.AFFECTS ?? 0,
+    totalNodes: graph.nodes.length,
+    totalEdges: graph.edges.length,
+  });
+
   graphBuildCache.set(graphCacheKey, graph);
   return graph;
 }

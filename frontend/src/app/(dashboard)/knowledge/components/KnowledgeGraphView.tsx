@@ -8,6 +8,7 @@ import {
   MiniMap,
   useNodesState,
   useEdgesState,
+  Position,
   type Node,
   type Edge,
   type NodeMouseHandler,
@@ -26,7 +27,7 @@ import {
 } from '@/components/ui/select';
 import { RefreshCw, RotateCcw, Share2, Columns2, Maximize2, Minimize2, Expand } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getKnowledgeGraph, invalidateKnowledgeGraphCaches, listItems } from '../api';
+import { getKnowledgeGraph, invalidateGraphBuildOnly, listItems } from '../api';
 import type { GraphNode, KnowledgeGraph } from '../types';
 
 interface KnowledgeGraphViewProps {
@@ -45,6 +46,16 @@ const sideInfoCache = new Map<string, GraphSideInfo>();
 const NODE_COLORS: Record<string, string> = {
   module: '#7c3aed',
   component: '#0891b2',
+  business_capability: '#6d28d9',
+  business_process: '#7c3aed',
+  business_rule: '#7f1d1d',
+  entity: '#0f766e',
+  state: '#0ea5a4',
+  role: '#334155',
+  system_operation: '#1d4ed8',
+  api: '#2563eb',
+  acceptance_criteria: '#6366f1',
+  configuration: '#a16207',
   requirement: '#2563eb',
   user_story: '#4f46e5',
   test_case: '#16a34a',
@@ -55,18 +66,37 @@ const NODE_COLORS: Record<string, string> = {
 };
 
 const RELATION_LEGEND: Array<{ key: string; description: string }> = [
-  { key: 'contains', description: 'Module contains component' },
-  { key: 'depends_on', description: 'Module depends on module' },
-  { key: 'impacts', description: 'Module impacts module' },
-  { key: 'indirect_hop', description: 'Indirect module path (multi-hop)' },
-  { key: 'maps_to', description: 'Component maps to artifact' },
-  { key: 'refines_to', description: 'Requirement refines to user story' },
-  { key: 'trace_link', description: 'Explicit traceability link from KB' },
-  { key: 'referenced_in', description: 'Identifier reference found in content' },
+  { key: 'HAS_PROCESS', description: 'Business Capability has Business Process' },
+  { key: 'CONSTRAINED_BY', description: 'Business Capability constrained by Business Rule' },
+  { key: 'APPLIES_TO', description: 'Business Rule applies to Role' },
+  { key: 'AFFECTS', description: 'Business Rule affects Entity' },
+  { key: 'ENFORCED_VIA', description: 'Business Rule enforced via System Operation' },
+  { key: 'CONFIGURED_BY', description: 'Business Rule configured by Configuration' },
+  { key: 'EXPOSED_AS', description: 'System Operation exposed as API' },
+  { key: 'HAS_STATE', description: 'Entity has lifecycle State' },
+  { key: 'HAS_AC', description: 'User Story has Acceptance Criteria' },
+  { key: 'IMPLEMENTS', description: 'User Story implements Business Capability' },
+  { key: 'BINDS_TO', description: 'Acceptance Criteria binds to Business Rule' },
+  { key: 'TRIGGERS', description: 'Acceptance Criteria triggers System Operation' },
+  { key: 'TESTS', description: 'Test Case tests User Story' },
+  { key: 'VALIDATES', description: 'Test Case validates Acceptance Criteria' },
+  { key: 'PROVES_PROTECTION_OF', description: 'Test Case proves protection of Business Rule' },
+  { key: 'TESTS_OPERATION', description: 'Test Case tests System Operation' },
+  { key: 'FOUND_IN', description: 'Defect found in User Story' },
+  { key: 'VIOLATES', description: 'Defect violates Business Rule' },
+  { key: 'BROKE', description: 'Defect broke System Operation' },
+  { key: 'REVEALED_BY', description: 'Defect revealed by Test Case' },
 ];
 
 function colorForNode(kind: string): string {
   return NODE_COLORS[kind] ?? NODE_COLORS.default;
+}
+
+function formatNodeTypeLabel(type: string): string {
+  return type
+    .split('_')
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(' ');
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -79,10 +109,10 @@ function positionInRing(index: number, total: number, radius: number, centerX = 
   };
 }
 
-function positionInLane(index: number, total: number, x: number, top = 40, rowGap = 96) {
+function positionInLane(index: number, total: number, x: number, top = 120, rowGap = 110) {
   const safeTotal = Math.max(total, 1);
   const laneHeight = (safeTotal - 1) * rowGap;
-  const centeredStart = top - laneHeight / 2 + 260;
+  const centeredStart = top - laneHeight / 2 + 360;
   return {
     x,
     y: centeredStart + index * rowGap,
@@ -98,6 +128,16 @@ function toFlowNodes(
   const byLabel = (a: GraphNode, b: GraphNode) => (a.label || a.id).localeCompare(b.label || b.id);
   const modules = graph.nodes.filter((node) => node.type === 'module').sort(byLabel);
   const components = graph.nodes.filter((node) => node.type === 'component').sort(byLabel);
+  const capabilities = graph.nodes.filter((node) => node.type === 'business_capability').sort(byLabel);
+  const processes = graph.nodes.filter((node) => node.type === 'business_process').sort(byLabel);
+  const businessRules = graph.nodes.filter((node) => node.type === 'business_rule').sort(byLabel);
+  const roles = graph.nodes.filter((node) => node.type === 'role').sort(byLabel);
+  const entities = graph.nodes.filter((node) => node.type === 'entity').sort(byLabel);
+  const states = graph.nodes.filter((node) => node.type === 'state').sort(byLabel);
+  const operations = graph.nodes.filter((node) => node.type === 'system_operation').sort(byLabel);
+  const apis = graph.nodes.filter((node) => node.type === 'api').sort(byLabel);
+  const acceptanceCriteria = graph.nodes.filter((node) => node.type === 'acceptance_criteria').sort(byLabel);
+  const configurations = graph.nodes.filter((node) => node.type === 'configuration').sort(byLabel);
   const requirements = graph.nodes.filter((node) => node.type === 'requirement').sort(byLabel);
   const userStories = graph.nodes.filter((node) => node.type === 'user_story').sort(byLabel);
   const testCases = graph.nodes.filter((node) => node.type === 'test_case').sort(byLabel);
@@ -107,6 +147,16 @@ function toFlowNodes(
       (node) =>
         node.type !== 'module' &&
         node.type !== 'component' &&
+        node.type !== 'business_capability' &&
+        node.type !== 'business_process' &&
+        node.type !== 'business_rule' &&
+        node.type !== 'role' &&
+        node.type !== 'entity' &&
+        node.type !== 'state' &&
+        node.type !== 'system_operation' &&
+        node.type !== 'api' &&
+        node.type !== 'acceptance_criteria' &&
+        node.type !== 'configuration' &&
         node.type !== 'requirement' &&
         node.type !== 'user_story' &&
         node.type !== 'test_case' &&
@@ -114,7 +164,7 @@ function toFlowNodes(
     )
     .sort(byLabel);
 
-  const nodeWidth = 230;
+  const nodeWidth = expandedSpacing ? 260 : 240;
   const mkNode = (
     node: KnowledgeGraph['nodes'][number],
     position: { x: number; y: number },
@@ -126,9 +176,11 @@ function toFlowNodes(
     return {
       id: node.id,
       position,
-       draggable: true,
-       selectable: true,
-       style: {
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+      draggable: true,
+      selectable: true,
+      style: {
          width: nodeWidth,
          borderRadius: 12,
          border: isSelected ? `2px solid ${color}` : `1px solid ${color}55`,
@@ -163,54 +215,136 @@ function toFlowNodes(
 
   const laneX = expandedSpacing
     ? {
-        module: 80,
-        component: 660,
-        requirement: 980,
-        userStory: 1460,
-        testCase: 1940,
-        defect: 2420,
-        other: 2900,
+        module: 120,
+        capability: 470,
+        process: 820,
+        businessRule: 1170,
+        entity: 1870,
+        role: 1870,
+        state: 2220,
+        operation: 2570,
+        api: 2920,
+        component: 3270,
+        requirement: 3620,
+        userStory: 3970,
+        acceptanceCriteria: 4320,
+        testCase: 4670,
+        defect: 5020,
+        configuration: 5370,
+        other: 5720,
       }
     : {
         module: 80,
-        component: 540,
-        requirement: 760,
-        userStory: 1040,
-        testCase: 1320,
-        defect: 1600,
-        other: 1880,
+        capability: 380,
+        process: 680,
+        businessRule: 980,
+      entity: 1580,
+      role: 1580,
+        state: 1880,
+        operation: 2180,
+        api: 2480,
+        component: 2780,
+        requirement: 3080,
+        userStory: 3380,
+        acceptanceCriteria: 3680,
+        testCase: 3980,
+        defect: 4280,
+        configuration: 4580,
+        other: 4880,
       };
-  const rowGap = expandedSpacing ? 122 : 96;
+  const maxLaneCount = Math.max(
+    modules.length,
+    components.length,
+    capabilities.length,
+    processes.length,
+    businessRules.length,
+    roles.length,
+    entities.length,
+    states.length,
+    operations.length,
+    apis.length,
+    requirements.length,
+    userStories.length,
+    acceptanceCriteria.length,
+    testCases.length,
+    defects.length,
+    configurations.length,
+    otherArtifacts.length,
+    1,
+  );
+  const rowGap = expandedSpacing
+    ? Math.max(136, Math.min(168, 130 + Math.floor(maxLaneCount / 6) * 8))
+    : Math.max(112, Math.min(136, 108 + Math.floor(maxLaneCount / 8) * 6));
+  const topOffset = expandedSpacing ? 140 : 120;
+  const businessRuleGap = Math.round(rowGap * 1.18);
+  const entityTopOffset = topOffset;
+  const roleTopOffset = entityTopOffset + Math.max(entities.length, 1) * rowGap + Math.round(rowGap * 0.22);
 
   const moduleNodes = modules.map((node, index) =>
-    mkNode(node, positionInLane(index, modules.length, laneX.module, 40, rowGap)),
+    mkNode(node, positionInLane(index, modules.length, laneX.module, topOffset, rowGap)),
   );
   const componentNodes = components.map((node, index) =>
-    mkNode(node, positionInLane(index, components.length, laneX.component, 40, rowGap)),
+    mkNode(node, positionInLane(index, components.length, laneX.component, topOffset, rowGap)),
+  );
+  const capabilityNodes = capabilities.map((node, index) =>
+    mkNode(node, positionInLane(index, capabilities.length, laneX.capability, topOffset, rowGap)),
+  );
+  const processNodes = processes.map((node, index) =>
+    mkNode(node, positionInLane(index, processes.length, laneX.process, topOffset, rowGap)),
+  );
+  const businessRuleNodes = businessRules.map((node, index) =>
+    mkNode(node, positionInLane(index, businessRules.length, laneX.businessRule, topOffset, businessRuleGap)),
+  );
+  const roleNodes = roles.map((node, index) =>
+    mkNode(node, positionInLane(index, roles.length, laneX.role, roleTopOffset, rowGap)),
+  );
+  const entityNodes = entities.map((node, index) =>
+    mkNode(node, positionInLane(index, entities.length, laneX.entity, entityTopOffset, rowGap)),
+  );
+  const stateNodes = states.map((node, index) =>
+    mkNode(node, positionInLane(index, states.length, laneX.state, topOffset, rowGap)),
+  );
+  const apiNodes = apis.map((node, index) =>
+    mkNode(node, positionInLane(index, apis.length, laneX.api, topOffset, rowGap)),
   );
   const requirementNodes = requirements.map((node, index) =>
-    mkNode(node, positionInLane(index, requirements.length, laneX.requirement, 40, rowGap)),
+    mkNode(node, positionInLane(index, requirements.length, laneX.requirement, topOffset, rowGap)),
   );
   const userStoryNodes = userStories.map((node, index) =>
-    mkNode(node, positionInLane(index, userStories.length, laneX.userStory, 40, rowGap)),
+    mkNode(node, positionInLane(index, userStories.length, laneX.userStory, topOffset, rowGap)),
+  );
+  const acceptanceCriteriaNodes = acceptanceCriteria.map((node, index) =>
+    mkNode(node, positionInLane(index, acceptanceCriteria.length, laneX.acceptanceCriteria, topOffset, rowGap)),
   );
   const testCaseNodes = testCases.map((node, index) =>
-    mkNode(node, positionInLane(index, testCases.length, laneX.testCase, 40, rowGap)),
+    mkNode(node, positionInLane(index, testCases.length, laneX.testCase, topOffset, rowGap)),
   );
   const defectNodes = defects.map((node, index) =>
-    mkNode(node, positionInLane(index, defects.length, laneX.defect, 40, rowGap)),
+    mkNode(node, positionInLane(index, defects.length, laneX.defect, topOffset, rowGap)),
+  );
+  const configurationNodes = configurations.map((node, index) =>
+    mkNode(node, positionInLane(index, configurations.length, laneX.configuration, topOffset, rowGap)),
   );
   const otherArtifactNodes = otherArtifacts.map((node, index) =>
-    mkNode(node, positionInLane(index, otherArtifacts.length, laneX.other, 40, rowGap)),
+    mkNode(node, positionInLane(index, otherArtifacts.length, laneX.other, topOffset, rowGap)),
   );
 
   return [
     ...moduleNodes,
+    ...capabilityNodes,
+    ...processNodes,
+    ...businessRuleNodes,
+    ...entityNodes,
+    ...roleNodes,
+    ...stateNodes,
+    ...apiNodes,
     ...componentNodes,
     ...requirementNodes,
     ...userStoryNodes,
+    ...acceptanceCriteriaNodes,
     ...testCaseNodes,
     ...defectNodes,
+    ...configurationNodes,
     ...otherArtifactNodes,
   ];
 }
@@ -224,7 +358,13 @@ function toFlowEdges(
 ): Edge[] {
   const nodeTypeById = new Map(graph.nodes.map((node) => [node.id, node.type]));
   const hasFilterFocus = selectedModuleId !== 'all' || selectedComponentId !== 'all';
-  const renderedEdges = [...graph.edges];
+  const seenEdgeKeys = new Set<string>();
+  const renderedEdges = graph.edges.filter((edge) => {
+    const key = `${edge.source}|${edge.target}|${edge.relationship}`;
+    if (seenEdgeKeys.has(key)) return false;
+    seenEdgeKeys.add(key);
+    return true;
+  });
 
   // Add indirect module hop edges only when a specific module is selected.
   if (selectedModuleId !== 'all') {
@@ -277,14 +417,16 @@ function toFlowEdges(
       const isModuleToModule = sourceType === 'module' && targetType === 'module';
       const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
       const isHighlighted = highlightedEdges.has(edgeKey);
-      const isExplorationMode = selectedNodeId === null;
-      const showLabel = !isModuleToModule && (isExplorationMode || hasFilterFocus || isHighlighted);
+      const alwaysVisibleKeyRelation = edge.relationship === 'AFFECTS' || edge.relationship === 'APPLIES_TO';
+      const showLabel = !isModuleToModule && (alwaysVisibleKeyRelation || hasFilterFocus || isHighlighted);
       const relationLabel = /^indirect_\d+_hop$/.test(edge.relationship)
         ? edge.relationship.replace(/^indirect_(\d+)_hop$/, 'indirect $1-hop')
         : edge.relationship.replace(/_/g, ' ');
       const isIndirectHop = edge.relationship.startsWith('indirect_');
       const isDirectModuleRelation = isModuleToModule && (edge.relationship === 'depends_on' || edge.relationship === 'impacts');
       const isModuleComponent = (sourceType === 'module' && targetType === 'component') || (sourceType === 'component' && targetType === 'module');
+      const edgeScore = typeof edge.score === 'number' ? Math.max(0.15, Math.min(1, edge.score)) : edge.strength === 'strong' ? 0.78 : 0.42;
+      const dynamicWidth = 1.2 + edgeScore * 3.8;
 
       return {
         id: `edge-${index}-${edge.source}-${edge.target}-${edge.relationship}`,
@@ -304,21 +446,25 @@ function toFlowEdges(
             ? '#0f172a'
             : '#64748b',
           strokeWidth: isHighlighted
-            ? 2.4
+            ? Math.max(2.6, dynamicWidth + 0.8)
             : isDirectModuleRelation
-            ? 3.2
+            ? Math.max(3.0, dynamicWidth)
             : isIndirectHop
-            ? 1.8
-            : edge.strength === 'strong'
-            ? 2
+            ? Math.max(1.5, dynamicWidth * 0.75)
             : isModuleComponent
-            ? 1
+            ? Math.max(1.2, dynamicWidth * 0.8)
             : isModuleToModule
-            ? 1.8
+            ? Math.max(1.6, dynamicWidth)
             : edge.relationship === 'trace_link'
-            ? 1.6
-            : 1.2,
-          strokeDasharray: isIndirectHop ? '6 4' : edge.strength === 'weak' ? '5 4' : undefined,
+            ? Math.max(1.8, dynamicWidth)
+            : dynamicWidth,
+          strokeDasharray: isIndirectHop
+            ? '6 4'
+            : edge.score !== undefined && edge.score < 0.45
+            ? '5 4'
+            : edge.strength === 'weak'
+            ? '5 4'
+            : undefined,
           opacity: selectedNodeId && !isHighlighted ? 0.16 : 1,
         },
         labelStyle: {
@@ -515,11 +661,10 @@ function normalizeTypeForMetrics(item: { contentType?: string; title?: string; e
 }
 
 function buildGraphSideInfo(graph: KnowledgeGraph, items: Array<{ id: string; title: string; contentType?: string; externalId?: string; content?: string }>): GraphSideInfo {
-  const modules = sortByLabel(
-    (graph.nodes ?? [])
-      .filter((node) => node.type === 'module')
-      .map((node) => ({ id: node.id, label: node.label })),
-  );
+  const modules = (graph.nodes ?? [])
+    .filter((node) => node.type === 'module')
+    .map((node) => ({ id: node.id, label: node.label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   const typeCounts: Record<string, number> = {};
   const testCasesAndDefects: Array<{ id: string; title: string; contentType: string }> = [];
@@ -645,6 +790,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const refreshGraph = useCallback(async () => {
     graphCache.delete(projectId);
     sideInfoCache.delete(projectId);
+    // Only invalidate the assembled graph build cache, NOT the LLM extraction results.
+    // This keeps the graph stable across refreshes when documents haven't changed.
+    invalidateGraphBuildOnly(projectId);
     await loadGraph();
   }, [loadGraph, projectId]);
 
@@ -687,24 +835,41 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const relationRows = useMemo(() => {
     if (!displayedGraph) return [];
     const nodeMap = new Map(displayedGraph.nodes.map((node) => [node.id, node]));
-    return displayedGraph.edges.map((edge, index) => {
+    const rows = displayedGraph.edges.map((edge, index) => {
       const source = nodeMap.get(edge.source);
       const target = nodeMap.get(edge.target);
       return {
         id: `${edge.source}-${edge.target}-${edge.relationship}-${index}`,
         source: source?.label ?? edge.source,
+        sourceType: source?.type ?? 'unknown',
         relationship: edge.relationship.replace(/_/g, ' '),
         target: target?.label ?? edge.target,
+        targetType: target?.type ?? 'unknown',
         strength: edge.strength ?? 'weak',
       };
     });
+    const uniqueRows = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const key = `${row.source}||${row.relationship}||${row.target}`;
+      if (!uniqueRows.has(key)) uniqueRows.set(key, row);
+    }
+    const orderedRows = Array.from(uniqueRows.values());
+    const priority = (row: (typeof orderedRows)[number]) => {
+      if (row.sourceType === 'business_rule' && row.targetType === 'entity') return 1;
+      if (row.sourceType === 'business_rule' && row.targetType === 'role') return 2;
+      return 9;
+    };
+    orderedRows.sort((a, b) => {
+      const pr = priority(a) - priority(b);
+      if (pr !== 0) return pr;
+      const rel = a.relationship.localeCompare(b.relationship);
+      if (rel !== 0) return rel;
+      const src = a.source.localeCompare(b.source);
+      if (src !== 0) return src;
+      return a.target.localeCompare(b.target);
+    });
+    return orderedRows;
   }, [displayedGraph]);
-
-  const moduleRelationRows = useMemo(
-    () => relationRows.filter((row) => row.source.startsWith('module:') === false && row.target.startsWith('module:') === false)
-      .filter((row) => row.relationship === 'depends on' || row.relationship === 'impacts' || row.relationship.startsWith('indirect')),
-    [relationRows],
-  );
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
     (_event, node) => {
@@ -712,6 +877,21 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     },
     [],
   );
+
+  const visibleNodeTypeCounts = useMemo(() => {
+    const typeCounts = new Map<string, number>();
+    for (const node of displayedGraph?.nodes ?? []) {
+      const normalizedType = node.type?.trim() || 'unknown';
+      typeCounts.set(normalizedType, (typeCounts.get(normalizedType) ?? 0) + 1);
+    }
+
+    return Array.from(typeCounts.entries())
+      .map(([type, count]) => ({ type, count }))
+      .sort((left, right) => {
+        if (right.count !== left.count) return right.count - left.count;
+        return left.type.localeCompare(right.type);
+      });
+  }, [displayedGraph]);
 
   if (loading) {
     return (
@@ -739,10 +919,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     );
   }
 
-  const moduleCount = displayedGraph?.nodes.filter((node) => node.type === 'module').length ?? 0;
-  const componentCount = displayedGraph?.nodes.filter((node) => node.type === 'component').length ?? 0;
-  const artifactCount = (displayedGraph?.nodes.length ?? 0) - moduleCount - componentCount;
-
   return (
     <div className={cn(
       isExpandedView ? 'fixed inset-4 z-50 shadow-2xl rounded-xl overflow-hidden' : 'relative',
@@ -756,7 +932,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               Knowledge Graph
             </CardTitle>
             <CardDescription>
-              Visual relationship map across modules, components, and knowledge artifacts.
+              Visual enterprise relationship map across capabilities, rules, stories, tests, and defects.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -792,6 +968,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </Button>
           </div>
         </div>
+        {moduleNodes.length > 0 || componentNodes.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pt-2">
           <div className="space-y-1.5">
             <p className="text-xs text-muted-foreground">Module</p>
@@ -841,10 +1018,13 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </Button>
           </div>
         </div>
+        ) : null}
         <div className="flex gap-2 pt-2">
-          <Badge variant="secondary">Modules: {moduleCount}</Badge>
-          <Badge variant="secondary">Components: {componentCount}</Badge>
-          <Badge variant="secondary">Artifacts: {artifactCount}</Badge>
+          {visibleNodeTypeCounts.map((entry) => (
+            <Badge key={entry.type} variant="secondary">
+              {formatNodeTypeLabel(entry.type)}: {entry.count}
+            </Badge>
+          ))}
           <Badge variant="outline">Relations: {displayedGraph?.edges.length ?? 0}</Badge>
           {selectedNode && (
             <Badge variant="outline">
@@ -855,74 +1035,29 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         <div className="rounded-md border border-blue-200/50 bg-blue-50/40 px-3 py-2 mb-3">
           <p className="text-[11px] font-medium text-blue-900 mb-1">How to Read This Graph</p>
           <p className="text-[11px] text-blue-800 leading-relaxed">
-             <strong>Layout:</strong> Left-to-right lanes — Modules &rarr; Components &rarr; Requirements &rarr; User Stories.
+             <strong>Layout:</strong> Left-to-right lanes — Business Capability/Rule model and Story-to-Test-to-Defect traceability.
              <strong className="ml-2">Interaction:</strong> Click any node to see related items.
-             Use filters to focus on specific modules or components.
+             Only explicitly extracted nodes and requested relations are shown.
           </p>
-        </div>
-        <div className="rounded-md border border-violet-200/50 bg-violet-50/40 px-3 py-2 mb-3">
-          <p className="text-[11px] font-medium text-violet-900 mb-1">Module Relations</p>
-          {moduleRelationRows.length === 0 ? (
-            <p className="text-[11px] text-violet-800">No module-to-module relations detected yet.</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {moduleRelationRows.slice(0, 12).map((row) => (
-                <Badge key={row.id} variant="outline" className="text-[11px] border-violet-300/70 text-violet-900 bg-white/70">
-                  {row.source} → {row.relationship} → {row.target}
-                </Badge>
-              ))}
-              {moduleRelationRows.length > 12 && (
-                <span className="text-[11px] text-violet-700">+{moduleRelationRows.length - 12} more</span>
-              )}
-            </div>
-          )}
         </div>
         {viewMode === 'list' && (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
-                <p className="text-[11px] font-medium mb-1">Detected Modules</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {moduleNodes.slice(0, 8).map((moduleNode) => (
-                    <Badge key={moduleNode.id} variant="outline" className="text-[10px]">
-                      {moduleNode.label}
-                    </Badge>
-                  ))}
-                  {moduleNodes.length === 0 && (
-                    <span className="text-[10px] text-muted-foreground">No module names extracted</span>
-                  )}
-                </div>
-              </div>
-              <div className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
-                <p className="text-[11px] font-medium mb-1">Detected Components</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {componentNodes.slice(0, 8).map((componentNode) => (
-                    <Badge key={componentNode.id} variant="outline" className="text-[10px]">
-                      {componentNode.label}
-                    </Badge>
-                  ))}
-                  {componentNodes.length === 0 && (
-                    <span className="text-[10px] text-muted-foreground">No component names extracted</span>
-                  )}
-                </div>
-              </div>
-            </div>
             <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
               <p className="text-xs font-medium mb-1.5">Relation Legend</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">
-                {RELATION_LEGEND.map((item) => (
+                {RELATION_LEGEND.filter((item) => !['HAS_PROCESS', 'ENFORCED_VIA', 'TRIGGERS', 'TESTS_OPERATION', 'EXPOSED_AS', 'BROKE'].includes(item.key)).map((item) => (
                   <div key={item.key} className="text-[11px] text-muted-foreground">
                     <span className="font-medium text-foreground/90">{item.key}</span>
                     <span> — {item.description}</span>
                   </div>
                 ))}
                 <div className="text-[11px] text-muted-foreground">
-                  <span className="font-medium text-foreground/90">strong</span>
-                  <span> — solid link (high confidence)</span>
+                  <span className="font-medium text-foreground/90">score</span>
+                  <span> — thicker edge = stronger relation confidence</span>
                 </div>
                 <div className="text-[11px] text-muted-foreground">
-                  <span className="font-medium text-foreground/90">weak</span>
-                  <span> — dashed link (inferred/low confidence)</span>
+                  <span className="font-medium text-foreground/90">low score</span>
+                  <span> — dashed edge (weaker/inferred relation)</span>
                 </div>
               </div>
             </div>
@@ -934,7 +1069,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           <div className="text-center py-12 text-muted-foreground">
             <Share2 className="h-12 w-12 mx-auto mb-4 opacity-50" />
             <p>No relation graph data available</p>
-            <p className="text-sm">Upload/ingest module-component-linked content to populate graph relations</p>
+            <p className="text-sm">Upload/ingest documents that explicitly mention ontology nodes and relations.</p>
           </div>
         ) : (
           <div>
@@ -971,11 +1106,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                   <div className="max-h-[560px] overflow-auto divide-y">
                     {relationRows.map((row) => (
                       <div key={row.id} className="grid grid-cols-12 px-3 py-2 text-xs items-center">
-                        <div className="col-span-4 truncate" title={row.source}>{row.source}</div>
+                        <div className="col-span-4 truncate" title={`${row.source} [${row.sourceType}]`}>
+                          {row.source} <span className="text-muted-foreground">[{row.sourceType.replace(/_/g, ' ')}]</span>
+                        </div>
                         <div className="col-span-3">
                           <Badge variant="outline" className="text-[10px]">{row.relationship}</Badge>
                         </div>
-                        <div className="col-span-4 truncate" title={row.target}>{row.target}</div>
+                        <div className="col-span-4 truncate" title={`${row.target} [${row.targetType}]`}>
+                          {row.target} <span className="text-muted-foreground">[{row.targetType.replace(/_/g, ' ')}]</span>
+                        </div>
                         <div className="col-span-1 text-right">
                           <Badge variant={row.strength === 'strong' ? 'default' : 'secondary'} className="text-[10px]">
                             {row.strength}

@@ -44,7 +44,18 @@ export type ContentType =
   | 'standard'
   | 'template'
   | 'test_scenario'
-  | 'test_data';
+  | 'test_data'
+  // Enterprise Knowledge Model
+  | 'business_capability'
+  | 'business_rule'
+  | 'entity'
+  | 'state'
+  | 'role'
+  | 'system_operation'
+  | 'api'
+  | 'acceptance_criteria'
+  | 'business_process'
+  | 'configuration';
 
 export type ConnectorType =
   | 'jira'
@@ -367,6 +378,10 @@ export interface GraphNode {
   type: ContentType | 'module' | 'component';
   group?: AgentSource | string;
   size?: number;
+  // Scoring & evidence
+  score?: number; // 0..1 confidence/strength
+  hops?: number; // distance from source/origin
+  evidence?: string[]; // list of evidence sources supporting this node
 }
 
 export interface GraphEdge {
@@ -375,6 +390,12 @@ export interface GraphEdge {
   relationship: string;
   weight?: number;
   strength?: 'strong' | 'weak';
+  // Numeric scoring for edge thickness
+  score?: number; // 0..1 numeric strength (replaces enum strength, derives visual thickness)
+  confidence?: number; // 0..1 confidence in the extraction
+  hops?: number; // hops traversed to infer this relation
+  isInferred?: boolean; // true if derived from NLP/LLM, false if explicit
+  evidence?: string[]; // reasoning/sources for this edge
 }
 
 export interface KnowledgeGraph {
