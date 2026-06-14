@@ -229,9 +229,9 @@ function toFlowNodes(
         userStory: 2230,
         acceptanceCriteria: 2670,
         testCase: 3040,
-        defect: 3340,
-        configuration: 3460,
-        other: 3670,
+        defect: 3460,
+        configuration: 3580,
+        other: 3790,
       }
     : {
         module: 80,
@@ -248,9 +248,9 @@ function toFlowNodes(
         userStory: 1740,
         acceptanceCriteria: 2120,
         testCase: 2470,
-        defect: 2725,
-        configuration: 2810,
-        other: 2980,
+        defect: 2845,
+        configuration: 2930,
+        other: 3100,
       };
   const maxLaneCount = Math.max(
     modules.length,

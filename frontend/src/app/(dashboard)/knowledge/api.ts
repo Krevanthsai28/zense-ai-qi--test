@@ -4967,7 +4967,21 @@ function appendStructuredDefectLinks(
       const resolved = resolveReferenceToNodeId(tcRef, 'test_case', testCaseCandidates, projectId);
       const canonicalTcId = Array.from(extractCanonicalEntityIds(tcRef, 'test_case'))[0] ?? null;
       const canonicalResolvedNodeId = canonicalTcId ? (tcByCanonicalId.get(canonicalTcId) ?? null) : null;
-      const tcNodeId = resolved.nodeId ?? canonicalResolvedNodeId;
+      let tcNodeId = resolved.nodeId ?? canonicalResolvedNodeId;
+      if (!tcNodeId) {
+        const fallbackTcLabel = canonicalTcId ?? pickMeaningfulLabel(tcRef) ?? null;
+        if (fallbackTcLabel) {
+          tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(fallbackTcLabel)}`;
+          pushNodeIfMissing(graph, {
+            id: tcNodeId,
+            label: fallbackTcLabel,
+            type: 'test_case',
+            group: ENTERPRISE_NODE_LABELS.test_case,
+            score: 0.84,
+            evidence: ['defect-mapping-structured', 'resolver:tc-fallback-node'],
+          });
+        }
+      }
       if (!tcNodeId) continue;
       const score = calculateRelationScore(0.95, 0.92, 1, false);
       pushEdgeIfMissing(graph, defectNodeId, tcNodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
