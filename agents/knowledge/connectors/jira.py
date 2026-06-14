@@ -8,6 +8,7 @@ import asyncio
 import base64
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+import re
 
 import httpx
 
@@ -157,24 +158,7 @@ class JiraConnector(BaseConnector):
                 "startAt": start_at,
                 "maxResults": max_results,
                 "expand": ["renderedFields"],
-                "fields": [
-                    "summary",
-                    "description",
-                    "issuetype",
-                    "status",
-                    "priority",
-                    "created",
-                    "updated",
-                    "assignee",
-                    "reporter",
-                    "parent",
-                    "subtasks",
-                    "comment",
-                    "attachment",
-                    "labels",
-                    "components",
-                    "issuelinks",
-                ],
+                "fields": ["*all"],
             }
 
             response = await self.client.post(f"{self.base_url}/search", json=payload)
@@ -189,7 +173,7 @@ class JiraConnector(BaseConnector):
                         "startAt": start_at,
                         "maxResults": max_results,
                         "expand": "renderedFields",
-                        "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
+                        "fields": "*all",
                     },
                 )
 
@@ -201,7 +185,7 @@ class JiraConnector(BaseConnector):
                         "startAt": start_at,
                         "maxResults": max_results,
                         "expand": "renderedFields",
-                        "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
+                        "fields": "*all",
                     },
                 )
 
@@ -242,7 +226,7 @@ class JiraConnector(BaseConnector):
                 f"{self.base_url}/issue/{external_id}",
                 params={
                     "expand": "renderedFields",
-                    "fields": "summary,description,issuetype,status,priority,created,updated,assignee,reporter,parent,subtasks,comment,attachment,labels,components,issuelinks",
+                    "fields": "*all",
                 },
             )
             response.raise_for_status()
@@ -357,19 +341,6 @@ class JiraConnector(BaseConnector):
         }
         content_type = content_type_map.get(issue_type, "requirement")
 
-        # Extract metadata
-        metadata = {
-            "issue_type": fields.get("issuetype", {}).get("name"),
-            "status": fields.get("status", {}).get("name"),
-            "priority": fields.get("priority", {}).get("name"),
-            "assignee": fields.get("assignee", {}).get("displayName") if fields.get("assignee") else None,
-            "reporter": fields.get("reporter", {}).get("displayName") if fields.get("reporter") else None,
-            "labels": fields.get("labels", []),
-            "components": [c.get("name") for c in fields.get("components", [])],
-            "created": fields.get("created"),
-            "updated": fields.get("updated"),
-        }
-
         # Extract relationships
         parent_id = None
         if fields.get("parent"):
@@ -387,6 +358,24 @@ class JiraConnector(BaseConnector):
                 related_ids.append(str(inward["key"]))
             if outward and outward.get("key"):
                 related_ids.append(str(outward["key"]))
+
+        plugin_related_ids = self._extract_plugin_related_issue_keys(fields)
+        related_ids.extend(plugin_related_ids)
+        related_ids = list(dict.fromkeys(related_ids))
+
+        # Extract metadata
+        metadata = {
+            "issue_type": fields.get("issuetype", {}).get("name"),
+            "status": fields.get("status", {}).get("name"),
+            "priority": fields.get("priority", {}).get("name"),
+            "assignee": fields.get("assignee", {}).get("displayName") if fields.get("assignee") else None,
+            "reporter": fields.get("reporter", {}).get("displayName") if fields.get("reporter") else None,
+            "labels": fields.get("labels", []),
+            "components": [c.get("name") for c in fields.get("components", [])],
+            "created": fields.get("created"),
+            "updated": fields.get("updated"),
+            "plugin_test_links": plugin_related_ids,
+        }
 
         # Build external URL
         server = self._normalize_server_url(
@@ -410,6 +399,41 @@ class JiraConnector(BaseConnector):
             children_ids=children_ids,
             related_ids=related_ids,
         )
+
+    def _extract_issue_keys(self, value: Any) -> List[str]:
+        """Recursively collect Jira issue keys from nested values."""
+        keys: List[str] = []
+        issue_key_pattern = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+
+        if value is None:
+            return keys
+        if isinstance(value, str):
+            return issue_key_pattern.findall(value)
+        if isinstance(value, dict):
+            for nested in value.values():
+                keys.extend(self._extract_issue_keys(nested))
+            return keys
+        if isinstance(value, list):
+            for nested in value:
+                keys.extend(self._extract_issue_keys(nested))
+            return keys
+        return keys
+
+    def _extract_plugin_related_issue_keys(self, fields: Dict[str, Any]) -> List[str]:
+        """Extract XRAY/Zephyr-style test links from plugin/custom fields."""
+        if not fields:
+            return []
+
+        plugin_markers = ("xray", "zephyr", "tm4j", "test", "qase")
+        keys: List[str] = []
+
+        for field_name, field_value in fields.items():
+            lowered = str(field_name or "").lower()
+            if not any(marker in lowered for marker in plugin_markers):
+                continue
+            keys.extend(self._extract_issue_keys(field_value))
+
+        return list(dict.fromkeys(keys))
 
     async def _fetch_comments(self, issue_key: str) -> List[ContentItem]:
         """Fetch comments for an issue."""

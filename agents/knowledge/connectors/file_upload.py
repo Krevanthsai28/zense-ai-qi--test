@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, BinaryIO
 from uuid import uuid4
+import re
 
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
@@ -139,7 +140,10 @@ class FileUploadHandler(BaseConnector):
 
         try:
             # Extract content based on file type
-            extracted_content = await self._extract_content(temp_path, content_type)
+            extracted_content, extraction_metadata = await self._extract_content_with_metadata(
+                temp_path,
+                content_type,
+            )
 
             # Create content item
             item = ContentItem(
@@ -153,6 +157,7 @@ class FileUploadHandler(BaseConnector):
                     "file_size": len(file_content),
                     "file_hash": file_hash,
                     "uploaded_at": datetime.utcnow().isoformat(),
+                    **extraction_metadata,
                 },
             )
 
@@ -205,6 +210,161 @@ class FileUploadHandler(BaseConnector):
                 return file_path.read_text(encoding="utf-8")
             except Exception:
                 return f"[Binary file: {file_path.name}]"
+
+    async def _extract_content_with_metadata(self, file_path: Path, content_type: str) -> tuple[str, Dict[str, Any]]:
+        """Extract content plus optional structured metadata."""
+        suffix = file_path.suffix.lower()
+        if content_type in ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",) or suffix == ".xlsx":
+            return self._extract_xlsx_structured(file_path)
+        return await self._extract_content(file_path, content_type), {}
+
+    def _split_ref_values(self, value: Any) -> List[str]:
+        if value is None:
+            return []
+        text = str(value).strip()
+        if not text:
+            return []
+        parts = re.split(r"[;,\n|]+", text)
+        return [part.strip() for part in parts if part and part.strip()]
+
+    def _normalize_header_key(self, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        text = re.sub(r"[^a-z0-9]+", "_", text)
+        text = re.sub(r"_+", "_", text).strip("_")
+        return text
+
+    def _first_non_empty(self, *values: Any) -> Optional[str]:
+        for value in values:
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text:
+                return text
+        return None
+
+    def _extract_xlsx_structured(self, file_path: Path) -> tuple[str, Dict[str, Any]]:
+        """Extract text from Excel and preserve structured rows for deterministic mapping."""
+        wb = load_workbook(file_path, read_only=True, data_only=True)
+        text_parts: List[str] = []
+        structured_rows: List[Dict[str, Any]] = []
+        sheet_summaries: List[Dict[str, Any]] = []
+
+        for sheet_name in wb.sheetnames:
+            sheet = wb[sheet_name]
+            rows: List[List[str]] = []
+            for row in sheet.iter_rows(values_only=True):
+                cells = ["" if cell is None else str(cell).strip() for cell in row]
+                if any(cell for cell in cells):
+                    rows.append(cells)
+
+            if not rows:
+                continue
+
+            header = rows[0]
+            normalized_header = [self._normalize_header_key(cell) for cell in header]
+            data_rows = rows[1:]
+
+            sheet_text = [f"--- Sheet: {sheet_name} ---"]
+            sheet_text.append(" | ".join(header))
+
+            parsed_count = 0
+            for row_offset, values in enumerate(data_rows, start=2):
+                padded = list(values) + [""] * max(0, len(header) - len(values))
+                record = {
+                    header[idx]: padded[idx] if idx < len(padded) else ""
+                    for idx in range(len(header))
+                    if header[idx]
+                }
+                normalized_record = {
+                    normalized_header[idx]: padded[idx] if idx < len(padded) else ""
+                    for idx in range(len(normalized_header))
+                    if normalized_header[idx]
+                }
+
+                tc_id = self._first_non_empty(
+                    normalized_record.get("tc_id"),
+                    normalized_record.get("test_case_id"),
+                    normalized_record.get("testcase_id"),
+                    normalized_record.get("test_id"),
+                    normalized_record.get("id"),
+                )
+                tc_label = self._first_non_empty(
+                    normalized_record.get("test_case"),
+                    normalized_record.get("testcase"),
+                    normalized_record.get("test_case_name"),
+                    normalized_record.get("title"),
+                    normalized_record.get("summary"),
+                    normalized_record.get("name"),
+                    tc_id,
+                )
+
+                us_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("us_id"),
+                        normalized_record.get("user_story_id"),
+                        normalized_record.get("story_id"),
+                        normalized_record.get("user_story"),
+                    )
+                )
+                ac_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("ac_id"),
+                        normalized_record.get("acceptance_criteria_id"),
+                        normalized_record.get("acceptance_criterion_id"),
+                        normalized_record.get("acceptance_criteria"),
+                    )
+                )
+                br_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("br_id"),
+                        normalized_record.get("business_rule_id"),
+                        normalized_record.get("business_rule"),
+                    )
+                )
+                op_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("op_id"),
+                        normalized_record.get("operation_id"),
+                        normalized_record.get("system_operation_id"),
+                        normalized_record.get("system_operation"),
+                    )
+                )
+
+                if not tc_label and not us_refs and not ac_refs and not br_refs and not op_refs:
+                    continue
+
+                parsed_count += 1
+                structured_rows.append({
+                    "sheetName": sheet_name,
+                    "rowNumber": row_offset,
+                    "title": tc_label,
+                    "raw": record,
+                    "refs": {
+                        "tcIds": self._split_ref_values(tc_id),
+                        "usIds": us_refs,
+                        "acIds": ac_refs,
+                        "brIds": br_refs,
+                        "opIds": op_refs,
+                    },
+                })
+
+                sheet_text.append(" | ".join(values))
+
+            text_parts.append("\n".join(sheet_text))
+            sheet_summaries.append({
+                "sheetName": sheet_name,
+                "parsedRows": parsed_count,
+            })
+
+        wb.close()
+
+        return "\n\n".join(text_parts), {
+            "xlsx": {
+                "sheetCount": len(sheet_summaries),
+                "sheetSummaries": sheet_summaries,
+                "structuredRows": structured_rows,
+            }
+        }
 
     def _extract_pdf(self, file_path: Path) -> str:
         """Extract text and OCR images from PDF using PyMuPDF + pytesseract."""

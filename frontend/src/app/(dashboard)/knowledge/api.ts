@@ -2045,11 +2045,24 @@ type LLMUserStoryAcExtraction = {
 type LLMTestCaseRelationExtraction = {
   testCases: Array<{
     testCaseLabel: string;
-    testsUserStoryNodeIds: string[];
-    validatesAcceptanceCriteriaNodeIds: string[];
-    provesProtectionOfBusinessRuleNodeIds: string[];
-    testsSystemOperationNodeIds: string[];
+    relations: {
+      TESTS: Array<{ ref: string; confidence?: number; evidence?: string }>;
+      VALIDATES: Array<{ ref: string; confidence?: number; evidence?: string }>;
+      PROVES_PROTECTION_OF: Array<{ ref: string; confidence?: number; evidence?: string }>;
+      TESTS_OPERATION: Array<{ ref: string; confidence?: number; evidence?: string }>;
+    };
   }>;
+};
+
+type StructuredTestCaseRow = {
+  title: string;
+  refs: {
+    tcIds: string[];
+    usIds: string[];
+    acIds: string[];
+    brIds: string[];
+    opIds: string[];
+  };
 };
 
 async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUserStoryAcExtraction> {
@@ -2170,19 +2183,37 @@ async function extractTestCaseRelationsWithLLM(
     return { testCases: [] };
   }
 
-  const normalizeIdList = (values: unknown, allowedIds: Set<string>): string[] => {
+  const normalizeMentionList = (
+    values: unknown,
+  ): Array<{ ref: string; confidence?: number; evidence?: string }> => {
     if (!Array.isArray(values)) return [];
-    const out: string[] = [];
+    const out: Array<{ ref: string; confidence?: number; evidence?: string }> = [];
     const seen = new Set<string>();
     for (const value of values) {
-      const raw = asString(value);
-      if (!raw) continue;
-      if (!allowedIds.has(raw)) continue;
-      if (seen.has(raw)) continue;
-      seen.add(raw);
-      out.push(raw);
+      let ref: string | null = null;
+      let confidence: number | undefined;
+      let evidence: string | undefined;
+
+      if (typeof value === 'string') {
+        ref = asString(value);
+      } else if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        ref = asString(record.ref) ?? asString(record.id) ?? asString(record.label) ?? asString(record.value);
+        const confidenceRaw = record.confidence;
+        confidence =
+          typeof confidenceRaw === 'number' && Number.isFinite(confidenceRaw)
+            ? Math.max(0, Math.min(1, confidenceRaw))
+            : undefined;
+        evidence = asString(record.evidence) ?? undefined;
+      }
+
+      if (!ref) continue;
+      const refKey = normalizeCompact(ref);
+      if (!refKey || seen.has(refKey)) continue;
+      seen.add(refKey);
+      out.push({ ref, confidence, evidence });
     }
-    return out.slice(0, 60);
+    return out.slice(0, 80);
   };
 
   const normalizeTcLabel = (value: unknown): string | null => {
@@ -2195,30 +2226,26 @@ async function extractTestCaseRelationsWithLLM(
     return normalized;
   };
 
-  const userStoryIds = new Set((context?.userStories ?? []).map((node) => node.id));
-  const acceptanceIds = new Set((context?.acceptanceCriteria ?? []).map((node) => node.id));
-  const businessRuleIds = new Set((context?.businessRules ?? []).map((node) => node.id));
-  const operationIds = new Set((context?.systemOperations ?? []).map((node) => node.id));
-
   try {
     const result = await apiPost<{ content: string }>('/llm/complete', {
       temperature: 0,
-      maxTokens: 2400,
+      maxTokens: 3200,
       messages: [
         {
           role: 'system',
           content:
             'You extract ONLY test-case relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
             + 'Output schema:\n'
-            + '{"testCases":[{"testCaseLabel":"string","testsUserStoryNodeIds":["string"],"validatesAcceptanceCriteriaNodeIds":["string"],"provesProtectionOfBusinessRuleNodeIds":["string"],"testsSystemOperationNodeIds":["string"]}]}\n\n'
+            + '{"testCases":[{"testCaseLabel":"string","relations":{"TESTS":[{"ref":"string","confidence":0.0,"evidence":"string"}],"VALIDATES":[{"ref":"string","confidence":0.0,"evidence":"string"}],"PROVES_PROTECTION_OF":[{"ref":"string","confidence":0.0,"evidence":"string"}],"TESTS_OPERATION":[{"ref":"string","confidence":0.0,"evidence":"string"}]}}]}\n\n'
             + 'Rules:\n'
             + '- Extract every test case from the document chunk.\n'
-            + '- Infer ONLY these directed relations and map each relation target to a candidate NODE ID:\n'
+            + '- Infer ONLY these directed relations:\n'
             + '  TestCase -> TESTS -> UserStory\n'
             + '  TestCase -> VALIDATES -> AcceptanceCriteria\n'
             + '  TestCase -> PROVES_PROTECTION_OF -> BusinessRule\n'
             + '  TestCase -> TESTS_OPERATION -> SystemOperation\n'
-            + '- Use ONLY candidate IDs provided by user. Never invent IDs.\n'
+            + '- For each target relation, return a ref that can be either an ID-like token (US-123, AC-7, BR-5, OP-9) or a short label text.\n'
+            + '- Confidence must be in [0..1].\n'
             + '- If a relation target is unclear, return empty list for that relation.\n'
             + '- Do not output entities outside this schema.\n',
         },
@@ -2227,7 +2254,7 @@ async function extractTestCaseRelationsWithLLM(
           content: [
             `Item title: ${item.title ?? ''}`,
             `Item externalId: ${item.externalId ?? ''}`,
-            'Existing graph candidates (choose relation targets ONLY from these IDs):',
+            'Existing graph candidates (prefer these IDs/labels when linking):',
             `UserStories: ${JSON.stringify((context?.userStories ?? []).slice(0, 120))}`,
             `AcceptanceCriteria: ${JSON.stringify((context?.acceptanceCriteria ?? []).slice(0, 160))}`,
             `BusinessRules: ${JSON.stringify((context?.businessRules ?? []).slice(0, 160))}`,
@@ -2241,6 +2268,15 @@ async function extractTestCaseRelationsWithLLM(
         },
       ],
     });
+
+    if (process.env.NEXT_PUBLIC_KG_DEBUG_LLM_RAW === 'true') {
+      console.info('[KG][TC-LLM][raw]', {
+        itemId: item.id,
+        title: item.title,
+        contentLength: result.content?.length ?? 0,
+        raw: result.content,
+      });
+    }
 
     const parsed = parseJsonObjectFromText(result.content) as {
       testCases?: Array<Record<string, unknown>>;
@@ -2260,12 +2296,32 @@ async function extractTestCaseRelationsWithLLM(
       if (!rowKey || seenRows.has(rowKey)) continue;
       seenRows.add(rowKey);
 
+      const relationsRaw = (rawRow?.relations && typeof rawRow.relations === 'object')
+        ? (rawRow.relations as Record<string, unknown>)
+        : {};
+
+      // Backward-compatibility: accept previous payload shape if relations block is missing.
+      const legacyTests = rawRow?.testsUserStoryNodeIds ?? rawRow?.testsUserStories;
+      const legacyValidates = rawRow?.validatesAcceptanceCriteriaNodeIds ?? rawRow?.validatesAcceptanceCriteria;
+      const legacyProves = rawRow?.provesProtectionOfBusinessRuleNodeIds ?? rawRow?.provesProtectionOfBusinessRules;
+      const legacyOperations = rawRow?.testsSystemOperationNodeIds ?? rawRow?.testsSystemOperations;
+
       rows.push({
         testCaseLabel,
-        testsUserStoryNodeIds: normalizeIdList(rawRow?.testsUserStoryNodeIds, userStoryIds),
-        validatesAcceptanceCriteriaNodeIds: normalizeIdList(rawRow?.validatesAcceptanceCriteriaNodeIds, acceptanceIds),
-        provesProtectionOfBusinessRuleNodeIds: normalizeIdList(rawRow?.provesProtectionOfBusinessRuleNodeIds, businessRuleIds),
-        testsSystemOperationNodeIds: normalizeIdList(rawRow?.testsSystemOperationNodeIds, operationIds),
+        relations: {
+          TESTS: normalizeMentionList(relationsRaw.TESTS ?? legacyTests),
+          VALIDATES: normalizeMentionList(relationsRaw.VALIDATES ?? legacyValidates),
+          PROVES_PROTECTION_OF: normalizeMentionList(relationsRaw.PROVES_PROTECTION_OF ?? legacyProves),
+          TESTS_OPERATION: normalizeMentionList(relationsRaw.TESTS_OPERATION ?? legacyOperations),
+        },
+      });
+    }
+
+    if (process.env.NEXT_PUBLIC_KG_DEBUG_LLM_RAW === 'true') {
+      console.info('[KG][TC-LLM][parsed]', {
+        itemId: item.id,
+        testCaseCount: rows.length,
+        sample: rows.slice(0, 3),
       });
     }
 
@@ -3155,6 +3211,338 @@ function findExistingNodeIdsByType(
   return Array.from(matched);
 }
 
+type RelationResolverCandidate = {
+  nodeId: string;
+  label: string;
+  compactLabel: string;
+  tokens: Set<string>;
+  canonicalIds: Set<string>;
+};
+
+const relationAliasCache = new Map<string, Map<EnterpriseNodeKind, Map<string, string>>>();
+
+function getAliasMap(projectId: string, type: EnterpriseNodeKind): Map<string, string> {
+  let projectEntry = relationAliasCache.get(projectId);
+  if (!projectEntry) {
+    projectEntry = new Map<EnterpriseNodeKind, Map<string, string>>();
+    relationAliasCache.set(projectId, projectEntry);
+  }
+  let typeEntry = projectEntry.get(type);
+  if (!typeEntry) {
+    typeEntry = new Map<string, string>();
+    projectEntry.set(type, typeEntry);
+  }
+  return typeEntry;
+}
+
+function extractCanonicalEntityIds(value: string, type: EnterpriseNodeKind): Set<string> {
+  const refs = new Set<string>();
+  const pushMatches = (regex: RegExp, prefix: string) => {
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(value)) !== null) {
+      const digits = match[1];
+      if (!digits) continue;
+      refs.add(`${prefix}-${digits}`);
+    }
+  };
+
+  if (type === 'user_story') {
+    pushMatches(/\b(?:US|STORY)[-_\s]?(\d{1,8})\b/gi, 'US');
+  } else if (type === 'acceptance_criteria') {
+    pushMatches(/\b(?:AC|ACCEPTANCE(?:[_\s-]?CRITERIA|[_\s-]?CRITERION)?)[-_\s]?(\d{1,8})\b/gi, 'AC');
+  } else if (type === 'business_rule') {
+    pushMatches(/\b(?:BR|RULE)[-_\s]?(\d{1,8})\b/gi, 'BR');
+  } else if (type === 'system_operation') {
+    pushMatches(/\b(?:OP|OPERATION)[-_\s]?(\d{1,8})\b/gi, 'OP');
+  } else if (type === 'test_case') {
+    pushMatches(/\b(?:TC|TEST(?:[_\s-]?CASE)?)[-_\s]?(\d{1,10})\b/gi, 'TC');
+  }
+
+  return refs;
+}
+
+function buildRelationResolverCandidates(
+  graph: KnowledgeGraph,
+  type: EnterpriseNodeKind,
+): RelationResolverCandidate[] {
+  return graph.nodes
+    .filter((node) => node.type === type)
+    .map((node) => {
+      const compactLabel = normalizeCompact(node.label);
+      const tokens = new Set(normalizeToken(node.label).split(/\s+/).filter(Boolean));
+      const canonicalIds = new Set<string>([
+        ...Array.from(extractCanonicalEntityIds(node.label, type)),
+        ...Array.from(extractCanonicalEntityIds(node.id, type)),
+      ]);
+      return {
+        nodeId: node.id,
+        label: node.label,
+        compactLabel,
+        tokens,
+        canonicalIds,
+      };
+    });
+}
+
+function tokenSimilarity(left: Set<string>, right: Set<string>): number {
+  if (left.size === 0 || right.size === 0) return 0;
+  let overlap = 0;
+  left.forEach((token) => {
+    if (right.has(token)) overlap += 1;
+  });
+  const denominator = Math.max(left.size, right.size);
+  return denominator > 0 ? overlap / denominator : 0;
+}
+
+function resolveReferenceToNodeId(
+  ref: string,
+  type: EnterpriseNodeKind,
+  candidates: RelationResolverCandidate[],
+  projectId: string,
+): { nodeId: string | null; confidence: number; reason: 'id' | 'label' | 'alias' | 'similarity' | 'none' } {
+  const normalizedRef = asString(ref);
+  if (!normalizedRef) return { nodeId: null, confidence: 0, reason: 'none' };
+  const compactRef = normalizeCompact(normalizedRef);
+  if (!compactRef) return { nodeId: null, confidence: 0, reason: 'none' };
+
+  const canonicalIds = extractCanonicalEntityIds(normalizedRef, type);
+  if (canonicalIds.size > 0) {
+    const exactIdMatch = candidates.find((candidate) =>
+      Array.from(canonicalIds).some((id) => candidate.canonicalIds.has(id)),
+    );
+    if (exactIdMatch) {
+      getAliasMap(projectId, type).set(compactRef, exactIdMatch.nodeId);
+      return { nodeId: exactIdMatch.nodeId, confidence: 0.96, reason: 'id' };
+    }
+  }
+
+  const exactLabelMatch = candidates.find((candidate) => candidate.compactLabel === compactRef);
+  if (exactLabelMatch) {
+    getAliasMap(projectId, type).set(compactRef, exactLabelMatch.nodeId);
+    return { nodeId: exactLabelMatch.nodeId, confidence: 0.9, reason: 'label' };
+  }
+
+  const fuzzyLabelMatch = candidates.find(
+    (candidate) =>
+      candidate.compactLabel.includes(compactRef) ||
+      compactRef.includes(candidate.compactLabel),
+  );
+  if (fuzzyLabelMatch) {
+    getAliasMap(projectId, type).set(compactRef, fuzzyLabelMatch.nodeId);
+    return { nodeId: fuzzyLabelMatch.nodeId, confidence: 0.8, reason: 'label' };
+  }
+
+  const aliasNodeId = getAliasMap(projectId, type).get(compactRef);
+  if (aliasNodeId) {
+    return { nodeId: aliasNodeId, confidence: 0.78, reason: 'alias' };
+  }
+
+  const refTokens = new Set(normalizeToken(normalizedRef).split(/\s+/).filter(Boolean));
+  const scored = candidates
+    .map((candidate) => ({
+      nodeId: candidate.nodeId,
+      score: tokenSimilarity(refTokens, candidate.tokens),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const best = scored[0];
+  const second = scored[1];
+  if (!best || best.score < 0.62) {
+    return { nodeId: null, confidence: best?.score ?? 0, reason: 'none' };
+  }
+
+  const margin = best.score - (second?.score ?? 0);
+  if (margin < 0.1) {
+    return { nodeId: null, confidence: best.score, reason: 'none' };
+  }
+
+  getAliasMap(projectId, type).set(compactRef, best.nodeId);
+  return { nodeId: best.nodeId, confidence: best.score, reason: 'similarity' };
+}
+
+function splitReferenceValues(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => splitReferenceValues(entry));
+  }
+  const text = asString(value);
+  if (!text) return [];
+  return text
+    .split(/[;,\n|]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function uniqueRefs(values: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    for (const token of splitReferenceValues(value)) {
+      const key = normalizeCompact(token);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(token);
+    }
+  }
+  return out;
+}
+
+function extractStructuredTestCaseRows(item: KnowledgeItem): StructuredTestCaseRow[] {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const xlsx = metadata.xlsx;
+  const xlsxRecord = xlsx && typeof xlsx === 'object' ? (xlsx as Record<string, unknown>) : null;
+  const rawRows = Array.isArray(xlsxRecord?.structuredRows)
+    ? (xlsxRecord?.structuredRows as unknown[])
+    : Array.isArray(metadata.structuredTestCaseRows)
+      ? (metadata.structuredTestCaseRows as unknown[])
+      : [];
+
+  const rows: StructuredTestCaseRow[] = [];
+  for (const value of rawRows) {
+    if (!value || typeof value !== 'object') continue;
+    const row = value as Record<string, unknown>;
+    const refsRecord = row.refs && typeof row.refs === 'object'
+      ? (row.refs as Record<string, unknown>)
+      : {};
+    const rawRecord = row.raw && typeof row.raw === 'object'
+      ? (row.raw as Record<string, unknown>)
+      : {};
+
+    const tcIds = uniqueRefs([
+      refsRecord.tcIds,
+      rawRecord.TC_ID,
+      rawRecord.tc_id,
+      rawRecord.test_case_id,
+      rawRecord.TestCaseId,
+    ]);
+    const usIds = uniqueRefs([
+      refsRecord.usIds,
+      rawRecord.US_ID,
+      rawRecord.us_id,
+      rawRecord.user_story_id,
+      rawRecord.story_id,
+    ]);
+    const acIds = uniqueRefs([
+      refsRecord.acIds,
+      rawRecord.AC_ID,
+      rawRecord.ac_id,
+      rawRecord.acceptance_criteria_id,
+      rawRecord.acceptance_criterion_id,
+    ]);
+    const brIds = uniqueRefs([
+      refsRecord.brIds,
+      rawRecord.BR_ID,
+      rawRecord.br_id,
+      rawRecord.business_rule_id,
+    ]);
+    const opIds = uniqueRefs([
+      refsRecord.opIds,
+      rawRecord.OP_ID,
+      rawRecord.op_id,
+      rawRecord.operation_id,
+      rawRecord.system_operation_id,
+    ]);
+
+    const title =
+      pickMeaningfulLabel(
+        asString(row.title),
+        asString(rawRecord.TestCase),
+        asString(rawRecord.test_case),
+        asString(rawRecord.Name),
+        asString(rawRecord.name),
+        tcIds[0],
+      ) ?? '';
+    if (!title && tcIds.length === 0 && usIds.length === 0 && acIds.length === 0 && brIds.length === 0 && opIds.length === 0) {
+      continue;
+    }
+    rows.push({
+      title: title || tcIds[0] || `Test Case ${(item.id || 'item').slice(-6).toUpperCase()}`,
+      refs: { tcIds, usIds, acIds, brIds, opIds },
+    });
+  }
+
+  return rows.slice(0, 800);
+}
+
+function appendStructuredTestCaseDeterministicLinks(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+  projectId: string,
+  rows: StructuredTestCaseRow[],
+  candidates: {
+    userStoryCandidates: RelationResolverCandidate[];
+    acceptanceCandidates: RelationResolverCandidate[];
+    businessRuleCandidates: RelationResolverCandidate[];
+    operationCandidates: RelationResolverCandidate[];
+  },
+): { testsEdges: number; validatesEdges: number; brEdges: number; opEdges: number } {
+  let testsEdges = 0;
+  let validatesEdges = 0;
+  let brEdges = 0;
+  let opEdges = 0;
+
+  for (const row of rows) {
+    const canonicalTcId = row.refs.tcIds
+      .flatMap((ref) => Array.from(extractCanonicalEntityIds(ref, 'test_case')))
+      .find(Boolean);
+    const tcNodeId = `${nodeTypeToPrefix('test_case')}:${slugify(canonicalTcId ?? row.title)}`;
+
+    pushNodeIfMissing(graph, {
+      id: tcNodeId,
+      label: row.title,
+      type: 'test_case',
+      group: ENTERPRISE_NODE_LABELS.test_case,
+      score: 0.92,
+      evidence: ['test-case-mapping-structured'],
+    });
+
+    for (const usRef of row.refs.usIds) {
+      const resolved = resolveReferenceToNodeId(usRef, 'user_story', candidates.userStoryCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.97, 0.94, 1, false);
+      pushEdgeIfMissing(graph, tcNodeId, resolved.nodeId, 'TESTS', 'strong', score, 0.97, 1, false, [
+        'test-case-mapping-structured',
+        `resolver:${resolved.reason}`,
+      ]);
+      testsEdges += 1;
+    }
+
+    for (const acRef of row.refs.acIds) {
+      const resolved = resolveReferenceToNodeId(acRef, 'acceptance_criteria', candidates.acceptanceCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.97, 0.94, 1, false);
+      pushEdgeIfMissing(graph, tcNodeId, resolved.nodeId, 'VALIDATES', 'strong', score, 0.97, 1, false, [
+        'test-case-mapping-structured',
+        `resolver:${resolved.reason}`,
+      ]);
+      validatesEdges += 1;
+    }
+
+    for (const brRef of row.refs.brIds) {
+      const resolved = resolveReferenceToNodeId(brRef, 'business_rule', candidates.businessRuleCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.95, 0.92, 1, false);
+      pushEdgeIfMissing(graph, tcNodeId, resolved.nodeId, 'PROVES_PROTECTION_OF', 'strong', score, 0.95, 1, false, [
+        'test-case-mapping-structured',
+        `resolver:${resolved.reason}`,
+      ]);
+      brEdges += 1;
+    }
+
+    for (const opRef of row.refs.opIds) {
+      const resolved = resolveReferenceToNodeId(opRef, 'system_operation', candidates.operationCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.94, 0.9, 1, false);
+      pushEdgeIfMissing(graph, tcNodeId, resolved.nodeId, 'TESTS_OPERATION', 'strong', score, 0.94, 1, false, [
+        'test-case-mapping-structured',
+        `resolver:${resolved.reason}`,
+      ]);
+      opEdges += 1;
+    }
+  }
+
+  return { testsEdges, validatesEdges, brEdges, opEdges };
+}
+
 /**
  * Calculate numeric relation strength score (0..1) based on
  * confidence, evidence quality, and hop distance.
@@ -3851,6 +4239,19 @@ async function appendUserStoryMappingOnly(
     return null;
   };
 
+  const normalizeAcceptanceCriteriaId = (raw: string | null | undefined): string | null => {
+    const value = asString(raw);
+    if (!value) return null;
+    const embedded = value.match(/\b(?:AC|ACCEPTANCE(?:[_\s-]?CRITERIA|[_\s-]?CRITERION)?)[-_\s]?\d{1,8}\b/i)?.[0];
+    if (embedded) {
+      const digits = embedded.match(/(\d{1,8})/)?.[1];
+      if (digits) return `AC-${digits}`;
+    }
+    const token = value.toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+    if (/^AC-?\d+$/i.test(token)) return token.replace(/^AC/, 'AC-').replace(/^AC--/, 'AC-');
+    return null;
+  };
+
   const toShortStorySummary = (...sources: Array<string | null | undefined>): string => {
     const stop = new Set(['as', 'a', 'an', 'i', 'want', 'to', 'the', 'and', 'or', 'so', 'that', 'for', 'of', 'in', 'on', 'with']);
     for (const source of sources) {
@@ -3893,6 +4294,7 @@ async function appendUserStoryMappingOnly(
 
   type StoryRecord = {
     ordinalId: string;
+    canonicalExternalId: string | null;
     label: string;
     nodeId: string;
     seed: string;
@@ -3900,15 +4302,18 @@ async function appendUserStoryMappingOnly(
   };
 
   const storyRecords: StoryRecord[] = storySeeds.map((seed, index) => {
-    const ordinalId = normalizeUserStoryId(seed) ?? normalizeUserStoryId(item.externalId) ?? `US${index + 1}`;
+    const canonicalExternalId = normalizeUserStoryId(seed) ?? normalizeUserStoryId(item.externalId);
+    const ordinalId = canonicalExternalId ?? `US${index + 1}`;
     const summary = toShortStorySummary(
       seed,
       item.title,
       (item.content ?? '').slice(0, 500),
     );
     const label = `${ordinalId} - ${summary}`;
-    const nodeId = `${nodeTypeToPrefix('user_story')}:${slugify(`${item.id}-us-${index + 1}`)}`;
-    return { ordinalId, label, nodeId, seed, summary };
+    const nodeId = canonicalExternalId
+      ? `${nodeTypeToPrefix('user_story')}:${slugify(canonicalExternalId)}`
+      : `${nodeTypeToPrefix('user_story')}:${slugify(`${item.id}-us-${index + 1}`)}`;
+    return { ordinalId, canonicalExternalId, label, nodeId, seed, summary };
   });
 
   const resolvedStoryNames = storyRecords.map((record) => record.label);
@@ -3930,7 +4335,10 @@ async function appendUserStoryMappingOnly(
 
   const acceptanceNodeIds: string[] = [];
   for (const acName of resolvedAcceptanceCriteria) {
-    const acId = `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(acName)}`;
+    const acExternalId = normalizeAcceptanceCriteriaId(acName);
+    const acId = acExternalId
+      ? `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(acExternalId)}`
+      : `${nodeTypeToPrefix('acceptance_criteria')}:${slugify(acName)}`;
     acceptanceNodeIds.push(acId);
     pushNodeIfMissing(graph, {
       id: acId,
@@ -3949,16 +4357,20 @@ async function appendUserStoryMappingOnly(
     const fullLabelKey = normalizeCompact(record.label);
     const seedKey = normalizeCompact(record.seed);
     const summaryKey = normalizeCompact(record.summary);
+    const externalIdKey = normalizeCompact(record.canonicalExternalId);
     if (fullLabelKey) storyNodeByLabel.set(fullLabelKey, record.nodeId);
     if (seedKey) storyNodeByLabel.set(seedKey, record.nodeId);
     if (summaryKey) storyNodeByLabel.set(summaryKey, record.nodeId);
+    if (externalIdKey) storyNodeByLabel.set(externalIdKey, record.nodeId);
   });
 
   const acNodeByLabel = new Map<string, string>();
   resolvedAcceptanceCriteria.forEach((acLabel, idx) => {
     const key = normalizeCompact(acLabel);
+    const acIdKey = normalizeCompact(normalizeAcceptanceCriteriaId(acLabel));
     if (!key) return;
     acNodeByLabel.set(key, acceptanceNodeIds[idx]);
+    if (acIdKey) acNodeByLabel.set(acIdKey, acceptanceNodeIds[idx]);
   });
 
   const llmHasAcLinks = llmStoryAc.hasAcPairs
@@ -4102,6 +4514,7 @@ function appendTestCaseMappingOnlyDeterministic(
 async function appendTestCaseMappingOnly(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
+  projectId: string,
 ): Promise<void> {
   const byType = (type: EnterpriseNodeKind): Array<{ id: string; label: string }> =>
     graph.nodes
@@ -4110,16 +4523,40 @@ async function appendTestCaseMappingOnly(
       .map((node) => ({ id: node.id, label: node.label }))
       .slice(0, 120);
 
-  const llm = await extractTestCaseRelationsWithLLM(item, {
-    userStories: byType('user_story'),
-    acceptanceCriteria: byType('acceptance_criteria'),
-    businessRules: byType('business_rule'),
-    systemOperations: byType('system_operation'),
-  });
+  const userStoryCandidates = buildRelationResolverCandidates(graph, 'user_story');
+  const acceptanceCandidates = buildRelationResolverCandidates(graph, 'acceptance_criteria');
+  const businessRuleCandidates = buildRelationResolverCandidates(graph, 'business_rule');
+  const operationCandidates = buildRelationResolverCandidates(graph, 'system_operation');
 
-  if (!llm.testCases.length) {
-    return;
-  }
+  const structuredRows = extractStructuredTestCaseRows(item);
+  const deterministic = appendStructuredTestCaseDeterministicLinks(
+    graph,
+    item,
+    projectId,
+    structuredRows,
+    {
+      userStoryCandidates,
+      acceptanceCandidates,
+      businessRuleCandidates,
+      operationCandidates,
+    },
+  );
+
+  let hasBusinessRuleEdge = deterministic.brEdges > 0;
+  const needsLlmPass =
+    deterministic.testsEdges === 0 ||
+    deterministic.validatesEdges === 0 ||
+    deterministic.opEdges === 0 ||
+    deterministic.brEdges === 0;
+
+  const llm = needsLlmPass
+    ? await extractTestCaseRelationsWithLLM(item, {
+      userStories: byType('user_story'),
+      acceptanceCriteria: byType('acceptance_criteria'),
+      businessRules: byType('business_rule'),
+      systemOperations: byType('system_operation'),
+    })
+    : { testCases: [] };
 
   for (const row of llm.testCases) {
     const tcName = row.testCaseLabel;
@@ -4133,21 +4570,91 @@ async function appendTestCaseMappingOnly(
       evidence: ['test-case-mapping-llm'],
     });
 
-    for (const usId of row.testsUserStoryNodeIds) {
-      const score = calculateRelationScore(0.92, 0.9, 1, false);
-      pushEdgeIfMissing(graph, tcId, usId, 'TESTS', 'strong', score, 0.92, 1, false, ['test-case-mapping-llm']);
+    for (const mention of row.relations.TESTS) {
+      const resolved = resolveReferenceToNodeId(mention.ref, 'user_story', userStoryCandidates, projectId);
+      const confidence = mention.confidence ?? resolved.confidence;
+      if (!resolved.nodeId || confidence < 0.5) continue;
+      const score = calculateRelationScore(confidence, 0.9, 1, false);
+      pushEdgeIfMissing(graph, tcId, resolved.nodeId, 'TESTS', 'strong', score, confidence, 1, false, [
+        'test-case-mapping-llm',
+        `resolver:${resolved.reason}`,
+        ...(mention.evidence ? [mention.evidence] : []),
+      ]);
     }
-    for (const acId of row.validatesAcceptanceCriteriaNodeIds) {
-      const score = calculateRelationScore(0.92, 0.9, 1, false);
-      pushEdgeIfMissing(graph, tcId, acId, 'VALIDATES', 'strong', score, 0.92, 1, false, ['test-case-mapping-llm']);
+    for (const mention of row.relations.VALIDATES) {
+      const resolved = resolveReferenceToNodeId(mention.ref, 'acceptance_criteria', acceptanceCandidates, projectId);
+      const confidence = mention.confidence ?? resolved.confidence;
+      if (!resolved.nodeId || confidence < 0.5) continue;
+      const score = calculateRelationScore(confidence, 0.9, 1, false);
+      pushEdgeIfMissing(graph, tcId, resolved.nodeId, 'VALIDATES', 'strong', score, confidence, 1, false, [
+        'test-case-mapping-llm',
+        `resolver:${resolved.reason}`,
+        ...(mention.evidence ? [mention.evidence] : []),
+      ]);
     }
-    for (const brId of row.provesProtectionOfBusinessRuleNodeIds) {
-      const score = calculateRelationScore(0.9, 0.88, 1, false);
-      pushEdgeIfMissing(graph, tcId, brId, 'PROVES_PROTECTION_OF', 'strong', score, 0.9, 1, false, ['test-case-mapping-llm']);
+    for (const mention of row.relations.PROVES_PROTECTION_OF) {
+      const resolved = resolveReferenceToNodeId(mention.ref, 'business_rule', businessRuleCandidates, projectId);
+      const confidence = mention.confidence ?? resolved.confidence;
+      if (!resolved.nodeId || confidence < 0.5) continue;
+      const score = calculateRelationScore(confidence, 0.88, 1, false);
+      pushEdgeIfMissing(graph, tcId, resolved.nodeId, 'PROVES_PROTECTION_OF', 'strong', score, confidence, 1, false, [
+        'test-case-mapping-llm',
+        `resolver:${resolved.reason}`,
+        ...(mention.evidence ? [mention.evidence] : []),
+      ]);
+      hasBusinessRuleEdge = true;
     }
-    for (const opId of row.testsSystemOperationNodeIds) {
-      const score = calculateRelationScore(0.88, 0.86, 1, false);
-      pushEdgeIfMissing(graph, tcId, opId, 'TESTS_OPERATION', 'strong', score, 0.88, 1, false, ['test-case-mapping-llm']);
+    for (const mention of row.relations.TESTS_OPERATION) {
+      const resolved = resolveReferenceToNodeId(mention.ref, 'system_operation', operationCandidates, projectId);
+      const confidence = mention.confidence ?? resolved.confidence;
+      if (!resolved.nodeId || confidence < 0.5) continue;
+      const score = calculateRelationScore(confidence, 0.86, 1, false);
+      pushEdgeIfMissing(graph, tcId, resolved.nodeId, 'TESTS_OPERATION', 'strong', score, confidence, 1, false, [
+        'test-case-mapping-llm',
+        `resolver:${resolved.reason}`,
+        ...(mention.evidence ? [mention.evidence] : []),
+      ]);
+    }
+  }
+
+  // Minimal BR-only fallback (ID-based) when LLM yielded no BR edges.
+  // No regex heuristic mapping to other node types.
+  if (!hasBusinessRuleEdge) {
+    const extracted = extractEnterpriseNodesFromItem(item);
+    const testCaseNames = extracted.get('test_case') ?? [];
+    const businessRuleNames = extracted.get('business_rule') ?? [];
+    const fallbackTestCase =
+      pickMeaningfulLabel(item.externalId, item.title) ??
+      `Test Case ${(item.id || 'item').slice(-6).toUpperCase()}`;
+    const resolvedTestCases = testCaseNames.length > 0 ? testCaseNames : [fallbackTestCase];
+
+    const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
+    for (const tcName of resolvedTestCases) {
+      const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+      pushNodeIfMissing(graph, {
+        id: tcId,
+        label: tcName,
+        type: 'test_case',
+        group: ENTERPRISE_NODE_LABELS.test_case,
+        score: 0.86,
+        evidence: ['test-case-mapping-fallback-br'],
+      });
+
+      for (const brId of businessRuleIds) {
+        const score = calculateRelationScore(0.82, 0.82, 1, false);
+        pushEdgeIfMissing(
+          graph,
+          tcId,
+          brId,
+          'PROVES_PROTECTION_OF',
+          'strong',
+          score,
+          0.82,
+          1,
+          false,
+          ['test-case-mapping-fallback-br'],
+        );
+      }
     }
   }
 }
@@ -4210,6 +4717,7 @@ function appendDefectMappingOnly(
 async function processConstrainedItemClass(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
+  projectId: string,
 ): Promise<void> {
   const cls = inferExtractionClass(item);
   if (cls === 'user_story') {
@@ -4217,13 +4725,67 @@ async function processConstrainedItemClass(
     return;
   }
   if (cls === 'test_case') {
-    await appendTestCaseMappingOnly(graph, item);
+    await appendTestCaseMappingOnly(graph, item, projectId);
     return;
   }
   if (cls === 'defect') {
     appendDefectMappingOnly(graph, item);
     return;
   }
+}
+
+function constrainedClassPriority(item: KnowledgeItem): number {
+  const cls = inferExtractionClass(item);
+  if (cls === 'user_story') return 0;
+  if (cls === 'test_case') return 1;
+  if (cls === 'defect') return 2;
+  return 9;
+}
+
+function buildGraphDebugSummary(
+  graph: KnowledgeGraph,
+  constrainedItems: KnowledgeItem[],
+): Record<string, unknown> {
+  const relationTypes = new Set(['TESTS', 'VALIDATES', 'PROVES_PROTECTION_OF', 'TESTS_OPERATION']);
+
+  const tcEdges = graph.edges.filter((edge) => relationTypes.has(edge.relationship));
+  const tcEdgeCounts = tcEdges.reduce<Record<string, number>>((acc, edge) => {
+    acc[edge.relationship] = (acc[edge.relationship] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  const tcEdgeSources = tcEdges.reduce<Record<string, number>>((acc, edge) => {
+    const evidence = edge.evidence ?? [];
+    const key = evidence.some((token) => token.includes('test-case-mapping-structured'))
+      ? 'structured'
+      : evidence.some((token) => token.includes('test-case-mapping-llm'))
+        ? 'llm'
+        : evidence.some((token) => token.includes('fallback-br'))
+          ? 'fallback_br'
+          : 'other';
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  const testCaseItems = constrainedItems.filter((item) => inferExtractionClass(item) === 'test_case');
+  const structuredRowsPerItem = testCaseItems.map((item) => ({
+    id: item.id,
+    title: item.title,
+    rows: extractStructuredTestCaseRows(item).length,
+  }));
+
+  return {
+    constrainedCounts: constrainedItems.reduce<Record<string, number>>((acc, item) => {
+      const cls = inferExtractionClass(item);
+      acc[cls] = (acc[cls] ?? 0) + 1;
+      return acc;
+    }, {}),
+    testCaseItems: testCaseItems.length,
+    structuredRowsTotal: structuredRowsPerItem.reduce((sum, row) => sum + row.rows, 0),
+    structuredRowsPerItem,
+    tcEdgeCounts,
+    tcEdgeSources,
+  };
 }
 
 async function appendEnterpriseExtractionForItems(
@@ -4648,7 +5210,9 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     const cls = inferExtractionClass(item);
     return cls === 'user_story' || cls === 'test_case' || cls === 'defect';
   });
-  const constrainedItems = constrainedItemsRaw;
+  const constrainedItems = constrainedItemsRaw
+    .slice()
+    .sort((left, right) => constrainedClassPriority(left) - constrainedClassPriority(right));
 
   const graphFingerprint = buildGraphFingerprint(items, links);
   const graphCacheKey = `${projectId}::${GRAPH_BUILD_VERSION}::${EXTRACTION_PROMPT_VERSION}::${graphFingerprint}`;
@@ -4688,10 +5252,10 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
       const cls = inferExtractionClass(item);
       if (!hasEnterpriseBaseline && cls !== 'user_story') {
         // Without baseline, test case/defect can only materialize their own node identity.
-        await processConstrainedItemClass(graph, item);
+        await processConstrainedItemClass(graph, item, projectId);
         continue;
       }
-      await processConstrainedItemClass(graph, item);
+      await processConstrainedItemClass(graph, item, projectId);
     }
   }
 
@@ -4719,6 +5283,7 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     acc[edge.relationship] = (acc[edge.relationship] ?? 0) + 1;
     return acc;
   }, {});
+  const debugSummary = buildGraphDebugSummary(graph, constrainedItems);
   console.info('[KnowledgeGraph] assembled counts', {
     projectId,
     nodeCounts,
@@ -4729,7 +5294,10 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
     affects: relationCounts.AFFECTS ?? 0,
     totalNodes: graph.nodes.length,
     totalEdges: graph.edges.length,
+    debugSummary,
   });
+
+  (graph as KnowledgeGraph & { debugSummary?: Record<string, unknown> }).debugSummary = debugSummary;
 
   graphBuildCache.set(graphCacheKey, graph);
   return graph;
