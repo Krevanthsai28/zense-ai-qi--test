@@ -3504,8 +3504,7 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
   for (const value of rawRows) {
     if (!value || typeof value !== 'object') continue;
     const row = value as Record<string, unknown>;
-    const rowType = asString(row.rowType) || 'test_case';
-    if (rowType !== 'defect') continue;
+    const rowType = asString(row.rowType);
 
     const refsRecord = row.refs && typeof row.refs === 'object'
       ? (row.refs as Record<string, unknown>)
@@ -3518,6 +3517,20 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
     const usIds = uniqueRefs([refsRecord.usIds, rawRecord.US_ID, rawRecord.us_id]);
     const brIds = uniqueRefs([refsRecord.brIds, rawRecord.BR_ID, rawRecord.br_id]);
     const tcIds = uniqueRefs([refsRecord.tcIds, rawRecord.TC_ID, rawRecord.tc_id, rawRecord.REVEALED_BY]);
+
+    const hasDefectColumns = defectIds.length > 0 || Boolean(
+      asString(rawRecord.Defect) ||
+      asString(rawRecord.Bug) ||
+      asString(rawRecord.defect) ||
+      asString(rawRecord.bug) ||
+      asString(rawRecord.DEFECT_ID) ||
+      asString(rawRecord.BUG_ID),
+    );
+
+    // Backward compatibility: older uploads may not include rowType metadata.
+    // Treat such rows as defect rows when defect-specific columns are present.
+    const isDefectRow = rowType === 'defect' || (!rowType && hasDefectColumns);
+    if (!isDefectRow) continue;
 
     const title =
       pickMeaningfulLabel(
@@ -4854,6 +4867,22 @@ function appendStructuredDefectLinks(
   const businessRuleCandidates = buildRelationResolverCandidates(graph, 'business_rule');
   const testCaseCandidates = buildRelationResolverCandidates(graph, 'test_case');
 
+  // Build story-level fallback maps for missing BR/TC direct refs.
+  const brByStoryId = new Map<string, string[]>();
+  const tcByStoryId = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relationship === 'IMPLEMENTS') {
+      const list = brByStoryId.get(edge.source) ?? [];
+      list.push(edge.target);
+      brByStoryId.set(edge.source, list);
+    }
+    if (edge.relationship === 'TESTS') {
+      const list = tcByStoryId.get(edge.target) ?? [];
+      list.push(edge.source);
+      tcByStoryId.set(edge.target, list);
+    }
+  }
+
   for (const row of rows) {
     const canonicalDefectId = row.refs.defectIds
       .flatMap((ref) => {
@@ -4872,6 +4901,7 @@ function appendStructuredDefectLinks(
       evidence: ['defect-mapping-structured'],
     });
 
+    const resolvedUsNodeIds: string[] = [];
     for (const usRef of row.refs.usIds) {
       const resolved = resolveReferenceToNodeId(usRef, 'user_story', userStoryCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -4879,7 +4909,10 @@ function appendStructuredDefectLinks(
       pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'FOUND_IN', 'strong', score, 0.97, 1, false, [
         'defect-mapping-structured', `resolver:${resolved.reason}`,
       ]);
+      resolvedUsNodeIds.push(resolved.nodeId);
     }
+
+    let hasViolates = false;
     for (const brRef of row.refs.brIds) {
       const resolved = resolveReferenceToNodeId(brRef, 'business_rule', businessRuleCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -4887,7 +4920,23 @@ function appendStructuredDefectLinks(
       pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'VIOLATES', 'strong', score, 0.95, 1, false, [
         'defect-mapping-structured', `resolver:${resolved.reason}`,
       ]);
+      hasViolates = true;
     }
+
+    // Through-story fallback for missing BR refs.
+    if (!hasViolates && resolvedUsNodeIds.length > 0) {
+      for (const usNodeId of resolvedUsNodeIds) {
+        for (const brNodeId of brByStoryId.get(usNodeId) ?? []) {
+          const score = calculateRelationScore(0.88, 0.88, 1, false);
+          pushEdgeIfMissing(graph, defectNodeId, brNodeId, 'VIOLATES', 'strong', score, 0.88, 1, false, [
+            'defect-mapping-structured',
+            'resolver:through-story',
+          ]);
+        }
+      }
+    }
+
+    let hasRevealedBy = false;
     for (const tcRef of row.refs.tcIds) {
       const resolved = resolveReferenceToNodeId(tcRef, 'test_case', testCaseCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -4895,6 +4944,20 @@ function appendStructuredDefectLinks(
       pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
         'defect-mapping-structured', `resolver:${resolved.reason}`,
       ]);
+      hasRevealedBy = true;
+    }
+
+    // Through-story fallback for missing TC refs.
+    if (!hasRevealedBy && resolvedUsNodeIds.length > 0) {
+      for (const usNodeId of resolvedUsNodeIds) {
+        for (const tcNodeId of tcByStoryId.get(usNodeId) ?? []) {
+          const score = calculateRelationScore(0.86, 0.86, 1, false);
+          pushEdgeIfMissing(graph, defectNodeId, tcNodeId, 'REVEALED_BY', 'strong', score, 0.86, 1, false, [
+            'defect-mapping-structured',
+            'resolver:through-story',
+          ]);
+        }
+      }
     }
   }
 }

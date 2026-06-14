@@ -229,7 +229,7 @@ function toFlowNodes(
         userStory: 2230,
         acceptanceCriteria: 2670,
         testCase: 3040,
-        defect: 3250,
+        defect: 3340,
         configuration: 3460,
         other: 3670,
       }
@@ -248,7 +248,7 @@ function toFlowNodes(
         userStory: 1740,
         acceptanceCriteria: 2120,
         testCase: 2470,
-        defect: 2640,
+        defect: 2725,
         configuration: 2810,
         other: 2980,
       };
