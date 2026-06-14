@@ -2042,6 +2042,16 @@ type LLMUserStoryAcExtraction = {
   hasAcPairs: Array<{ storyLabel: string; acLabel: string }>;
 };
 
+type LLMTestCaseRelationExtraction = {
+  testCases: Array<{
+    testCaseLabel: string;
+    testsUserStories: string[];
+    validatesAcceptanceCriteria: string[];
+    provesProtectionOfBusinessRules: string[];
+    testsSystemOperations: string[];
+  }>;
+};
+
 async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUserStoryAcExtraction> {
   const content = (item.content ?? '').trim();
   if (content.length < 30) {
@@ -2143,6 +2153,128 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
       error: error instanceof Error ? error.message : String(error),
     });
     return { stories: [], acceptanceCriteria: [], hasAcPairs: [] };
+  }
+}
+
+async function extractTestCaseRelationsWithLLM(
+  item: KnowledgeItem,
+  context?: {
+    userStories?: string[];
+    acceptanceCriteria?: string[];
+    businessRules?: string[];
+    systemOperations?: string[];
+  },
+): Promise<LLMTestCaseRelationExtraction> {
+  const content = (item.content ?? '').trim();
+  if (content.length < 20) {
+    return { testCases: [] };
+  }
+
+  const normalizeLabelList = (values: unknown): string[] => {
+    if (!Array.isArray(values)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const value of values) {
+      const raw = asString(value);
+      if (!raw) continue;
+      const cleaned = sanitizeLabelCandidate(raw);
+      if (!cleaned) continue;
+      const normalized = titleCase(normalizeToken(cleaned));
+      if (!normalized || isLowQualityLabel(normalized)) continue;
+      const key = normalizeCompact(normalized);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(normalized);
+    }
+    return out.slice(0, 30);
+  };
+
+  const normalizeTcLabel = (value: unknown): string | null => {
+    const raw = asString(value);
+    if (!raw) return null;
+    const cleaned = sanitizeLabelCandidate(raw);
+    if (!cleaned) return null;
+    const normalized = titleCase(normalizeToken(cleaned));
+    if (!normalized || isLowQualityLabel(normalized)) return null;
+    return normalized;
+  };
+
+  try {
+    const result = await apiPost<{ content: string }>('/llm/complete', {
+      temperature: 0,
+      maxTokens: 2400,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You extract ONLY test-case relations for a knowledge graph. Return STRICT JSON only. No markdown, no prose.\n\n'
+            + 'Output schema:\n'
+            + '{"testCases":[{"testCaseLabel":"string","testsUserStories":["string"],"validatesAcceptanceCriteria":["string"],"provesProtectionOfBusinessRules":["string"],"testsSystemOperations":["string"]}]}\n\n'
+            + 'Rules:\n'
+            + '- Extract every test case from the document chunk.\n'
+            + '- Infer ONLY these directed relations:\n'
+            + '  TestCase -> TESTS -> UserStory\n'
+            + '  TestCase -> VALIDATES -> AcceptanceCriteria\n'
+            + '  TestCase -> PROVES_PROTECTION_OF -> BusinessRule\n'
+            + '  TestCase -> TESTS_OPERATION -> SystemOperation\n'
+            + '- Prefer explicit IDs and labels (TC-*, US-*, AC-*, BR-*, OP-*).\n'
+            + '- If a relation target is unclear, return empty list for that relation.\n'
+            + '- Do not output entities outside this schema.\n',
+        },
+        {
+          role: 'user',
+          content: [
+            `Item title: ${item.title ?? ''}`,
+            `Item externalId: ${item.externalId ?? ''}`,
+            'Existing graph candidates (use these labels when possible):',
+            `UserStories: ${JSON.stringify((context?.userStories ?? []).slice(0, 80))}`,
+            `AcceptanceCriteria: ${JSON.stringify((context?.acceptanceCriteria ?? []).slice(0, 120))}`,
+            `BusinessRules: ${JSON.stringify((context?.businessRules ?? []).slice(0, 120))}`,
+            `SystemOperations: ${JSON.stringify((context?.systemOperations ?? []).slice(0, 120))}`,
+            '',
+            'Document content:',
+            content.slice(0, 5000),
+            '',
+            'Return only JSON matching the schema.',
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const parsed = parseJsonObjectFromText(result.content) as {
+      testCases?: Array<Record<string, unknown>>;
+    } | null;
+
+    if (!parsed || !Array.isArray(parsed.testCases)) {
+      return { testCases: [] };
+    }
+
+    const rows: LLMTestCaseRelationExtraction['testCases'] = [];
+    const seenRows = new Set<string>();
+
+    for (const rawRow of parsed.testCases) {
+      const testCaseLabel = normalizeTcLabel(rawRow?.testCaseLabel);
+      if (!testCaseLabel) continue;
+      const rowKey = normalizeCompact(testCaseLabel);
+      if (!rowKey || seenRows.has(rowKey)) continue;
+      seenRows.add(rowKey);
+
+      rows.push({
+        testCaseLabel,
+        testsUserStories: normalizeLabelList(rawRow?.testsUserStories),
+        validatesAcceptanceCriteria: normalizeLabelList(rawRow?.validatesAcceptanceCriteria),
+        provesProtectionOfBusinessRules: normalizeLabelList(rawRow?.provesProtectionOfBusinessRules),
+        testsSystemOperations: normalizeLabelList(rawRow?.testsSystemOperations),
+      });
+    }
+
+    return { testCases: rows };
+  } catch (error) {
+    console.warn('[Knowledge Graph] Test-case LLM extraction failed.', {
+      itemId: item.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { testCases: [] };
   }
 }
 
@@ -3744,7 +3876,7 @@ async function appendUserStoryMappingOnly(
   };
 
   const storyRecords: StoryRecord[] = storySeeds.map((seed, index) => {
-    const ordinalId = `US${index + 1}`;
+    const ordinalId = normalizeUserStoryId(seed) ?? normalizeUserStoryId(item.externalId) ?? `US${index + 1}`;
     const summary = toShortStorySummary(
       seed,
       item.title,
@@ -3888,7 +4020,7 @@ async function appendUserStoryMappingOnly(
   }
 }
 
-function appendTestCaseMappingOnly(
+function appendTestCaseMappingOnlyDeterministic(
   graph: KnowledgeGraph,
   item: KnowledgeItem,
 ): void {
@@ -3940,6 +4072,74 @@ function appendTestCaseMappingOnly(
       const score = calculateRelationScore(0.86, 0.84, 1, false);
       pushEdgeIfMissing(graph, tcId, opId, 'TESTS_OPERATION', 'strong', score, 0.86, 1, false, ['test-case-mapping-only']);
     }
+  }
+}
+
+async function appendTestCaseMappingOnly(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+): Promise<void> {
+  const byType = (type: EnterpriseNodeKind): string[] =>
+    graph.nodes
+      .filter((node) => node.type === type)
+      .map((node) => node.label)
+      .filter((label) => !isLowQualityLabel(label))
+      .slice(0, 120);
+
+  const llm = await extractTestCaseRelationsWithLLM(item, {
+    userStories: byType('user_story'),
+    acceptanceCriteria: byType('acceptance_criteria'),
+    businessRules: byType('business_rule'),
+    systemOperations: byType('system_operation'),
+  });
+
+  if (!llm.testCases.length) {
+    appendTestCaseMappingOnlyDeterministic(graph, item);
+    return;
+  }
+
+  let edgeCount = 0;
+  for (const row of llm.testCases) {
+    const tcName = row.testCaseLabel;
+    const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
+    pushNodeIfMissing(graph, {
+      id: tcId,
+      label: tcName,
+      type: 'test_case',
+      group: ENTERPRISE_NODE_LABELS.test_case,
+      score: 0.9,
+      evidence: ['test-case-mapping-llm'],
+    });
+
+    const userStoryIds = findExistingNodeIdsByType(graph, 'user_story', row.testsUserStories);
+    const acceptanceIds = findExistingNodeIdsByType(graph, 'acceptance_criteria', row.validatesAcceptanceCriteria);
+    const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', row.provesProtectionOfBusinessRules);
+    const operationIds = findExistingNodeIdsByType(graph, 'system_operation', row.testsSystemOperations);
+
+    for (const usId of userStoryIds) {
+      const score = calculateRelationScore(0.92, 0.9, 1, false);
+      pushEdgeIfMissing(graph, tcId, usId, 'TESTS', 'strong', score, 0.92, 1, false, ['test-case-mapping-llm']);
+      edgeCount += 1;
+    }
+    for (const acId of acceptanceIds) {
+      const score = calculateRelationScore(0.92, 0.9, 1, false);
+      pushEdgeIfMissing(graph, tcId, acId, 'VALIDATES', 'strong', score, 0.92, 1, false, ['test-case-mapping-llm']);
+      edgeCount += 1;
+    }
+    for (const brId of businessRuleIds) {
+      const score = calculateRelationScore(0.9, 0.88, 1, false);
+      pushEdgeIfMissing(graph, tcId, brId, 'PROVES_PROTECTION_OF', 'strong', score, 0.9, 1, false, ['test-case-mapping-llm']);
+      edgeCount += 1;
+    }
+    for (const opId of operationIds) {
+      const score = calculateRelationScore(0.88, 0.86, 1, false);
+      pushEdgeIfMissing(graph, tcId, opId, 'TESTS_OPERATION', 'strong', score, 0.88, 1, false, ['test-case-mapping-llm']);
+      edgeCount += 1;
+    }
+  }
+
+  if (edgeCount === 0) {
+    appendTestCaseMappingOnlyDeterministic(graph, item);
   }
 }
 
@@ -4008,7 +4208,7 @@ async function processConstrainedItemClass(
     return;
   }
   if (cls === 'test_case') {
-    appendTestCaseMappingOnly(graph, item);
+    await appendTestCaseMappingOnly(graph, item);
     return;
   }
   if (cls === 'defect') {
