@@ -281,13 +281,35 @@ class FileUploadHandler(BaseConnector):
                     if normalized_header[idx]
                 }
 
+                # ── Primary entity detection ──────────────────────────────────
+                # Defect / Bug row (DEFECT_ID / BUG_ID / DF_ID columns take priority)
+                defect_id = self._first_non_empty(
+                    normalized_record.get("defect_id"),
+                    normalized_record.get("bug_id"),
+                    normalized_record.get("df_id"),
+                    normalized_record.get("issue_id"),
+                )
+                defect_label = self._first_non_empty(
+                    normalized_record.get("defect"),
+                    normalized_record.get("bug"),
+                    normalized_record.get("defect_name"),
+                    normalized_record.get("bug_name"),
+                    normalized_record.get("title") if defect_id else None,
+                    normalized_record.get("summary") if defect_id else None,
+                    normalized_record.get("name") if defect_id else None,
+                    defect_id,
+                )
+
+                # Test case row (TC_ID / TEST_CASE_ID columns, only when no defect column)
                 tc_id = self._first_non_empty(
                     normalized_record.get("tc_id"),
                     normalized_record.get("test_case_id"),
                     normalized_record.get("testcase_id"),
                     normalized_record.get("test_id"),
-                    normalized_record.get("id"),
-                )
+                ) if not defect_id else None
+                if not tc_id and not defect_id:
+                    tc_id = normalized_record.get("id")
+
                 tc_label = self._first_non_empty(
                     normalized_record.get("test_case"),
                     normalized_record.get("testcase"),
@@ -296,8 +318,11 @@ class FileUploadHandler(BaseConnector):
                     normalized_record.get("summary"),
                     normalized_record.get("name"),
                     tc_id,
-                )
+                ) if not defect_id else None
 
+                row_type = "defect" if defect_id or defect_label else "test_case"
+
+                # ── Shared cross-reference columns ────────────────────────────
                 us_refs = self._split_ref_values(
                     self._first_non_empty(
                         normalized_record.get("us_id"),
@@ -306,6 +331,7 @@ class FileUploadHandler(BaseConnector):
                         normalized_record.get("user_story"),
                     )
                 )
+                # ACs and Operations are not applicable to defects
                 ac_refs = self._split_ref_values(
                     self._first_non_empty(
                         normalized_record.get("ac_id"),
@@ -313,7 +339,7 @@ class FileUploadHandler(BaseConnector):
                         normalized_record.get("acceptance_criterion_id"),
                         normalized_record.get("acceptance_criteria"),
                     )
-                )
+                ) if not defect_id else []
                 br_refs = self._split_ref_values(
                     self._first_non_empty(
                         normalized_record.get("br_id"),
@@ -328,19 +354,32 @@ class FileUploadHandler(BaseConnector):
                         normalized_record.get("system_operation_id"),
                         normalized_record.get("system_operation"),
                     )
-                )
+                ) if not defect_id else []
 
-                if not tc_label and not us_refs and not ac_refs and not br_refs and not op_refs:
+                # For defect rows, tc_revealed_refs = the REVEALED_BY test case
+                tc_revealed_refs = self._split_ref_values(
+                    self._first_non_empty(
+                        normalized_record.get("tc_id"),
+                        normalized_record.get("test_case_id"),
+                        normalized_record.get("revealed_by"),
+                        normalized_record.get("found_by_tc"),
+                    )
+                ) if defect_id else []
+
+                primary_label = defect_label if defect_id else tc_label
+                if not primary_label and not us_refs and not ac_refs and not br_refs and not tc_revealed_refs and not op_refs:
                     continue
 
                 parsed_count += 1
                 structured_rows.append({
                     "sheetName": sheet_name,
                     "rowNumber": row_offset,
-                    "title": tc_label,
+                    "rowType": row_type,
+                    "title": primary_label,
                     "raw": record,
                     "refs": {
-                        "tcIds": self._split_ref_values(tc_id),
+                        "defectIds": self._split_ref_values(defect_id),
+                        "tcIds": self._split_ref_values(tc_id) if not defect_id else tc_revealed_refs,
                         "usIds": us_refs,
                         "acIds": ac_refs,
                         "brIds": br_refs,
@@ -560,6 +599,8 @@ class FileUploadHandler(BaseConnector):
         # Check filename patterns
         if "requirement" in filename_lower or "req" in filename_lower:
             return "requirement"
+        elif "defect" in filename_lower or "bug" in filename_lower or "issue" in filename_lower:
+            return "bug"
         elif "test" in filename_lower or "spec" in filename_lower:
             return "test_case"
         elif "user_story" in filename_lower or "story" in filename_lower:

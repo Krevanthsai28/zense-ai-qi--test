@@ -3430,6 +3430,9 @@ function extractStructuredTestCaseRows(item: KnowledgeItem): StructuredTestCaseR
       rawRecord.test_case_id,
       rawRecord.TestCaseId,
     ]);
+    const rowType = asString(row.rowType) || 'test_case';
+    if (rowType === 'defect') continue; // defect rows handled separately
+
     const usIds = uniqueRefs([
       refsRecord.usIds,
       rawRecord.US_ID,
@@ -3476,6 +3479,62 @@ function extractStructuredTestCaseRows(item: KnowledgeItem): StructuredTestCaseR
     });
   }
 
+  return rows.slice(0, 800);
+}
+
+type StructuredDefectRow = {
+  title: string;
+  refs: {
+    defectIds: string[];
+    usIds: string[];   // FOUND_IN
+    brIds: string[];   // VIOLATES
+    tcIds: string[];   // REVEALED_BY
+  };
+};
+
+function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[] {
+  const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const xlsx = metadata.xlsx;
+  const xlsxRecord = xlsx && typeof xlsx === 'object' ? (xlsx as Record<string, unknown>) : null;
+  const rawRows = Array.isArray(xlsxRecord?.structuredRows)
+    ? (xlsxRecord?.structuredRows as unknown[])
+    : [];
+
+  const rows: StructuredDefectRow[] = [];
+  for (const value of rawRows) {
+    if (!value || typeof value !== 'object') continue;
+    const row = value as Record<string, unknown>;
+    const rowType = asString(row.rowType) || 'test_case';
+    if (rowType !== 'defect') continue;
+
+    const refsRecord = row.refs && typeof row.refs === 'object'
+      ? (row.refs as Record<string, unknown>)
+      : {};
+    const rawRecord = row.raw && typeof row.raw === 'object'
+      ? (row.raw as Record<string, unknown>)
+      : {};
+
+    const defectIds = uniqueRefs([refsRecord.defectIds, rawRecord.DEFECT_ID, rawRecord.BUG_ID, rawRecord.DF_ID]);
+    const usIds = uniqueRefs([refsRecord.usIds, rawRecord.US_ID, rawRecord.us_id]);
+    const brIds = uniqueRefs([refsRecord.brIds, rawRecord.BR_ID, rawRecord.br_id]);
+    const tcIds = uniqueRefs([refsRecord.tcIds, rawRecord.TC_ID, rawRecord.tc_id, rawRecord.REVEALED_BY]);
+
+    const title =
+      pickMeaningfulLabel(
+        asString(row.title),
+        asString(rawRecord.Defect),
+        asString(rawRecord.Bug),
+        asString(rawRecord.defect),
+        asString(rawRecord.bug),
+        defectIds[0],
+      ) ?? defectIds[0] ?? '';
+    if (!title && defectIds.length === 0 && usIds.length === 0 && brIds.length === 0 && tcIds.length === 0) continue;
+
+    rows.push({
+      title: title || `Defect ${(item.id || 'item').slice(-6).toUpperCase()}`,
+      refs: { defectIds, usIds, brIds, tcIds },
+    });
+  }
   return rows.slice(0, 800);
 }
 
@@ -4742,7 +4801,6 @@ function appendDefectMappingOnly(
   const defectNames = extracted.get('bug') ?? [];
   const userStoryNames = extracted.get('user_story') ?? [];
   const businessRuleNames = extracted.get('business_rule') ?? [];
-  const operationNames = extracted.get('system_operation') ?? [];
   const testCaseNames = extracted.get('test_case') ?? [];
 
   const fallbackDefect =
@@ -4766,7 +4824,6 @@ function appendDefectMappingOnly(
 
   const userStoryIds = findExistingNodeIdsByType(graph, 'user_story', userStoryNames);
   const businessRuleIds = findExistingNodeIdsByType(graph, 'business_rule', businessRuleNames);
-  const operationIds = findExistingNodeIdsByType(graph, 'system_operation', operationNames);
   const testCaseIds = findExistingNodeIdsByType(graph, 'test_case', testCaseNames);
 
   for (const defectId of defectNodeIds) {
@@ -4778,13 +4835,66 @@ function appendDefectMappingOnly(
       const score = calculateRelationScore(0.88, 0.86, 1, false);
       pushEdgeIfMissing(graph, defectId, brId, 'VIOLATES', 'strong', score, 0.88, 1, false, ['defect-mapping-only']);
     }
-    for (const opId of operationIds) {
-      const score = calculateRelationScore(0.86, 0.84, 1, false);
-      pushEdgeIfMissing(graph, defectId, opId, 'BROKE', 'strong', score, 0.86, 1, false, ['defect-mapping-only']);
-    }
     for (const tcId of testCaseIds) {
       const score = calculateRelationScore(0.86, 0.84, 1, false);
       pushEdgeIfMissing(graph, defectId, tcId, 'REVEALED_BY', 'strong', score, 0.86, 1, false, ['defect-mapping-only']);
+    }
+  }
+}
+
+function appendStructuredDefectLinks(
+  graph: KnowledgeGraph,
+  item: KnowledgeItem,
+  projectId: string,
+): void {
+  const rows = extractStructuredDefectRows(item);
+  if (rows.length === 0) return;
+
+  const userStoryCandidates = buildRelationResolverCandidates(graph, 'user_story');
+  const businessRuleCandidates = buildRelationResolverCandidates(graph, 'business_rule');
+  const testCaseCandidates = buildRelationResolverCandidates(graph, 'test_case');
+
+  for (const row of rows) {
+    const canonicalDefectId = row.refs.defectIds
+      .flatMap((ref) => {
+        const m = ref.match(/^(DF|BUG|DEFECT|ISSUE)[-_]?(\d+)$/i);
+        return m ? [`${m[1].toUpperCase()}-${m[2]}`] : [];
+      })
+      .find(Boolean);
+    const defectNodeId = `${nodeTypeToPrefix('bug')}:${slugify(canonicalDefectId ?? row.title)}`;
+
+    pushNodeIfMissing(graph, {
+      id: defectNodeId,
+      label: row.title,
+      type: 'bug',
+      group: ENTERPRISE_NODE_LABELS.bug,
+      score: 0.92,
+      evidence: ['defect-mapping-structured'],
+    });
+
+    for (const usRef of row.refs.usIds) {
+      const resolved = resolveReferenceToNodeId(usRef, 'user_story', userStoryCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.97, 0.94, 1, false);
+      pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'FOUND_IN', 'strong', score, 0.97, 1, false, [
+        'defect-mapping-structured', `resolver:${resolved.reason}`,
+      ]);
+    }
+    for (const brRef of row.refs.brIds) {
+      const resolved = resolveReferenceToNodeId(brRef, 'business_rule', businessRuleCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.95, 0.92, 1, false);
+      pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'VIOLATES', 'strong', score, 0.95, 1, false, [
+        'defect-mapping-structured', `resolver:${resolved.reason}`,
+      ]);
+    }
+    for (const tcRef of row.refs.tcIds) {
+      const resolved = resolveReferenceToNodeId(tcRef, 'test_case', testCaseCandidates, projectId);
+      if (!resolved.nodeId) continue;
+      const score = calculateRelationScore(0.95, 0.92, 1, false);
+      pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
+        'defect-mapping-structured', `resolver:${resolved.reason}`,
+      ]);
     }
   }
 }
@@ -4794,19 +4904,41 @@ async function processConstrainedItemClass(
   item: KnowledgeItem,
   projectId: string,
 ): Promise<void> {
+  const structuredTestCaseRows = extractStructuredTestCaseRows(item);
+  const structuredDefectRows = extractStructuredDefectRows(item);
+
+  // Mixed spreadsheets can carry both row types in a single uploaded item.
+  // Process each structured subtype explicitly before fallback class handling.
+  if (structuredTestCaseRows.length > 0) {
+    await appendTestCaseMappingOnly(graph, item, projectId);
+  }
+  if (structuredDefectRows.length > 0) {
+    appendStructuredDefectLinks(graph, item, projectId);
+  }
+
   const cls = inferExtractionClass(item);
   if (cls === 'user_story') {
     await appendUserStoryMappingOnly(graph, item);
     return;
   }
   if (cls === 'test_case') {
-    await appendTestCaseMappingOnly(graph, item, projectId);
+    // Already processed via structured rows above if present.
+    if (structuredTestCaseRows.length === 0) {
+      await appendTestCaseMappingOnly(graph, item, projectId);
+    }
     return;
   }
   if (cls === 'defect') {
-    appendDefectMappingOnly(graph, item);
+    // Structured defect rows already linked above; keep deterministic fallback for
+    // non-structured defect docs (txt/pdf/jira text content etc.)
+    if (structuredDefectRows.length === 0) {
+      appendDefectMappingOnly(graph, item);
+    }
     return;
   }
+
+  // For items classified as other but carrying structured defect rows,
+  // do not run broad defect text-mapping fallback.
 }
 
 function constrainedClassPriority(item: KnowledgeItem): number {
