@@ -3237,12 +3237,16 @@ function getAliasMap(projectId: string, type: EnterpriseNodeKind): Map<string, s
 
 function extractCanonicalEntityIds(value: string, type: EnterpriseNodeKind): Set<string> {
   const refs = new Set<string>();
+  const normalizeDigits = (raw: string): string => {
+    const normalized = String(parseInt(raw, 10));
+    return Number.isNaN(Number(normalized)) ? raw : normalized;
+  };
   const pushMatches = (regex: RegExp, prefix: string) => {
     let match: RegExpExecArray | null;
     while ((match = regex.exec(value)) !== null) {
       const digits = match[1];
       if (!digits) continue;
-      refs.add(`${prefix}-${digits}`);
+      refs.add(`${prefix}-${normalizeDigits(digits)}`);
     }
   };
 
@@ -3259,6 +3263,16 @@ function extractCanonicalEntityIds(value: string, type: EnterpriseNodeKind): Set
   }
 
   return refs;
+}
+
+function extractCanonicalDefectId(value: string | null | undefined): string | null {
+  const raw = asString(value);
+  if (!raw) return null;
+  const match = raw.match(/\b(?:DF|BUG|DEFECT|ISSUE)[-_\s]?(\d{1,10})\b/i);
+  if (!match?.[1]) return null;
+  const digits = String(parseInt(match[1], 10));
+  if (!digits || Number.isNaN(Number(digits))) return null;
+  return `DF-${digits}`;
 }
 
 function buildRelationResolverCandidates(
@@ -3543,8 +3557,14 @@ function extractStructuredDefectRows(item: KnowledgeItem): StructuredDefectRow[]
       ) ?? defectIds[0] ?? '';
     if (!title && defectIds.length === 0 && usIds.length === 0 && brIds.length === 0 && tcIds.length === 0) continue;
 
+    const canonicalDefectId =
+      extractCanonicalDefectId(defectIds[0])
+      ?? extractCanonicalDefectId(title)
+      ?? defectIds[0]
+      ?? '';
+
     rows.push({
-      title: title || `Defect ${(item.id || 'item').slice(-6).toUpperCase()}`,
+      title: canonicalDefectId || `DF-${rows.length + 1}`,
       refs: { defectIds, usIds, brIds, tcIds },
     });
   }
@@ -4866,6 +4886,12 @@ function appendStructuredDefectLinks(
   const userStoryCandidates = buildRelationResolverCandidates(graph, 'user_story');
   const businessRuleCandidates = buildRelationResolverCandidates(graph, 'business_rule');
   const testCaseCandidates = buildRelationResolverCandidates(graph, 'test_case');
+  const tcByCanonicalId = new Map<string, string>();
+  for (const candidate of testCaseCandidates) {
+    for (const canonicalId of candidate.canonicalIds) {
+      tcByCanonicalId.set(canonicalId, candidate.nodeId);
+    }
+  }
 
   // Build story-level fallback maps for missing BR/TC direct refs.
   const brByStoryId = new Map<string, string[]>();
@@ -4884,17 +4910,17 @@ function appendStructuredDefectLinks(
   }
 
   for (const row of rows) {
-    const canonicalDefectId = row.refs.defectIds
-      .flatMap((ref) => {
-        const m = ref.match(/^(DF|BUG|DEFECT|ISSUE)[-_]?(\d+)$/i);
-        return m ? [`${m[1].toUpperCase()}-${m[2]}`] : [];
-      })
-      .find(Boolean);
-    const defectNodeId = `${nodeTypeToPrefix('bug')}:${slugify(canonicalDefectId ?? row.title)}`;
+    const canonicalDefectId =
+      row.refs.defectIds
+        .map((ref) => extractCanonicalDefectId(ref))
+        .find((value): value is string => Boolean(value))
+      ?? extractCanonicalDefectId(row.title)
+      ?? row.title;
+    const defectNodeId = `${nodeTypeToPrefix('bug')}:${slugify(canonicalDefectId)}`;
 
     pushNodeIfMissing(graph, {
       id: defectNodeId,
-      label: row.title,
+      label: canonicalDefectId,
       type: 'bug',
       group: ENTERPRISE_NODE_LABELS.bug,
       score: 0.92,
@@ -4939,9 +4965,12 @@ function appendStructuredDefectLinks(
     let hasRevealedBy = false;
     for (const tcRef of row.refs.tcIds) {
       const resolved = resolveReferenceToNodeId(tcRef, 'test_case', testCaseCandidates, projectId);
-      if (!resolved.nodeId) continue;
+      const canonicalTcId = Array.from(extractCanonicalEntityIds(tcRef, 'test_case'))[0] ?? null;
+      const canonicalResolvedNodeId = canonicalTcId ? (tcByCanonicalId.get(canonicalTcId) ?? null) : null;
+      const tcNodeId = resolved.nodeId ?? canonicalResolvedNodeId;
+      if (!tcNodeId) continue;
       const score = calculateRelationScore(0.95, 0.92, 1, false);
-      pushEdgeIfMissing(graph, defectNodeId, resolved.nodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
+      pushEdgeIfMissing(graph, defectNodeId, tcNodeId, 'REVEALED_BY', 'strong', score, 0.95, 1, false, [
         'defect-mapping-structured', `resolver:${resolved.reason}`,
       ]);
       hasRevealedBy = true;
