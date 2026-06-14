@@ -3265,23 +3265,39 @@ function buildRelationResolverCandidates(
   graph: KnowledgeGraph,
   type: EnterpriseNodeKind,
 ): RelationResolverCandidate[] {
-  return graph.nodes
-    .filter((node) => node.type === type)
-    .map((node) => {
-      const compactLabel = normalizeCompact(node.label);
-      const tokens = new Set(normalizeToken(node.label).split(/\s+/).filter(Boolean));
-      const canonicalIds = new Set<string>([
-        ...Array.from(extractCanonicalEntityIds(node.label, type)),
-        ...Array.from(extractCanonicalEntityIds(node.id, type)),
-      ]);
-      return {
-        nodeId: node.id,
-        label: node.label,
-        compactLabel,
-        tokens,
-        canonicalIds,
-      };
-    });
+  const typeNodes = graph.nodes.filter((node) => node.type === type);
+
+  // Positional prefix for node kinds that are referenced by ordinal IDs in Excel/Jira.
+  const positionalPrefix: Record<string, string> = {
+    acceptance_criteria: 'AC',
+    user_story: 'US',
+    business_rule: 'BR',
+    system_operation: 'OP',
+    test_case: 'TC',
+  };
+  const prefix = positionalPrefix[type];
+
+  return typeNodes.map((node, idx) => {
+    const compactLabel = normalizeCompact(node.label);
+    const tokens = new Set(normalizeToken(node.label).split(/\s+/).filter(Boolean));
+    const canonicalIds = new Set<string>([
+      ...Array.from(extractCanonicalEntityIds(node.label, type)),
+      ...Array.from(extractCanonicalEntityIds(node.id, type)),
+    ]);
+    // Register a positional ID (AC-1, US-1, …) for nodes that don't already have
+    // an embedded canonical ID. This lets Excel refs like "AC-1" resolve to the
+    // first AC node in the graph even when the AC label is a full sentence.
+    if (prefix && canonicalIds.size === 0) {
+      canonicalIds.add(`${prefix}-${idx + 1}`);
+    }
+    return {
+      nodeId: node.id,
+      label: node.label,
+      compactLabel,
+      tokens,
+      canonicalIds,
+    };
+  });
 }
 
 function tokenSimilarity(left: Set<string>, right: Set<string>): number {
@@ -3480,6 +3496,16 @@ function appendStructuredTestCaseDeterministicLinks(
   let brEdges = 0;
   let opEdges = 0;
 
+  // Build a map: US nodeId → all AC nodeIds linked via HAS_AC in current graph.
+  // Used as a through-story fallback when acIds can't be directly resolved.
+  const acsByStoryId = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relationship !== 'HAS_AC') continue;
+    const list = acsByStoryId.get(edge.source) ?? [];
+    list.push(edge.target);
+    acsByStoryId.set(edge.source, list);
+  }
+
   for (const row of rows) {
     const canonicalTcId = row.refs.tcIds
       .flatMap((ref) => Array.from(extractCanonicalEntityIds(ref, 'test_case')))
@@ -3495,6 +3521,7 @@ function appendStructuredTestCaseDeterministicLinks(
       evidence: ['test-case-mapping-structured'],
     });
 
+    const resolvedUsNodeIds: string[] = [];
     for (const usRef of row.refs.usIds) {
       const resolved = resolveReferenceToNodeId(usRef, 'user_story', candidates.userStoryCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -3504,8 +3531,11 @@ function appendStructuredTestCaseDeterministicLinks(
         `resolver:${resolved.reason}`,
       ]);
       testsEdges += 1;
+      resolvedUsNodeIds.push(resolved.nodeId);
     }
 
+    // Direct AC resolution via acIds refs.
+    let directAcEdges = 0;
     for (const acRef of row.refs.acIds) {
       const resolved = resolveReferenceToNodeId(acRef, 'acceptance_criteria', candidates.acceptanceCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -3515,6 +3545,23 @@ function appendStructuredTestCaseDeterministicLinks(
         `resolver:${resolved.reason}`,
       ]);
       validatesEdges += 1;
+      directAcEdges += 1;
+    }
+
+    // Through-story fallback: if no acIds were resolvable but we resolved at least one
+    // US link, connect this TC to all ACs already hanging off those US nodes via HAS_AC.
+    if (directAcEdges === 0 && resolvedUsNodeIds.length > 0) {
+      for (const usNodeId of resolvedUsNodeIds) {
+        const linkedAcIds = acsByStoryId.get(usNodeId) ?? [];
+        for (const acNodeId of linkedAcIds) {
+          const score = calculateRelationScore(0.87, 0.88, 1, false);
+          pushEdgeIfMissing(graph, tcNodeId, acNodeId, 'VALIDATES', 'strong', score, 0.87, 1, false, [
+            'test-case-mapping-structured',
+            'resolver:through-story',
+          ]);
+          validatesEdges += 1;
+        }
+      }
     }
 
     for (const brRef of row.refs.brIds) {
@@ -4558,6 +4605,15 @@ async function appendTestCaseMappingOnly(
     })
     : { testCases: [] };
 
+  // Pre-build through-story AC map for the LLM path as well.
+  const acsByStoryIdLlm = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relationship !== 'HAS_AC') continue;
+    const list = acsByStoryIdLlm.get(edge.source) ?? [];
+    list.push(edge.target);
+    acsByStoryIdLlm.set(edge.source, list);
+  }
+
   for (const row of llm.testCases) {
     const tcName = row.testCaseLabel;
     const tcId = `${nodeTypeToPrefix('test_case')}:${slugify(tcName)}`;
@@ -4570,6 +4626,7 @@ async function appendTestCaseMappingOnly(
       evidence: ['test-case-mapping-llm'],
     });
 
+    const llmResolvedUsNodeIds: string[] = [];
     for (const mention of row.relations.TESTS) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'user_story', userStoryCandidates, projectId);
       const confidence = mention.confidence ?? resolved.confidence;
@@ -4580,7 +4637,10 @@ async function appendTestCaseMappingOnly(
         `resolver:${resolved.reason}`,
         ...(mention.evidence ? [mention.evidence] : []),
       ]);
+      llmResolvedUsNodeIds.push(resolved.nodeId);
     }
+
+    let llmValidatesEdges = 0;
     for (const mention of row.relations.VALIDATES) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'acceptance_criteria', acceptanceCandidates, projectId);
       const confidence = mention.confidence ?? resolved.confidence;
@@ -4591,7 +4651,22 @@ async function appendTestCaseMappingOnly(
         `resolver:${resolved.reason}`,
         ...(mention.evidence ? [mention.evidence] : []),
       ]);
+      llmValidatesEdges += 1;
     }
+
+    // Through-story fallback: no resolved VALIDATES from LLM but we know the tested US.
+    if (llmValidatesEdges === 0 && llmResolvedUsNodeIds.length > 0) {
+      for (const usNodeId of llmResolvedUsNodeIds) {
+        for (const acNodeId of acsByStoryIdLlm.get(usNodeId) ?? []) {
+          const score = calculateRelationScore(0.87, 0.88, 1, false);
+          pushEdgeIfMissing(graph, tcId, acNodeId, 'VALIDATES', 'strong', score, 0.87, 1, false, [
+            'test-case-mapping-llm',
+            'resolver:through-story',
+          ]);
+        }
+      }
+    }
+
     for (const mention of row.relations.PROVES_PROTECTION_OF) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'business_rule', businessRuleCandidates, projectId);
       const confidence = mention.confidence ?? resolved.confidence;
@@ -4756,13 +4831,15 @@ function buildGraphDebugSummary(
 
   const tcEdgeSources = tcEdges.reduce<Record<string, number>>((acc, edge) => {
     const evidence = edge.evidence ?? [];
-    const key = evidence.some((token) => token.includes('test-case-mapping-structured'))
-      ? 'structured'
-      : evidence.some((token) => token.includes('test-case-mapping-llm'))
-        ? 'llm'
-        : evidence.some((token) => token.includes('fallback-br'))
-          ? 'fallback_br'
-          : 'other';
+    const key = evidence.some((token) => token === 'resolver:through-story')
+      ? 'through_story'
+      : evidence.some((token) => token.includes('test-case-mapping-structured'))
+        ? 'structured'
+        : evidence.some((token) => token.includes('test-case-mapping-llm'))
+          ? 'llm'
+          : evidence.some((token) => token.includes('fallback-br'))
+            ? 'fallback_br'
+            : 'other';
     acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {});
