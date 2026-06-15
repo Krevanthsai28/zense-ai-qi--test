@@ -530,6 +530,30 @@ Stories:
         return enhanced
     except Exception as e:
         print(f"   [ac_gen] ERROR: Acceptance criteria generation parse error: {e}")
+        # Attempt truncation recovery: find last complete story object and close the JSON
+        try:
+            if response_text:
+                # Find the last complete story by locating the last `}` before the
+                # outermost closing braces, then re-close the array + root object.
+                last_story_end = response_text.rfind('"acceptance_criteria"')
+                if last_story_end > 0:
+                    # Find the closing ] of that acceptance_criteria array
+                    ac_end = response_text.find(']', last_story_end)
+                    if ac_end > 0:
+                        # Find the closing } of that story object
+                        story_end = response_text.find('}', ac_end)
+                        if story_end > 0:
+                            truncated = response_text[:story_end + 1].rstrip().rstrip(',')
+                            # Close user_stories array + root object if not already closed
+                            if not truncated.rstrip().endswith(']}'):
+                                truncated = truncated + '\n  ]\n}'
+                            recovered = parse_json_response(truncated)
+                            recovered_stories = recovered.get("user_stories", [])
+                            if recovered_stories:
+                                print(f"   [ac_gen] Truncation recovery succeeded: {len(recovered_stories)} stories parsed")
+                                return recovered_stories
+        except Exception as recovery_err:
+            print(f"   [ac_gen] Truncation recovery also failed: {recovery_err}")
         print(f"   [ac_gen] Returning original stories with error flag (NOT silently degrading)")
         # Mark stories with generation error instead of silent passthrough
         for s in stories:

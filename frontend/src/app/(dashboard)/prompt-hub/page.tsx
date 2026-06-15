@@ -8,8 +8,9 @@
 import { useState, useMemo, useEffect } from 'react';
 import {
   MessageSquareCode, Search, Download, Copy, Check, Sparkles, X,
-  Star, Play, Users, Package, Send, Loader2, PenLine, Bookmark, Trash2, Database,
+  Star, Play, Users, Package, Send, Loader2, PenLine, Bookmark, Trash2, Database, Bot, Heart,
 } from 'lucide-react';
+import { AssistantTab } from './AssistantTab';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -170,7 +171,7 @@ export default function PromptHubPage() {
   const [selectedPrompt, setSelectedPrompt] = useState<Prompt | null>(null);
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>('library');
+  const [activeTab, setActiveTab] = useState<string>('assistant');
 
   // LLM config — uses same picker as all other agent screens
   const [llmPicker, setLlmPicker] = useState<LLMPickerValue>(() => getDefaultLLMPickerValue() || { providerId: '', model: '', temperature: 0.3 });
@@ -201,6 +202,25 @@ export default function PromptHubPage() {
   const [communityPrompts, setCommunityPrompts] = useState<CommunityPromptData[]>([]);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newPrompt, setNewPrompt] = useState({ title: '', description: '', category: 'test-strategy', template: '', difficulty: 'intermediate' });
+
+  // Favorites — stored in localStorage
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try {
+      const stored = localStorage.getItem('zenseai_prompt_favorites');
+      return new Set(stored ? JSON.parse(stored) : []);
+    } catch { return new Set(); }
+  });
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+
+  function toggleFavorite(e: React.MouseEvent, promptId: string) {
+    e.stopPropagation();
+    setFavorites(prev => {
+      const next = new Set(prev);
+      if (next.has(promptId)) { next.delete(promptId); } else { next.add(promptId); }
+      try { localStorage.setItem('zenseai_prompt_favorites', JSON.stringify([...next])); } catch { /* ignore */ }
+      return next;
+    });
+  }
 
   // Custom/Saved prompts
   interface CustomPrompt { id: string; name: string; basedOn: string; category: PromptCategory; template: string; variables: Record<string, string>; savedAt: string; }
@@ -422,7 +442,8 @@ export default function PromptHubPage() {
   }
 
   const filteredPrompts = useMemo(() => {
-    return PROMPTS.filter(p => {
+    const base = PROMPTS.filter(p => {
+      if (showFavoritesOnly && !favorites.has(p.id)) return false;
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
       if (search) {
         const q = search.toLowerCase();
@@ -430,7 +451,13 @@ export default function PromptHubPage() {
       }
       return true;
     });
-  }, [search, selectedCategory]);
+    // Favorites float to the top
+    return [...base].sort((a, b) => {
+      const af = favorites.has(a.id) ? 0 : 1;
+      const bf = favorites.has(b.id) ? 0 : 1;
+      return af - bf;
+    });
+  }, [search, selectedCategory, showFavoritesOnly, favorites]);
 
   const categories = Object.entries(CATEGORY_META) as [PromptCategory, typeof CATEGORY_META[PromptCategory]][];
 
@@ -708,7 +735,8 @@ export default function PromptHubPage() {
       {/* Tabs */}
       <div className="px-6 pt-3">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid grid-cols-4 w-full max-w-lg">
+          <TabsList className="grid grid-cols-5 w-full max-w-2xl">
+            <TabsTrigger value="assistant" className="gap-1.5 text-xs"><Bot className="h-3.5 w-3.5" /> Assistant</TabsTrigger>
             <TabsTrigger value="library" className="gap-1.5 text-xs"><Search className="h-3.5 w-3.5" /> Library</TabsTrigger>
             <TabsTrigger value="my-prompts" className="gap-1.5 text-xs"><Bookmark className="h-3.5 w-3.5" /> My Prompts{customPrompts.length > 0 && ` (${customPrompts.length})`}</TabsTrigger>
             <TabsTrigger value="community" className="gap-1.5 text-xs"><Users className="h-3.5 w-3.5" /> Community</TabsTrigger>
@@ -719,6 +747,18 @@ export default function PromptHubPage() {
 
       {/* Content */}
       <div className="flex-1 flex overflow-hidden">
+        {/* ════════════════ Assistant Tab ════════════════ */}
+        {activeTab === 'assistant' && (
+          <AssistantTab
+            kbProjects={kbProjects}
+            onOpenInPlayground={(prompt, vars) => {
+              openPrompt(prompt);
+              setVariableValues(vars);
+              setActiveTab('library');
+            }}
+          />
+        )}
+
         {/* ════════════════ Library Tab ════════════════ */}
         {activeTab === 'library' && !selectedPrompt && (
           <div className="flex-1 flex overflow-hidden">
@@ -757,18 +797,30 @@ export default function PromptHubPage() {
                   {selectedCategory === 'all' ? 'All Prompts' : CATEGORY_META[selectedCategory].icon + ' ' + CATEGORY_META[selectedCategory].label}
                   <span className="ml-2 text-[11px] font-normal">({filteredPrompts.length})</span>
                 </h3>
+                <button
+                  onClick={() => setShowFavoritesOnly(v => !v)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    showFavoritesOnly
+                      ? 'bg-rose-100 text-rose-600 border border-rose-200'
+                      : 'text-muted-foreground hover:bg-muted border border-transparent'
+                  }`}
+                >
+                  <Heart className={`h-3.5 w-3.5 ${showFavoritesOnly ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  Favorites {favorites.size > 0 && `(${favorites.size})`}
+                </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                 {filteredPrompts.map(prompt => {
                   const meta = CATEGORY_META[prompt.category];
                   const st = stats[prompt.id];
                   return (
-                    <div key={prompt.id} onClick={() => openPrompt(prompt)} className="p-4 rounded-xl border cursor-pointer transition-all hover:shadow-md hover:border-foreground/20 hover:scale-[1.01]">
+                    <div key={prompt.id} onClick={() => openPrompt(prompt)} className={`p-4 rounded-xl border cursor-pointer transition-all hover:shadow-md hover:border-foreground/20 hover:scale-[1.01] ${favorites.has(prompt.id) ? 'border-rose-200 bg-rose-50/30 dark:bg-rose-900/5' : ''}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             <span className="text-base">{meta.icon}</span>
                             <h3 className="font-semibold text-sm truncate">{prompt.title}</h3>
+                            {favorites.has(prompt.id) && <Heart className="h-3 w-3 fill-rose-500 text-rose-500 shrink-0" />}
                           </div>
                           <p className="text-xs text-muted-foreground line-clamp-2">{prompt.description}</p>
                           <div className="flex items-center gap-2 mt-2 flex-wrap">
@@ -778,9 +830,22 @@ export default function PromptHubPage() {
                           </div>
                           <div className="mt-2"><StarRating promptId={prompt.id} /></div>
                         </div>
-                        <Button size="icon" variant="ghost" className="shrink-0 h-8 w-8" onClick={e => { e.stopPropagation(); copyPrompt(prompt); }}>
-                          {copiedId === prompt.id ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-                        </Button>
+                        <div className="flex flex-col items-center gap-1 shrink-0">
+                          <button
+                            onClick={e => toggleFavorite(e, prompt.id)}
+                            title={favorites.has(prompt.id) ? 'Remove from favorites' : 'Add to favorites'}
+                            className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors ${
+                              favorites.has(prompt.id)
+                                ? 'text-rose-500 hover:bg-rose-100'
+                                : 'text-muted-foreground/40 hover:text-rose-400 hover:bg-rose-50'
+                            }`}
+                          >
+                            <Heart className={`h-4 w-4 ${favorites.has(prompt.id) ? 'fill-rose-500' : ''}`} />
+                          </button>
+                          <Button size="icon" variant="ghost" className="shrink-0 h-8 w-8" onClick={e => { e.stopPropagation(); copyPrompt(prompt); }}>
+                            {copiedId === prompt.id ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   );

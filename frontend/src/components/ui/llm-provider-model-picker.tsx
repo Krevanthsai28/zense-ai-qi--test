@@ -39,17 +39,11 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
   const providers = useMemo(() => getConfiguredLLMProviders(), [_tick]);
   const { status: llmStatus, message: llmMessage, recheck } = useLLMStatus(value.providerId, value.model);
 
-  if (providers.length === 0) {
-    return <LLMConfigWarning />;
-  }
-
-  const currentProvider = providers.find(p => p.providerId === value.providerId) ?? providers[0];
-  const availableModels = currentProvider?.availableModels ?? [];
-  const maxTemp = getMaxTemperature(value.model, value.providerId);
-
   // Auto-select the sole option(s) so the user isn't asked to pick from a
   // dropdown that has only one entry. Also handles the case where the
   // currently-selected model isn't in the new provider's catalog.
+  // NOTE: must be declared before any early return to satisfy Rules of Hooks.
+  const currentProvider = providers.find(p => p.providerId === value.providerId) ?? providers[0];
   useEffect(() => {
     if (providers.length === 0) return;
     const needsProvider = !value.providerId || !providers.some(p => p.providerId === value.providerId);
@@ -68,6 +62,13 @@ export function LLMProviderModelPicker({ value, onChange, className = "" }: Prop
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providers.length, value.providerId, value.model]);
+
+  if (providers.length === 0) {
+    return <LLMConfigWarning />;
+  }
+
+  const availableModels = currentProvider?.availableModels ?? [];
+  const maxTemp = getMaxTemperature(value.model, value.providerId);
 
   const handleProviderChange = (providerId: string) => {
     const p = providers.find(x => x.providerId === providerId);
