@@ -2117,8 +2117,10 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
             content:
               'Return STRICT JSON only. No markdown. No prose.\n'
               + 'Extract ALL distinct User Stories and ALL Acceptance Criteria from the provided chunk.\n'
-              + 'Do not stop at first story.\n'
-              + 'Schema: {"stories":[{"story":"string","acceptanceCriteria":["string"]}]}.\n'
+              + 'Do not stop at the first story — extract every user story present.\n'
+              + 'Schema: {"stories":[{"id":"US1","story":"string","acceptanceCriteria":["string"]}]}.\n'
+              + 'Rules for the "id" field: if the document contains explicit story identifiers like "US1:", "US-1:", "US 1:", capture that identifier (e.g. "US1") in the "id" field. Otherwise omit "id".\n'
+              + 'The "story" field should be the full user story text ("As a..., I want...") or the story title if no sentence is present.\n'
               + 'Every acceptance criterion must be attached to its parent story.\n'
               + 'Do not invent content not present in input.',
           },
@@ -2149,8 +2151,14 @@ async function extractUserStoryAndAcWithLLM(item: KnowledgeItem): Promise<LLMUse
       });
 
       for (const row of parsed.stories) {
-        const storyRaw = sanitizeLabelCandidate(asString(row?.story));
-        const storyLabel = storyRaw ? titleCase(normalizeToken(storyRaw)) : '';
+        // Prefer explicit id (e.g. "US1") returned by LLM when document has US\ IDs.
+        const storyIdRaw = asString((row as Record<string, unknown>).id)?.trim() ?? '';
+        const storyTextRaw = sanitizeLabelCandidate(asString(row?.story));
+        // Combine id + text so normalizeUserStoryId can reliably extract the US number downstream.
+        const combinedRaw = storyIdRaw && storyTextRaw
+          ? `${storyIdRaw} ${storyTextRaw}`
+          : storyTextRaw ?? storyIdRaw;
+        const storyLabel = combinedRaw ? titleCase(normalizeToken(combinedRaw)) : '';
         if (!storyLabel || isGenericLabel(storyLabel)) continue;
         stories.push(storyLabel);
 
@@ -4363,7 +4371,25 @@ async function appendUserStoryMappingOnly(
 
   const businessRuleNames: string[] = [];
 
-  const storyNames = Array.from(new Set(llmStoryAc.stories)).filter(Boolean);
+  let storyNames = Array.from(new Set(llmStoryAc.stories)).filter(Boolean);
+
+  // Regex fallback: when LLM returns no stories, parse "US1: Title" headings directly.
+  // This handles documents whose LLM extraction failed or was rate-limited.
+  if (storyNames.length === 0) {
+    const rawContent = item.content ?? '';
+    const fallbackStories: string[] = [];
+    const usHeadingPattern = /\b(US\s*[-–]?\s*\d{1,8})\s*[:–-]\s*([^\n]{4,120})/gi;
+    let fbMatch: RegExpExecArray | null;
+    while ((fbMatch = usHeadingPattern.exec(rawContent)) !== null) {
+      const id = (fbMatch[1] ?? '').replace(/\s+/g, '').toUpperCase();
+      const titleRaw = sanitizeLabelCandidate((fbMatch[2] ?? '').trim());
+      if (!titleRaw) continue;
+      const normalized = titleCase(normalizeToken(titleRaw));
+      if (!normalized || isGenericLabel(normalized)) continue;
+      fallbackStories.push(`${id} ${normalized}`);
+    }
+    storyNames = Array.from(new Set(fallbackStories)).slice(0, 40);
+  }
 
   const acceptanceCriteriaNames = Array.from(new Set(llmStoryAc.acceptanceCriteria)).filter(Boolean);
 
