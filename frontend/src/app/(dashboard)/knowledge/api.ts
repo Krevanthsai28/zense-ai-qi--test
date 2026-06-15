@@ -1793,6 +1793,11 @@ async function runLLMNormalizationBatch(
   return [];
 }
 
+// Sleep helper for exponential backoff
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function runLLMEnterpriseExtractionBatch(
   payload: Array<{
     id: string;
@@ -1805,6 +1810,14 @@ async function runLLMEnterpriseExtractionBatch(
   const lastErrors: string[] = [];
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    // Add exponential backoff with jitter before retry
+    if (attempt > 1) {
+      const baseDelay = Math.pow(2, attempt - 2) * 500; // 500ms, 1000ms
+      const jitter = Math.random() * 300; // ±300ms jitter
+      const delayMs = baseDelay + jitter;
+      await sleep(delayMs);
+    }
+
   try {
     const result = await apiPost<{ content: string }>('/llm/complete', {
       temperature: 0,
