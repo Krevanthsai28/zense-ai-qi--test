@@ -4221,14 +4221,18 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
     return Array.from(new Set(matches)).slice(0, 12);
   };
 
-  put('user_story', [
-    ...extractIds(/\b(US[-_\s]*\d{1,8})\b/gi),
-    ...extractPrefixed([
-      /\buser\s+stor(?:y|ies)\s*[:\-]\s*([^\n]{2,280})/gi,
-      /\bstory\s*[:\-]\s*([^\n]{2,280})/gi,
-    ]),
-    ...extractUserStoryStatements(text),
-  ]);
+  // Only extract user stories from documents explicitly classified as user_story.
+  // BRD / requirement / documentation items should not generate user_story nodes.
+  if (normalizedItemType === 'user_story') {
+    put('user_story', [
+      ...extractIds(/\b(US[-_\s]*\d{1,8})\b/gi),
+      ...extractPrefixed([
+        /\buser\s+stor(?:y|ies)\s*[:\-]\s*([^\n]{2,280})/gi,
+        /\bstory\s*[:\-]\s*([^\n]{2,280})/gi,
+      ]),
+      ...extractUserStoryStatements(text),
+    ]);
+  }
 
   put('acceptance_criteria', [
     ...extractIds(/\b(AC[-_\s]*\d{1,8})\b/gi),

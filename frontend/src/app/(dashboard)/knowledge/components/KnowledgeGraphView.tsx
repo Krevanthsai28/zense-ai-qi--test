@@ -266,19 +266,17 @@ function toFlowNodes(
         configuration: 2930,
         other: 3100,
       };
+  // business_process, state and user_story are intentionally hidden from BRD graph display
   const maxLaneCount = Math.max(
     modules.length,
     components.length,
     capabilities.length,
-    processes.length,
     businessRules.length,
     roles.length,
     entities.length,
-    states.length,
     operations.length,
     apis.length,
     requirements.length,
-    userStories.length,
     acceptanceCriteria.length,
     testCases.length,
     defects.length,
@@ -343,18 +341,16 @@ function toFlowNodes(
     mkNode(node, positionInLane(index, otherArtifacts.length, laneX.other, topOffset, rowGap)),
   );
 
+  // business_process, state and user_story nodes are hidden from display
   return [
     ...moduleNodes,
     ...capabilityNodes,
-    ...processNodes,
     ...businessRuleNodes,
     ...entityNodes,
     ...roleNodes,
-    ...stateNodes,
     ...apiNodes,
     ...componentNodes,
     ...requirementNodes,
-    ...userStoryNodes,
     ...acceptanceCriteriaNodes,
     ...testCaseNodes,
     ...defectNodes,
