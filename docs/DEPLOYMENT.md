@@ -15,6 +15,8 @@ End-to-end deployment for a Red Hat Enterprise Linux VM, plus the GitHub Actions
 > # plus any agents/* touched by the merge
 > ```
 >
+> **A passing local build is not enough.** The runner uses `npm ci` (strict lockfile); local `node_modules` may carry extraneous packages that aren't declared. Check with `npm ls --depth=0 2>&1 | grep extraneous` — if any extraneous package is imported from `src/`, `npm install --save` it before merging. For full parity with the runner: `rm -rf node_modules && npm ci && npm run build`.
+>
 > Fix any failure on `development` before the merge. Never rely on the runner to surface a broken build.
 
 ---

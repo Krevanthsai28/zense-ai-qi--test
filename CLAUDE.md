@@ -14,6 +14,8 @@ cd backend  && npm run build      # tsc
 # Plus any agents in agents/* touched by the merge — check each one's build/typecheck cmd
 ```
 
+Also: a local `npm run build` is NOT proof the VM will succeed. The VM uses `npm ci` (strict lockfile); local `node_modules` may have extraneous packages from past installs. Check with `npm ls --depth=0 2>&1 | grep extraneous` and confirm nothing in `src/` imports an extraneous package. For full confidence, simulate the VM: `rm -rf node_modules && npm ci && npm run build`.
+
 Run builds in parallel where possible. If anything fails, **fix it and commit the fix to `development`** before the user merges. Surface the result in your response ("frontend ✓, backend ✓ — safe to merge") so the gate is visible.
 
 ## Architecture Overview
