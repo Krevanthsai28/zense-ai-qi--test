@@ -48,7 +48,7 @@ const OPTIONS: SourceOption[] = [
       "Generate test data from your database connections. Easily create realistic test datasets by pulling metadata and schema information directly from your connected databases.",
     Icon: Lock,
     color: "amber",
-    url: "https://test-data-management-frontend-267467512381.us-east1.run.app/dashboard",
+    url: "https://test-data-management-frontend-267467512381.us-east1.run.app/test-data-generator",
   },
   {
     id: "synthetic-generator",

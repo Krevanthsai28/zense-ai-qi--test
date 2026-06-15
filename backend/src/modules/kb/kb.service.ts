@@ -88,6 +88,12 @@ async function callKB<T>(
     logger.warn(`[kb] ${method} ${url} → ${response.status}`, {
       bodyPreview: text.slice(0, 300),
     });
+    // Return the raw status+body for callers that handle specific non-2xx codes
+    // (e.g. 409 Conflict for idempotent creates). Callers that don't check will
+    // typically throw themselves; all others propagate via AppError below.
+    if (response.status === 409) {
+      return { status: response.status, data: parsed as T };
+    }
     throw new AppError(
       `Knowledge Base ${method} ${path} returned ${response.status}: ${text.slice(0, 200)}`,
       502,
@@ -178,12 +184,17 @@ export const kbService = {
   },
 
   async createProject(input: KBCreateProjectInput): Promise<KBProjectDTO> {
-    const { data } = await callKB<KBProjectDTO | { project: KBProjectDTO }>(
+    const { status, data } = await callKB<KBProjectDTO | { project: KBProjectDTO }>(
       "/api/projects/",
       "POST",
       input,
     );
-    return "project" in data ? data.project : (data as KBProjectDTO);
+    if (status === 409) {
+      // Project already exists — treat as success
+      logger.info(`[kb] createProject: project '${input.name}' already exists (409), skipping`);
+      return { name: input.name } as KBProjectDTO;
+    }
+    return "project" in (data as object) ? (data as { project: KBProjectDTO }).project : (data as KBProjectDTO);
   },
 
   /**
