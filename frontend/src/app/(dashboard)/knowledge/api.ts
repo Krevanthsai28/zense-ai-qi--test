@@ -2564,6 +2564,14 @@ function pushNodeIfMissing(graph: KnowledgeGraph, node: KnowledgeGraph['nodes'][
     if (hasEquivalentCapability) return;
   }
 
+  if (node.type === 'business_rule') {
+    const hasEquivalentRule = graph.nodes.some((existing) => {
+      if (existing.type !== 'business_rule') return false;
+      return areBusinessRuleLabelsEquivalent(existing.label, node.label);
+    });
+    if (hasEquivalentRule) return;
+  }
+
   graph.nodes.push(node);
 }
 
@@ -2607,6 +2615,66 @@ function areBusinessCapabilityLabelsEquivalent(a: string, b: string): boolean {
   const leftTokens = businessCapabilityTokenSet(left);
   const rightTokens = businessCapabilityTokenSet(right);
   return jaccardSimilarity(leftTokens, rightTokens) >= 0.8;
+}
+
+function normalizeBusinessRuleToken(value: string): string {
+  return normalizeToken(value)
+    .replace(/\b(BR|RULE)\s*[-_]?\s*\d{1,8}\b/gi, ' ')
+    .replace(/\b(business\s+rule|rule|rules|validation\s+rule|policy|constraint)\b/gi, ' ')
+    .replace(/\b(must|shall|required|mandatory|only\s+if|cannot|may\s+not|should\s+not|subject\s+to|validated\s+by)\b/gi, ' ')
+    .replace(/\b(system|application|platform|module|modules|user|users|record|records|data|field|fields)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function businessRuleTokenSet(value: string): Set<string> {
+  return new Set(
+    normalizeBusinessRuleToken(value)
+      .split(/\s+/)
+      .map((token) => token.trim())
+      .filter((token) => token.length > 2),
+  );
+}
+
+function hasRuleNegation(value: string): boolean {
+  const normalized = normalizeToken(value).toLowerCase();
+  return /\b(not|cannot|can't|must\s+not|shall\s+not|may\s+not|should\s+not|never|unless)\b/.test(normalized);
+}
+
+function areBusinessRuleLabelsEquivalent(a: string, b: string): boolean {
+  const left = titleCase(normalizeToken(a));
+  const right = titleCase(normalizeToken(b));
+  if (!left || !right) return false;
+  if (left === right) return true;
+
+  const leftHasNegation = hasRuleNegation(left);
+  const rightHasNegation = hasRuleNegation(right);
+  if (leftHasNegation !== rightHasNegation) return false;
+
+  const leftCompact = normalizeCompact(left);
+  const rightCompact = normalizeCompact(right);
+  if (!leftCompact || !rightCompact) return false;
+
+  if (leftCompact.includes(rightCompact) || rightCompact.includes(leftCompact)) {
+    const minLen = Math.min(leftCompact.length, rightCompact.length);
+    if (minLen >= 18) return true;
+  }
+
+  const leftTokens = businessRuleTokenSet(left);
+  const rightTokens = businessRuleTokenSet(right);
+  const similarity = jaccardSimilarity(leftTokens, rightTokens);
+  if (similarity >= 0.8) return true;
+
+  const leftNormalizedRule = normalizeBusinessRuleToken(left);
+  const rightNormalizedRule = normalizeBusinessRuleToken(right);
+  if (!leftNormalizedRule || !rightNormalizedRule) return false;
+
+  if (leftNormalizedRule.includes(rightNormalizedRule) || rightNormalizedRule.includes(leftNormalizedRule)) {
+    const minLen = Math.min(leftNormalizedRule.length, rightNormalizedRule.length);
+    return minLen >= 22;
+  }
+
+  return false;
 }
 
 function extractRuleLikeStatements(text: string): string[] {

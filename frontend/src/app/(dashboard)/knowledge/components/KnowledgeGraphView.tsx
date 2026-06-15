@@ -99,6 +99,16 @@ function formatNodeTypeLabel(type: string): string {
     .join(' ');
 }
 
+function truncateBusinessRuleLabel(label: string, maxLength = 72): string {
+  const normalized = label.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLength) return normalized;
+
+  const hardCut = normalized.slice(0, maxLength);
+  const lastSpace = hardCut.lastIndexOf(' ');
+  const safeCut = lastSpace >= Math.floor(maxLength * 0.6) ? hardCut.slice(0, lastSpace) : hardCut;
+  return `${safeCut.trim()}…`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function positionInRing(index: number, total: number, radius: number, centerX = 0, centerY = 0) {
   const safeTotal = Math.max(total, 1);
@@ -170,6 +180,10 @@ function toFlowNodes(
     position: { x: number; y: number },
   ): Node => {
     const color = colorForNode(node.type ?? 'default');
+    const rawLabel = node.label || 'Unnamed Node';
+    const displayLabel = node.type === 'business_rule'
+      ? truncateBusinessRuleLabel(rawLabel)
+      : rawLabel;
     const isSelected = selectedNodeId === node.id;
     const hasSelection = selectedNodeId !== null;
     const isHighlighted = highlightedNodes.has(node.id);
@@ -200,9 +214,9 @@ function toFlowNodes(
           <div className="text-base leading-6 text-foreground">
              <div
                className="font-semibold text-[15px] leading-6 break-words text-center text-foreground"
-               title={node.label || node.id}
+               title={rawLabel || node.id}
              >
-              {node.label || 'Unnamed Node'}
+              {displayLabel}
             </div>
              <div className="text-[12px] uppercase tracking-wide text-foreground/90 mt-1 text-center">
               {node.type?.replace('_', ' ') ?? 'artifact'}
