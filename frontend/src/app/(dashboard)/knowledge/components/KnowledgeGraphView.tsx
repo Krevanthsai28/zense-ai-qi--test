@@ -503,7 +503,7 @@ function buildHighlightSets(
   const highlightedEdges = new Set<string>();
   let frontier = [selectedNodeId];
 
-  for (let depth = 0; depth < 2; depth += 1) {
+  for (let depth = 0; depth < 1; depth += 1) {
     const next: string[] = [];
     for (const nodeId of frontier) {
       for (const neighbor of neighbors.get(nodeId) ?? []) {
