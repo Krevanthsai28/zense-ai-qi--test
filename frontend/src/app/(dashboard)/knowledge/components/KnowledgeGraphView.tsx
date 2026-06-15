@@ -109,6 +109,16 @@ function truncateBusinessRuleLabel(label: string, maxLength = 72): string {
   return `${safeCut.trim()}…`;
 }
 
+function truncateAcceptanceCriteriaLabel(label: string, maxLength = 78): string {
+  const normalized = label.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLength) return normalized;
+
+  const hardCut = normalized.slice(0, maxLength);
+  const lastSpace = hardCut.lastIndexOf(' ');
+  const safeCut = lastSpace >= Math.floor(maxLength * 0.6) ? hardCut.slice(0, lastSpace) : hardCut;
+  return `${safeCut.trim()}…`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function positionInRing(index: number, total: number, radius: number, centerX = 0, centerY = 0) {
   const safeTotal = Math.max(total, 1);
@@ -183,6 +193,8 @@ function toFlowNodes(
     const rawLabel = node.label || 'Unnamed Node';
     const displayLabel = node.type === 'business_rule'
       ? truncateBusinessRuleLabel(rawLabel)
+      : node.type === 'acceptance_criteria'
+      ? truncateAcceptanceCriteriaLabel(rawLabel)
       : rawLabel;
     const isSelected = selectedNodeId === node.id;
     const hasSelection = selectedNodeId !== null;
