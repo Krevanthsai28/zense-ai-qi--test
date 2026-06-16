@@ -2520,6 +2520,208 @@ async function extractUserStoryRuleRelationsWithLLM(
   }
 }
 
+async function appendIntraTypeRelationsWithLLM(
+  graph: KnowledgeGraph,
+  items: KnowledgeItem[],
+): Promise<void> {
+  // Collect all capabilities, rules, and their labels for LLM context
+  const capabilities = graph.nodes.filter((node) => node.type === 'business_capability');
+  const rules = graph.nodes.filter((node) => node.type === 'business_rule');
+
+  if (capabilities.length === 0 && rules.length === 0) {
+    return; // Nothing to link
+  }
+
+  // Find documents with sufficient content
+  const documentContent = items
+    .map((item) => ({
+      title: item.title ?? '',
+      content: (item.content ?? '').slice(0, 3000),
+    }))
+    .filter((doc) => doc.content.length > 50)
+    .slice(0, 3); // Use top 3 most relevant docs
+
+  if (documentContent.length === 0) {
+    return; // No content to analyze
+  }
+
+  try {
+    // Extract capability intra-type relations if we have capabilities
+    if (capabilities.length >= 2) {
+      const capabilityLabels = capabilities.slice(0, 80).map((node) => ({
+        id: node.id,
+        label: node.label,
+      }));
+
+      const capabilityResponse = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 2000,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You extract ONLY intra-type relations between business capabilities for a knowledge graph. '
+              + 'Return STRICT JSON only. No markdown, no prose.\n\n'
+              + 'Output schema:\n'
+              + '{"capabilityRelations":[{"sourceLabel":"string","targetLabel":"string","relationType":"ENABLES"|"DEPENDS_ON"|"CONFLICTS_WITH","confidence":0.0,"evidence":"string"}]}\n\n'
+              + 'Rules:\n'
+              + '- Extract ONLY these directed relations:\n'
+              + '  Capability A -> ENABLES -> Capability B (A makes B possible)\n'
+              + '  Capability A -> DEPENDS_ON -> Capability B (A requires B to function)\n'
+              + '  Capability A -> CONFLICTS_WITH -> Capability B (A and B cannot coexist)\n'
+              + '- Use capability labels from the provided list.\n'
+              + '- Confidence must be in [0..1].\n'
+              + '- If no clear relations exist, return empty array.\n'
+              + '- Do not invent capabilities not in the provided list.\n',
+          },
+          {
+            role: 'user',
+            content: [
+              'Business capabilities in current graph:',
+              JSON.stringify(capabilityLabels),
+              '',
+              'Document content to analyze:',
+              documentContent.map((doc) => `Title: ${doc.title}\n${doc.content}`).join('\n\n---\n\n'),
+              '',
+              'Return only JSON matching the schema.',
+            ].join('\n'),
+          },
+        ],
+      });
+
+      const capParsed = parseJsonObjectFromText(capabilityResponse.content) as {
+        capabilityRelations?: Array<Record<string, unknown>>;
+      } | null;
+
+      if (capParsed && Array.isArray(capParsed.capabilityRelations)) {
+        for (const rel of capParsed.capabilityRelations) {
+          const sourceLabel = asString(rel.sourceLabel)?.trim();
+          const targetLabel = asString(rel.targetLabel)?.trim();
+          const relType = asString(rel.relationType)?.toUpperCase() ?? '';
+
+          if (!sourceLabel || !targetLabel) continue;
+          if (!['ENABLES', 'DEPENDS_ON', 'CONFLICTS_WITH'].includes(relType)) continue;
+
+          // Find matching capability nodes by label
+          const sourceNode = capabilities.find((node) =>
+            areBusinessCapabilityLabelsEquivalent(node.label, sourceLabel),
+          );
+          const targetNode = capabilities.find((node) =>
+            areBusinessCapabilityLabelsEquivalent(node.label, targetLabel),
+          );
+
+          if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) continue;
+
+          const confidence = typeof rel.confidence === 'number'
+            ? Math.max(0, Math.min(1, rel.confidence))
+            : 0.72;
+          const score = calculateRelationScore(confidence, 0.85, 1, false);
+          const evidence = asString(rel.evidence) ?? 'llm-intra-type-extraction';
+
+          pushEdgeIfMissing(graph, sourceNode.id, targetNode.id, relType, 'high', score, confidence, 1, false, [
+            'llm-intra-type-relation',
+            evidence,
+          ]);
+        }
+      }
+    }
+
+    // Extract rule intra-type relations if we have rules
+    if (rules.length >= 2) {
+      const ruleLabels = rules.slice(0, 80).map((node) => ({
+        id: node.id,
+        label: node.label,
+      }));
+
+      const ruleResponse = await apiPost<{ content: string }>('/llm/complete', {
+        temperature: 0,
+        maxTokens: 2000,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You extract ONLY intra-type relations between business rules for a knowledge graph. '
+              + 'Return STRICT JSON only. No markdown, no prose.\n\n'
+              + 'Output schema:\n'
+              + '{"ruleRelations":[{"sourceLabel":"string","targetLabel":"string","relationType":"REFINES"|"SUPERSEDES"|"PREREQUISITE_FOR","confidence":0.0,"evidence":"string"}]}\n\n'
+              + 'Rules:\n'
+              + '- Extract ONLY these directed relations:\n'
+              + '  Rule A -> REFINES -> Rule B (A narrows or specializes B)\n'
+              + '  Rule A -> SUPERSEDES -> Rule B (A replaces or overrides B)\n'
+              + '  Rule A -> PREREQUISITE_FOR -> Rule B (A must be satisfied before B)\n'
+              + '- Use rule labels from the provided list.\n'
+              + '- Confidence must be in [0..1].\n'
+              + '- If no clear relations exist, return empty array.\n'
+              + '- Do not invent rules not in the provided list.\n',
+          },
+          {
+            role: 'user',
+            content: [
+              'Business rules in current graph:',
+              JSON.stringify(ruleLabels),
+              '',
+              'Document content to analyze:',
+              documentContent.map((doc) => `Title: ${doc.title}\n${doc.content}`).join('\n\n---\n\n'),
+              '',
+              'Return only JSON matching the schema.',
+            ].join('\n'),
+          },
+        ],
+      });
+
+      const ruleParsed = parseJsonObjectFromText(ruleResponse.content) as {
+        ruleRelations?: Array<Record<string, unknown>>;
+      } | null;
+
+      if (ruleParsed && Array.isArray(ruleParsed.ruleRelations)) {
+        for (const rel of ruleParsed.ruleRelations) {
+          const sourceLabel = asString(rel.sourceLabel)?.trim();
+          const targetLabel = asString(rel.targetLabel)?.trim();
+          const relType = asString(rel.relationType)?.toUpperCase() ?? '';
+
+          if (!sourceLabel || !targetLabel) continue;
+          if (!['REFINES', 'SUPERSEDES', 'PREREQUISITE_FOR'].includes(relType)) continue;
+
+          // Find matching rule nodes by label
+          const sourceNode = rules.find((node) =>
+            areBusinessRuleLabelsEquivalent(node.label, sourceLabel),
+          );
+          const targetNode = rules.find((node) =>
+            areBusinessRuleLabelsEquivalent(node.label, targetLabel),
+          );
+
+          if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) continue;
+
+          const confidence = typeof rel.confidence === 'number'
+            ? Math.max(0, Math.min(1, rel.confidence))
+            : 0.72;
+          const score = calculateRelationScore(confidence, 0.85, 1, false);
+          const evidence = asString(rel.evidence) ?? 'llm-intra-type-extraction';
+
+          pushEdgeIfMissing(graph, sourceNode.id, targetNode.id, relType, 'high', score, confidence, 1, false, [
+            'llm-intra-type-relation',
+            evidence,
+          ]);
+        }
+      }
+    }
+
+    console.info('[Knowledge Graph] Intra-type relations extraction completed', {
+      capabilitiesCount: capabilities.length,
+      rulesCount: rules.length,
+      intraTypeEdgesInGraph: graph.edges.filter((e) =>
+        ['ENABLES', 'DEPENDS_ON', 'CONFLICTS_WITH', 'REFINES', 'SUPERSEDES', 'PREREQUISITE_FOR'].includes(
+          e.relationship,
+        ),
+      ).length,
+    });
+  } catch (error) {
+    console.warn('[Knowledge Graph] Intra-type relations LLM extraction failed.', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function mergeUserStoryChunkItems(items: KnowledgeItem[]): KnowledgeItem[] {
   const merged: KnowledgeItem[] = [];
   const grouped = new Map<string, { seed: KnowledgeItem; contentParts: string[]; count: number }>();
@@ -6162,6 +6364,7 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   pruneNonSpreadsheetUserStoryNodes(graph);
 
   attachTraceLinks(graph, links);
+  await appendIntraTypeRelationsWithLLM(graph, items);
   appendImpactHopRelations(graph);
 
   // Deterministic ordering

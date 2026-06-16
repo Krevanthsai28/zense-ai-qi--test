@@ -474,11 +474,7 @@ function toFlowEdges(
       const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
       const isHighlighted = highlightedEdges.has(edgeKey);
       const isImpactHopRelation = /^IMPACT_L\d+$/i.test(edge.relationship);
-      const alwaysVisibleKeyRelation =
-        edge.relationship === 'AFFECTS' ||
-        edge.relationship === 'APPLIES_TO' ||
-        isImpactHopRelation;
-      const showLabel = !isModuleToModule && (alwaysVisibleKeyRelation || hasFilterFocus || isHighlighted);
+      const showLabel = !isModuleToModule && (hasFilterFocus || isHighlighted);
       const relationLabel = /^indirect_\d+_hop$/.test(edge.relationship)
         ? edge.relationship.replace(/^indirect_(\d+)_hop$/, 'indirect $1-hop')
         : isImpactHopRelation
