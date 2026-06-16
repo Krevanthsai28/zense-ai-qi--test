@@ -1634,11 +1634,13 @@ export function IntegrationsWorkspace() {
                     </>
                   ) : selectedSource.id === "lambdatest" ? (
                     <div className="space-y-2">
-                      <Label htmlFor="source-email">Username</Label>
+                      <Label htmlFor="source-username">Username</Label>
                       <Input
-                        id="source-email"
+                        id="source-username"
+                        name="username"
                         type="text"
-                        placeholder="your-lambdatest-username"
+                        autoComplete="username"
+                        placeholder="your-testmu-username"
                         value={sourceEmail}
                         onChange={(e) => setSourceEmail(e.target.value)}
                       />
@@ -1669,7 +1671,7 @@ export function IntegrationsWorkspace() {
                       type="password"
                       placeholder={
                         selectedSource.id === "lambdatest"
-                          ? "Enter your LambdaTest access key"
+                          ? "Enter your TestMu AI access key"
                           : selectedSource.id === "figma"
                             ? "figd_xxxxxxxxxxxxxxxxxxxx"
                             : "Enter your API token or key"
