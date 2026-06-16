@@ -4076,11 +4076,26 @@ function appendStructuredTestCaseDeterministicLinks(
   // Build a map: US nodeId → all AC nodeIds linked via HAS_AC in current graph.
   // Used as a through-story fallback when acIds can't be directly resolved.
   const acsByStoryId = new Map<string, string[]>();
+  const brByStoryId = new Map<string, string[]>();
+  const brByAcId = new Map<string, string[]>();
   for (const edge of graph.edges) {
-    if (edge.relationship !== 'HAS_AC') continue;
-    const list = acsByStoryId.get(edge.source) ?? [];
-    list.push(edge.target);
-    acsByStoryId.set(edge.source, list);
+    if (edge.relationship === 'HAS_AC') {
+      const list = acsByStoryId.get(edge.source) ?? [];
+      list.push(edge.target);
+      acsByStoryId.set(edge.source, list);
+    }
+
+    if (edge.relationship === 'IMPLEMENTS') {
+      const brList = brByStoryId.get(edge.source) ?? [];
+      brList.push(edge.target);
+      brByStoryId.set(edge.source, brList);
+    }
+
+    if (edge.relationship === 'BINDS_TO') {
+      const brList = brByAcId.get(edge.source) ?? [];
+      brList.push(edge.target);
+      brByAcId.set(edge.source, brList);
+    }
   }
 
   for (const row of rows) {
@@ -4113,6 +4128,7 @@ function appendStructuredTestCaseDeterministicLinks(
 
     // Direct AC resolution via acIds refs.
     let directAcEdges = 0;
+    const resolvedAcNodeIds: string[] = [];
     for (const acRef of row.refs.acIds) {
       const resolved = resolveReferenceToNodeId(acRef, 'acceptance_criteria', candidates.acceptanceCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -4123,6 +4139,7 @@ function appendStructuredTestCaseDeterministicLinks(
       ]);
       validatesEdges += 1;
       directAcEdges += 1;
+      resolvedAcNodeIds.push(resolved.nodeId);
     }
 
     // Through-story fallback: if no acIds were resolvable but we resolved at least one
@@ -4137,10 +4154,12 @@ function appendStructuredTestCaseDeterministicLinks(
             'resolver:through-story',
           ]);
           validatesEdges += 1;
+          resolvedAcNodeIds.push(acNodeId);
         }
       }
     }
 
+    let directBrEdges = 0;
     for (const brRef of row.refs.brIds) {
       const resolved = resolveReferenceToNodeId(brRef, 'business_rule', candidates.businessRuleCandidates, projectId);
       if (!resolved.nodeId) continue;
@@ -4150,6 +4169,30 @@ function appendStructuredTestCaseDeterministicLinks(
         `resolver:${resolved.reason}`,
       ]);
       brEdges += 1;
+      directBrEdges += 1;
+    }
+
+    if (directBrEdges === 0) {
+      const fallbackBrNodeIds = new Set<string>();
+      for (const usNodeId of resolvedUsNodeIds) {
+        for (const brNodeId of brByStoryId.get(usNodeId) ?? []) {
+          fallbackBrNodeIds.add(brNodeId);
+        }
+      }
+      for (const acNodeId of resolvedAcNodeIds) {
+        for (const brNodeId of brByAcId.get(acNodeId) ?? []) {
+          fallbackBrNodeIds.add(brNodeId);
+        }
+      }
+
+      for (const brNodeId of fallbackBrNodeIds) {
+        const score = calculateRelationScore(0.86, 0.86, 1, false);
+        pushEdgeIfMissing(graph, tcNodeId, brNodeId, 'PROVES_PROTECTION_OF', 'strong', score, 0.86, 1, false, [
+          'test-case-mapping-structured',
+          'resolver:through-linkage',
+        ]);
+        brEdges += 1;
+      }
     }
 
     for (const opRef of row.refs.opIds) {
@@ -5390,11 +5433,24 @@ async function appendTestCaseMappingOnly(
 
   // Pre-build through-story AC map for the LLM path as well.
   const acsByStoryIdLlm = new Map<string, string[]>();
+  const brByStoryIdLlm = new Map<string, string[]>();
+  const brByAcIdLlm = new Map<string, string[]>();
   for (const edge of graph.edges) {
-    if (edge.relationship !== 'HAS_AC') continue;
-    const list = acsByStoryIdLlm.get(edge.source) ?? [];
-    list.push(edge.target);
-    acsByStoryIdLlm.set(edge.source, list);
+    if (edge.relationship === 'HAS_AC') {
+      const list = acsByStoryIdLlm.get(edge.source) ?? [];
+      list.push(edge.target);
+      acsByStoryIdLlm.set(edge.source, list);
+    }
+    if (edge.relationship === 'IMPLEMENTS') {
+      const list = brByStoryIdLlm.get(edge.source) ?? [];
+      list.push(edge.target);
+      brByStoryIdLlm.set(edge.source, list);
+    }
+    if (edge.relationship === 'BINDS_TO') {
+      const list = brByAcIdLlm.get(edge.source) ?? [];
+      list.push(edge.target);
+      brByAcIdLlm.set(edge.source, list);
+    }
   }
 
   for (const row of llm.testCases) {
@@ -5424,6 +5480,7 @@ async function appendTestCaseMappingOnly(
     }
 
     let llmValidatesEdges = 0;
+    const llmResolvedAcNodeIds: string[] = [];
     for (const mention of row.relations.VALIDATES) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'acceptance_criteria', acceptanceCandidates, projectId);
       const confidence = mention.confidence ?? resolved.confidence;
@@ -5435,6 +5492,7 @@ async function appendTestCaseMappingOnly(
         ...(mention.evidence ? [mention.evidence] : []),
       ]);
       llmValidatesEdges += 1;
+      llmResolvedAcNodeIds.push(resolved.nodeId);
     }
 
     // Through-story fallback: no resolved VALIDATES from LLM but we know the tested US.
@@ -5446,10 +5504,12 @@ async function appendTestCaseMappingOnly(
             'test-case-mapping-llm',
             'resolver:through-story',
           ]);
+          llmResolvedAcNodeIds.push(acNodeId);
         }
       }
     }
 
+    let llmBrEdges = 0;
     for (const mention of row.relations.PROVES_PROTECTION_OF) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'business_rule', businessRuleCandidates, projectId);
       const confidence = mention.confidence ?? resolved.confidence;
@@ -5461,6 +5521,30 @@ async function appendTestCaseMappingOnly(
         ...(mention.evidence ? [mention.evidence] : []),
       ]);
       hasBusinessRuleEdge = true;
+      llmBrEdges += 1;
+    }
+
+    if (llmBrEdges === 0) {
+      const fallbackBrNodeIds = new Set<string>();
+      for (const usNodeId of llmResolvedUsNodeIds) {
+        for (const brNodeId of brByStoryIdLlm.get(usNodeId) ?? []) {
+          fallbackBrNodeIds.add(brNodeId);
+        }
+      }
+      for (const acNodeId of llmResolvedAcNodeIds) {
+        for (const brNodeId of brByAcIdLlm.get(acNodeId) ?? []) {
+          fallbackBrNodeIds.add(brNodeId);
+        }
+      }
+
+      for (const brNodeId of fallbackBrNodeIds) {
+        const score = calculateRelationScore(0.84, 0.86, 1, false);
+        pushEdgeIfMissing(graph, tcId, brNodeId, 'PROVES_PROTECTION_OF', 'strong', score, 0.84, 1, false, [
+          'test-case-mapping-llm',
+          'resolver:through-linkage',
+        ]);
+        hasBusinessRuleEdge = true;
+      }
     }
     for (const mention of row.relations.TESTS_OPERATION) {
       const resolved = resolveReferenceToNodeId(mention.ref, 'system_operation', operationCandidates, projectId);

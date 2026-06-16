@@ -169,6 +169,13 @@ function positionInLane(index: number, total: number, x: number, top = 120, rowG
   };
 }
 
+function positionInStack(index: number, x: number, startY = 480, rowGap = 110) {
+  return {
+    x,
+    y: startY + index * rowGap,
+  };
+}
+
 function toFlowNodes(
   graph: KnowledgeGraph,
   selectedNodeId: string | null,
@@ -335,7 +342,11 @@ function toFlowNodes(
   const topOffset = expandedSpacing ? 140 : 120;
   const businessRuleGap = Math.round(rowGap * 1.18);
   const entityTopOffset = topOffset;
-  const roleTopOffset = entityTopOffset + Math.max(entities.length, 1) * rowGap + Math.round(rowGap * 0.22);
+  const roleSeparation = expandedSpacing
+    ? Math.max(10, Math.round(rowGap * 0.08))
+    : Math.max(8, Math.round(rowGap * 0.06));
+  const entityStartY = entityTopOffset + 360;
+  const roleStartY = entityStartY + Math.max(entities.length, 1) * rowGap + roleSeparation;
 
   const moduleNodes = modules.map((node, index) =>
     mkNode(node, positionInLane(index, modules.length, laneX.module, topOffset, rowGap)),
@@ -353,10 +364,10 @@ function toFlowNodes(
     mkNode(node, positionInLane(index, businessRules.length, laneX.businessRule, topOffset, businessRuleGap)),
   );
   const roleNodes = roles.map((node, index) =>
-    mkNode(node, positionInLane(index, roles.length, laneX.role, roleTopOffset, rowGap)),
+    mkNode(node, positionInStack(index, laneX.role, roleStartY, rowGap)),
   );
   const entityNodes = entities.map((node, index) =>
-    mkNode(node, positionInLane(index, entities.length, laneX.entity, entityTopOffset, rowGap)),
+    mkNode(node, positionInStack(index, laneX.entity, entityStartY, rowGap)),
   );
   const stateNodes = states.map((node, index) =>
     mkNode(node, positionInLane(index, states.length, laneX.state, topOffset, rowGap)),
@@ -554,8 +565,10 @@ function toFlowEdges(
 function buildHighlightSets(
   graph: KnowledgeGraph,
   selectedNodeId: string | null,
+  selectedNodeType: string | null,
+  expandSelectedPath: boolean,
 ): { highlightedNodes: Set<string>; highlightedEdges: Set<string> } {
-  if (!selectedNodeId) {
+  if (!selectedNodeId && !selectedNodeType) {
     return { highlightedNodes: new Set<string>(), highlightedEdges: new Set<string>() };
   }
 
@@ -568,11 +581,32 @@ function buildHighlightSets(
     neighbors.get(edge.target)?.push({ nodeId: edge.source, edgeKey: key });
   }
 
-  const highlightedNodes = new Set<string>([selectedNodeId]);
+  const highlightedNodes = new Set<string>();
   const highlightedEdges = new Set<string>();
-  let frontier = [selectedNodeId];
 
-  for (let depth = 0; depth < 1; depth += 1) {
+  const selectedTypeNodeIds = new Set<string>();
+  if (selectedNodeType) {
+    for (const node of graph.nodes) {
+      if ((node.type?.trim() || 'unknown') === selectedNodeType) {
+        selectedTypeNodeIds.add(node.id);
+        highlightedNodes.add(node.id);
+      }
+    }
+  }
+
+  if (selectedNodeId) {
+    highlightedNodes.add(selectedNodeId);
+  }
+
+  let frontier = Array.from(highlightedNodes);
+  const hasTypeFocus = selectedTypeNodeIds.size > 0;
+  const maxDepth = selectedNodeId
+    ? (expandSelectedPath ? 3 : 1)
+    : hasTypeFocus
+    ? 1
+    : 0;
+
+  for (let depth = 0; depth < maxDepth; depth += 1) {
     const next: string[] = [];
     for (const nodeId of frontier) {
       for (const neighbor of neighbors.get(nodeId) ?? []) {
@@ -761,8 +795,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [selectedModuleId, setSelectedModuleId] = useState<string>('all');
   const [selectedComponentId, setSelectedComponentId] = useState<string>('all');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeType, setSelectedNodeType] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph');
   const [expandedSpacing, setExpandedSpacing] = useState(false);
+  const [expandSelectedPath, setExpandSelectedPath] = useState(false);
   const [isExpandedView, setIsExpandedView] = useState(false);
 
   const moduleNodes = useMemo(
@@ -787,9 +823,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const { highlightedNodes, highlightedEdges } = useMemo(
     () =>
       displayedGraph
-        ? buildHighlightSets(displayedGraph, selectedNodeId)
+        ? buildHighlightSets(displayedGraph, selectedNodeId, selectedNodeType, expandSelectedPath)
         : { highlightedNodes: new Set<string>(), highlightedEdges: new Set<string>() },
-    [displayedGraph, selectedNodeId],
+    [displayedGraph, selectedNodeId, selectedNodeType, expandSelectedPath],
   );
 
   const initialNodes = useMemo(
@@ -848,6 +884,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       setSelectedModuleId('all');
       setSelectedComponentId('all');
       setSelectedNodeId(null);
+      setSelectedNodeType(null);
     } catch (loadError) {
       console.error('Failed to load knowledge graph:', loadError);
       setError('Failed to load knowledge graph data.');
@@ -882,6 +919,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     const exists = displayedGraph.nodes.some((node) => node.id === selectedNodeId);
     if (!exists) setSelectedNodeId(null);
   }, [displayedGraph, selectedNodeId]);
+
+  useEffect(() => {
+    if (!selectedNodeType || !displayedGraph) return;
+    const exists = displayedGraph.nodes.some((node) => (node.type?.trim() || 'unknown') === selectedNodeType);
+    if (!exists) setSelectedNodeType(null);
+  }, [displayedGraph, selectedNodeType]);
 
   useEffect(() => {
     if (!isExpandedView) return;
@@ -944,6 +987,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
     (_event, node) => {
+      setSelectedNodeType(null);
       setSelectedNodeId((current) => (current === node.id ? null : node.id));
     },
     [],
@@ -985,6 +1029,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         return leftOrder - rightOrder;
       });
   }, [displayedGraph]);
+
+  const focusedTypeLabel = selectedNodeType ? formatNodeTypeLabel(selectedNodeType) : null;
 
   if (loading) {
     return (
@@ -1113,23 +1159,50 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         </div>
         ) : null}
         <div className="flex flex-wrap gap-2 pt-2">
-          {visibleNodeTypeCounts.map((entry) => (
-            <Badge key={entry.type} variant="secondary">
-              {formatNodeTypeLabel(entry.type)}: {entry.count}
-            </Badge>
-          ))}
+          {visibleNodeTypeCounts.map((entry) => {
+            const isActive = selectedNodeType === entry.type;
+            return (
+              <button
+                key={entry.type}
+                type="button"
+                onClick={() => {
+                  setSelectedNodeId(null);
+                  setSelectedNodeType((current) => (current === entry.type ? null : entry.type));
+                }}
+                title={`Focus ${formatNodeTypeLabel(entry.type)}`}
+              >
+                <Badge variant={isActive ? 'default' : 'secondary'} className="cursor-pointer">
+                  {formatNodeTypeLabel(entry.type)}: {entry.count}
+                </Badge>
+              </button>
+            );
+          })}
           <Badge variant="outline">Relations: {displayedGraph?.edges.length ?? 0}</Badge>
+          {selectedNodeId && (
+            <button
+              type="button"
+              onClick={() => setExpandSelectedPath((current) => !current)}
+              title={expandSelectedPath ? 'Collapse selected-node path' : 'Expand selected-node path'}
+            >
+              <Badge variant={expandSelectedPath ? 'default' : 'outline'} className="cursor-pointer">
+                Expanded Path: {expandSelectedPath ? 'On' : 'Off'}
+              </Badge>
+            </button>
+          )}
           {selectedNode && (
             <Badge variant="outline">
               Selected: {selectedNode.label}
             </Badge>
+          )}
+          {focusedTypeLabel && (
+            <Badge variant="outline">Focused Type: {focusedTypeLabel}</Badge>
           )}
         </div>
         <div className="rounded-md border border-blue-200/50 bg-blue-50/40 px-3 py-2 mb-3">
           <p className="text-[11px] font-medium text-blue-900 mb-1">How to Read This Graph</p>
           <p className="text-[11px] text-blue-800 leading-relaxed">
              <strong>Layout:</strong> Left-to-right lanes — Business Capability/Rule model and Story-to-Test-to-Defect traceability.
-             <strong className="ml-2">Interaction:</strong> Click any node to see related items.
+             <strong className="ml-2">Interaction:</strong> Click any node to see related items; click a type count to focus that capability set.
              Only explicitly extracted nodes and requested relations are shown.
           </p>
         </div>
@@ -1180,6 +1253,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                       onNodesChange={onNodesChange}
                       onEdgesChange={onEdgesChange}
                       onNodeClick={handleNodeClick}
+                      onlyRenderVisibleElements
                       fitView
                     >
                       <MiniMap pannable zoomable />
