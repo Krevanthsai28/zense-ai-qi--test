@@ -389,7 +389,7 @@ export interface GraphEdge {
   target: string;
   relationship: string;
   weight?: number;
-  strength?: 'strong' | 'weak';
+  strength?: 'strong' | 'weak' | 'high' | 'medium' | 'low';
   // Numeric scoring for edge thickness
   score?: number; // 0..1 numeric strength (replaces enum strength, derives visual thickness)
   confidence?: number; // 0..1 confidence in the extraction

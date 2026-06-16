@@ -3014,12 +3014,37 @@ function attachDocumentLevelEnterpriseEdges(graph: KnowledgeGraph, items: Knowle
   });
 }
 
+type ImpactLevel = 'high' | 'medium' | 'low';
+
+const HIGH_IMPACT_SCORE_THRESHOLD = 0.75;
+const MEDIUM_IMPACT_SCORE_THRESHOLD = 0.45;
+
+function impactLevelFromScore(score: number): ImpactLevel {
+  if (score >= HIGH_IMPACT_SCORE_THRESHOLD) return 'high';
+  if (score >= MEDIUM_IMPACT_SCORE_THRESHOLD) return 'medium';
+  return 'low';
+}
+
+function normalizeImpactLevel(
+  strength: 'strong' | 'weak' | ImpactLevel | undefined,
+  score: number,
+): ImpactLevel {
+  if (strength === 'high' || strength === 'medium' || strength === 'low') return strength;
+  if (strength === 'strong') {
+    return score >= HIGH_IMPACT_SCORE_THRESHOLD ? 'high' : 'medium';
+  }
+  if (strength === 'weak') {
+    return score >= MEDIUM_IMPACT_SCORE_THRESHOLD ? 'medium' : 'low';
+  }
+  return impactLevelFromScore(score);
+}
+
 function pushEdgeIfMissing(
   graph: KnowledgeGraph,
   source: string,
   target: string,
   relationship: string,
-  strength?: 'strong' | 'weak',
+  strength?: 'strong' | 'weak' | ImpactLevel,
   score?: number,
   confidence?: number,
   hops?: number,
@@ -3038,15 +3063,20 @@ function pushEdgeIfMissing(
   }
   
   // Calculate score if not provided
-  const finalScore = score !== undefined ? score : calculateRelationScore(confidence, strength === 'strong' ? 0.8 : 0.4, hops, isInferred);
+  const legacyStrong = strength === 'strong';
+  const finalScore = score !== undefined
+    ? score
+    : calculateRelationScore(confidence, legacyStrong ? 0.8 : 0.4, hops, isInferred);
+  const impactLevel = normalizeImpactLevel(strength, finalScore);
+  const defaultConfidence = impactLevel === 'high' ? 0.9 : impactLevel === 'medium' ? 0.65 : 0.4;
   
   graph.edges.push({ 
     source, 
     target, 
     relationship, 
-    strength,
+    strength: impactLevel,
     score: finalScore,
-    confidence: confidence !== undefined ? confidence : (strength === 'strong' ? 0.85 : 0.5),
+    confidence: confidence !== undefined ? confidence : defaultConfidence,
     hops: hops ?? 1,
     isInferred: isInferred ?? false,
     evidence: evidence ?? [],
@@ -4454,7 +4484,7 @@ function extractEnterpriseNodesFromItem(item: KnowledgeItem): Map<EnterpriseNode
 const USER_STORY_ONTOLOGY_BLOCKED_TYPES = new Set<EnterpriseNodeKind>([
   'business_capability',
   'business_process',
-  'business_rule',
+  // 'business_rule' removed: user stories need rule nodes to create IMPLEMENTS edges
   'role',
   'entity',
   'state',
@@ -5483,6 +5513,8 @@ async function processConstrainedItemClass(
 
   const cls = inferExtractionClass(item);
   if (cls === 'user_story') {
+    // Extract available business rules from document to enable IMPLEMENTS edges
+    appendEnterpriseOntology(graph, item, { userStoryMappingOnly: false });
     await appendUserStoryMappingOnly(graph, item, projectId);
     return;
   }
@@ -5717,6 +5749,73 @@ function attachModuleRelationships(graph: KnowledgeGraph, items: KnowledgeItem[]
       const target = orderedModules[index + 1];
       const score = calculateRelationScore(0.52, 0.45, 2, true);
       pushEdgeIfMissing(graph, `module:${slugify(source)}`, `module:${slugify(target)}`, 'depends_on', 'weak', score, 0.52, 2, true, ['deterministic-fallback']);
+    }
+  }
+}
+
+function appendImpactHopRelations(graph: KnowledgeGraph): void {
+  const nodeTypeById = new Map(graph.nodes.map((node) => [node.id, node.type]));
+  const impactPattern = /^IMPACT_L(\d+)$/;
+  const maxHopDepth = 6;
+
+  const isImpactEligibleType = (value: string | undefined): value is 'business_capability' | 'business_rule' =>
+    value === 'business_capability' || value === 'business_rule';
+
+  // Build full adjacency from ALL edges (not restricted by type).
+  // This allows traversing through cross-type relations to find same-type reachability.
+  const fullAdjacency = new Map<string, Set<string>>();
+  for (const edge of graph.edges) {
+    if (impactPattern.test(edge.relationship)) continue; // Skip existing IMPACT edges
+    if (edge.source === edge.target) continue;
+    if (!fullAdjacency.has(edge.source)) fullAdjacency.set(edge.source, new Set<string>());
+    fullAdjacency.get(edge.source)?.add(edge.target);
+  }
+
+  // For each eligible node, find all same-type reachable nodes via BFS through any edges.
+  for (const node of graph.nodes) {
+    if (!isImpactEligibleType(node.type)) continue;
+
+    const queue: Array<{ nodeId: string; depth: number }> = [{ nodeId: node.id, depth: 0 }];
+    const shortestDepth = new Map<string, number>([[node.id, 0]]);
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      if (current.depth >= maxHopDepth) continue;
+
+      for (const next of fullAdjacency.get(current.nodeId) ?? []) {
+        const nextDepth = current.depth + 1;
+        const existingDepth = shortestDepth.get(next);
+        if (existingDepth !== undefined && existingDepth <= nextDepth) continue;
+        shortestDepth.set(next, nextDepth);
+        queue.push({ nodeId: next, depth: nextDepth });
+      }
+    }
+
+    // Create IMPACT edges only for same-type reachable nodes at distance > 1.
+    for (const [targetId, hopDepth] of shortestDepth.entries()) {
+      if (targetId === node.id || hopDepth < 1) continue;
+
+      const targetType = nodeTypeById.get(targetId);
+      if (!isImpactEligibleType(targetType) || node.type !== targetType) continue;
+
+      const relation = `IMPACT_L${hopDepth}`;
+      const baseConfidence = Math.max(0.3, 0.94 - (hopDepth - 1) * 0.18);
+      const evidenceStrength = Math.max(0.35, 0.9 - (hopDepth - 1) * 0.15);
+      const score = calculateRelationScore(baseConfidence, evidenceStrength, hopDepth, true);
+
+      pushEdgeIfMissing(
+        graph,
+        node.id,
+        targetId,
+        relation,
+        impactLevelFromScore(score),
+        score,
+        baseConfidence,
+        hopDepth,
+        true,
+        ['impact-hop-inference', `impact-type:${node.type}`],
+      );
     }
   }
 }
@@ -6060,6 +6159,7 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   pruneNonSpreadsheetUserStoryNodes(graph);
 
   attachTraceLinks(graph, links);
+  appendImpactHopRelations(graph);
 
   // Deterministic ordering
   graph.nodes.sort((a, b) => {

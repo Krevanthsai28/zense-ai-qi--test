@@ -99,6 +99,26 @@ function formatNodeTypeLabel(type: string): string {
     .join(' ');
 }
 
+type ImpactLevel = 'high' | 'medium' | 'low';
+
+function impactLevelFromScore(score: number): ImpactLevel {
+  if (score >= 0.75) return 'high';
+  if (score >= 0.45) return 'medium';
+  return 'low';
+}
+
+function impactLevelFromEdge(edge: { score?: number; strength?: string }): ImpactLevel {
+  if (typeof edge.score === 'number') {
+    const normalized = Math.max(0.15, Math.min(1, edge.score));
+    return impactLevelFromScore(normalized);
+  }
+
+  const raw = (edge.strength ?? '').toLowerCase();
+  if (raw === 'high' || raw === 'strong') return 'high';
+  if (raw === 'medium') return 'medium';
+  return 'low';
+}
+
 function truncateBusinessRuleLabel(label: string, maxLength = 72): string {
   const normalized = label.replace(/\s+/g, ' ').trim();
   if (normalized.length <= maxLength) return normalized;
@@ -438,7 +458,7 @@ function toFlowEdges(
               source: selectedModuleId,
               target: next,
               relationship: `indirect_${hopDepth}_hop`,
-              strength: 'weak',
+              strength: 'low',
             });
           }
         }
@@ -453,15 +473,28 @@ function toFlowEdges(
       const isModuleToModule = sourceType === 'module' && targetType === 'module';
       const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
       const isHighlighted = highlightedEdges.has(edgeKey);
-      const alwaysVisibleKeyRelation = edge.relationship === 'AFFECTS' || edge.relationship === 'APPLIES_TO';
+      const isImpactHopRelation = /^IMPACT_L\d+$/i.test(edge.relationship);
+      const alwaysVisibleKeyRelation =
+        edge.relationship === 'AFFECTS' ||
+        edge.relationship === 'APPLIES_TO' ||
+        isImpactHopRelation;
       const showLabel = !isModuleToModule && (alwaysVisibleKeyRelation || hasFilterFocus || isHighlighted);
       const relationLabel = /^indirect_\d+_hop$/.test(edge.relationship)
         ? edge.relationship.replace(/^indirect_(\d+)_hop$/, 'indirect $1-hop')
+        : isImpactHopRelation
+        ? edge.relationship.toUpperCase()
         : edge.relationship.replace(/_/g, ' ');
       const isIndirectHop = edge.relationship.startsWith('indirect_');
       const isDirectModuleRelation = isModuleToModule && (edge.relationship === 'depends_on' || edge.relationship === 'impacts');
       const isModuleComponent = (sourceType === 'module' && targetType === 'component') || (sourceType === 'component' && targetType === 'module');
-      const edgeScore = typeof edge.score === 'number' ? Math.max(0.15, Math.min(1, edge.score)) : edge.strength === 'strong' ? 0.78 : 0.42;
+      const edgeImpactLevel = impactLevelFromEdge(edge);
+      const edgeScore = typeof edge.score === 'number'
+        ? Math.max(0.15, Math.min(1, edge.score))
+        : edgeImpactLevel === 'high'
+        ? 0.82
+        : edgeImpactLevel === 'medium'
+        ? 0.58
+        : 0.34;
       const dynamicWidth = 1.2 + edgeScore * 3.8;
 
       return {
@@ -493,12 +526,16 @@ function toFlowEdges(
             ? Math.max(1.6, dynamicWidth)
             : edge.relationship === 'trace_link'
             ? Math.max(1.8, dynamicWidth)
-            : dynamicWidth,
+            : edgeImpactLevel === 'high'
+            ? Math.max(3.2, dynamicWidth)
+            : edgeImpactLevel === 'medium'
+            ? Math.max(2.3, dynamicWidth * 0.92)
+            : Math.max(1.4, dynamicWidth * 0.75),
           strokeDasharray: isIndirectHop
             ? '6 4'
             : edge.score !== undefined && edge.score < 0.45
             ? '5 4'
-            : edge.strength === 'weak'
+            : edgeImpactLevel === 'low'
             ? '5 4'
             : undefined,
           opacity: selectedNodeId && !isHighlighted ? 0.16 : 1,
@@ -878,10 +915,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         id: `${edge.source}-${edge.target}-${edge.relationship}-${index}`,
         source: source?.label ?? edge.source,
         sourceType: source?.type ?? 'unknown',
-        relationship: edge.relationship.replace(/_/g, ' '),
+        relationship: /^IMPACT_L\d+$/i.test(edge.relationship)
+          ? edge.relationship.toUpperCase()
+          : edge.relationship.replace(/_/g, ' '),
         target: target?.label ?? edge.target,
         targetType: target?.type ?? 'unknown',
-        strength: edge.strength ?? 'weak',
+        impact: impactLevelFromEdge(edge),
       };
     });
     const uniqueRows = new Map<string, (typeof rows)[number]>();
@@ -921,11 +960,33 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       typeCounts.set(normalizedType, (typeCounts.get(normalizedType) ?? 0) + 1);
     }
 
+    // Order matches graph lane rendering: module, component, capability, process, business_rule, ...
+    const displayOrder = [
+      'module',
+      'component',
+      'business_capability',
+      'business_process',
+      'business_rule',
+      'role',
+      'entity',
+      'api',
+      'requirement',
+      'user_story',
+      'acceptance_criteria',
+      'test_case',
+      'bug',
+      'configuration',
+    ];
+
     return Array.from(typeCounts.entries())
+      .filter(([type]) => !['state', 'system_operation', 'business_process'].includes(type))
       .map(([type, count]) => ({ type, count }))
       .sort((left, right) => {
-        if (right.count !== left.count) return right.count - left.count;
-        return left.type.localeCompare(right.type);
+        const leftIdx = displayOrder.indexOf(left.type);
+        const rightIdx = displayOrder.indexOf(right.type);
+        const leftOrder = leftIdx >= 0 ? leftIdx : 999;
+        const rightOrder = rightIdx >= 0 ? rightIdx : 999;
+        return leftOrder - rightOrder;
       });
   }, [displayedGraph]);
 
@@ -1055,7 +1116,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           </div>
         </div>
         ) : null}
-        <div className="flex gap-2 pt-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           {visibleNodeTypeCounts.map((entry) => (
             <Badge key={entry.type} variant="secondary">
               {formatNodeTypeLabel(entry.type)}: {entry.count}
@@ -1137,7 +1198,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                     <div className="col-span-4">Source</div>
                     <div className="col-span-3">Relation</div>
                     <div className="col-span-4">Target</div>
-                    <div className="col-span-1 text-right">Strength</div>
+                    <div className="col-span-1 text-right">Impact</div>
                   </div>
                   <div className="max-h-[560px] overflow-auto divide-y">
                     {relationRows.map((row) => (
@@ -1152,8 +1213,11 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                           {row.target} <span className="text-muted-foreground">[{row.targetType.replace(/_/g, ' ')}]</span>
                         </div>
                         <div className="col-span-1 text-right">
-                          <Badge variant={row.strength === 'strong' ? 'default' : 'secondary'} className="text-[10px]">
-                            {row.strength}
+                          <Badge
+                            variant={row.impact === 'high' ? 'default' : row.impact === 'medium' ? 'secondary' : 'outline'}
+                            className="text-[10px]"
+                          >
+                            {row.impact.charAt(0).toUpperCase() + row.impact.slice(1)}
                           </Badge>
                         </div>
                       </div>
