@@ -5762,13 +5762,16 @@ function appendImpactHopRelations(graph: KnowledgeGraph): void {
     value === 'business_capability' || value === 'business_rule';
 
   // Build full adjacency from ALL edges (not restricted by type).
-  // This allows traversing through cross-type relations to find same-type reachability.
+  // Use bidirectional connectivity so hop inference works even when source docs
+  // expressed relations in only one directional form.
   const fullAdjacency = new Map<string, Set<string>>();
   for (const edge of graph.edges) {
     if (impactPattern.test(edge.relationship)) continue; // Skip existing IMPACT edges
     if (edge.source === edge.target) continue;
     if (!fullAdjacency.has(edge.source)) fullAdjacency.set(edge.source, new Set<string>());
     fullAdjacency.get(edge.source)?.add(edge.target);
+    if (!fullAdjacency.has(edge.target)) fullAdjacency.set(edge.target, new Set<string>());
+    fullAdjacency.get(edge.target)?.add(edge.source);
   }
 
   // For each eligible node, find all same-type reachable nodes via BFS through any edges.
