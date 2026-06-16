@@ -29,7 +29,6 @@ import type {
   JiraIssueListResponse,
   NormalizedRequirement,
 } from "../types";
-import { getAuthToken } from "@/lib/apiClient";
 import { Search, ChevronLeft, ChevronRight, Loader2, FolderOpen, FileText, Check, User, Tag, Zap, Paperclip, MessageSquare, Link2, Image as ImageIcon, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -855,15 +854,12 @@ function LinkifiedText({ text, className }: { text?: string | null; className?: 
 // ─── Auth-protected attachment click ──────────────────────────────────────────
 
 async function openAttachmentWithAuth(url: string, filename: string, mimeType?: string) {
-  const token = getAuthToken();
-  // Images, PDFs and videos can be previewed inline in the browser
   const isPreviewable =
     mimeType?.startsWith("image/") ||
     mimeType === "application/pdf" ||
     mimeType?.startsWith("video/");
   try {
     const response = await fetch(url, {
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
       credentials: "include",
     });
     if (!response.ok) {
@@ -922,12 +918,10 @@ function IssueDetailPanel({
     const createdUrls: string[] = [];
 
     const loadAttachments = async () => {
-      const token = getAuthToken();
       const entries = await Promise.all(
         attachments.map(async (attachment) => {
           try {
             const response = await fetch(attachment.url, {
-              headers: token ? { authorization: `Bearer ${token}` } : undefined,
               credentials: "include",
             });
 

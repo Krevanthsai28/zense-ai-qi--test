@@ -936,9 +936,9 @@ function ImportedJiraList({
                 </span>
 
                 {/* Issue type badge */}
-                {meta.type && (
+                {typeof meta.type === "string" && meta.type && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded border bg-muted text-muted-foreground font-medium shrink-0">
-                    {meta.type as string}
+                    {meta.type}
                   </span>
                 )}
 

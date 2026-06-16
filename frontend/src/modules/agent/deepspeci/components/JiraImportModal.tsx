@@ -29,7 +29,6 @@ import type {
   JiraIssueListResponse,
   NormalizedRequirement,
 } from "../types";
-import { getAuthToken } from "@/lib/apiClient";
 import { Search, ChevronLeft, ChevronRight, Loader2, FolderOpen, FileText, Check, User, Tag, Zap, Paperclip, MessageSquare, Link2, Image as ImageIcon, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -902,10 +901,8 @@ function LinkifiedText({ text, className }: { text: string; className?: string }
 // avoiding 404s caused by un-authenticated direct Jira/API links.
 
 async function openAttachmentWithAuth(url: string, filename: string) {
-  const token = getAuthToken();
   try {
     const response = await fetch(url, {
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
       credentials: "include",
     });
     if (!response.ok) {
@@ -1059,12 +1056,10 @@ function IssueDetailPanel({
     const createdUrls: string[] = [];
 
     const loadAttachments = async () => {
-      const token = getAuthToken();
       const entries = await Promise.all(
         detailAttachments.map(async (attachment) => {
           try {
             const response = await fetch(attachment.url, {
-              headers: token ? { authorization: `Bearer ${token}` } : undefined,
               credentials: "include",
             });
 

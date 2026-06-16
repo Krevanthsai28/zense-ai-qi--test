@@ -18,7 +18,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getAuthToken, apiClient } from "@/lib/apiClient";
+import { apiClient } from "@/lib/apiClient";
 import type { NormalizedRequirement } from "../types";
 
 const JIRA_LOGO_URL = "https://cdn.worldvectorlogo.com/logos/jira-1.svg";
@@ -90,12 +90,10 @@ function IssueDetailContent({ requirement }: { requirement: NormalizedRequiremen
     const createdUrls: string[] = [];
 
     const load = async () => {
-      const token = getAuthToken();
       const entries = await Promise.all(
         attachments.map(async (a) => {
           try {
             const res = await fetch(resolveAttachmentUrl(a.url), {
-              headers: token ? { authorization: `Bearer ${token}` } : undefined,
               credentials: "include",
             });
             if (!res.ok) return null;
@@ -410,14 +408,12 @@ function resolveAttachmentUrl(url: string): string {
 
 async function openAttachmentWithAuth(url: string, filename: string, mimeType?: string) {
   const resolved = resolveAttachmentUrl(url);
-  const token = getAuthToken();
   const isPreviewable =
     mimeType?.startsWith("image/") ||
     mimeType === "application/pdf" ||
     mimeType?.startsWith("video/");
   try {
     const response = await fetch(resolved, {
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
       credentials: "include",
     });
     if (!response.ok) {
