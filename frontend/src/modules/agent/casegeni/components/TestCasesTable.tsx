@@ -24,7 +24,7 @@ interface TestCasesTableProps {
    * Optional: when provided, table renders edit/approve/reject/delete affordances
    * and calls this whenever the list changes. When omitted, table is read-only.
    */
-  onChange?: (next: TestCase[]) => void;
+  onChange?: (next: TestCase[])=> void;
 }
 
 const APPROVAL_PILL: Record<ApprovalStatus | "unset", { label: string; className: string }> = {
@@ -887,6 +887,8 @@ export function TestCasesTable({ testCases, onChange }: TestCasesTableProps) {
           onReject={(next) => upsertTestCase(next)}
         />
       )}
+
+      {/* Test Management Tool Selection Modal removed - Xray/Zephyr not included */}
     </div>
   );
 }

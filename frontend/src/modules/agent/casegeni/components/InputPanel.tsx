@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { FileText, FileSpreadsheet, FileJson, FileCode, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste, CheckCircle2 } from "lucide-react";
+import { FileText, FileSpreadsheet, FileJson, FileCode, Settings2, Type, Upload, X, ChevronDown, ChevronUp, ClipboardPaste, Link2, Trash2, ArrowUpRight, ChevronRight, CheckCircle2 } from "lucide-react";
 import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { FilePathInput, FilePathModeToggle } from "@/components/ui/file-path-input";
 import { cn } from "@/lib/utils";
-import type { GenerateConfig } from "../types";
+import type { GenerateConfig, JiraProjectDTO, JiraIssueSummaryDTO, NormalizedRequirement } from "../types";
 import { DomainSamplePicker } from "@/modules/agent/components/DomainSamplePicker";
 import { CASEGENI_DOMAIN_SAMPLES } from "../sample-stories";
 import { useSector } from "@/modules/sector";
+import { JiraImportModal } from "./JiraImportModal";
+import { JiraIssueDetailModal } from "./JiraIssueDetailModal";
 
 interface InputPanelProps {
   config: GenerateConfig;
   onConfigChange: (config: GenerateConfig) => void;
-  onGenerate: (text: string) => void;
+  onGenerate: (text: string, sourceIssueKeys?: string[]) => void;
   disabled?: boolean;
   pipelineAvailable?: boolean;
   onUsePipelineInput?: () => void;
@@ -22,7 +24,7 @@ interface InputPanelProps {
   llmConfig?: { llm_provider?: string; llm_api_key?: string; llm_model?: string; llm_endpoint?: string };
 }
 
-type Tab = "text" | "file";
+type Tab = "text" | "file" | "jira";
 
 const ALL_LAYERS = ["UI", "API", "Database", "ETL"];
 const ALL_TEST_TYPES = ["Functional", "Non-Functional"];
@@ -42,7 +44,17 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
   const [filePathMode, setFilePathMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const activeText = activeTab === "text" ? textInput : fileText;
+  // JIRA state
+  const [showJiraModal, setShowJiraModal] = useState(false);
+  const [jiraSourceIssues, setJiraSourceIssues] = useState<string[]>([]);
+  const [jiraImportedText, setJiraImportedText] = useState("");
+  const [jiraImportedIssues, setJiraImportedIssues] = useState<JiraIssueSummaryDTO[]>([]);
+  const [jiraProject, setJiraProject] = useState<JiraProjectDTO | null>(null);
+  const [importedJiraRequirements, setImportedJiraRequirements] = useState<NormalizedRequirement[]>([]);
+  const [expandedJiraKeys, setExpandedJiraKeys] = useState<Set<string>>(new Set());
+  const [detailViewRequirement, setDetailViewRequirement] = useState<NormalizedRequirement | null>(null);
+
+  const activeText = activeTab === "text" ? textInput : activeTab === "file" ? fileText : jiraImportedText;
 
   // ── File handling ─────────────────────────────────────────────────────────
   const readFile = (file: File) => {
@@ -263,7 +275,61 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
   const tabs: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
     { id: "text", label: "Paste Text", icon: <Type className="w-4 h-4" /> },
     { id: "file", label: "Upload File", icon: <Upload className="w-4 h-4" /> },
+    { id: "jira", label: "Jira Import", icon: <Link2 className="w-4 h-4" /> },
   ];
+
+  const handleJiraImport = (
+    text: string,
+    sourceIssueKeys: string[],
+    importedIssues: JiraIssueSummaryDTO[],
+    requirements: NormalizedRequirement[],
+    project: JiraProjectDTO | null
+  ) => {
+    const existingIssueKeys = new Set(jiraImportedIssues.map(i => i.key));
+    const existingReqRefs = new Set(importedJiraRequirements.map(r => r.sourceRef));
+    const newIssues = importedIssues.filter(i => !existingIssueKeys.has(i.key));
+    const newReqs = requirements.filter(r => !existingReqRefs.has(r.sourceRef));
+    const newSourceKeys = sourceIssueKeys.filter(k => !new Set(jiraSourceIssues).has(k));
+
+    const updatedText = jiraImportedIssues.length > 0
+      ? jiraImportedText + "\n\n" + text
+      : text;
+
+    setJiraImportedText(updatedText);
+    setJiraSourceIssues(prev => [...prev, ...newSourceKeys]);
+    setJiraImportedIssues(prev => [...prev, ...newIssues]);
+    setImportedJiraRequirements(prev => [...prev, ...newReqs]);
+    if (project && (!jiraProject || jiraProject.key === project.key)) {
+      setJiraProject(project);
+    }
+    setActiveTab("jira");
+  };
+
+  const handleRemoveJiraIssue = (sourceRef: string) => {
+    const updatedIssues = jiraImportedIssues.filter(i => i.key !== sourceRef);
+    const updatedReqs = importedJiraRequirements.filter(r => r.sourceRef !== sourceRef);
+    const updatedSourceKeys = jiraSourceIssues.filter(k => k !== sourceRef);
+
+    if (updatedIssues.length === 0) {
+      setJiraImportedIssues([]);
+      setImportedJiraRequirements([]);
+      setJiraSourceIssues([]);
+      setJiraImportedText("");
+      setJiraProject(null);
+    } else {
+      setJiraImportedIssues(updatedIssues);
+      setImportedJiraRequirements(updatedReqs);
+      setJiraSourceIssues(updatedSourceKeys);
+    }
+  };
+
+  const handleRemoveAllJiraIssues = () => {
+    setJiraImportedIssues([]);
+    setImportedJiraRequirements([]);
+    setJiraSourceIssues([]);
+    setJiraImportedText("");
+    setJiraProject(null);
+  };
 
   const showNfSubtypes = config.test_types.includes("Non-Functional");
 
@@ -458,6 +524,91 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
                 </button>
               </div>
             )}
+        </div>
+      )}
+
+      {/* Tab: JIRA */}
+      {activeTab === "jira" && (
+        <div className="space-y-3">
+          {/* Always-visible browse box */}
+          <div className="flex flex-col items-center justify-center min-h-[260px] rounded-xl border-2 border-dashed border-border bg-card">
+            <div className="flex flex-col items-center gap-3 text-center px-8">
+              <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+                <img src="https://cdn.worldvectorlogo.com/logos/jira-1.svg" alt="Jira" className="w-7 h-7 object-contain" />
+              </div>
+              <div>
+                <p className="text-sm font-medium">Browse &amp; Import from Jira</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Select projects and issues to import as requirements
+                </p>
+              </div>
+              <Button onClick={() => setShowJiraModal(true)}>
+                Browse Issues
+              </Button>
+            </div>
+          </div>
+
+          {/* Imported Requirements section — shown once issues are imported */}
+          {importedJiraRequirements.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground font-medium">Imported Requirements</span>
+                <button
+                  type="button"
+                  onClick={handleRemoveAllJiraIssues}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Remove all
+                </button>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Selected Jira Issues ({importedJiraRequirements.length})
+                </span>
+                <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-1 mt-2">
+                  <ImportedJiraList
+                    requirements={importedJiraRequirements}
+                    expandedKeys={expandedJiraKeys}
+                    onToggleExpand={(ref) =>
+                      setExpandedJiraKeys(prev => {
+                        const next = new Set(prev);
+                        if (next.has(ref)) next.delete(ref); else next.add(ref);
+                        return next;
+                      })
+                    }
+                    onRemove={handleRemoveJiraIssue}
+                    onOpenDetail={setDetailViewRequirement}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Legacy: kept only as invisible fallback when requirements array not populated */}
+          {importedJiraRequirements.length === 0 && jiraImportedIssues.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground font-medium">Imported Requirements</span>
+                <button type="button" onClick={handleRemoveAllJiraIssues} className="text-xs text-muted-foreground hover:text-foreground">
+                  Remove all
+                </button>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                <span className="text-xs font-medium text-muted-foreground">Selected Jira Issues ({jiraImportedIssues.length})</span>
+                <div className="space-y-1 mt-2">
+                  {jiraImportedIssues.map(issue => (
+                    <div key={issue.key} className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+                      <span className="text-[11px] font-mono font-semibold text-primary bg-primary/10 px-1.5 py-0.5 rounded shrink-0">{issue.key}</span>
+                      <span className="text-muted-foreground/30 text-xs shrink-0">|</span>
+                      <p className="text-sm text-foreground truncate flex-1 min-w-0">{issue.summary}</p>
+                      <button type="button" onClick={() => handleRemoveJiraIssue(issue.key)} className="p-1 text-muted-foreground hover:text-destructive shrink-0"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
         </div>
       )}
 
@@ -668,10 +819,199 @@ export function InputPanel({ config, onConfigChange, onGenerate, disabled, pipel
         className="w-full"
         size="lg"
         disabled={!activeText.trim() || disabled}
-        onClick={() => onGenerate(activeText)}
+        onClick={() => onGenerate(activeText, activeTab === "jira" ? jiraSourceIssues : undefined)}
       >
         Generate Test Cases
       </Button>
+
+      {/* JIRA Import Modal */}
+      <JiraImportModal
+        open={showJiraModal}
+        onOpenChange={setShowJiraModal}
+        onImport={handleJiraImport}
+        initialProject={jiraProject}
+      />
+
+      {/* JIRA Issue Detail Modal */}
+      <JiraIssueDetailModal
+        open={detailViewRequirement !== null}
+        onOpenChange={(open) => { if (!open) setDetailViewRequirement(null); }}
+        requirement={detailViewRequirement}
+      />
     </div>
+  );
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const JIRA_LOGO_URL = "https://cdn.worldvectorlogo.com/logos/jira-1.svg";
+
+function getListStatusClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s === "in progress") return "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300";
+  if (s === "to do" || s === "open") return "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300";
+  if (s === "on hold") return "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300";
+  if (s === "completed" || s === "done" || s === "resolved") return "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300";
+  if (s === "closed") return "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
+  return "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
+}
+
+function getListPriorityClass(priority: string): string {
+  const p = priority.toLowerCase();
+  if (p === "highest" || p === "critical") return "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300";
+  if (p === "high") return "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300";
+  if (p === "medium") return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300";
+  if (p === "low") return "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300";
+  return "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
+}
+
+function buildJiraRequirementTree(requirements: NormalizedRequirement[]) {
+  const byKey = new Map(requirements.map(r => [r.sourceRef, r]));
+  const children = new Map<string, NormalizedRequirement[]>();
+  const roots: NormalizedRequirement[] = [];
+  for (const req of requirements) {
+    const meta = req.metadata as Record<string, unknown>;
+    const parentKey = typeof meta.parentKey === "string" ? meta.parentKey : null;
+    if (parentKey && byKey.has(parentKey)) {
+      const existing = children.get(parentKey) ?? [];
+      existing.push(req);
+      children.set(parentKey, existing);
+    } else {
+      roots.push(req);
+    }
+  }
+  return { roots, children };
+}
+
+function ImportedJiraList({
+  requirements,
+  expandedKeys,
+  onToggleExpand,
+  onRemove,
+  onOpenDetail,
+  depth = 0,
+  parentKey,
+  tree,
+}: {
+  requirements: NormalizedRequirement[];
+  expandedKeys: Set<string>;
+  onToggleExpand: (sourceRef: string) => void;
+  onRemove: (sourceRef: string) => void;
+  onOpenDetail: (req: NormalizedRequirement) => void;
+  depth?: number;
+  parentKey?: string;
+  tree?: ReturnType<typeof buildJiraRequirementTree>;
+}) {
+  const hierarchy = tree ?? buildJiraRequirementTree(requirements);
+  const nodes = parentKey ? hierarchy.children.get(parentKey) ?? [] : hierarchy.roots;
+
+  return (
+    <>
+      {nodes.map((req) => {
+        const meta = req.metadata as Record<string, unknown>;
+        const typeIconUrl = typeof meta.typeIconUrl === "string" ? meta.typeIconUrl : null;
+        const issueStatus = typeof meta.status === "string" ? meta.status : null;
+        const childList = hierarchy.children.get(req.sourceRef) ?? [];
+        const isExpanded = expandedKeys.has(req.sourceRef);
+        const hasChildren = childList.length > 0;
+        return (
+          <div key={req.sourceRef} className="space-y-1">
+            <div
+              className="rounded-lg border bg-muted/20 px-3 py-2 hover:bg-muted/30 transition-colors"
+              style={{ marginLeft: depth * 16 }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {depth > 0 && <span className="text-muted-foreground/40 text-xs select-none">└</span>}
+
+                {/* Type icon from Jira */}
+                {typeIconUrl ? (
+                  <img src={typeIconUrl} alt="" className="h-4 w-4 object-contain flex-shrink-0" />
+                ) : (
+                  <img src={JIRA_LOGO_URL} alt="Jira" className="h-4 w-4 object-contain flex-shrink-0" />
+                )}
+
+                {/* Issue key */}
+                <span className="text-[11px] font-mono font-semibold text-primary shrink-0">
+                  {req.sourceRef}
+                </span>
+
+                {/* Issue type badge */}
+                {meta.type && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded border bg-muted text-muted-foreground font-medium shrink-0">
+                    {meta.type as string}
+                  </span>
+                )}
+
+                {/* Separator */}
+                <span className="text-muted-foreground/30 text-xs shrink-0">|</span>
+
+                {/* Title */}
+                <p className="text-sm text-foreground truncate flex-1 min-w-0">
+                  {req.title || "Untitled"}
+                </p>
+
+                {/* Priority */}
+                {req.priority && (
+                  <span className={cn("text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0", getListPriorityClass(req.priority))}>
+                    {req.priority}
+                  </span>
+                )}
+
+                {/* Status */}
+                {issueStatus && (
+                  <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0", getListStatusClass(issueStatus))}>
+                    {issueStatus}
+                  </span>
+                )}
+
+                {/* Expand children */}
+                {hasChildren && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleExpand(req.sourceRef)}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <ChevronRight className={cn("h-4 w-4 transition-transform", isExpanded && "rotate-90")} />
+                  </button>
+                )}
+
+                {/* Open in Jira (placeholder — opens browser with issue key search) */}
+                <button
+                  type="button"
+                  title="View details"
+                  onClick={() => onOpenDetail(req)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors"
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                </button>
+
+                {/* Remove */}
+                <button
+                  type="button"
+                  title="Remove issue"
+                  onClick={() => onRemove(req.sourceRef)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-red-50 hover:text-red-600 transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {isExpanded && hasChildren && (
+              <ImportedJiraList
+                requirements={requirements}
+                expandedKeys={expandedKeys}
+                onToggleExpand={onToggleExpand}
+                onRemove={onRemove}
+                onOpenDetail={onOpenDetail}
+                depth={depth + 1}
+                parentKey={req.sourceRef}
+                tree={hierarchy}
+              />
+            )}
+          </div>
+        );
+      })}
+    </>
   );
 }
