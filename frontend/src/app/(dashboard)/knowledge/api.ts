@@ -29,7 +29,7 @@ import type {
   KnowledgeGraph,
   KnowledgeItem,
 } from './types';
-import { apiGet, apiPost } from '@/lib/apiClient';
+import { apiGet, apiPost, apiPut } from '@/lib/apiClient';
 
 type LabelNormalization = {
   module?: string;
@@ -85,6 +85,16 @@ type LLMExtractionResponse = {
       edges?: LLMEntityEdge[];
     };
   }>;
+};
+
+type ProjectGraphSnapshotResponse = {
+  enabled: boolean;
+  found: boolean;
+  fingerprint?: string;
+  updatedAt?: string;
+  source?: string;
+  schemaVersion?: string;
+  graph: KnowledgeGraph | null;
 };
 
 function normalizeEntityTypeToken(value: string | null | undefined): string {
@@ -6405,6 +6415,24 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   const cachedGraph = graphBuildCache.get(graphCacheKey);
   if (cachedGraph) return cachedGraph;
 
+  try {
+    const snapshot = await apiGet<ProjectGraphSnapshotResponse>(`/projects/${projectId}/knowledge-graph`);
+    if (
+      snapshot.enabled &&
+      snapshot.found &&
+      snapshot.graph &&
+      snapshot.fingerprint === graphFingerprint
+    ) {
+      graphBuildCache.set(graphCacheKey, snapshot.graph);
+      return snapshot.graph;
+    }
+  } catch (error) {
+    console.warn('[KnowledgeGraph] backend snapshot lookup failed, falling back to local graph build.', {
+      projectId,
+      error,
+    });
+  }
+
   const graph: KnowledgeGraph = { nodes: [], edges: [] };
 
   // Stage 1: Build baseline enterprise ontology ONLY from enterprise specification documents.
@@ -6490,6 +6518,21 @@ export async function getKnowledgeGraph(projectId: string): Promise<KnowledgeGra
   (graph as KnowledgeGraph & { debugSummary?: Record<string, unknown> }).debugSummary = debugSummary;
 
   graphBuildCache.set(graphCacheKey, graph);
+
+  try {
+    await apiPut(`/projects/${projectId}/knowledge-graph`, {
+      fingerprint: graphFingerprint,
+      source: 'frontend-build',
+      schemaVersion: `${GRAPH_BUILD_VERSION}:${EXTRACTION_PROMPT_VERSION}`,
+      graph,
+    });
+  } catch (error) {
+    console.warn('[KnowledgeGraph] backend snapshot save failed; continuing with in-memory graph.', {
+      projectId,
+      error,
+    });
+  }
+
   return graph;
 }
 

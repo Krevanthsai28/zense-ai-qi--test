@@ -1,19 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ReactFlow,
-  Controls,
-  Background,
-  MiniMap,
-  useNodesState,
-  useEdgesState,
-  Position,
-  type Node,
-  type Edge,
-  type NodeMouseHandler,
-} from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import { Position, type Node, type Edge } from '@xyflow/react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,10 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { RefreshCw, RotateCcw, Share2, Columns2, Maximize2, Minimize2, Expand } from 'lucide-react';
+import { RefreshCw, RotateCcw, Share2, Columns2, Maximize2, Minimize2, Expand, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getKnowledgeGraph, invalidateGraphBuildOnly, listItems } from '../api';
 import type { GraphNode, KnowledgeGraph } from '../types';
+import { CytoscapeGraphCanvas } from './CytoscapeGraphCanvas';
 
 interface KnowledgeGraphViewProps {
   projectId: string;
@@ -38,6 +27,17 @@ interface GraphSideInfo {
   modules: Array<{ id: string; label: string }>;
   testCasesAndDefects: Array<{ id: string; title: string; contentType: string }>;
   typeCounts: Record<string, number>;
+}
+
+interface ValidationInfo {
+  nodeCount: number;
+  edgeCount: number;
+  isolatedNodeCount: number;
+  weaklyConnectedNodeCount: number;
+  density: number;
+  highImpactEdgeCount: number;
+  mediumImpactEdgeCount: number;
+  lowImpactEdgeCount: number;
 }
 
 const graphCache = new Map<string, KnowledgeGraph>();
@@ -786,6 +786,26 @@ function buildGraphSideInfo(graph: KnowledgeGraph, items: Array<{ id: string; ti
   return { modules, testCasesAndDefects, typeCounts };
 }
 
+function toCsvCell(value: string | number | null | undefined): string {
+  const text = String(value ?? '');
+  if (/[,"\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function triggerDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -828,37 +848,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     [displayedGraph, selectedNodeId, selectedNodeType, expandSelectedPath],
   );
 
-  const initialNodes = useMemo(
-    () =>
-      displayedGraph
-        ? toFlowNodes(displayedGraph, selectedNodeId, highlightedNodes, expandedSpacing)
-        : [],
-    [displayedGraph, selectedNodeId, highlightedNodes, expandedSpacing],
-  );
-  const initialEdges = useMemo(
-    () =>
-      displayedGraph
-        ? toFlowEdges(
-            displayedGraph,
-            selectedNodeId,
-            highlightedEdges,
-            selectedModuleId,
-            selectedComponentId,
-          )
-        : [],
-    [displayedGraph, selectedNodeId, highlightedEdges, selectedModuleId, selectedComponentId],
-  );
-
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-
-  useEffect(() => {
-    setNodes(initialNodes);
-  }, [initialNodes, setNodes]);
-
-  useEffect(() => {
-    setEdges(initialEdges);
-  }, [initialEdges, setEdges]);
 
   const loadGraph = useCallback(async () => {
     const cachedGraph = graphCache.get(projectId);
@@ -985,10 +974,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return orderedRows;
   }, [displayedGraph]);
 
-  const handleNodeClick = useCallback<NodeMouseHandler>(
-    (_event, node) => {
+  const handleNodeClick = useCallback(
+    (nodeId: string) => {
       setSelectedNodeType(null);
-      setSelectedNodeId((current) => (current === node.id ? null : node.id));
+      setSelectedNodeId((current) => (current === nodeId ? null : nodeId));
     },
     [],
   );
@@ -1029,6 +1018,99 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         return leftOrder - rightOrder;
       });
   }, [displayedGraph]);
+
+  const graphValidation = useMemo<ValidationInfo>(() => {
+    if (!displayedGraph) {
+      return {
+        nodeCount: 0,
+        edgeCount: 0,
+        isolatedNodeCount: 0,
+        weaklyConnectedNodeCount: 0,
+        density: 0,
+        highImpactEdgeCount: 0,
+        mediumImpactEdgeCount: 0,
+        lowImpactEdgeCount: 0,
+      };
+    }
+
+    const degreeByNodeId = new Map<string, number>();
+    for (const node of displayedGraph.nodes) {
+      degreeByNodeId.set(node.id, 0);
+    }
+
+    let highImpactEdgeCount = 0;
+    let mediumImpactEdgeCount = 0;
+    let lowImpactEdgeCount = 0;
+
+    for (const edge of displayedGraph.edges) {
+      degreeByNodeId.set(edge.source, (degreeByNodeId.get(edge.source) ?? 0) + 1);
+      degreeByNodeId.set(edge.target, (degreeByNodeId.get(edge.target) ?? 0) + 1);
+
+      const impact = impactLevelFromEdge(edge);
+      if (impact === 'high') highImpactEdgeCount += 1;
+      else if (impact === 'medium') mediumImpactEdgeCount += 1;
+      else lowImpactEdgeCount += 1;
+    }
+
+    const degrees = Array.from(degreeByNodeId.values());
+    const isolatedNodeCount = degrees.filter((degree) => degree === 0).length;
+    const weaklyConnectedNodeCount = degrees.filter((degree) => degree === 1).length;
+    const nodeCount = displayedGraph.nodes.length;
+    const edgeCount = displayedGraph.edges.length;
+    const density = nodeCount <= 1 ? 0 : (2 * edgeCount) / (nodeCount * (nodeCount - 1));
+
+    return {
+      nodeCount,
+      edgeCount,
+      isolatedNodeCount,
+      weaklyConnectedNodeCount,
+      density,
+      highImpactEdgeCount,
+      mediumImpactEdgeCount,
+      lowImpactEdgeCount,
+    };
+  }, [displayedGraph]);
+
+  const exportGraphAsJson = useCallback(() => {
+    if (!displayedGraph) return;
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      projectId,
+      filters: {
+        module: selectedModuleId,
+        component: selectedComponentId,
+      },
+      graph: displayedGraph,
+    };
+    triggerDownload(
+      `knowledge-graph-${projectId}-${timestamp}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8',
+    );
+  }, [displayedGraph, projectId, selectedComponentId, selectedModuleId]);
+
+  const exportMappingAsCsv = useCallback(() => {
+    if (!relationRows.length) return;
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const header = ['source', 'sourceType', 'relationship', 'target', 'targetType', 'impact'];
+    const body = relationRows.map((row) => [
+      row.source,
+      row.sourceType,
+      row.relationship,
+      row.target,
+      row.targetType,
+      row.impact,
+    ]);
+    const csv = [header, ...body]
+      .map((line) => line.map((cell) => toCsvCell(cell)).join(','))
+      .join('\n');
+    triggerDownload(
+      `knowledge-mapping-${projectId}-${timestamp}.csv`,
+      csv,
+      'text/csv;charset=utf-8',
+    );
+  }, [projectId, relationRows]);
 
   const focusedTypeLabel = selectedNodeType ? formatNodeTypeLabel(selectedNodeType) : null;
 
@@ -1104,6 +1186,26 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </Button>
             <Button variant="outline" size="icon" onClick={refreshGraph}>
               <RefreshCw className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={exportGraphAsJson}
+              disabled={!displayedGraph || displayedGraph.nodes.length === 0}
+            >
+              <Download className="h-4 w-4 mr-1" />
+              JSON
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={exportMappingAsCsv}
+              disabled={!relationRows.length}
+            >
+              <Download className="h-4 w-4 mr-1" />
+              CSV
             </Button>
           </div>
         </div>
@@ -1206,6 +1308,59 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
              Only explicitly extracted nodes and requested relations are shown.
           </p>
         </div>
+        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
+          <p className="text-xs font-medium mb-1.5">Node Legend (Visible in Current Graph)</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-1.5">
+            {visibleNodeTypeCounts.map((entry) => (
+              <div key={`legend-${entry.type}`} className="text-[11px] text-muted-foreground flex items-center gap-2">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: colorForNode(entry.type) }}
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-foreground/90">{formatNodeTypeLabel(entry.type)}</span>
+                <span>({entry.count})</span>
+              </div>
+            ))}
+            {!visibleNodeTypeCounts.length && (
+              <div className="text-[11px] text-muted-foreground">No node types available for current selection.</div>
+            )}
+          </div>
+        </div>
+        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
+          <p className="text-xs font-medium mb-1.5">Edge Visual Indicators</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2">
+            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+              <span className="inline-block w-8 border-t-[3px] border-foreground/80" aria-hidden="true" />
+              <span><span className="font-medium text-foreground/90">High confidence</span> — thicker solid edge</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+              <span className="inline-block w-8 border-t-2 border-foreground/70" aria-hidden="true" />
+              <span><span className="font-medium text-foreground/90">Medium confidence</span> — medium solid edge</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+              <span className="inline-block w-8 border-t-2 border-dashed border-foreground/70" aria-hidden="true" />
+              <span><span className="font-medium text-foreground/90">Low confidence / inferred</span> — dashed edge</span>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
+          <p className="text-xs font-medium mb-1.5">Graph Validation</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
+            <Badge variant="secondary" className="justify-center">Nodes: {graphValidation.nodeCount}</Badge>
+            <Badge variant="secondary" className="justify-center">Edges: {graphValidation.edgeCount}</Badge>
+            <Badge variant="outline" className="justify-center">Density: {graphValidation.density.toFixed(3)}</Badge>
+            <Badge variant={graphValidation.isolatedNodeCount > 0 ? 'destructive' : 'outline'} className="justify-center">
+              Isolated: {graphValidation.isolatedNodeCount}
+            </Badge>
+            <Badge variant={graphValidation.weaklyConnectedNodeCount > 0 ? 'secondary' : 'outline'} className="justify-center">
+              Degree 1: {graphValidation.weaklyConnectedNodeCount}
+            </Badge>
+            <Badge variant="default" className="justify-center">High Impact: {graphValidation.highImpactEdgeCount}</Badge>
+            <Badge variant="secondary" className="justify-center">Medium Impact: {graphValidation.mediumImpactEdgeCount}</Badge>
+            <Badge variant="outline" className="justify-center">Low Impact: {graphValidation.lowImpactEdgeCount}</Badge>
+          </div>
+        </div>
         {viewMode === 'list' && (
           <>
             <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
@@ -1247,19 +1402,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                       isExpandedView ? 'h-[calc(100vh-14rem)]' : 'h-[620px]',
                     )}
                   >
-                    <ReactFlow
-                      nodes={nodes}
-                      edges={edges}
-                      onNodesChange={onNodesChange}
-                      onEdgesChange={onEdgesChange}
-                      onNodeClick={handleNodeClick}
-                      onlyRenderVisibleElements
-                      fitView
-                    >
-                      <MiniMap pannable zoomable />
-                      <Controls showInteractive={false} />
-                      <Background />
-                    </ReactFlow>
+                    <CytoscapeGraphCanvas
+                      graph={displayedGraph}
+                      selectedNodeId={selectedNodeId}
+                      highlightedNodes={highlightedNodes}
+                      highlightedEdges={highlightedEdges}
+                      expandedSpacing={expandedSpacing}
+                      onSelectNode={handleNodeClick}
+                      className="h-full w-full"
+                    />
                   </div>
                 </>
               ) : (

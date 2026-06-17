@@ -665,6 +665,16 @@ else
   fi
 fi
 
+# ── Neo4j Podman graph database setup ─────────────────────────────────────────
+echo ""
+if ! command -v podman &>/dev/null; then
+  echo "⚠ [neo4j] Podman not found — skipping Neo4j setup."
+  echo "  Install Podman and re-run install.sh to enable graph persistence."
+else
+  echo "▶ [neo4j] Starting Neo4j container..."
+  bash "$ROOT/scripts/neo4j-podman-setup.sh" start
+fi
+
 echo ""
 echo "========================================"
 echo "  ✓ All dependencies installed!"

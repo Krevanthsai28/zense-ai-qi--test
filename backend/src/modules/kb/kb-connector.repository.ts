@@ -3,6 +3,7 @@
  */
 
 import { prisma } from "../../database/db.js";
+import { Prisma } from "../../generated/prisma/client.js";
 import type { KBConnector } from "../../generated/prisma/client.js";
 
 export const kbConnectorRepository = {
@@ -20,8 +21,8 @@ export const kbConnectorRepository = {
         sourceConfigId: data.sourceConfigId,
         name: data.name,
         connectorType: data.connectorType,
-        connectorConfig: data.connectorConfig,
-        createdBy: data.createdBy,
+        connectorConfig: data.connectorConfig as Prisma.InputJsonValue,
+        createdBy: data.createdBy ?? null,
       },
     });
   },
@@ -69,9 +70,16 @@ export const kbConnectorRepository = {
       lastSyncErrorMsg?: string;
     },
   ): Promise<KBConnector> {
+    const updateData: Prisma.KBConnectorUpdateInput = {};
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.connectorConfig !== undefined) updateData.connectorConfig = data.connectorConfig as Prisma.InputJsonValue;
+    if (data.isEnabled !== undefined) updateData.isEnabled = data.isEnabled;
+    if (data.lastSyncAt !== undefined) updateData.lastSyncAt = data.lastSyncAt;
+    if (data.lastSyncStatus !== undefined) updateData.lastSyncStatus = data.lastSyncStatus;
+    if (data.lastSyncErrorMsg !== undefined) updateData.lastSyncErrorMsg = data.lastSyncErrorMsg;
     return prisma.kBConnector.update({
       where: { id },
-      data,
+      data: updateData,
     });
   },
 
