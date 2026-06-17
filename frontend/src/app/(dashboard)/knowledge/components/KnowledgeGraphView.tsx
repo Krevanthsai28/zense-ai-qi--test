@@ -789,45 +789,31 @@ function filterKnowledgeGraph(
   return { nodes, edges };
 }
 
-function applySearchAndFilter(
+function applyTypeFilter(
   graph: KnowledgeGraph,
-  nodeSearchText: string,
   nodeTypeFilter: string,
 ): KnowledgeGraph {
-  const normalizedSearch = nodeSearchText.trim().toLowerCase();
-  const hasSearch = normalizedSearch.length > 0;
-  const hasTypeFilter = nodeTypeFilter !== 'all';
+  if (nodeTypeFilter === 'all') return graph;
 
-  if (!hasSearch && !hasTypeFilter) return graph;
-
-  const filteredNodes = graph.nodes.filter((node) => {
-    const nodeType = (node.type?.trim() || 'unknown').toLowerCase();
-    if (hasTypeFilter && nodeType !== nodeTypeFilter.toLowerCase()) {
-      return false;
-    }
-
-    if (!hasSearch) return true;
-
-    const label = (node.label ?? '').toLowerCase();
-    const id = (node.id ?? '').toLowerCase();
-    const searchableType = nodeType.replace(/_/g, ' ');
-    return (
-      label.includes(normalizedSearch) ||
-      id.includes(normalizedSearch) ||
-      nodeType.includes(normalizedSearch) ||
-      searchableType.includes(normalizedSearch)
-    );
-  });
-
-  const filteredNodeIds = new Set(filteredNodes.map((node) => node.id));
-  const filteredEdges = graph.edges.filter(
-    (edge) => filteredNodeIds.has(edge.source) && filteredNodeIds.has(edge.target),
+  const matchingIds = new Set(
+    graph.nodes
+      .filter((node) => (node.type?.trim() || 'unknown').toLowerCase() === nodeTypeFilter.toLowerCase())
+      .map((node) => node.id),
   );
 
-  return {
-    nodes: filteredNodes,
-    edges: filteredEdges,
-  };
+  // Expand to 1-hop neighbors so connections to the filtered type are visible
+  const retainedIds = new Set<string>(matchingIds);
+  for (const edge of graph.edges) {
+    if (matchingIds.has(edge.source)) retainedIds.add(edge.target);
+    if (matchingIds.has(edge.target)) retainedIds.add(edge.source);
+  }
+
+  const filteredNodes = graph.nodes.filter((node) => retainedIds.has(node.id));
+  const filteredEdges = graph.edges.filter(
+    (edge) => retainedIds.has(edge.source) && retainedIds.has(edge.target),
+  );
+
+  return { nodes: filteredNodes, edges: filteredEdges };
 }
 
 function sortByLabel(nodes: GraphNode[]): GraphNode[] {
@@ -941,8 +927,22 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   const displayedGraph = useMemo(() => {
     if (!baseDisplayedGraph) return null;
-    return applySearchAndFilter(baseDisplayedGraph, nodeSearchText, graphFilterNodeType);
-  }, [baseDisplayedGraph, nodeSearchText, graphFilterNodeType]);
+    return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType);
+  }, [baseDisplayedGraph, graphFilterNodeType]);
+
+  const searchHighlightedNodes = useMemo(() => {
+    const normalizedSearch = nodeSearchText.trim().toLowerCase();
+    if (!normalizedSearch || !baseDisplayedGraph) return new Set<string>();
+    return new Set<string>(
+      baseDisplayedGraph.nodes
+        .filter((node) => {
+          const label = (node.label ?? '').toLowerCase();
+          const id = (node.id ?? '').toLowerCase();
+          return label.includes(normalizedSearch) || id.includes(normalizedSearch);
+        })
+        .map((node) => node.id),
+    );
+  }, [nodeSearchText, baseDisplayedGraph]);
 
   const { highlightedNodes, highlightedEdges } = useMemo(
     () =>
@@ -988,8 +988,11 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     for (const nodeId of pathResult?.nodeIds ?? []) {
       merged.add(nodeId);
     }
+    for (const nodeId of searchHighlightedNodes) {
+      merged.add(nodeId);
+    }
     return merged;
-  }, [highlightedNodes, pathResult]);
+  }, [highlightedNodes, pathResult, searchHighlightedNodes]);
 
   const combinedHighlightedEdges = useMemo(() => {
     const merged = new Set<string>(highlightedEdges);
@@ -1523,12 +1526,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             <p className="text-xs font-medium mb-1.5">Search & Filter</p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
               <div className="space-y-1 md:col-span-2">
-                <p className="text-[11px] text-muted-foreground">Search Nodes</p>
+                <p className="text-[11px] text-muted-foreground">Search — highlights matching nodes in graph</p>
                 <input
                   type="text"
                   value={nodeSearchText}
                   onChange={(event) => setNodeSearchText(event.target.value)}
-                  placeholder="Search by node label, id, or type"
+                  placeholder="Search node label or id to highlight in graph"
                   list="knowledge-graph-node-search-suggestions"
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 />
@@ -1539,7 +1542,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                 </datalist>
               </div>
               <div className="space-y-1">
-                <p className="text-[11px] text-muted-foreground">Filter by Node Type</p>
+                <p className="text-[11px] text-muted-foreground">Filter \u2014 shows type + connections</p>
                 <Select value={graphFilterNodeType} onValueChange={setGraphFilterNodeType}>
                   <SelectTrigger>
                     <SelectValue placeholder="All types" />
@@ -1601,60 +1604,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             )}
           </div>
         </div>
-        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
-          <p className="text-xs font-medium mb-1.5">Node Legend (Visible in Current Graph)</p>
-          <p className="text-[11px] text-muted-foreground mb-2">Click a node type to focus and highlight related edges in the graph.</p>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-1.5">
-            {visibleNodeTypeCounts.map((entry) => {
-              const isActive = selectedNodeType === entry.type;
-              return (
-                <button
-                  key={`legend-${entry.type}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedNodeId(null);
-                    setSelectedNodeType((current) => (current === entry.type ? null : entry.type));
-                  }}
-                  className={cn(
-                    'text-[11px] rounded-md border px-2 py-1 text-left flex items-center gap-2 transition-colors',
-                    isActive
-                      ? 'border-primary/50 bg-primary/10 text-foreground'
-                      : 'border-border/60 bg-background/40 text-muted-foreground hover:bg-muted/40',
-                  )}
-                  title={`${isActive ? 'Clear focus' : 'Focus'} ${formatNodeTypeLabel(entry.type)}`}
-                >
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: colorForNode(entry.type) }}
-                    aria-hidden="true"
-                  />
-                  <span className="font-medium text-foreground/90">{formatNodeTypeLabel(entry.type)}</span>
-                  <span>({entry.count})</span>
-                </button>
-              );
-            })}
-            {!visibleNodeTypeCounts.length && (
-              <div className="text-[11px] text-muted-foreground">No node types available for current selection.</div>
-            )}
-          </div>
-        </div>
-        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
-          <p className="text-xs font-medium mb-1.5">Edge Visual Indicators</p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2">
-            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-              <span className="inline-block w-8 border-t-[3px] border-foreground/80" aria-hidden="true" />
-              <span><span className="font-medium text-foreground/90">High confidence</span> — thicker solid edge</span>
-            </div>
-            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-              <span className="inline-block w-8 border-t-2 border-foreground/70" aria-hidden="true" />
-              <span><span className="font-medium text-foreground/90">Medium confidence</span> — medium solid edge</span>
-            </div>
-            <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-              <span className="inline-block w-8 border-t-2 border-dashed border-foreground/70" aria-hidden="true" />
-              <span><span className="font-medium text-foreground/90">Low confidence / inferred</span> — dashed edge</span>
-            </div>
-          </div>
-        </div>
+
         <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
           <p className="text-xs font-medium mb-1.5">Graph Validation</p>
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
@@ -1705,10 +1655,64 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                 <>
                   <div
                     className={cn(
-                      'rounded-lg border border-border/50 overflow-hidden bg-background/40',
+                      'relative rounded-lg border border-border/50 overflow-hidden bg-background/40',
                       isExpandedView ? 'h-[calc(100vh-14rem)]' : 'h-[620px]',
                     )}
                   >
+                    {/* Node Legend — top-left overlay */}
+                    {visibleNodeTypeCounts.length > 0 && (
+                      <div className="absolute top-2 left-2 z-10 bg-background/90 backdrop-blur-sm border border-border/60 rounded-md px-2 py-1.5 max-h-[55%] overflow-auto shadow-sm">
+                        <p className="text-[10px] font-semibold text-foreground/60 mb-1.5 uppercase tracking-wide">Node Types</p>
+                        <div className="flex flex-col gap-0.5">
+                          {visibleNodeTypeCounts.map((entry) => {
+                            const isActive = selectedNodeType === entry.type;
+                            return (
+                              <button
+                                key={`overlay-legend-${entry.type}`}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedNodeId(null);
+                                  setSelectedNodeType((current) => (current === entry.type ? null : entry.type));
+                                }}
+                                className={cn(
+                                  'text-[10px] rounded px-1.5 py-0.5 text-left flex items-center gap-1.5 transition-colors w-full',
+                                  isActive
+                                    ? 'bg-primary/15 text-foreground'
+                                    : 'text-muted-foreground hover:bg-muted/40',
+                                )}
+                                title={`${isActive ? 'Clear focus' : 'Focus'} ${formatNodeTypeLabel(entry.type)}`}
+                              >
+                                <span
+                                  className="inline-block h-2 w-2 rounded-sm flex-shrink-0"
+                                  style={{ backgroundColor: colorForNode(entry.type) }}
+                                  aria-hidden="true"
+                                />
+                                <span className="font-medium text-foreground/90 truncate">{formatNodeTypeLabel(entry.type)}</span>
+                                <span className="text-muted-foreground ml-auto pl-2 flex-shrink-0">({entry.count})</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {/* Edge Visual Indicators — top-right overlay */}
+                    <div className="absolute top-2 right-2 z-10 bg-background/90 backdrop-blur-sm border border-border/60 rounded-md px-2 py-1.5 shadow-sm">
+                      <p className="text-[10px] font-semibold text-foreground/60 mb-1.5 uppercase tracking-wide">Edges</p>
+                      <div className="flex flex-col gap-1.5">
+                        <div className="text-[10px] text-muted-foreground flex items-center gap-2">
+                          <span className="inline-block w-6 border-t-[3px] border-foreground/80 flex-shrink-0" aria-hidden="true" />
+                          <span>High confidence</span>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground flex items-center gap-2">
+                          <span className="inline-block w-6 border-t-2 border-foreground/70 flex-shrink-0" aria-hidden="true" />
+                          <span>Medium confidence</span>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground flex items-center gap-2">
+                          <span className="inline-block w-6 border-t-2 border-dashed border-foreground/70 flex-shrink-0" aria-hidden="true" />
+                          <span>Low / inferred</span>
+                        </div>
+                      </div>
+                    </div>
                     <CytoscapeGraphCanvas
                       graph={displayedGraph}
                       selectedNodeId={selectedNodeId}
