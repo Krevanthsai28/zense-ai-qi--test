@@ -214,7 +214,7 @@ export const externalSources: ExternalSource[] = [
   {
     id: "figma",
     name: "Figma",
-    description: "Design collaboration platform — required for Visual Detector agent",
+    description: "Design collaboration platform — required for Visual Xi agent",
     logo: "https://cdn.worldvectorlogo.com/logos/figma-icon.svg",
     category: "Design Tools",
   },
@@ -223,7 +223,7 @@ export const externalSources: ExternalSource[] = [
   {
     id: "lambdatest",
     name: "TestMu AI",
-    description: "Cloud-hosted real-device test platform (formerly LambdaTest) — used by Visual Detector for mobile cloud-device runs",
+    description: "Cloud-hosted real-device test platform (formerly LambdaTest) — used by Visual Xi for mobile cloud-device runs",
     logo: "/integrations/cloud-testing/lambdatest.png",
     category: "Cloud Devices",
   },
