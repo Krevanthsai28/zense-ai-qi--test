@@ -6093,7 +6093,7 @@ function appendImpactHopRelations(graph: KnowledgeGraph): void {
 
     // Create IMPACT edges only for same-type reachable nodes at distance > 1.
     for (const [targetId, hopDepth] of shortestDepth.entries()) {
-      if (targetId === node.id || hopDepth < 1) continue;
+      if (targetId === node.id || hopDepth <= 1) continue;
 
       const targetType = nodeTypeById.get(targetId);
       if (!isImpactEligibleType(targetType) || node.type !== targetType) continue;

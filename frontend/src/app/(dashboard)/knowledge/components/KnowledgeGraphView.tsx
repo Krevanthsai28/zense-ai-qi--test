@@ -97,6 +97,11 @@ function formatNodeTypeLabel(type: string): string {
     .join(' ');
 }
 
+function formatTypedNodeLabel(node: Pick<GraphNode, 'id' | 'label' | 'type'>): string {
+  const typeLabel = formatNodeTypeLabel(node.type?.trim() || 'unknown');
+  return `${typeLabel} — ${node.label || node.id}`;
+}
+
 type ImpactLevel = 'high' | 'medium' | 'low';
 
 function impactLevelFromScore(score: number): ImpactLevel {
@@ -678,8 +683,161 @@ function findShortestPath(
   return null;
 }
 
+function filterToConnectedCore(graph: KnowledgeGraph): KnowledgeGraph {
+  if (graph.nodes.length === 0) return graph;
+
+  const adjacency = new Map<string, Set<string>>();
+  for (const node of graph.nodes) {
+    adjacency.set(node.id, new Set<string>());
+  }
+
+  for (const edge of graph.edges) {
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, new Set<string>());
+    if (!adjacency.has(edge.target)) adjacency.set(edge.target, new Set<string>());
+    adjacency.get(edge.source)?.add(edge.target);
+    adjacency.get(edge.target)?.add(edge.source);
+  }
+
+  const visited = new Set<string>();
+  let largestComponent: Set<string> = new Set<string>();
+
+  for (const node of graph.nodes) {
+    if (visited.has(node.id)) continue;
+
+    const component = new Set<string>();
+    const queue: string[] = [node.id];
+    visited.add(node.id);
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      component.add(current);
+
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (visited.has(neighbor)) continue;
+        visited.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+
+    if (component.size > largestComponent.size) {
+      largestComponent = component;
+    }
+  }
+
+  const connectedNodeIds = largestComponent;
+  return {
+    nodes: graph.nodes.filter((node) => connectedNodeIds.has(node.id)),
+    edges: graph.edges.filter(
+      (edge) => connectedNodeIds.has(edge.source) && connectedNodeIds.has(edge.target),
+    ),
+  };
+}
+
+function findShortestPathWithDetails(
+  graph: KnowledgeGraph,
+  startNodeId: string,
+  endNodeId: string,
+  options?: {
+    excludeImpactEdges?: boolean;
+  },
+): {
+  nodeIds: Set<string>;
+  edgeKeys: Set<string>;
+  hops: number;
+  segments: Array<{
+    fromNodeId: string;
+    fromLabel: string;
+    relationship: string;
+    toNodeId: string;
+    toLabel: string;
+  }>;
+} | null {
+  if (startNodeId === endNodeId) {
+    const startNode = graph.nodes.find((node) => node.id === startNodeId);
+    return {
+      nodeIds: new Set<string>([startNodeId]),
+      edgeKeys: new Set<string>(),
+      hops: 0,
+      segments: startNode
+        ? [
+            {
+              fromNodeId: startNode.id,
+              fromLabel: startNode.label || startNode.id,
+              relationship: 'SELF',
+              toNodeId: startNode.id,
+              toLabel: startNode.label || startNode.id,
+            },
+          ]
+        : [],
+    };
+  }
+
+  const excludeImpactEdges = options?.excludeImpactEdges ?? false;
+  const adjacency = new Map<string, Array<{ nodeId: string; edgeKey: string; relationship: string }>>();
+  for (const edge of graph.edges) {
+    if (excludeImpactEdges && /^IMPACT_L\d+$/i.test(edge.relationship)) continue;
+    const edgeKey = `${edge.source}|${edge.target}|${edge.relationship}`;
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, []);
+    if (!adjacency.has(edge.target)) adjacency.set(edge.target, []);
+    adjacency.get(edge.source)?.push({ nodeId: edge.target, edgeKey, relationship: edge.relationship });
+    adjacency.get(edge.target)?.push({ nodeId: edge.source, edgeKey, relationship: edge.relationship });
+  }
+
+  const queue: string[] = [startNodeId];
+  const visited = new Set<string>([startNodeId]);
+  const parent = new Map<string, { prev: string; edgeKey: string; relationship: string }>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    for (const neighbor of adjacency.get(current) ?? []) {
+      if (visited.has(neighbor.nodeId)) continue;
+      visited.add(neighbor.nodeId);
+      parent.set(neighbor.nodeId, { prev: current, edgeKey: neighbor.edgeKey, relationship: neighbor.relationship });
+      if (neighbor.nodeId === endNodeId) {
+        const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+        const nodeIds = new Set<string>([endNodeId]);
+        const edgeKeys = new Set<string>();
+        const steps: Array<{ from: string; to: string; edgeKey: string; relationship: string }> = [];
+        let cursor = endNodeId;
+        let hops = 0;
+
+        while (cursor !== startNodeId) {
+          const step = parent.get(cursor);
+          if (!step) break;
+          edgeKeys.add(step.edgeKey);
+          nodeIds.add(step.prev);
+          steps.push({ from: step.prev, to: cursor, edgeKey: step.edgeKey, relationship: step.relationship });
+          cursor = step.prev;
+          hops += 1;
+        }
+
+        steps.reverse();
+        const segments = steps.map((step) => ({
+          fromNodeId: step.from,
+          fromLabel: nodeById.get(step.from)?.label || step.from,
+          relationship: step.relationship,
+          toNodeId: step.to,
+          toLabel: nodeById.get(step.to)?.label || step.to,
+        }));
+
+        return { nodeIds, edgeKeys, hops, segments };
+      }
+      queue.push(neighbor.nodeId);
+    }
+  }
+
+  return null;
+}
+
 function moduleNameFromId(moduleId: string): string {
   return moduleId.replace(/^module:/, '');
+}
+
+function isImpactEligibleType(value: string | undefined | null): value is 'business_capability' | 'business_rule' {
+  return value === 'business_capability' || value === 'business_rule';
 }
 
 function componentBelongsToModule(
@@ -932,6 +1090,23 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [graphFilterNodeType, setGraphFilterNodeType] = useState<string>('all');
   const [pathStartNodeId, setPathStartNodeId] = useState<string>('none');
   const [pathEndNodeId, setPathEndNodeId] = useState<string>('none');
+  const [hideIsolatedDisconnected, setHideIsolatedDisconnected] = useState(false);
+
+  const resetToDefaultView = useCallback(() => {
+    setSelectedModuleId('all');
+    setSelectedComponentId('all');
+    setSelectedNodeId(null);
+    setSelectedNodeType(null);
+    setViewMode('graph');
+    setExpandedSpacing(false);
+    setExpandSelectedPath(false);
+    setIsExpandedView(false);
+    setNodeSearchText('');
+    setGraphFilterNodeType('all');
+    setPathStartNodeId('none');
+    setPathEndNodeId('none');
+    setHideIsolatedDisconnected(false);
+  }, []);
 
   const moduleNodes = useMemo(
     () => sortByLabel((graph?.nodes ?? []).filter((node) => node.type === 'module')),
@@ -957,6 +1132,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType, selectedNodeId);
   }, [baseDisplayedGraph, graphFilterNodeType, selectedNodeId]);
 
+  const effectiveGraph = useMemo(() => {
+    if (!displayedGraph) return null;
+    if (!hideIsolatedDisconnected) return displayedGraph;
+    return filterToConnectedCore(displayedGraph);
+  }, [displayedGraph, hideIsolatedDisconnected]);
+
   const searchHighlightedNodes = useMemo(() => {
     const normalizedSearch = nodeSearchText.trim().toLowerCase();
     if (!normalizedSearch || !baseDisplayedGraph) return new Set<string>();
@@ -981,21 +1162,24 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   const pathNodeOptions = useMemo(
     () =>
-      [...(displayedGraph?.nodes ?? [])]
-        .sort((left, right) => (left.label || left.id).localeCompare(right.label || right.id))
-        .map((node) => ({ id: node.id, label: node.label || node.id })),
-    [displayedGraph],
+      [...(effectiveGraph?.nodes ?? [])]
+        .map((node) => ({
+          id: node.id,
+          label: node.label || node.id,
+          type: node.type,
+          typedLabel: formatTypedNodeLabel(node),
+        }))
+        .sort((left, right) => left.typedLabel.localeCompare(right.typedLabel)),
+    [effectiveGraph],
   );
 
   const nodeSearchSuggestions = useMemo(() => {
     const suggestions = new Set<string>();
     for (const node of baseDisplayedGraph?.nodes ?? []) {
-      const label = (node.label ?? '').trim();
+      const label = formatTypedNodeLabel(node).trim();
       const id = (node.id ?? '').trim();
-      const typeLabel = formatNodeTypeLabel(node.type?.trim() || 'unknown');
       if (label) suggestions.add(label);
       if (id) suggestions.add(id);
-      if (typeLabel) suggestions.add(typeLabel);
       if (suggestions.size >= 120) break;
     }
     return Array.from(suggestions)
@@ -1004,30 +1188,57 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   }, [baseDisplayedGraph]);
 
   const pathResult = useMemo(() => {
-    if (!displayedGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
+    if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
       return null;
     }
-    return findShortestPath(displayedGraph, pathStartNodeId, pathEndNodeId);
-  }, [displayedGraph, pathStartNodeId, pathEndNodeId]);
+    return findShortestPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId);
+  }, [effectiveGraph, pathStartNodeId, pathEndNodeId]);
+
+  const impactJustificationPathResult = useMemo(() => {
+    if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
+      return null;
+    }
+
+    const startNode = effectiveGraph.nodes.find((node) => node.id === pathStartNodeId);
+    const endNode = effectiveGraph.nodes.find((node) => node.id === pathEndNodeId);
+    if (!startNode || !endNode) return null;
+    if (!isImpactEligibleType(startNode.type) || !isImpactEligibleType(endNode.type)) return null;
+    if (startNode.type !== endNode.type) return null;
+
+    const hasImpactEdgeBetweenNodes = effectiveGraph.edges.some(
+      (edge) =>
+        ((edge.source === pathStartNodeId && edge.target === pathEndNodeId) ||
+          (edge.source === pathEndNodeId && edge.target === pathStartNodeId)) &&
+        /^IMPACT_L\d+$/i.test(edge.relationship),
+    );
+
+    if (!hasImpactEdgeBetweenNodes) return null;
+
+    return findShortestPathWithDetails(effectiveGraph, pathStartNodeId, pathEndNodeId, {
+      excludeImpactEdges: true,
+    });
+  }, [effectiveGraph, pathEndNodeId, pathStartNodeId]);
+
+  const activePathResult = impactJustificationPathResult ?? pathResult;
 
   const combinedHighlightedNodes = useMemo(() => {
     const merged = new Set<string>(highlightedNodes);
-    for (const nodeId of pathResult?.nodeIds ?? []) {
+    for (const nodeId of activePathResult?.nodeIds ?? []) {
       merged.add(nodeId);
     }
     for (const nodeId of searchHighlightedNodes) {
       merged.add(nodeId);
     }
     return merged;
-  }, [highlightedNodes, pathResult, searchHighlightedNodes]);
+  }, [activePathResult, highlightedNodes, searchHighlightedNodes]);
 
   const combinedHighlightedEdges = useMemo(() => {
     const merged = new Set<string>(highlightedEdges);
-    for (const edgeKey of pathResult?.edgeKeys ?? []) {
+    for (const edgeKey of activePathResult?.edgeKeys ?? []) {
       merged.add(edgeKey);
     }
     return merged;
-  }, [highlightedEdges, pathResult]);
+  }, [activePathResult, highlightedEdges]);
 
 
   const loadGraph = useCallback(async () => {
@@ -1051,19 +1262,14 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       sideInfoCache.set(projectId, info);
       setGraph(data);
       setSideInfo(info);
-      setSelectedModuleId('all');
-      setSelectedComponentId('all');
-      setSelectedNodeId(null);
-      setSelectedNodeType(null);
-      setNodeSearchText('');
-      setGraphFilterNodeType('all');
+      resetToDefaultView();
     } catch (loadError) {
       console.error('Failed to load knowledge graph:', loadError);
       setError('Failed to load knowledge graph data.');
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, resetToDefaultView]);
 
   const refreshGraph = useCallback(async () => {
     graphCache.delete(projectId);
@@ -1087,10 +1293,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   }, [componentNodes, selectedComponentId]);
 
   useEffect(() => {
-    if (!selectedNodeId || !displayedGraph) return;
-    const exists = displayedGraph.nodes.some((node) => node.id === selectedNodeId);
+    if (!selectedNodeId || !effectiveGraph) return;
+    const exists = effectiveGraph.nodes.some((node) => node.id === selectedNodeId);
     if (!exists) setSelectedNodeId(null);
-  }, [displayedGraph, selectedNodeId]);
+  }, [effectiveGraph, selectedNodeId]);
 
   useEffect(() => {
     const normalizedSearch = nodeSearchText.trim().toLowerCase();
@@ -1118,44 +1324,80 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   }, [nodeSearchText, baseDisplayedGraph, searchHighlightedNodes, selectedNodeId]);
 
   useEffect(() => {
-    if (!selectedNodeType || !displayedGraph) return;
-    const exists = displayedGraph.nodes.some((node) => (node.type?.trim() || 'unknown') === selectedNodeType);
+    if (!selectedNodeType || !effectiveGraph) return;
+    const exists = effectiveGraph.nodes.some((node) => (node.type?.trim() || 'unknown') === selectedNodeType);
     if (!exists) setSelectedNodeType(null);
-  }, [displayedGraph, selectedNodeType]);
+  }, [effectiveGraph, selectedNodeType]);
 
   useEffect(() => {
-    if (!displayedGraph) return;
-    if (pathStartNodeId !== 'none' && !displayedGraph.nodes.some((node) => node.id === pathStartNodeId)) {
+    if (!effectiveGraph) return;
+    if (pathStartNodeId !== 'none' && !effectiveGraph.nodes.some((node) => node.id === pathStartNodeId)) {
       setPathStartNodeId('none');
     }
-    if (pathEndNodeId !== 'none' && !displayedGraph.nodes.some((node) => node.id === pathEndNodeId)) {
+    if (pathEndNodeId !== 'none' && !effectiveGraph.nodes.some((node) => node.id === pathEndNodeId)) {
       setPathEndNodeId('none');
     }
-  }, [displayedGraph, pathStartNodeId, pathEndNodeId]);
+  }, [effectiveGraph, pathStartNodeId, pathEndNodeId]);
 
   useEffect(() => {
-    if (!isExpandedView) return;
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsExpandedView(false);
+        resetToDefaultView();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isExpandedView]);
+  }, [resetToDefaultView]);
 
   const selectedNode = useMemo(
-    () => displayedGraph?.nodes.find((node) => node.id === selectedNodeId) ?? null,
-    [displayedGraph, selectedNodeId],
+    () => effectiveGraph?.nodes.find((node) => node.id === selectedNodeId) ?? null,
+    [effectiveGraph, selectedNodeId],
   );
 
-  const selectedNodeRelations = useMemo(() => {
-    if (!selectedNodeId || !displayedGraph) return [];
-    const nodeById = new Map(displayedGraph.nodes.map((node) => [node.id, node]));
+  const pathStartNode = useMemo(
+    () => effectiveGraph?.nodes.find((node) => node.id === pathStartNodeId) ?? null,
+    [effectiveGraph, pathStartNodeId],
+  );
 
-    const rows = displayedGraph.edges
+  const pathEndNode = useMemo(
+    () => effectiveGraph?.nodes.find((node) => node.id === pathEndNodeId) ?? null,
+    [effectiveGraph, pathEndNodeId],
+  );
+
+  const showBusinessCapabilityPathDetails =
+    isImpactEligibleType(pathStartNode?.type) &&
+    isImpactEligibleType(pathEndNode?.type) &&
+    pathStartNode?.type === pathEndNode?.type &&
+    pathStartNodeId !== 'none' &&
+    pathEndNodeId !== 'none';
+
+  const pathImpactTags = useMemo(() => {
+    if (!effectiveGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') return [] as string[];
+    return Array.from(
+      new Set(
+        effectiveGraph.edges
+          .filter(
+            (edge) =>
+              ((edge.source === pathStartNodeId && edge.target === pathEndNodeId) ||
+                (edge.source === pathEndNodeId && edge.target === pathStartNodeId)) &&
+              /^IMPACT_L\d+$/i.test(edge.relationship),
+          )
+          .map((edge) => edge.relationship.toUpperCase())
+          .filter((relationship) => /^IMPACT_L\d+$/.test(relationship)),
+      ),
+    ).sort((left, right) => {
+      const leftLevel = Number(left.replace('IMPACT_L', ''));
+      const rightLevel = Number(right.replace('IMPACT_L', ''));
+      return leftLevel - rightLevel;
+    });
+  }, [effectiveGraph, pathEndNodeId, pathStartNodeId]);
+
+  const selectedNodeRelations = useMemo(() => {
+    if (!selectedNodeId || !effectiveGraph) return [];
+    const nodeById = new Map(effectiveGraph.nodes.map((node) => [node.id, node]));
+
+    const rows = effectiveGraph.edges
       .filter((edge) => edge.source === selectedNodeId || edge.target === selectedNodeId)
       .map((edge, index) => {
         const isOutgoing = edge.source === selectedNodeId;
@@ -1216,12 +1458,12 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       if (right.score !== left.score) return right.score - left.score;
       return left.otherNodeLabel.localeCompare(right.otherNodeLabel);
     });
-  }, [displayedGraph, selectedNodeId]);
+  }, [effectiveGraph, selectedNodeId]);
 
   const relationRows = useMemo(() => {
-    if (!displayedGraph) return [];
-    const nodeMap = new Map(displayedGraph.nodes.map((node) => [node.id, node]));
-    const rows = displayedGraph.edges.map((edge, index) => {
+    if (!effectiveGraph) return [];
+    const nodeMap = new Map(effectiveGraph.nodes.map((node) => [node.id, node]));
+    const rows = effectiveGraph.edges.map((edge, index) => {
       const source = nodeMap.get(edge.source);
       const target = nodeMap.get(edge.target);
       return {
@@ -1257,7 +1499,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       return a.target.localeCompare(b.target);
     });
     return orderedRows;
-  }, [displayedGraph]);
+  }, [effectiveGraph]);
 
   const handleNodeClick = useCallback(
     (nodeId: string) => {
@@ -1269,7 +1511,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   const visibleNodeTypeCounts = useMemo(() => {
     const typeCounts = new Map<string, number>();
-    for (const node of displayedGraph?.nodes ?? []) {
+    for (const node of effectiveGraph?.nodes ?? []) {
       const normalizedType = node.type?.trim() || 'unknown';
       typeCounts.set(normalizedType, (typeCounts.get(normalizedType) ?? 0) + 1);
     }
@@ -1302,10 +1544,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         const rightOrder = rightIdx >= 0 ? rightIdx : 999;
         return leftOrder - rightOrder;
       });
-  }, [displayedGraph]);
+  }, [effectiveGraph]);
 
   const graphValidation = useMemo<ValidationInfo>(() => {
-    if (!displayedGraph) {
+    if (!effectiveGraph) {
       return {
         nodeCount: 0,
         edgeCount: 0,
@@ -1317,7 +1559,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     }
 
     const degreeByNodeId = new Map<string, number>();
-    for (const node of displayedGraph.nodes) {
+    for (const node of effectiveGraph.nodes) {
       degreeByNodeId.set(node.id, 0);
     }
 
@@ -1325,7 +1567,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     let mediumImpactEdgeCount = 0;
     let lowImpactEdgeCount = 0;
 
-    for (const edge of displayedGraph.edges) {
+    for (const edge of effectiveGraph.edges) {
       degreeByNodeId.set(edge.source, (degreeByNodeId.get(edge.source) ?? 0) + 1);
       degreeByNodeId.set(edge.target, (degreeByNodeId.get(edge.target) ?? 0) + 1);
 
@@ -1337,8 +1579,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
     const degrees = Array.from(degreeByNodeId.values());
     const isolatedNodeCount = degrees.filter((degree) => degree === 0).length;
-    const nodeCount = displayedGraph.nodes.length;
-    const edgeCount = displayedGraph.edges.length;
+    const nodeCount = effectiveGraph.nodes.length;
+    const edgeCount = effectiveGraph.edges.length;
 
     return {
       nodeCount,
@@ -1348,7 +1590,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       mediumImpactEdgeCount,
       lowImpactEdgeCount,
     };
-  }, [displayedGraph]);
+  }, [effectiveGraph]);
 
   const exportGraphAsJson = useCallback(() => {
     if (!displayedGraph) return;
@@ -1459,9 +1701,19 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               variant="outline"
               size="sm"
               onClick={() => setViewMode((current) => (current === 'graph' ? 'list' : 'graph'))}
+              title={viewMode === 'graph' ? 'Show mapping list' : 'Show graph'}
             >
               <Columns2 className="h-4 w-4 mr-1" />
               {viewMode === 'graph' ? 'Mapping' : 'Graph'}
+            </Button>
+            <Button
+              type="button"
+              variant={hideIsolatedDisconnected ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setHideIsolatedDisconnected((current) => !current)}
+              title="Hide isolated/disconnected groups and show only the main connected graph"
+            >
+              Core
             </Button>
             <Button variant="outline" size="icon" onClick={refreshGraph}>
               <RefreshCw className="h-4 w-4" />
@@ -1527,11 +1779,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
               type="button"
               variant="outline"
               className="w-full max-w-full"
-              onClick={() => {
-                setSelectedModuleId('all');
-                setSelectedComponentId('all');
-                setSelectedNodeId(null);
-              }}
+              onClick={resetToDefaultView}
             >
               <RotateCcw className="h-4 w-4 mr-2" />
               Reset Focus
@@ -1560,8 +1808,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             <Badge variant="outline">Focused Type: {focusedTypeLabel}</Badge>
           )}
           {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
-            <Badge variant={pathResult ? 'default' : 'destructive'}>
-              {pathResult ? `Path: ${pathResult.hops} hop${pathResult.hops === 1 ? '' : 's'}` : 'Path not found'}
+            <Badge variant={activePathResult ? 'default' : 'destructive'}>
+              {activePathResult ? `Path: ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}` : 'Path not found'}
             </Badge>
           )}
         </div>
@@ -1624,7 +1872,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                     <SelectItem value="none">None</SelectItem>
                     {pathNodeOptions.map((node) => (
                       <SelectItem key={`path-start-${node.id}`} value={node.id}>
-                        {node.label}
+                        {node.typedLabel}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1640,7 +1888,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                     <SelectItem value="none">None</SelectItem>
                     {pathNodeOptions.map((node) => (
                       <SelectItem key={`path-end-${node.id}`} value={node.id}>
-                        {node.label}
+                        {node.typedLabel}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1649,8 +1897,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </div>
             {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
               <p className="text-[11px] mt-2 text-muted-foreground">
-                {pathResult
-                  ? `Shortest path highlighted across ${pathResult.hops} hop${pathResult.hops === 1 ? '' : 's'}.`
+                {activePathResult
+                  ? `Shortest path highlighted across ${activePathResult.hops} hop${activePathResult.hops === 1 ? '' : 's'}.`
                   : 'No connection found between the selected nodes in the current graph/filter.'}
               </p>
             )}
@@ -1659,15 +1907,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
         <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
           <p className="text-xs font-medium mb-1.5">Graph Validation</p>
-          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
-            <Badge variant="secondary" className="justify-center">Nodes: {graphValidation.nodeCount}</Badge>
-            <Badge variant="secondary" className="justify-center">Edges: {graphValidation.edgeCount}</Badge>
-            <Badge variant={graphValidation.isolatedNodeCount > 0 ? 'destructive' : 'outline'} className="justify-center">
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="secondary" className="justify-center whitespace-nowrap">Nodes: {graphValidation.nodeCount}</Badge>
+            <Badge variant="secondary" className="justify-center whitespace-nowrap">Edges: {graphValidation.edgeCount}</Badge>
+            <Badge variant={graphValidation.isolatedNodeCount > 0 ? 'destructive' : 'outline'} className="justify-center whitespace-nowrap">
               Isolated: {graphValidation.isolatedNodeCount}
             </Badge>
-            <Badge variant="default" className="justify-center">High Impact: {graphValidation.highImpactEdgeCount}</Badge>
-            <Badge variant="secondary" className="justify-center">Medium Impact: {graphValidation.mediumImpactEdgeCount}</Badge>
-            <Badge variant="outline" className="justify-center">Low Impact: {graphValidation.lowImpactEdgeCount}</Badge>
+            <Badge variant="default" className="justify-center whitespace-nowrap">High Impact: {graphValidation.highImpactEdgeCount}</Badge>
+            <Badge variant="secondary" className="justify-center whitespace-nowrap">Medium Impact: {graphValidation.mediumImpactEdgeCount}</Badge>
+            <Badge variant="outline" className="justify-center whitespace-nowrap">Low Impact: {graphValidation.lowImpactEdgeCount}</Badge>
           </div>
         </div>
         {viewMode === 'list' && (
@@ -1695,7 +1943,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         )}
       </CardHeader>
       <CardContent className={cn(isExpandedView && 'flex-1 overflow-auto')}>
-        {!displayedGraph || displayedGraph.nodes.length === 0 ? (
+        {!effectiveGraph || effectiveGraph.nodes.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground">
             <Share2 className="h-12 w-12 mx-auto mb-4 opacity-50" />
             <p>No relation graph data available</p>
@@ -1766,7 +2014,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                       </div>
                     </div>
                     <CytoscapeGraphCanvas
-                      graph={displayedGraph}
+                      graph={effectiveGraph}
                       selectedNodeId={selectedNodeId}
                       highlightedNodes={combinedHighlightedNodes}
                       highlightedEdges={combinedHighlightedEdges}
@@ -1775,46 +2023,113 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                       className="h-full w-full"
                     />
                   </div>
-                  {selectedNode && (
-                    <div className="mt-3 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <p className="text-xs font-medium">Selected Node Relations</p>
-                        <Badge variant="outline" className="text-[11px]">
-                          {selectedNodeRelations.length} relation{selectedNodeRelations.length === 1 ? '' : 's'}
-                        </Badge>
-                      </div>
-                      <div className="max-h-44 overflow-auto rounded border border-border/50 bg-background/60">
-                        <div className="grid grid-cols-12 bg-muted/40 px-2 py-1 text-[11px] font-medium">
-                          <div className="col-span-1">Dir</div>
-                          <div className="col-span-3">Relation</div>
-                          <div className="col-span-5">Connected Node</div>
-                          <div className="col-span-1 text-right">Score</div>
-                          <div className="col-span-2 text-right">Strength</div>
+                  {(selectedNode || showBusinessCapabilityPathDetails) && (
+                    <div className="mt-3 space-y-3">
+                      {selectedNode && (
+                        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <p className="text-xs font-medium">Selected Node Relations</p>
+                            <Badge variant="outline" className="text-[11px]">
+                              {selectedNodeRelations.length} relation{selectedNodeRelations.length === 1 ? '' : 's'}
+                            </Badge>
+                          </div>
+                          <div className="max-h-44 overflow-auto rounded border border-border/50 bg-background/60">
+                            <div className="grid grid-cols-12 bg-muted/40 px-2 py-1 text-[11px] font-medium">
+                              <div className="col-span-1">Dir</div>
+                              <div className="col-span-3">Relation</div>
+                              <div className="col-span-5">Connected Node</div>
+                              <div className="col-span-1 text-right">Score</div>
+                              <div className="col-span-2 text-right">Strength</div>
+                            </div>
+                            <div className="divide-y">
+                              {selectedNodeRelations.map((row) => (
+                                <div key={row.id} className="grid grid-cols-12 px-2 py-1.5 text-[11px] items-center">
+                                  <div className="col-span-1 uppercase text-muted-foreground">{row.direction}</div>
+                                  <div className="col-span-3 truncate" title={row.relation}>{row.relation}</div>
+                                  <div className="col-span-5 truncate" title={`${row.otherNodeLabel} [${row.otherNodeType}]`}>
+                                    {row.otherNodeLabel} <span className="text-muted-foreground">[{row.otherNodeType.replace(/_/g, ' ')}]</span>
+                                  </div>
+                                  <div className="col-span-1 text-right text-muted-foreground">{row.score.toFixed(2)}</div>
+                                  <div className="col-span-2 text-right">
+                                    <Badge
+                                      variant={row.impact === 'high' ? 'default' : row.impact === 'medium' ? 'secondary' : 'outline'}
+                                      className="text-[10px]"
+                                    >
+                                      {row.impact}
+                                    </Badge>
+                                  </div>
+                                </div>
+                              ))}
+                              {selectedNodeRelations.length === 0 && (
+                                <div className="px-2 py-2 text-[11px] text-muted-foreground">No connected relations in current filter.</div>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div className="divide-y">
-                          {selectedNodeRelations.map((row) => (
-                            <div key={row.id} className="grid grid-cols-12 px-2 py-1.5 text-[11px] items-center">
-                              <div className="col-span-1 uppercase text-muted-foreground">{row.direction}</div>
-                              <div className="col-span-3 truncate" title={row.relation}>{row.relation}</div>
-                              <div className="col-span-5 truncate" title={`${row.otherNodeLabel} [${row.otherNodeType}]`}>
-                                {row.otherNodeLabel} <span className="text-muted-foreground">[{row.otherNodeType.replace(/_/g, ' ')}]</span>
-                              </div>
-                              <div className="col-span-1 text-right text-muted-foreground">{row.score.toFixed(2)}</div>
-                              <div className="col-span-2 text-right">
-                                <Badge
-                                  variant={row.impact === 'high' ? 'default' : row.impact === 'medium' ? 'secondary' : 'outline'}
-                                  className="text-[10px]"
-                                >
-                                  {row.impact}
+                      )}
+
+                      {showBusinessCapabilityPathDetails && (
+                        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                            <p className="text-xs font-medium">Impact Justification Path</p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {activePathResult && (
+                                <Badge variant="outline" className="text-[11px]">
+                                  {activePathResult.hops} hop{activePathResult.hops === 1 ? '' : 's'}
                                 </Badge>
+                              )}
+                              {pathImpactTags.map((tag) => (
+                                <Badge key={`path-impact-${tag}`} variant="secondary" className="text-[11px]">
+                                  {tag}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                          {activePathResult ? (
+                            <div className="space-y-2">
+                              <div className="rounded border border-border/50 bg-background/60 px-3 py-2 text-[11px] leading-relaxed break-words">
+                                <span className="font-medium">{pathStartNode?.label}</span>
+                                {activePathResult.segments.map((segment, index) => (
+                                  <span key={`bc-path-inline-${segment.fromNodeId}-${segment.toNodeId}-${index}`}>
+                                    <span className="mx-1.5 text-muted-foreground">→</span>
+                                    <Badge variant="outline" className="mx-1 h-5 align-middle text-[10px]">
+                                      {segment.relationship.replace(/_/g, ' ')}
+                                    </Badge>
+                                    <span className="mx-1.5 text-muted-foreground">→</span>
+                                    <span className="font-medium">{segment.toLabel}</span>
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="max-h-40 overflow-auto rounded border border-border/50 bg-background/60">
+                                <div className="grid grid-cols-12 bg-muted/40 px-2 py-1 text-[11px] font-medium">
+                                  <div className="col-span-1 text-center">#</div>
+                                  <div className="col-span-4">From</div>
+                                  <div className="col-span-3">Relation</div>
+                                  <div className="col-span-4">To</div>
+                                </div>
+                                <div className="divide-y">
+                                  {activePathResult.segments.map((segment, index) => (
+                                    <div key={`bc-path-segment-${segment.fromNodeId}-${segment.toNodeId}-${index}`} className="grid grid-cols-12 px-2 py-1.5 text-[11px] items-center">
+                                      <div className="col-span-1 text-center text-muted-foreground">{index + 1}</div>
+                                      <div className="col-span-4 truncate" title={segment.fromLabel}>{segment.fromLabel}</div>
+                                      <div className="col-span-3 truncate" title={segment.relationship}>
+                                        <Badge variant="outline" className="text-[10px]">
+                                          {segment.relationship.replace(/_/g, ' ')}
+                                        </Badge>
+                                      </div>
+                                      <div className="col-span-4 truncate" title={segment.toLabel}>{segment.toLabel}</div>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
                             </div>
-                          ))}
-                          {selectedNodeRelations.length === 0 && (
-                            <div className="px-2 py-2 text-[11px] text-muted-foreground">No connected relations in current filter.</div>
+                          ) : (
+                            <div className="text-[11px] text-muted-foreground">
+                              No underlying hop-by-hop justification path was found for the selected nodes in the current graph/filter.
+                            </div>
                           )}
                         </div>
-                      </div>
+                      )}
                     </div>
                   )}
                 </>
