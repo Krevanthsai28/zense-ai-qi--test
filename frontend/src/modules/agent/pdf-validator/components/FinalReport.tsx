@@ -5,6 +5,8 @@ import {
   FileText, Download, CheckCircle2, AlertCircle, Table2, Shield,
   Brain, GitCompare, ChevronDown, ChevronUp, Plus, Minus, Equal,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -141,7 +143,9 @@ export function FinalReport({ result, baselineName, candidateName }: FinalReport
           <h3 className="text-sm font-semibold text-foreground">AI Semantic Summary</h3>
         </div>
         {result.ai_summary ? (
-          <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.ai_summary}</p>
+          <div className="text-sm text-muted-foreground leading-relaxed space-y-2 [&_strong]:font-semibold [&_strong]:text-foreground [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_a]:text-blue-600 [&_a]:underline [&_a]:underline-offset-2 dark:[&_a]:text-blue-400">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{result.ai_summary}</ReactMarkdown>
+          </div>
         ) : result.match_level === "content" || result.match_level === "dynamic" ? (
           <p className="text-sm text-muted-foreground italic">No LLM provider configured — add an API key in Settings → Integrations.</p>
         ) : (

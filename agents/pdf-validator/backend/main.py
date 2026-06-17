@@ -1,6 +1,6 @@
 """
 DocuProof — PDF Validation & Comparison Agent
-FastAPI backend — port 8012
+FastAPI backend — port 8014 (launched via dev.sh; 8012 is Payments Rail QE)
 """
 import asyncio
 import json

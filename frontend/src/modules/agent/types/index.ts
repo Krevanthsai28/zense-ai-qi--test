@@ -129,7 +129,7 @@ export const agents: Agent[] = [
   },
   {
     id: "visual-detector",
-    name: "Visual Detector",
+    name: "Visual Xi",
     description:
       "Compares Figma designs against live websites with AI-powered visual analysis, design compliance scoring, and CSS fix suggestions",
     personas: ["test-analyst", "automation-engineer", "business-analyst"],
