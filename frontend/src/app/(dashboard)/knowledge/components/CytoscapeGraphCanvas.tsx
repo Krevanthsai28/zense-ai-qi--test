@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
+import { createPortal } from 'react-dom';
 import type { KnowledgeGraph } from '../types';
 
 interface CytoscapeGraphCanvasProps {
@@ -51,6 +52,54 @@ export function CytoscapeGraphCanvas({
 }: CytoscapeGraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
+  const [tooltip, setTooltip] = useState<{
+    x: number;
+    y: number;
+    id: string;
+    label: string;
+    type: string;
+    degree: number;
+    relations: string[];
+  } | null>(null);
+
+  const nodeInsightById = useMemo(() => {
+    const relationCountsByNode = new Map<string, Map<string, number>>();
+    const degreeByNode = new Map<string, number>();
+
+    for (const node of graph.nodes) {
+      relationCountsByNode.set(node.id, new Map<string, number>());
+      degreeByNode.set(node.id, 0);
+    }
+
+    for (const edge of graph.edges) {
+      degreeByNode.set(edge.source, (degreeByNode.get(edge.source) ?? 0) + 1);
+      degreeByNode.set(edge.target, (degreeByNode.get(edge.target) ?? 0) + 1);
+
+      const sourceRels = relationCountsByNode.get(edge.source) ?? new Map<string, number>();
+      sourceRels.set(edge.relationship, (sourceRels.get(edge.relationship) ?? 0) + 1);
+      relationCountsByNode.set(edge.source, sourceRels);
+
+      const targetRels = relationCountsByNode.get(edge.target) ?? new Map<string, number>();
+      targetRels.set(edge.relationship, (targetRels.get(edge.relationship) ?? 0) + 1);
+      relationCountsByNode.set(edge.target, targetRels);
+    }
+
+    const result = new Map<string, { degree: number; relations: string[] }>();
+    for (const node of graph.nodes) {
+      const relCounts = relationCountsByNode.get(node.id) ?? new Map<string, number>();
+      const topRelations = Array.from(relCounts.entries())
+        .sort((left, right) => right[1] - left[1])
+        .slice(0, 3)
+        .map(([relation, count]) => `${relation.replace(/_/g, ' ')} (${count})`);
+
+      result.set(node.id, {
+        degree: degreeByNode.get(node.id) ?? 0,
+        relations: topRelations,
+      });
+    }
+
+    return result;
+  }, [graph]);
 
   const elements = useMemo(() => {
     const nodes = graph.nodes.map((node) => {
@@ -114,7 +163,6 @@ export function CytoscapeGraphCanvas({
       },
       minZoom: 0.08,
       maxZoom: 2.8,
-      wheelSensitivity: 0.2,
       style: [
         {
           selector: 'node',
@@ -138,8 +186,11 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'node[selected = "1"]',
           style: {
-            'border-width': 4,
+            'border-width': 6,
             'border-color': '#f59e0b',
+            'underlay-color': '#f59e0b',
+            'underlay-opacity': 0.22,
+            'underlay-padding': 8,
             'overlay-opacity': 0,
           },
         },
@@ -164,9 +215,10 @@ export function CytoscapeGraphCanvas({
         {
           selector: 'edge[highlighted = "1"]',
           style: {
-            width: 3.5,
+            width: 4.5,
             'line-color': '#f59e0b',
             'target-arrow-color': '#f59e0b',
+            'z-index': 999,
           },
         },
         {
@@ -183,13 +235,81 @@ export function CytoscapeGraphCanvas({
       if (nodeId) onSelectNode(nodeId);
     });
 
+    cy.on('mouseover', 'node', (event) => {
+      const nodeId = event.target.id();
+      const container = containerRef.current;
+      if (!nodeId || !container) return;
+
+      const renderedPosition = event.renderedPosition ?? { x: 0, y: 0 };
+      const insight = nodeInsightById.get(nodeId);
+
+      setTooltip({
+        x: Math.min(container.clientWidth - 20, renderedPosition.x + 14) + container.getBoundingClientRect().left,
+        y: Math.max(16, renderedPosition.y + 14) + container.getBoundingClientRect().top,
+        id: nodeId,
+        label: String(event.target.data('label') ?? nodeId),
+        type: String(event.target.data('type') ?? 'unknown'),
+        degree: insight?.degree ?? 0,
+        relations: insight?.relations ?? [],
+      });
+    });
+
+    cy.on('mousemove', 'node', (event) => {
+      setTooltip((current) => {
+        if (!current) return current;
+        const container = containerRef.current;
+        if (!container) return current;
+        const renderedPosition = event.renderedPosition ?? { x: current.x, y: current.y };
+        const rect = container.getBoundingClientRect();
+        return {
+          ...current,
+          x: Math.min(container.clientWidth - 20, renderedPosition.x + 14) + rect.left,
+          y: Math.max(16, renderedPosition.y + 14) + rect.top,
+        };
+      });
+    });
+
+    cy.on('mouseout', 'node', () => {
+      setTooltip(null);
+    });
+
+    cy.on('pan zoom', () => {
+      setTooltip(null);
+    });
+
     cyRef.current = cy;
 
     return () => {
       cy.destroy();
       cyRef.current = null;
     };
-  }, [elements, expandedSpacing, onSelectNode]);
+  }, [elements, expandedSpacing, nodeInsightById, onSelectNode]);
 
-  return <div ref={containerRef} className={className} />;
+  return (
+    <>
+      <div ref={containerRef} className={className} />
+      {tooltip && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="pointer-events-none fixed z-[80] max-w-[260px] rounded-md border border-border bg-popover/95 px-2.5 py-2 text-[11px] shadow-lg"
+              style={{ left: tooltip.x, top: tooltip.y, transform: 'translate(-50%, 0)' }}
+            >
+              <div className="font-semibold text-popover-foreground leading-snug">{tooltip.label}</div>
+              <div className="text-muted-foreground mt-0.5">{tooltip.type.replace(/_/g, ' ')}</div>
+              <div className="text-muted-foreground mt-1">ID: <span className="text-popover-foreground">{tooltip.id}</span></div>
+              <div className="text-muted-foreground">Degree: <span className="text-popover-foreground">{tooltip.degree}</span></div>
+              {tooltip.relations.length > 0 && (
+                <div className="text-muted-foreground mt-1">
+                  Top relations:
+                  <div className="text-popover-foreground">
+                    {tooltip.relations.join(', ')}
+                  </div>
+                </div>
+              )}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
 }
