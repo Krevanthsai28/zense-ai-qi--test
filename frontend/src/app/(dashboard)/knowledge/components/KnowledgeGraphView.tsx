@@ -791,6 +791,47 @@ function filterKnowledgeGraph(
   return { nodes, edges };
 }
 
+function applySearchAndFilter(
+  graph: KnowledgeGraph,
+  nodeSearchText: string,
+  nodeTypeFilter: string,
+): KnowledgeGraph {
+  const normalizedSearch = nodeSearchText.trim().toLowerCase();
+  const hasSearch = normalizedSearch.length > 0;
+  const hasTypeFilter = nodeTypeFilter !== 'all';
+
+  if (!hasSearch && !hasTypeFilter) return graph;
+
+  const filteredNodes = graph.nodes.filter((node) => {
+    const nodeType = (node.type?.trim() || 'unknown').toLowerCase();
+    if (hasTypeFilter && nodeType !== nodeTypeFilter.toLowerCase()) {
+      return false;
+    }
+
+    if (!hasSearch) return true;
+
+    const label = (node.label ?? '').toLowerCase();
+    const id = (node.id ?? '').toLowerCase();
+    const searchableType = nodeType.replace(/_/g, ' ');
+    return (
+      label.includes(normalizedSearch) ||
+      id.includes(normalizedSearch) ||
+      nodeType.includes(normalizedSearch) ||
+      searchableType.includes(normalizedSearch)
+    );
+  });
+
+  const filteredNodeIds = new Set(filteredNodes.map((node) => node.id));
+  const filteredEdges = graph.edges.filter(
+    (edge) => filteredNodeIds.has(edge.source) && filteredNodeIds.has(edge.target),
+  );
+
+  return {
+    nodes: filteredNodes,
+    edges: filteredEdges,
+  };
+}
+
 function sortByLabel(nodes: GraphNode[]): GraphNode[] {
   return [...nodes].sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -876,6 +917,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   const [expandedSpacing, setExpandedSpacing] = useState(false);
   const [expandSelectedPath, setExpandSelectedPath] = useState(false);
   const [isExpandedView, setIsExpandedView] = useState(false);
+  const [nodeSearchText, setNodeSearchText] = useState('');
+  const [graphFilterNodeType, setGraphFilterNodeType] = useState<string>('all');
   const [pathStartNodeId, setPathStartNodeId] = useState<string>('none');
   const [pathEndNodeId, setPathEndNodeId] = useState<string>('none');
 
@@ -893,10 +936,15 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     );
   }, [graph, selectedModuleId]);
 
-  const displayedGraph = useMemo(() => {
+  const baseDisplayedGraph = useMemo(() => {
     if (!graph) return null;
     return filterKnowledgeGraph(graph, selectedModuleId, selectedComponentId);
   }, [graph, selectedModuleId, selectedComponentId]);
+
+  const displayedGraph = useMemo(() => {
+    if (!baseDisplayedGraph) return null;
+    return applySearchAndFilter(baseDisplayedGraph, nodeSearchText, graphFilterNodeType);
+  }, [baseDisplayedGraph, nodeSearchText, graphFilterNodeType]);
 
   const { highlightedNodes, highlightedEdges } = useMemo(
     () =>
@@ -913,6 +961,22 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         .map((node) => ({ id: node.id, label: node.label || node.id })),
     [displayedGraph],
   );
+
+  const nodeSearchSuggestions = useMemo(() => {
+    const suggestions = new Set<string>();
+    for (const node of baseDisplayedGraph?.nodes ?? []) {
+      const label = (node.label ?? '').trim();
+      const id = (node.id ?? '').trim();
+      const typeLabel = formatNodeTypeLabel(node.type?.trim() || 'unknown');
+      if (label) suggestions.add(label);
+      if (id) suggestions.add(id);
+      if (typeLabel) suggestions.add(typeLabel);
+      if (suggestions.size >= 120) break;
+    }
+    return Array.from(suggestions)
+      .sort((left, right) => left.localeCompare(right))
+      .slice(0, 120);
+  }, [baseDisplayedGraph]);
 
   const pathResult = useMemo(() => {
     if (!displayedGraph || pathStartNodeId === 'none' || pathEndNodeId === 'none') {
@@ -963,6 +1027,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       setSelectedComponentId('all');
       setSelectedNodeId(null);
       setSelectedNodeType(null);
+      setNodeSearchText('');
+      setGraphFilterNodeType('all');
     } catch (loadError) {
       console.error('Failed to load knowledge graph:', loadError);
       setError('Failed to load knowledge graph data.');
@@ -1068,7 +1134,30 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       low: 2,
     };
 
-    return rows.sort((left, right) => {
+    const dedupedRows = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const relationToken = row.relation.replace(/\s+/g, '_').toUpperCase();
+      if (!/^IMPACT_L\d+$/.test(relationToken)) {
+        dedupedRows.set(row.id, row);
+        continue;
+      }
+
+      const dedupeKey = `${row.otherNodeLabel}||${relationToken}`;
+      const existing = dedupedRows.get(dedupeKey);
+      if (!existing) {
+        dedupedRows.set(dedupeKey, row);
+        continue;
+      }
+
+      const shouldReplace =
+        (existing.direction !== 'out' && row.direction === 'out') ||
+        (existing.direction === row.direction && row.score > existing.score);
+      if (shouldReplace) {
+        dedupedRows.set(dedupeKey, row);
+      }
+    }
+
+    return Array.from(dedupedRows.values()).sort((left, right) => {
       const impactDiff = impactRank[left.impact] - impactRank[right.impact];
       if (impactDiff !== 0) return impactDiff;
       if (right.score !== left.score) return right.score - left.score;
@@ -1437,60 +1526,88 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
              <strong className="ml-2">Focus:</strong> Click legend items to focus a node type, and use Path controls to highlight the shortest path between any two nodes.
           </p>
         </div>
-        <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
-          <p className="text-xs font-medium mb-1.5">Two-Node Path (Shortest Path)</p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
-            <div className="space-y-1">
-              <p className="text-[11px] text-muted-foreground">Start Node</p>
-              <Select value={pathStartNodeId} onValueChange={setPathStartNodeId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select start node" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {pathNodeOptions.map((node) => (
-                    <SelectItem key={`path-start-${node.id}`} value={node.id}>
-                      {node.label}
-                    </SelectItem>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-3">
+          <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+            <p className="text-xs font-medium mb-1.5">Search & Filter</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+              <div className="space-y-1 md:col-span-2">
+                <p className="text-[11px] text-muted-foreground">Search Nodes</p>
+                <input
+                  type="text"
+                  value={nodeSearchText}
+                  onChange={(event) => setNodeSearchText(event.target.value)}
+                  placeholder="Search by node label, id, or type"
+                  list="knowledge-graph-node-search-suggestions"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+                <datalist id="knowledge-graph-node-search-suggestions">
+                  {nodeSearchSuggestions.map((suggestion) => (
+                    <option key={`node-search-suggestion-${suggestion}`} value={suggestion} />
                   ))}
-                </SelectContent>
-              </Select>
+                </datalist>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[11px] text-muted-foreground">Filter by Node Type</p>
+                <Select value={graphFilterNodeType} onValueChange={setGraphFilterNodeType}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="All types" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All node types</SelectItem>
+                    {visibleNodeTypeCounts.map((entry) => (
+                      <SelectItem key={`filter-type-${entry.type}`} value={entry.type}>
+                        {formatNodeTypeLabel(entry.type)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="space-y-1">
-              <p className="text-[11px] text-muted-foreground">End Node</p>
-              <Select value={pathEndNodeId} onValueChange={setPathEndNodeId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select end node" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {pathNodeOptions.map((node) => (
-                    <SelectItem key={`path-end-${node.id}`} value={node.id}>
-                      {node.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setPathStartNodeId('none');
-                setPathEndNodeId('none');
-              }}
-              disabled={pathStartNodeId === 'none' && pathEndNodeId === 'none'}
-            >
-              Clear Path
-            </Button>
           </div>
-          {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
-            <p className="text-[11px] mt-2 text-muted-foreground">
-              {pathResult
-                ? `Shortest path highlighted across ${pathResult.hops} hop${pathResult.hops === 1 ? '' : 's'}.`
-                : 'No connection found between the selected nodes in the current graph/filter.'}
-            </p>
-          )}
+          <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+            <p className="text-xs font-medium mb-1.5">Two-Node Path (Shortest Path)</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-end">
+              <div className="space-y-1">
+                <p className="text-[11px] text-muted-foreground">Start Node</p>
+                <Select value={pathStartNodeId} onValueChange={setPathStartNodeId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select start node" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {pathNodeOptions.map((node) => (
+                      <SelectItem key={`path-start-${node.id}`} value={node.id}>
+                        {node.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[11px] text-muted-foreground">End Node</p>
+                <Select value={pathEndNodeId} onValueChange={setPathEndNodeId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select end node" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {pathNodeOptions.map((node) => (
+                      <SelectItem key={`path-end-${node.id}`} value={node.id}>
+                        {node.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {pathStartNodeId !== 'none' && pathEndNodeId !== 'none' && (
+              <p className="text-[11px] mt-2 text-muted-foreground">
+                {pathResult
+                  ? `Shortest path highlighted across ${pathResult.hops} hop${pathResult.hops === 1 ? '' : 's'}.`
+                  : 'No connection found between the selected nodes in the current graph/filter.'}
+              </p>
+            )}
+          </div>
         </div>
         <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 mb-3">
           <p className="text-xs font-medium mb-1.5">Node Legend (Visible in Current Graph)</p>
