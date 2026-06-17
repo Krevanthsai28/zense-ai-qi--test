@@ -33,8 +33,6 @@ interface ValidationInfo {
   nodeCount: number;
   edgeCount: number;
   isolatedNodeCount: number;
-  weaklyConnectedNodeCount: number;
-  density: number;
   highImpactEdgeCount: number;
   mediumImpactEdgeCount: number;
   lowImpactEdgeCount: number;
@@ -1257,8 +1255,6 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
         nodeCount: 0,
         edgeCount: 0,
         isolatedNodeCount: 0,
-        weaklyConnectedNodeCount: 0,
-        density: 0,
         highImpactEdgeCount: 0,
         mediumImpactEdgeCount: 0,
         lowImpactEdgeCount: 0,
@@ -1286,17 +1282,13 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
     const degrees = Array.from(degreeByNodeId.values());
     const isolatedNodeCount = degrees.filter((degree) => degree === 0).length;
-    const weaklyConnectedNodeCount = degrees.filter((degree) => degree === 1).length;
     const nodeCount = displayedGraph.nodes.length;
     const edgeCount = displayedGraph.edges.length;
-    const density = nodeCount <= 1 ? 0 : (2 * edgeCount) / (nodeCount * (nodeCount - 1));
 
     return {
       nodeCount,
       edgeCount,
       isolatedNodeCount,
-      weaklyConnectedNodeCount,
-      density,
       highImpactEdgeCount,
       mediumImpactEdgeCount,
       lowImpactEdgeCount,
@@ -1668,12 +1660,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
             <Badge variant="secondary" className="justify-center">Nodes: {graphValidation.nodeCount}</Badge>
             <Badge variant="secondary" className="justify-center">Edges: {graphValidation.edgeCount}</Badge>
-            <Badge variant="outline" className="justify-center">Density: {graphValidation.density.toFixed(3)}</Badge>
             <Badge variant={graphValidation.isolatedNodeCount > 0 ? 'destructive' : 'outline'} className="justify-center">
               Isolated: {graphValidation.isolatedNodeCount}
-            </Badge>
-            <Badge variant={graphValidation.weaklyConnectedNodeCount > 0 ? 'secondary' : 'outline'} className="justify-center">
-              Degree 1: {graphValidation.weaklyConnectedNodeCount}
             </Badge>
             <Badge variant="default" className="justify-center">High Impact: {graphValidation.highImpactEdgeCount}</Badge>
             <Badge variant="secondary" className="justify-center">Medium Impact: {graphValidation.mediumImpactEdgeCount}</Badge>
