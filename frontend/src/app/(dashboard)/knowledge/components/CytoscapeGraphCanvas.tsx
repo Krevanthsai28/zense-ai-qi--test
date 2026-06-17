@@ -135,6 +135,36 @@ export function CytoscapeGraphCanvas({
     return [...nodes, ...edges];
   }, [graph, highlightedEdges, highlightedNodes, selectedNodeId]);
 
+  // Suppress Cytoscape console warnings about invalid endpoints (overlapping nodes)
+  useEffect(() => {
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    
+    // Override console methods to filter Cytoscape warnings
+    console.warn = (...args: unknown[]) => {
+      const message = args?.[0];
+      if (typeof message === 'string' && message.includes('has invalid endpoints')) {
+        // Suppress this specific Cytoscape warning
+        return;
+      }
+      originalWarn(...args);
+    };
+    
+    console.error = (...args: unknown[]) => {
+      const message = args?.[0];
+      if (typeof message === 'string' && message.includes('has invalid endpoints')) {
+        // Suppress this specific Cytoscape error
+        return;
+      }
+      originalError(...args);
+    };
+    
+    return () => {
+      console.warn = originalWarn;
+      console.error = originalError;
+    };
+  }, []);
+
   useEffect(() => {
     if (!containerRef.current) return;
 
