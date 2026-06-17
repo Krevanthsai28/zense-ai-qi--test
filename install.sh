@@ -484,7 +484,7 @@ run_prisma_setup() {
   cd "$BACKEND_DIR"
   echo ""
   echo "▶ [backend] Generating Prisma client..."
-  if ! npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /'; then
+  if ! ( set -o pipefail; npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /' ); then
     echo "  ✗ [backend] prisma:generate failed"
     cd "$ROOT"
     return 1
@@ -498,13 +498,13 @@ run_prisma_setup() {
 
   echo "▶ [backend] Applying Prisma migrations..."
   if [ "$has_migrations" = "1" ]; then
-    if ! npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /'; then
+    if ! ( set -o pipefail; npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate deploy failed"
       cd "$ROOT"
       return 1
     fi
   else
-    if ! npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /'; then
+    if ! ( set -o pipefail; npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate dev failed"
       cd "$ROOT"
       return 1
@@ -512,7 +512,7 @@ run_prisma_setup() {
   fi
 
   echo "▶ [backend] Seeding agents master + bootstrap admin..."
-  if npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /'; then
+  if ( set -o pipefail; npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /' ); then
     echo "  ✓ [backend] Database migrated & seeded"
   else
     echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"
