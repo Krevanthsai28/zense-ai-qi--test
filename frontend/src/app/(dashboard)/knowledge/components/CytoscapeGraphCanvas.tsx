@@ -58,23 +58,17 @@ export function CytoscapeGraphCanvas({
     id: string;
     label: string;
     type: string;
-    degree: number;
     relations: string[];
   } | null>(null);
 
   const nodeInsightById = useMemo(() => {
     const relationCountsByNode = new Map<string, Map<string, number>>();
-    const degreeByNode = new Map<string, number>();
 
     for (const node of graph.nodes) {
       relationCountsByNode.set(node.id, new Map<string, number>());
-      degreeByNode.set(node.id, 0);
     }
 
     for (const edge of graph.edges) {
-      degreeByNode.set(edge.source, (degreeByNode.get(edge.source) ?? 0) + 1);
-      degreeByNode.set(edge.target, (degreeByNode.get(edge.target) ?? 0) + 1);
-
       const sourceRels = relationCountsByNode.get(edge.source) ?? new Map<string, number>();
       sourceRels.set(edge.relationship, (sourceRels.get(edge.relationship) ?? 0) + 1);
       relationCountsByNode.set(edge.source, sourceRels);
@@ -84,7 +78,7 @@ export function CytoscapeGraphCanvas({
       relationCountsByNode.set(edge.target, targetRels);
     }
 
-    const result = new Map<string, { degree: number; relations: string[] }>();
+    const result = new Map<string, { relations: string[] }>();
     for (const node of graph.nodes) {
       const relCounts = relationCountsByNode.get(node.id) ?? new Map<string, number>();
       const topRelations = Array.from(relCounts.entries())
@@ -93,7 +87,6 @@ export function CytoscapeGraphCanvas({
         .map(([relation, count]) => `${relation.replace(/_/g, ' ')} (${count})`);
 
       result.set(node.id, {
-        degree: degreeByNode.get(node.id) ?? 0,
         relations: topRelations,
       });
     }
@@ -169,8 +162,8 @@ export function CytoscapeGraphCanvas({
           style: {
             shape: 'roundrectangle',
             label: 'data(label)',
-            width: 'label',
-            height: 'label',
+            width: 150,
+            height: 56,
             padding: '10px',
             'background-color': 'data(color)',
             color: '#f8fafc',
@@ -251,7 +244,6 @@ export function CytoscapeGraphCanvas({
         id: nodeId,
         label: String(event.target.data('label') ?? nodeId),
         type: String(event.target.data('type') ?? 'unknown'),
-        degree: insight?.degree ?? 0,
         relations: insight?.relations ?? [],
       });
     });
@@ -299,7 +291,6 @@ export function CytoscapeGraphCanvas({
               <div className="font-semibold text-popover-foreground leading-snug">{tooltip.label}</div>
               <div className="text-muted-foreground mt-0.5">{tooltip.type.replace(/_/g, ' ')}</div>
               <div className="text-muted-foreground mt-1">ID: <span className="text-popover-foreground">{tooltip.id}</span></div>
-              <div className="text-muted-foreground">Degree: <span className="text-popover-foreground">{tooltip.degree}</span></div>
               {tooltip.relations.length > 0 && (
                 <div className="text-muted-foreground mt-1">
                   Top relations:

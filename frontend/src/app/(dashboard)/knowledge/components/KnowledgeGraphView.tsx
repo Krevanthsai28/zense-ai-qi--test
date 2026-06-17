@@ -792,26 +792,53 @@ function filterKnowledgeGraph(
 function applyTypeFilter(
   graph: KnowledgeGraph,
   nodeTypeFilter: string,
+  selectedNodeId: string | null,
 ): KnowledgeGraph {
   if (nodeTypeFilter === 'all') return graph;
 
-  const matchingIds = new Set(
+  const matchingTypeIds = new Set(
     graph.nodes
       .filter((node) => (node.type?.trim() || 'unknown').toLowerCase() === nodeTypeFilter.toLowerCase())
       .map((node) => node.id),
   );
 
-  // Expand to 1-hop neighbors so connections to the filtered type are visible
-  const retainedIds = new Set<string>(matchingIds);
-  for (const edge of graph.edges) {
-    if (matchingIds.has(edge.source)) retainedIds.add(edge.target);
-    if (matchingIds.has(edge.target)) retainedIds.add(edge.source);
+  if (!selectedNodeId) {
+    const retainedIds = new Set<string>(matchingTypeIds);
+    for (const edge of graph.edges) {
+      if (matchingTypeIds.has(edge.source)) retainedIds.add(edge.target);
+      if (matchingTypeIds.has(edge.target)) retainedIds.add(edge.source);
+    }
+
+    const filteredNodes = graph.nodes.filter((node) => retainedIds.has(node.id));
+    const filteredEdges = graph.edges.filter(
+      (edge) => retainedIds.has(edge.source) && retainedIds.has(edge.target),
+    );
+
+    return { nodes: filteredNodes, edges: filteredEdges };
+  }
+
+  const retainedIds = new Set<string>([selectedNodeId]);
+  const filteredEdges = graph.edges.filter((edge) => {
+    const sourceIsSelected = edge.source === selectedNodeId;
+    const targetIsSelected = edge.target === selectedNodeId;
+
+    if (!sourceIsSelected && !targetIsSelected) return false;
+
+    const otherNodeId = sourceIsSelected ? edge.target : edge.source;
+    if (!matchingTypeIds.has(otherNodeId)) return false;
+
+    retainedIds.add(otherNodeId);
+    return true;
+  });
+
+  if (filteredEdges.length === 0) {
+    return {
+      nodes: graph.nodes.filter((node) => node.id === selectedNodeId),
+      edges: [],
+    };
   }
 
   const filteredNodes = graph.nodes.filter((node) => retainedIds.has(node.id));
-  const filteredEdges = graph.edges.filter(
-    (edge) => retainedIds.has(edge.source) && retainedIds.has(edge.target),
-  );
 
   return { nodes: filteredNodes, edges: filteredEdges };
 }
@@ -927,8 +954,8 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
 
   const displayedGraph = useMemo(() => {
     if (!baseDisplayedGraph) return null;
-    return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType);
-  }, [baseDisplayedGraph, graphFilterNodeType]);
+    return applyTypeFilter(baseDisplayedGraph, graphFilterNodeType, selectedNodeId);
+  }, [baseDisplayedGraph, graphFilterNodeType, selectedNodeId]);
 
   const searchHighlightedNodes = useMemo(() => {
     const normalizedSearch = nodeSearchText.trim().toLowerCase();
@@ -1064,6 +1091,31 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     const exists = displayedGraph.nodes.some((node) => node.id === selectedNodeId);
     if (!exists) setSelectedNodeId(null);
   }, [displayedGraph, selectedNodeId]);
+
+  useEffect(() => {
+    const normalizedSearch = nodeSearchText.trim().toLowerCase();
+    if (!normalizedSearch || !baseDisplayedGraph) return;
+
+    const exactMatch = baseDisplayedGraph.nodes.find((node) => {
+      const label = (node.label ?? '').trim().toLowerCase();
+      const id = (node.id ?? '').trim().toLowerCase();
+      return label === normalizedSearch || id === normalizedSearch;
+    });
+
+    if (exactMatch && selectedNodeId !== exactMatch.id) {
+      setSelectedNodeType(null);
+      setSelectedNodeId(exactMatch.id);
+      return;
+    }
+
+    if (!exactMatch && searchHighlightedNodes.size === 1) {
+      const [singleNodeId] = Array.from(searchHighlightedNodes);
+      if (singleNodeId && selectedNodeId !== singleNodeId) {
+        setSelectedNodeType(null);
+        setSelectedNodeId(singleNodeId);
+      }
+    }
+  }, [nodeSearchText, baseDisplayedGraph, searchHighlightedNodes, selectedNodeId]);
 
   useEffect(() => {
     if (!selectedNodeType || !displayedGraph) return;
@@ -1542,7 +1594,7 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
                 </datalist>
               </div>
               <div className="space-y-1">
-                <p className="text-[11px] text-muted-foreground">Filter \u2014 shows type + connections</p>
+                <p className="text-[11px] text-muted-foreground">Filter - shows selected node relations to this type</p>
                 <Select value={graphFilterNodeType} onValueChange={setGraphFilterNodeType}>
                   <SelectTrigger>
                     <SelectValue placeholder="All types" />
