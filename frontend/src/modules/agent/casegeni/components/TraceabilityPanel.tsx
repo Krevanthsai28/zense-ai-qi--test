@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Traceability, TestCase } from "../types";
@@ -8,6 +8,7 @@ import type { Traceability, TestCase } from "../types";
 interface TraceabilityPanelProps {
   traceability: Traceability;
   testCases: TestCase[];
+  sourceIssueKeys?: string[];
 }
 
 function priorityBadgeClass(priority: string) {
@@ -18,8 +19,22 @@ function priorityBadgeClass(priority: string) {
   return "bg-gray-50 text-gray-500";
 }
 
-export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanelProps) {
+export function TraceabilityPanel({ traceability, testCases, sourceIssueKeys }: TraceabilityPanelProps) {
   const { matrix, summary } = traceability;
+
+  // Build story_id → Jira key map using first-appearance order in the matrix
+  const jiraKeyByStoryId = useMemo<Map<string, string>>(() => {
+    if (!sourceIssueKeys?.length) return new Map();
+    const seen: string[] = [];
+    for (const row of matrix) {
+      if (row.story_id && !seen.includes(row.story_id)) seen.push(row.story_id);
+    }
+    const map = new Map<string, string>();
+    seen.forEach((id, idx) => {
+      if (sourceIssueKeys[idx]) map.set(id, sourceIssueKeys[idx]);
+    });
+    return map;
+  }, [matrix, sourceIssueKeys]);
   const pct = summary?.traceability_coverage_percent ?? 0;
   const totalAcs = summary?.total_acs ?? 0;
   const coveredAcs = summary?.covered_acs ?? 0;
@@ -119,7 +134,7 @@ export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanel
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-muted/50 border-b border-border">
-              <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Story</th>
+              <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Jira Story</th>
               <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">AC-ID</th>
               <th className="px-3 py-2.5 text-left font-medium text-muted-foreground">Acceptance Criteria</th>
               <th className="px-3 py-2.5 text-center font-medium text-muted-foreground">Tests</th>
@@ -136,8 +151,14 @@ export function TraceabilityPanel({ traceability, testCases }: TraceabilityPanel
 
               return (
                 <tr key={i} className={cn("hover:bg-muted/20 transition-colors", openRow === i && "bg-primary/5")}>
-                  <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                    {row.story_id}
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    {jiraKeyByStoryId.has(row.story_id) ? (
+                      <span className="font-mono text-xs font-semibold text-primary">
+                        {jiraKeyByStoryId.get(row.story_id)}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs text-muted-foreground">{row.story_id}</span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground whitespace-nowrap">
                     {row.ac_id}

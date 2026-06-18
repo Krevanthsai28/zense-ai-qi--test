@@ -1,11 +1,24 @@
 "use client";
 
-import { Download, FileSpreadsheet, FileJson, FileText, Cloud } from "lucide-react";
+import { useState } from "react";
+import { Download, FileSpreadsheet, FileJson, FileText, Cloud, Send } from "lucide-react";
 import ExcelJS from "exceljs";
 import type { DeepSpecResult } from "../types";
+import { PushToJiraModal } from "./PushToJiraModal";
+import { pushStoriesToJira, getJiraConfig } from "../services/deepspeci.service";
+import type { JiraPushResultEntry, JiraPushRow } from "../types";
 
 interface ExportPanelProps {
   result: DeepSpecResult;
+  onResultChange?: (result: DeepSpecResult) => void;
+  /** When true, immediately opens the Push-to-Jira modal */
+  openJiraModal?: boolean;
+  onJiraModalClose?: () => void;
+}
+
+interface PushToJiraSelection {
+  rows: JiraPushRow[];
+  createRelatedLinks: boolean;
 }
 
 function downloadJson(data: unknown, filename: string) {
@@ -142,13 +155,107 @@ function buildTextReport(result: DeepSpecResult): string {
   return lines.join("\n");
 }
 
-export function ExportPanel({ result }: ExportPanelProps) {
-  // Jira integration state - disabled for now (Coming Soon)
-  // const [jiraProject, setJiraProject] = useState("");
-  // const [pushingIds, setPushingIds] = useState<Set<string>>(new Set());
-  // const [pushedResults, setPushedResults] = useState<Record<string, { key: string; url: string }>>({});
-  // const [pushError, setPushError] = useState<string | null>(null);
-  // const [pushingAll, setPushingAll] = useState(false);
+export function ExportPanel({ result, onResultChange, openJiraModal, onJiraModalClose }: ExportPanelProps) {
+  const [showJiraModal, setShowJiraModal] = useState(false);
+
+  // Allow external callers (e.g. ResultsDashboard Stories tab) to open the modal
+  const isJiraModalVisible = showJiraModal || (openJiraModal ?? false);
+  const closeJiraModal = () => {
+    setShowJiraModal(false);
+    onJiraModalClose?.();
+  };
+  const [pushResponse, setPushResponse] = useState<{
+    results: JiraPushResultEntry[];
+    summary: { total: number; created: number; failed: number };
+    jiraBaseUrl: string;
+  } | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  const handlePushToJira = async ({ rows, createRelatedLinks }: PushToJiraSelection) => {
+    try {
+      console.log("[ExportPanel] Starting push to Jira");
+      setPushError(null);
+      console.log("[ExportPanel] Selected rows:", rows.length);
+      
+      const response = await pushStoriesToJira(
+        rows,
+        createRelatedLinks,
+      );
+      console.log("[ExportPanel] Push response:", response);
+      
+      // Get Jira config for base URL
+      const jiraConfig = await getJiraConfig();
+      const jiraBaseUrl = jiraConfig?.baseUrl || "https://your-jira-instance.atlassian.net";
+      console.log("[ExportPanel] Jira base URL:", jiraBaseUrl);
+      
+      // Store response and show success banner
+      setPushResponse({
+        ...response,
+        jiraBaseUrl,
+      });
+      if (onResultChange) {
+        const successEvents = response.results
+          .filter((entry) => entry.success && entry.key)
+          .map((entry) => ({
+            action: entry.mode ?? "create",
+            sourceIssueKey: entry.sourceIssueKey,
+            targetIssueKey: entry.key,
+            linked: entry.linked === true,
+            commentedOnSource: entry.commentedOnSource === true,
+            descriptionTraceAdded: entry.descriptionTraceAdded === true,
+          }));
+
+        const improvementMessages = successEvents.map((event) => {
+          const action = event.action.toUpperCase();
+          const sourceText = event.sourceIssueKey ? ` from source ${event.sourceIssueKey}` : "";
+          const linkedText = event.linked ? " and linked it back to the source" : "";
+          return `Jira ${action}: generated ${event.targetIssueKey}${sourceText} by agent${linkedText}.`;
+        });
+
+        const issueMessages = response.results
+          .filter((entry) => !entry.success && entry.error)
+          .map((entry) => `Jira ${(entry.mode ?? "create").toUpperCase()} failed${entry.sourceIssueKey ? ` for ${entry.sourceIssueKey}` : ""}: ${entry.error}`);
+
+        // Build storyId → new Jira key map (results are returned in the same order as rows)
+        const jiraKeyByStoryId = new Map<string, string>();
+        rows.forEach((row, i) => {
+          const entry = response.results[i];
+          if (entry?.success && entry.key) jiraKeyByStoryId.set(row.storyId, entry.key);
+        });
+
+        // Update jira_source_issues in-place: replace with pushed key where available
+        const updatedSourceIssues = [...(result.jira_source_issues ?? [])];
+        result.user_stories.forEach((s, i) => {
+          const newKey = jiraKeyByStoryId.get(s.story_id);
+          if (newKey) updatedSourceIssues[i] = newKey;
+        });
+
+        onResultChange({
+          ...result,
+          jira_source_issues: updatedSourceIssues,
+          traceability: {
+            improvements: [...(result.traceability?.improvements ?? []), ...improvementMessages],
+            issues: [...(result.traceability?.issues ?? []), ...issueMessages],
+            issues_detailed: result.traceability?.issues_detailed ?? [],
+            issue_tracker: result.traceability?.issue_tracker ?? [],
+            jira_push_events: [...(result.traceability?.jira_push_events ?? []), ...successEvents],
+            golden_checklist_reasoning: result.traceability?.golden_checklist_reasoning ?? [],
+            golden_checklist_adjustment: result.traceability?.golden_checklist_adjustment ?? 0,
+            golden_checklist_dimensions: result.traceability?.golden_checklist_dimensions,
+            gate_traceability: result.traceability?.gate_traceability,
+            domain_routing: result.traceability?.domain_routing,
+            classification: result.traceability?.classification,
+          },
+        });
+      }
+
+      return response;
+    } catch (err) {
+      console.error("[ExportPanel] Push error:", err);
+      setPushError(err instanceof Error ? err.message : "Failed to push stories to Jira");
+      throw err; // Re-throw so the modal can handle it
+    }
+  };
 
   const exports = [
     {
@@ -204,24 +311,63 @@ export function ExportPanel({ result }: ExportPanelProps) {
         ))}
       </div>
 
-      {/* Jira Integration Card - Coming Soon */}
-      <div className="rounded-xl border border-border bg-card overflow-hidden opacity-60">
-        {/* Header */}
-        <div className="flex items-center gap-4 p-4 bg-muted/30">
-          <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
-            <Cloud className="w-5 h-5" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-medium">Push to Jira</p>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-                Coming Soon
-              </span>
+      {/* Jira Integration Card — only shown when analysis was sourced from Jira */}
+      {(result.jira_source_issues?.length ?? 0) > 0 && (
+        <button
+          onClick={() => setShowJiraModal(true)}
+          className="w-full rounded-xl border border-border bg-card overflow-hidden hover:bg-muted/40 transition-colors text-left"
+        >
+          {/* Header */}
+          <div className="flex items-center gap-4 p-4">
+            <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
+              <Cloud className="w-5 h-5" />
             </div>
-            <p className="text-xs text-muted-foreground">Create issues directly in your Jira project</p>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium">Push to Jira</p>
+              <p className="text-xs text-muted-foreground">Create issues directly in your Jira project</p>
+            </div>
+            <Send className="w-4 h-4 text-muted-foreground" />
+          </div>
+        </button>
+      )}
+
+      {/* Success Message with Issue Keys */}
+      {pushResponse && (
+        <div className="flex items-start gap-3 p-4 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
+          <div className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5">✓</div>
+          <div className="flex-1">
+            <p className="text-sm font-medium text-green-900 dark:text-green-200">Successfully Pushed to Jira</p>
+            <p className="text-sm text-green-700 dark:text-green-300 mt-1">
+              {pushResponse.summary.created} {pushResponse.summary.created === 1 ? "issue" : "issues"} created:
+              {" "}
+              <span className="font-mono font-semibold">
+                {pushResponse.results.filter(r => r.success).map(r => r.key).join(", ")}
+              </span>
+            </p>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* Error Message */}
+      {pushError && (
+        <div className="flex items-start gap-3 p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+          <div className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5">✕</div>
+          <div className="flex-1">
+            <p className="text-sm font-medium text-red-900 dark:text-red-200">Error</p>
+            <p className="text-sm text-red-700 dark:text-red-300 mt-1">{pushError}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Push to Jira Modal */}
+      {isJiraModalVisible && (
+        <PushToJiraModal
+          stories={result.user_stories}
+          sourceIssueKeys={result.jira_source_issues}
+          onClose={closeJiraModal}
+          onPush={handlePushToJira}
+        />
+      )}
     </div>
   );
 }

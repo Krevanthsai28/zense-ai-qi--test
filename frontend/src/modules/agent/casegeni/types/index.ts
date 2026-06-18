@@ -257,6 +257,7 @@ export interface CaseGeniResult {
   review_summary: ReviewSummary;
   dashboard: Dashboard;
   rag_context?: string;
+  source_issue_keys?: string[];  // Jira source issues for traceability
   llm_errors?: {
     provider: string;
     model: string;
@@ -282,6 +283,69 @@ export type SSEEvent =
   | SSECompleteEvent
   | SSEErrorEvent
   | SSECancelledEvent;
+
+// ─── JIRA Integration Types ──────────────────────────────────────────────────
+
+export interface JiraProjectDTO {
+  key: string;
+  name: string;
+  avatarUrl?: string;
+}
+
+export interface JiraIssueSummaryDTO {
+  key: string;
+  summary: string;
+  type: string;
+  typeIconUrl?: string | null;
+  status: string;
+  priority?: string;
+  assignee?: string;
+}
+
+export interface JiraIssueListResponse {
+  issues: JiraIssueSummaryDTO[];
+  total: number;
+  nextPageToken?: string;
+}
+
+export interface NormalizedRequirement {
+  sourceRef: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  priority: string;
+  labels: string[];
+  storyPoints: number | null;
+  attachments: Array<{
+    id: string;
+    filename: string;
+    mimeType: string;
+    url: string;
+    thumbnailUrl?: string;
+    size: number;
+  }>;
+  comments: Array<{
+    id: string;
+    author: string;
+    body: string;
+    created: string;
+    attachments: Array<{
+      id: string;
+      filename: string;
+      mimeType: string;
+      url: string;
+      size: number;
+    }>;
+    links: Array<{ url: string; text: string }>;
+  }>;
+  metadata: Record<string, unknown>;
+}
+
+export interface BulkNormalizeResponse {
+  requirements: NormalizedRequirement[];
+  formattedText: string;
+  totalImported: number;
+}
 
 // ─── Request config ───────────────────────────────────────────────────────────
 

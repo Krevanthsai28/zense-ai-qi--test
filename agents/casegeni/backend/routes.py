@@ -76,6 +76,8 @@ class GenerateRequest(BaseModel):
     # (e.g. UK → 'United Kingdom', EU → 'Multi-Country (EU)', US → 'Multi-State').
     # When omitted, the agent infers a default from required_kb_connector and AC text.
     kb_region: Optional[str] = None
+    # Jira source issue tracking (for linking back when pushing to test management)
+    source_issue_keys: Optional[List[str]] = None
 
 
 class ExcelAnalyzeRequest(BaseModel):
@@ -808,6 +810,10 @@ def _run_staged(req: GenerateRequest, q: "queue.Queue[str]",
             "dashboard": dashboard,                          # includes optimization_impact inside
             "rag_context": kb_context or None,
         }
+
+        # Add Jira source issues for traceability (if provided)
+        if req.source_issue_keys:
+            result["source_issue_keys"] = req.source_issue_keys
 
         q.put(_sse({"event": "complete", "result": result}))
 
