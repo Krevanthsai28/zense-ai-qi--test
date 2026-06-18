@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { sourceIntegrationController } from "./source-integration.controller.js";
 import { validate } from "../../middlewares/validate.middleware.js";
+import { jiraRoutes } from "./jira/jira.routes.js";
 
 const upsertSchema = z.object({
   apiToken: z.string().min(1).optional(),
@@ -15,6 +16,9 @@ const upsertSchema = z.object({
 });
 
 const router = Router();
+
+// Provider-specific sub-routers (must be before /:providerCode catch-all)
+router.use("/jira", jiraRoutes);
 
 router.get("/providers", sourceIntegrationController.listProviders);
 router.get("/", sourceIntegrationController.list);

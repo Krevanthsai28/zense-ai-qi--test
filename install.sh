@@ -541,7 +541,7 @@ run_prisma_setup() {
 
   echo ""
   echo "▶ [backend] Generating Prisma client..."
-  if ! run_with_tail 3 npm run prisma:generate --silent; then
+  if ! ( set -o pipefail; npm run prisma:generate --silent 2>&1 | tail -3 | sed 's/^/    /' ); then
     echo "  ✗ [backend] prisma:generate failed"
     rm -f "$prisma_log"
     cd "$ROOT"
@@ -556,23 +556,13 @@ run_prisma_setup() {
 
   echo "▶ [backend] Applying Prisma migrations..."
   if [ "$has_migrations" = "1" ]; then
-    if ! run_with_tail 10 npx prisma migrate deploy; then
-      if grep -q "Error: P3009" "$prisma_log"; then
-        failed_migration="$(sed -n "s/.*The \`\([^\`]*\)\` migration started.*/\1/p" "$prisma_log" | tail -n 1)"
-        if ! recover_failed_migration "$failed_migration"; then
-          rm -f "$prisma_log"
-          cd "$ROOT"
-          return 1
-        fi
-      else
-        echo "  ✗ [backend] prisma migrate deploy failed"
-        rm -f "$prisma_log"
-        cd "$ROOT"
-        return 1
-      fi
+    if ! ( set -o pipefail; npx prisma migrate deploy 2>&1 | tail -10 | sed 's/^/    /' ); then
+      echo "  ✗ [backend] prisma migrate deploy failed"
+      cd "$ROOT"
+      return 1
     fi
   else
-    if ! run_with_tail 10 npx prisma migrate dev --name init --skip-seed; then
+    if ! ( set -o pipefail; npx prisma migrate dev --name init --skip-seed 2>&1 | tail -10 | sed 's/^/    /' ); then
       echo "  ✗ [backend] prisma migrate dev failed"
       rm -f "$prisma_log"
       cd "$ROOT"
@@ -581,7 +571,7 @@ run_prisma_setup() {
   fi
 
   echo "▶ [backend] Seeding agents master + bootstrap admin..."
-  if run_with_tail 10 npm run prisma:seed --silent; then
+  if ( set -o pipefail; npm run prisma:seed --silent 2>&1 | tail -10 | sed 's/^/    /' ); then
     echo "  ✓ [backend] Database migrated & seeded"
   else
     echo "  ⚠ [backend] prisma:seed reported issues — re-run after fixing"

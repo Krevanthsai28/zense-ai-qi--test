@@ -4,10 +4,13 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Search, CheckCircle2, XCircle, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { IssueTrackerEntry } from "../types";
+import type { IssueTrackerEntry, UserStory } from "../types";
 
 interface TraceabilityPanelProps {
   issueTracker?: IssueTrackerEntry[];
+  /** Used to resolve story_id → Jira key */
+  userStories?: UserStory[];
+  jiraSourceIssues?: string[];
 }
 
 const SEVERITY_CONFIG: Record<string, { bg: string; text: string }> = {
@@ -16,12 +19,18 @@ const SEVERITY_CONFIG: Record<string, { bg: string; text: string }> = {
   low: { bg: "bg-blue-100 dark:bg-blue-900/30", text: "text-blue-700 dark:text-blue-300" },
 };
 
-export function TraceabilityPanel({ issueTracker }: TraceabilityPanelProps) {
+export function TraceabilityPanel({ issueTracker, userStories, jiraSourceIssues }: TraceabilityPanelProps) {
   const [filter, setFilter] = useState<"all" | "resolved" | "unresolved">("all");
   const [expanded, setExpanded] = useState(true);
 
   if (!issueTracker || issueTracker.length === 0) return null;
 
+  // Build story_id → Jira key lookup
+  const jiraKeyByStoryId = new Map<string, string>();
+  (userStories ?? []).forEach((s, i) => {
+    const key = jiraSourceIssues?.[i];
+    if (key) jiraKeyByStoryId.set(s.story_id, key);
+  });
   const resolved = issueTracker.filter((i) => i.fix_applied);
   const unresolved = issueTracker.filter((i) => !i.fix_applied);
   const totalImpact = resolved.reduce((sum, i) => sum + i.score_impact, 0);
@@ -82,7 +91,7 @@ export function TraceabilityPanel({ issueTracker }: TraceabilityPanelProps) {
           {/* Issue list */}
           <div className="space-y-2">
             {filtered.map((issue) => (
-              <IssueRow key={issue.issue_id} issue={issue} />
+              <IssueRow key={issue.issue_id} issue={issue} jiraKey={jiraKeyByStoryId.get(issue.source)} />
             ))}
           </div>
         </div>
@@ -91,7 +100,7 @@ export function TraceabilityPanel({ issueTracker }: TraceabilityPanelProps) {
   );
 }
 
-function IssueRow({ issue }: { issue: IssueTrackerEntry }) {
+function IssueRow({ issue, jiraKey }: { issue: IssueTrackerEntry; jiraKey?: string }) {
   const sevConfig = SEVERITY_CONFIG[issue.severity] || SEVERITY_CONFIG.medium;
 
   return (
@@ -112,7 +121,7 @@ function IssueRow({ issue }: { issue: IssueTrackerEntry }) {
           <Badge className={cn("text-[9px] px-1.5 py-0", sevConfig.bg, sevConfig.text)}>
             {issue.severity}
           </Badge>
-          <span className="text-muted-foreground font-medium">{issue.source}</span>
+          <span className="text-muted-foreground font-medium font-mono">{jiraKey || issue.source}</span>
         </div>
         <p className={cn(
           "leading-relaxed",

@@ -37,7 +37,9 @@ import {
   updateLLMDefaultModel,
   updateLLMEvaluationModel,
   refreshLLMCache,
+  testSourceConnection,
 } from "../services/integration.service";
+import { useIntegrationContext } from "../context/integration-context";
 import { AzureModelFamilyPicker, AZURE_FAMILIES } from "./AzureModelFamilyPicker";
 import { discoverAzureModels, validateAzureDeployments, fetchGeminiModels, type AzureDiscoveredModel, type GeminiModel } from "../services/integration.service";
 
@@ -118,6 +120,10 @@ export function IntegrationsWorkspace() {
   const [sourceEmail, setSourceEmail] = useState("");
   const [sourceBaseUrl, setSourceBaseUrl] = useState("");
   const [sourceToken, setSourceToken] = useState("");
+  const [sourceBaseUrl, setSourceBaseUrl] = useState("");
+  const [sourceSaving, setSourceSaving] = useState(false);
+  const [testingConnection, setTestingConnection] = useState<string | null>(null);
+  const integrationCtx = useIntegrationContext();
 
   // ── Load persisted data on mount ───────────────────────────────────────────
   useEffect(() => {
@@ -372,35 +378,25 @@ export function IntegrationsWorkspace() {
     setSourceEmail(connected.email);
     setSourceBaseUrl(connected.baseUrl || "");
     setSourceToken("");
+    setSourceBaseUrl((connected as ConnectedSource & { baseUrl?: string }).baseUrl || "");
     setSourceDialogOpen(true);
   };
 
   const saveSource = async () => {
     if (!selectedSource || !sourceToken) return;
-    if (selectedSource.id === "jira" && (!sourceBaseUrl || !sourceEmail)) return;
-    // Figma and Design Tools don't require email
-    const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma";
+    // Figma and Design Tools don't require email; Security Tools have special handling
+    const needsEmail = selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && selectedSource.category !== "Security Tools";
     if (needsEmail && !sourceEmail) return;
-
+    setSourceSaving(true);
     try {
-      // Jira needs both `baseUrl` and `email`. Security tools reuse the
-      // sourceEmail input for their service URL because they don't have a
-      // separate email field in the dialog.
-      const isSecurityTool = selectedSource.category === "Security Tools";
-      const payload = {
+      await upsertSource(selectedSource.id, {
         apiToken: sourceToken,
-        ...(selectedSource.id === "jira"
-          ? {
-              baseUrl: sourceBaseUrl.trim(),
-              email: sourceEmail.trim(),
-            }
-          : isSecurityTool
-            ? { baseUrl: sourceEmail.trim() }
-            : { email: sourceEmail.trim() }),
-      };
-
-      await upsertSource(selectedSource.id, payload);
+        email: sourceEmail || null,
+        baseUrl: sourceBaseUrl || null,
+        isEnabled: true,
+      });
       setConnectedSources(await getConnectedSources());
+      await integrationCtx.refresh();
       toast.success(editingSource ? "Source updated" : "Source connected", {
         description: `${selectedSource.name} configured successfully.`,
       });
@@ -409,6 +405,8 @@ export function IntegrationsWorkspace() {
         description: err instanceof Error ? err.message : "Could not save the integration.",
       });
       return;
+    } finally {
+      setSourceSaving(false);
     }
 
     setSourceDialogOpen(false);
@@ -416,6 +414,7 @@ export function IntegrationsWorkspace() {
     setSourceEmail("");
     setSourceBaseUrl("");
     setSourceToken("");
+    setSourceBaseUrl("");
     setEditingSource(null);
   };
 
@@ -424,11 +423,28 @@ export function IntegrationsWorkspace() {
     try {
       await removeSource(id);
       setConnectedSources(await getConnectedSources());
+      await integrationCtx.refresh();
       toast.success("Source removed", { description: `${source?.name || id} has been disconnected.` });
     } catch (err) {
       toast.error("Remove failed", {
         description: err instanceof Error ? err.message : "Could not remove the integration.",
       });
+    }
+  };
+
+  const handleTestConnection = async (providerCode: string) => {
+    setTestingConnection(providerCode);
+    try {
+      const result = await testSourceConnection(providerCode);
+      if (result.connected) {
+        toast.success("Connection successful", { description: `Connected as ${result.user}` });
+      } else {
+        toast.error("Connection failed", { description: result.error || "Unable to connect" });
+      }
+    } catch (err) {
+      toast.error("Connection test failed", { description: (err as Error).message });
+    } finally {
+      setTestingConnection(null);
     }
   };
 
@@ -824,6 +840,17 @@ export function IntegrationsWorkspace() {
                   <div className="text-xs text-muted-foreground font-mono bg-muted px-2 py-1.5 rounded">
                     {source.apiTokenMasked}
                   </div>
+                  {source.id === "jira" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full text-xs mt-2"
+                      disabled={testingConnection === source.id}
+                      onClick={() => handleTestConnection(source.id)}
+                    >
+                      {testingConnection === source.id ? "Testing..." : "Test Connection"}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ))}
@@ -1658,6 +1685,20 @@ export function IntegrationsWorkspace() {
                     </div>
                   ) : null}
 
+                  {(selectedSource.id === "jira" || selectedSource.id === "azure-devops") && (
+                    <div className="space-y-2">
+                      <Label htmlFor="source-base-url">Instance URL</Label>
+                      <Input
+                        id="source-base-url"
+                        type="url"
+                        placeholder={selectedSource.id === "jira" ? "https://your-org.atlassian.net" : "https://dev.azure.com/your-org"}
+                        value={sourceBaseUrl}
+                        onChange={(e) => setSourceBaseUrl(e.target.value)}
+                      />
+                      <p className="text-xs text-muted-foreground">Your cloud instance URL</p>
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <Label htmlFor="source-token">
                       {selectedSource.id === "lambdatest"
@@ -1688,14 +1729,12 @@ export function IntegrationsWorkspace() {
                 <Button
                   onClick={saveSource}
                   disabled={
-                    selectedSource.category === "Security Tools"
+                    sourceSaving || (selectedSource.category === "Security Tools"
                       ? (selectedSource.id !== "nuclei" && (!sourceEmail || !sourceToken))
-                      : selectedSource.id === "jira"
-                        ? (!sourceBaseUrl || !sourceEmail || !sourceToken)
-                        : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail))
+                      : (!sourceToken || (selectedSource.category !== "Design Tools" && selectedSource.id !== "figma" && !sourceEmail)))
                   }
                 >
-                  {editingSource ? "Update" : "Connect"} Source
+                  {sourceSaving ? "Saving..." : editingSource ? "Update" : "Connect"} Source
                 </Button>
               </div>
             </div>

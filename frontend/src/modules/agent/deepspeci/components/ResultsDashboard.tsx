@@ -2,11 +2,11 @@
 
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RefreshCw, CheckCircle2, LayoutDashboard, FileText, Share2, ArrowRight, Send, CheckCircle, Layers, GitMerge, AlertCircle, Wifi, Shield, Clock, Database, ChevronDown } from "lucide-react";
+import { AlertTriangle, RefreshCw, CheckCircle2, LayoutDashboard, FileText, Share2, ArrowRight, Send, CheckCircle, Layers, GitMerge, AlertCircle, Wifi, Shield, Clock, Database, ChevronDown, Cloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { KnowledgeContextPanel } from "@/components/ui/knowledge-context-panel";
-import type { DeepSpecResult, QualityStatus, StoryApprovalStatus } from "../types";
+import type { DeepSpecResult, QualityStatus, StoryApprovalStatus, JiraPushRow, JiraPushResultEntry } from "../types";
 import { ClassificationPanel } from "./ClassificationPanel";
 import { ExportPanel } from "./ExportPanel";
 import { GoldenChecklistPanel } from "./GoldenChecklistPanel";
@@ -16,6 +16,8 @@ import { MetricTiles } from "./MetricTiles";
 import { QualityGateDashboard } from "./QualityGateDashboard";
 import { StoryCards } from "./StoryCards";
 import { SaveToKBPanel } from "./SaveToKBPanel";
+import { PushToJiraModal } from "./PushToJiraModal";
+import { pushStoriesToJira, getJiraConfig } from "../services/deepspeci.service";
 import { usePipelineContext } from "@/modules/project/hooks/use-pipeline-context";
 import { useSector } from "@/modules/sector";
 import {
@@ -94,6 +96,7 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
 
   // ── Story Approval state ───────────────────────────────────────────────────
   const [showSaveToKB, setShowSaveToKB] = useState(false);
+  const [showJiraPushFromStories, setShowJiraPushFromStories] = useState(false);
   const { sectorConfig } = useSector();
 
   // Check if at least one story is approved (for pipeline continue gate)
@@ -116,6 +119,71 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
     });
     
     onResultChange({ ...result, user_stories: newStories });
+  }, [result, onResultChange]);
+
+  const handlePushToJiraFromStories = useCallback(async ({ rows, createRelatedLinks }: { rows: JiraPushRow[]; createRelatedLinks: boolean }) => {
+    const response = await pushStoriesToJira(rows, createRelatedLinks);
+    const jiraConfig = await getJiraConfig();
+    const jiraBaseUrl = jiraConfig?.baseUrl ?? "https://your-jira-instance.atlassian.net";
+    void jiraBaseUrl;
+
+    if (onResultChange) {
+      const successEvents = response.results
+        .filter((entry) => entry.success && entry.key)
+        .map((entry) => ({
+          action: entry.mode ?? "create",
+          sourceIssueKey: entry.sourceIssueKey,
+          targetIssueKey: entry.key,
+          linked: entry.linked === true,
+          commentedOnSource: entry.commentedOnSource === true,
+          descriptionTraceAdded: entry.descriptionTraceAdded === true,
+        }));
+
+      const improvementMessages = successEvents.map((event) => {
+        const action = event.action.toUpperCase();
+        const sourceText = event.sourceIssueKey ? ` from source ${event.sourceIssueKey}` : "";
+        const linkedText = event.linked ? " and linked it back to the source" : "";
+        return `Jira ${action}: generated ${event.targetIssueKey}${sourceText} by agent${linkedText}.`;
+      });
+
+      const issueMessages = response.results
+        .filter((entry) => !entry.success && entry.error)
+        .map((entry) => `Jira ${(entry.mode ?? "create").toUpperCase()} failed${entry.sourceIssueKey ? ` for ${entry.sourceIssueKey}` : ""}: ${entry.error}`);
+
+      // Build storyId → new Jira key map (results are returned in the same order as rows)
+      const jiraKeyByStoryId = new Map<string, string>();
+      rows.forEach((row, i) => {
+        const entry = response.results[i];
+        if (entry?.success && entry.key) jiraKeyByStoryId.set(row.storyId, entry.key);
+      });
+
+      // Update jira_source_issues in-place: replace with pushed key where available
+      const updatedSourceIssues = [...(result.jira_source_issues ?? [])];
+      result.user_stories.forEach((s, i) => {
+        const newKey = jiraKeyByStoryId.get(s.story_id);
+        if (newKey) updatedSourceIssues[i] = newKey;
+      });
+
+      onResultChange({
+        ...result,
+        jira_source_issues: updatedSourceIssues,
+        traceability: {
+          improvements: [...(result.traceability?.improvements ?? []), ...improvementMessages],
+          issues: [...(result.traceability?.issues ?? []), ...issueMessages],
+          issues_detailed: result.traceability?.issues_detailed ?? [],
+          issue_tracker: result.traceability?.issue_tracker ?? [],
+          jira_push_events: [...(result.traceability?.jira_push_events ?? []), ...successEvents],
+          golden_checklist_reasoning: result.traceability?.golden_checklist_reasoning ?? [],
+          golden_checklist_adjustment: result.traceability?.golden_checklist_adjustment ?? 0,
+          golden_checklist_dimensions: result.traceability?.golden_checklist_dimensions,
+          gate_traceability: result.traceability?.gate_traceability,
+          domain_routing: result.traceability?.domain_routing,
+          classification: result.traceability?.classification,
+        },
+      });
+    }
+
+    return response;
   }, [result, onResultChange]);
 
   // Build the data payload for updateOutput — mirrors what DeepSpeciWorkspace saves.
@@ -374,6 +442,9 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
                   result={result}
                   onResultChange={onResultChange}
                   onStoryApprovalChange={showSaveToKB ? handleStoryApprovalChange : undefined}
+                  onPushToJira={result.jira_source_issues?.length ? () => setShowJiraPushFromStories(true) : undefined}
+                  pushToJiraDisabled={!hasAtLeastOneApproval}
+                  jiraSourceKeys={result.jira_source_issues}
                 />
               </>
             ) : (
@@ -407,7 +478,11 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
         {activeTab === "traceability" && (
           <div className="pt-2">
             {(result.traceability?.issue_tracker?.length ?? 0) > 0 ? (
-              <TraceabilityPanel issueTracker={result.traceability!.issue_tracker} />
+              <TraceabilityPanel
+                issueTracker={result.traceability!.issue_tracker}
+                userStories={result.user_stories}
+                jiraSourceIssues={result.jira_source_issues}
+              />
             ) : (
               <div className="rounded-xl border border-border bg-card p-8 text-center">
                 <GitMerge className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
@@ -417,8 +492,18 @@ export function ResultsDashboard({ result, onResultChange, onRegenerate, selecte
           </div>
         )}
 
-        {activeTab === "export" && <ExportPanel result={result} />}
+        {activeTab === "export" && <ExportPanel result={result} onResultChange={onResultChange} />}
       </div>
+
+      {/* Push to Jira modal — opened from the Refined User Stories tab */}
+      {showJiraPushFromStories && (
+        <PushToJiraModal
+          stories={result.user_stories ?? []}
+          sourceIssueKeys={result.jira_source_issues ?? []}
+          onClose={() => setShowJiraPushFromStories(false)}
+          onPush={handlePushToJiraFromStories}
+        />
+      )}
 
       {/* Pipeline: Validate & Continue to CaseGeni (or Mark Complete if not in pipeline)
           Only show continue options for the latest run, not for historical runs */}
