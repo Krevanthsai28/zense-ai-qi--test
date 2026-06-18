@@ -1241,9 +1241,10 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
   }, [activePathResult, highlightedEdges]);
 
 
-  const loadGraph = useCallback(async () => {
-    const cachedGraph = graphCache.get(projectId);
-    const cachedSideInfo = sideInfoCache.get(projectId);
+  const loadGraph = useCallback(async (options?: { forceRebuild?: boolean }) => {
+    const forceRebuild = options?.forceRebuild === true;
+    const cachedGraph = !forceRebuild ? graphCache.get(projectId) : undefined;
+    const cachedSideInfo = !forceRebuild ? sideInfoCache.get(projectId) : undefined;
     if (cachedGraph) {
       setGraph(cachedGraph);
       if (cachedSideInfo) setSideInfo(cachedSideInfo);
@@ -1254,9 +1255,27 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
       if (!cachedGraph) setLoading(true);
       setError(null);
       const [data, itemList] = await Promise.all([
-        getKnowledgeGraph(projectId),
+        getKnowledgeGraph(projectId, { forceRebuild }),
         listItems(projectId, { limit: 1000 }),
       ]);
+
+      const graphWithDebug = data as typeof data & { debugSummary?: Record<string, unknown> };
+      console.warn('[KnowledgeGraphView] graph-loaded', {
+        projectId,
+        nodeCount: data.nodes.length,
+        edgeCount: data.edges.length,
+        debugSummary: graphWithDebug.debugSummary ?? null,
+      });
+      if (typeof window !== 'undefined') {
+        (window as Window & { __kgDebugSummary?: unknown }).__kgDebugSummary = {
+          projectId,
+          loadedAt: new Date().toISOString(),
+          nodeCount: data.nodes.length,
+          edgeCount: data.edges.length,
+          debugSummary: graphWithDebug.debugSummary ?? null,
+        };
+      }
+
       const info = buildGraphSideInfo(data, itemList.items ?? []);
       graphCache.set(projectId, data);
       sideInfoCache.set(projectId, info);
@@ -1278,6 +1297,13 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
     // This keeps the graph stable across refreshes when documents haven't changed.
     invalidateGraphBuildOnly(projectId);
     await loadGraph();
+  }, [loadGraph, projectId]);
+
+  const forceFreshGraph = useCallback(async () => {
+    graphCache.delete(projectId);
+    sideInfoCache.delete(projectId);
+    invalidateGraphBuildOnly(projectId);
+    await loadGraph({ forceRebuild: true });
   }, [loadGraph, projectId]);
 
   useEffect(() => {
@@ -1717,6 +1743,9 @@ export function KnowledgeGraphView({ projectId }: KnowledgeGraphViewProps) {
             </Button>
             <Button variant="outline" size="icon" onClick={refreshGraph}>
               <RefreshCw className="h-4 w-4" />
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={forceFreshGraph}>
+              Force Fresh
             </Button>
             <Button
               type="button"
